@@ -1338,8 +1338,9 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
     let fixture = leftover_in_doubt_fixture("recover-rollback", "adv-leftover-1");
     eprintln!("scenario phase: rollback recovery starting");
 
-    let recover = recover_command(
+    let recover = recover_command_producer_chained(
         &fixture,
+        "adv-leftover-1",
         &[
             "advancement",
             "recover",
@@ -1367,8 +1368,9 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
     // already resolved) and re-applies nothing: every file is already at
     // its rolled-back state and no byte changes.
     let after = fixture.snapshot_tree();
-    let repeat = recover_command(
+    let repeat = recover_command_producer_chained(
         &fixture,
+        "adv-leftover-1",
         &[
             "advancement",
             "recover",
@@ -1417,8 +1419,9 @@ fn recovery_can_continue_to_the_target_and_reports_manual_items_child() {
     eprintln!("scenario phase: fixture built");
     let fixture = leftover_in_doubt_fixture("recover-continue", "adv-leftover-1");
     eprintln!("scenario phase: continue recovery starting");
-    let recover = recover_command(
+    let recover = recover_command_producer_chained(
         &fixture,
+        "adv-leftover-1",
         &[
             "advancement",
             "recover",
@@ -1468,8 +1471,9 @@ fn recovery_protects_later_manual_edits_child() {
     edited.extend(b"- later hand note\n");
     fs::write(&session, &edited).unwrap();
 
-    let recover = recover_command(
+    let recover = recover_command_producer_chained(
         &fixture,
+        "adv-leftover-1",
         &[
             "advancement",
             "recover",
@@ -1530,8 +1534,9 @@ fn unknown_recovery_evidence_stops_in_doubt_child() {
     )
     .unwrap();
     let before = snapshot_targets(&fixture);
-    let recover = recover_command(
+    let recover = recover_command_producer_chained(
         &fixture,
+        "adv-leftover-1",
         &[
             "advancement",
             "recover",
