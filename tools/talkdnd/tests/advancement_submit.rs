@@ -463,6 +463,15 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).to_string()
 }
 
+/// Everything except the D protocol's control state file, which legitimately
+/// changes when an operation admits and stops. The lock file stays in the
+/// comparison: it is immutable by protocol.
+fn snapshot_targets(fixture: &Fixture) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = fixture.snapshot_tree();
+    out.remove(&PathBuf::from(".talkdnd.advancement.state"));
+    out
+}
+
 /// The authoritative gate is #344's own admission inspection.
 fn admitted_ext4(fixture: &Fixture) -> bool {
     if !cfg!(target_os = "linux") {
