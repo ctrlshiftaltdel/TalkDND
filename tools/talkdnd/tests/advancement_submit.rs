@@ -1274,7 +1274,6 @@ fn recovery_inspect_reports_materials_and_writes_nothing_child() {
         return;
     }
     let _serial = serial();
-    let _serial = serial();
     let fixture = leftover_in_doubt_fixture("recover-inspect", "adv-leftover-1");
     let leftover = fixture.snapshot_tree();
 
@@ -1316,8 +1315,9 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
         return;
     }
     let _serial = serial();
-    let _serial = serial();
+    eprintln!("scenario phase: fixture built");
     let fixture = leftover_in_doubt_fixture("recover-rollback", "adv-leftover-1");
+    eprintln!("scenario phase: rollback recovery starting");
 
     let recover = recover_command(
         &fixture,
@@ -1395,8 +1395,9 @@ fn recovery_can_continue_to_the_target_and_reports_manual_items_child() {
         return;
     }
     let _serial = serial();
-    let _serial = serial();
+    eprintln!("scenario phase: fixture built");
     let fixture = leftover_in_doubt_fixture("recover-continue", "adv-leftover-1");
+    eprintln!("scenario phase: continue recovery starting");
     let recover = recover_command(
         &fixture,
         &[
@@ -1441,7 +1442,6 @@ fn recovery_protects_later_manual_edits_child() {
     if !recovery_scenario_requested("manual") {
         return;
     }
-    let _serial = serial();
     let _serial = serial();
     let fixture = leftover_in_doubt_fixture("recover-manual", "adv-leftover-1");
     let session = fixture.save.join("Sessions/2030-01-02.md");
@@ -1494,7 +1494,6 @@ fn unknown_recovery_evidence_stops_in_doubt_child() {
     if !recovery_scenario_requested("unknown") {
         return;
     }
-    let _serial = serial();
     let _serial = serial();
     let fixture = leftover_in_doubt_fixture("recover-unknown", "adv-leftover-1");
     // A leftover operation plus a corrupt work record that claims to belong
