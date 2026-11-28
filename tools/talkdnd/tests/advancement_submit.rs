@@ -60,8 +60,24 @@ fn bounded_output(mut command: Command, secs: u64, what: &str) -> Output {
         }
         if std::time::Instant::now() >= deadline {
             let _ = child.kill();
-            let _ = child.wait();
-            panic!("{what} child timed out after {secs}s and was killed");
+            let status = child.wait();
+            let mut stdout = String::new();
+            let mut stderr = String::new();
+            if let Some(mut pipe) = child.stdout.take() {
+                use std::io::Read;
+                let _ = pipe.read_to_string(&mut stdout);
+            }
+            if let Some(mut pipe) = child.stderr.take() {
+                use std::io::Read;
+                let _ = pipe.read_to_string(&mut stderr);
+            }
+            panic!(
+                "{what} child timed out after {secs}s and was killed (status: {status:?});
+stdout:
+{stdout}
+stderr:
+{stderr}"
+            );
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
