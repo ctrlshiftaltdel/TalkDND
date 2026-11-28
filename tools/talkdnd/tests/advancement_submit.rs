@@ -1148,6 +1148,7 @@ fn advancement_fixture_migrate_producer() {
 /// recovery child fail closed (the CI anomaly these helpers document).
 #[cfg(target_os = "linux")]
 fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
+    eprintln!("fixture phase: migrate producer starting");
     let mut migrate_command = Command::new(std::env::current_exe().expect("current test exe"));
     migrate_command
         .arg("advancement_fixture_migrate_producer")
@@ -1174,6 +1175,7 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
         .strip_prefix("PRODUCER_ROOT=")
         .expect("producer root line")
         .to_owned();
+    eprintln!("fixture phase: migrate producer done");
     let fixture = Fixture {
         root: PathBuf::from(&root_line),
         save: PathBuf::from(&root_line).join("Saves/2030-01-02-01"),
@@ -1192,6 +1194,7 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
         "recovery tests need the admitted env; producer root {}: {verdict:?}",
         fixture.root.display()
     );
+    eprintln!("fixture phase: admission checked");
     let mut fault_command = Command::new(std::env::current_exe().expect("current test exe"));
     fault_command
         .arg("advancement_fault_leftover_producer")
@@ -1205,7 +1208,9 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
         String::from_utf8_lossy(&fault.stdout),
         String::from_utf8_lossy(&fault.stderr)
     );
+    eprintln!("fixture phase: fault producer done");
     // The parent holds no fixture handle; prove the children acquire.
+    eprintln!("fixture phase: probe inspect child starting");
     let probe = fixture.command(&["advancement", "recover"]);
     assert!(
         !stderr(&probe).contains("lock_timeout"),
