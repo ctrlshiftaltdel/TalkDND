@@ -26,6 +26,47 @@ use talkdnd::migrate;
 /// against the save's advisory locks. Serializing them removes the cargo
 /// test harness's thread parallelism as a variable in lock-acquisition
 /// timing; per-fixture locks would already be sound, and the suite is small.
+/// Runs `command` to completion, killing it if it outlives `secs`. Every
+/// child here is bounded work (a migration/fault producer run or a CLI
+/// recovery); a child that outlives its budget would otherwise hang the
+/// parent's `Command::output()` forever, which is exactly the CI hang this
+/// guards against.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+fn bounded_output(mut command: Command, secs: u64, what: &str) -> Output {
+    let mut child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn child");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        if let Some(status) = child.try_wait().expect("try_wait child") {
+            let mut stdout = String::new();
+            let mut stderr = String::new();
+            if let Some(mut pipe) = child.stdout.take() {
+                use std::io::Read;
+                let _ = pipe.read_to_string(&mut stdout);
+            }
+            if let Some(mut pipe) = child.stderr.take() {
+                use std::io::Read;
+                let _ = pipe.read_to_string(&mut stderr);
+            }
+            return Output {
+                status,
+                stdout: stdout.into_bytes(),
+                stderr: stderr.into_bytes(),
+            };
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("{what} child timed out after {secs}s and was killed");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 fn serial() -> std::sync::MutexGuard<'static, ()> {
     use std::sync::{Mutex, OnceLock};
     static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
@@ -252,12 +293,9 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_talkdnd"))
-            .arg("--root")
-            .arg(&self.root)
-            .args(args)
-            .output()
-            .unwrap()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
+        command.arg("--root").arg(&self.root).args(args);
+        bounded_output(command, 120, "CLI")
     }
 
     fn snapshot_tree(&self) -> BTreeMap<PathBuf, Vec<u8>> {
@@ -1094,13 +1132,15 @@ fn advancement_fixture_migrate_producer() {
 /// recovery child fail closed (the CI anomaly these helpers document).
 #[cfg(target_os = "linux")]
 fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
-    let migrate = Command::new(std::env::current_exe().expect("current test exe"))
-        .arg("advancement_fixture_migrate_producer")
-        .arg("--exact")
-        .arg("--nocapture")
-        .env("TALKDND_ADV_PRODUCER_TAG", tag)
-        .output()
-        .expect("spawn the migrate producer child");
+    let migrate = bounded_output(
+        Command::new(std::env::current_exe().expect("current test exe"))
+            .arg("advancement_fixture_migrate_producer")
+            .arg("--exact")
+            .arg("--nocapture")
+            .env("TALKDND_ADV_PRODUCER_TAG", tag),
+        300,
+        "migrate producer",
+    );
     assert!(
         migrate.status.success(),
         "migrate producer child failed: {}{}",
@@ -1138,13 +1178,15 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
         "recovery tests need the admitted env; producer root {}: {verdict:?}",
         fixture.root.display()
     );
-    let fault = Command::new(std::env::current_exe().expect("current test exe"))
-        .arg("advancement_fault_leftover_producer")
-        .arg("--exact")
-        .env("TALKDND_ADV_PRODUCER_ROOT", root_line)
-        .env("TALKDND_ADV_PRODUCER_OP", operation_id)
-        .output()
-        .expect("spawn the fault producer child");
+    let fault = bounded_output(
+        Command::new(std::env::current_exe().expect("current test exe"))
+            .arg("advancement_fault_leftover_producer")
+            .arg("--exact")
+            .env("TALKDND_ADV_PRODUCER_ROOT", root_line)
+            .env("TALKDND_ADV_PRODUCER_OP", operation_id),
+        300,
+        "fault producer",
+    );
     assert!(
         fault.status.success(),
         "fault producer child failed: {}{}",
@@ -1177,13 +1219,15 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
 /// captured output.
 #[cfg(target_os = "linux")]
 fn recovery_scenario_child(name: &str, marker: &str) -> Output {
-    Command::new(std::env::current_exe().expect("current test exe"))
-        .arg(name)
-        .arg("--exact")
-        .arg("--nocapture")
-        .env("TALKDND_ADV_RECOVERY_SCENARIO", marker)
-        .output()
-        .expect("spawn the recovery scenario child")
+    bounded_output(
+        Command::new(std::env::current_exe().expect("current test exe"))
+            .arg(name)
+            .arg("--exact")
+            .arg("--nocapture")
+            .env("TALKDND_ADV_RECOVERY_SCENARIO", marker),
+        300,
+        "recovery scenario",
+    )
 }
 
 /// Child-side gate: returns true when this process was re-executed to run
