@@ -1132,15 +1132,13 @@ fn advancement_fixture_migrate_producer() {
 /// recovery child fail closed (the CI anomaly these helpers document).
 #[cfg(target_os = "linux")]
 fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
-    let migrate = bounded_output(
-        Command::new(std::env::current_exe().expect("current test exe"))
-            .arg("advancement_fixture_migrate_producer")
-            .arg("--exact")
-            .arg("--nocapture")
-            .env("TALKDND_ADV_PRODUCER_TAG", tag),
-        300,
-        "migrate producer",
-    );
+    let mut migrate_command = Command::new(std::env::current_exe().expect("current test exe"));
+    migrate_command
+        .arg("advancement_fixture_migrate_producer")
+        .arg("--exact")
+        .arg("--nocapture")
+        .env("TALKDND_ADV_PRODUCER_TAG", tag);
+    let migrate = bounded_output(migrate_command, 300, "migrate producer");
     assert!(
         migrate.status.success(),
         "migrate producer child failed: {}{}",
@@ -1178,15 +1176,13 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
         "recovery tests need the admitted env; producer root {}: {verdict:?}",
         fixture.root.display()
     );
-    let fault = bounded_output(
-        Command::new(std::env::current_exe().expect("current test exe"))
-            .arg("advancement_fault_leftover_producer")
-            .arg("--exact")
-            .env("TALKDND_ADV_PRODUCER_ROOT", root_line)
-            .env("TALKDND_ADV_PRODUCER_OP", operation_id),
-        300,
-        "fault producer",
-    );
+    let mut fault_command = Command::new(std::env::current_exe().expect("current test exe"));
+    fault_command
+        .arg("advancement_fault_leftover_producer")
+        .arg("--exact")
+        .env("TALKDND_ADV_PRODUCER_ROOT", root_line)
+        .env("TALKDND_ADV_PRODUCER_OP", operation_id);
+    let fault = bounded_output(fault_command, 300, "fault producer");
     assert!(
         fault.status.success(),
         "fault producer child failed: {}{}",
@@ -1219,15 +1215,13 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
 /// captured output.
 #[cfg(target_os = "linux")]
 fn recovery_scenario_child(name: &str, marker: &str) -> Output {
-    bounded_output(
-        Command::new(std::env::current_exe().expect("current test exe"))
-            .arg(name)
-            .arg("--exact")
-            .arg("--nocapture")
-            .env("TALKDND_ADV_RECOVERY_SCENARIO", marker),
-        300,
-        "recovery scenario",
-    )
+    let mut scenario_command = Command::new(std::env::current_exe().expect("current test exe"));
+    scenario_command
+        .arg(name)
+        .arg("--exact")
+        .arg("--nocapture")
+        .env("TALKDND_ADV_RECOVERY_SCENARIO", marker);
+    bounded_output(scenario_command, 300, "recovery scenario")
 }
 
 /// Child-side gate: returns true when this process was re-executed to run
