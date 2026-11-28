@@ -386,103 +386,73 @@ fn leak_check(fixture: &Fixture, phase: &str) {
     );
 }
 
-/// Runs one recovery CLI invocation.
-///
-/// Known test-harness quirk (observed across CI rounds; diagnostics
-/// retained below): this test process can briefly keep holding an open,
-/// flocked descriptor on the fixture's advancement lock file after an
-/// in-process D fixture run, which makes the spawned CLI child's acquire
-/// fail closed for its whole 5s budget. The product behaviour under that
-/// contention is exactly the contract (fail closed, write nothing; the
-/// timed-out attempt's stderr is that live evidence), so this helper
-/// retries with backoff, and only a holder that outlasts every attempt
-/// fails the test through the full diagnostic. Closing the descriptor
-/// here is not an option: the fd is owned by a live File wrapper (an
-/// owned-close raced it and aborted with an IO-safety violation).
-fn recover_command(fixture: &Fixture, args: &[&str]) -> Output {
-    let mut output = fixture.command(args);
-    if output.status.success() || !stderr(&output).contains("lock_timeout") {
-        return output;
-    }
-    for gap in [2000u64, 4000, 8000] {
-        std::thread::sleep(std::time::Duration::from_millis(gap));
-        output = fixture.command(args);
-        if output.status.success() || !stderr(&output).contains("lock_timeout") {
-            return output;
-        }
-    }
-    let lock_file = fixture.save.join(".talkdnd.advancement.lock");
-    #[cfg(target_os = "linux")]
-    let inode = std::fs::metadata(&lock_file)
-        .map(|meta| {
-            use std::os::unix::fs::MetadataExt;
-            meta.ino().to_string()
-        })
-        .unwrap_or_default();
-    #[cfg(not(target_os = "linux"))]
-    let inode = String::new();
-    let locks = fs::read_to_string("/proc/locks")
-        .unwrap_or_default()
-        .lines()
-        .filter(|line| line.contains(&inode))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let mut holders = Vec::new();
-    if let Ok(entries) = fs::read_dir("/proc") {
-        for entry in entries.flatten() {
-            let pid = entry.file_name().to_string_lossy().to_string();
-            if !pid.bytes().all(|byte| byte.is_ascii_digit()) {
-                continue;
-            }
-            let fd_dir = entry.path().join("fd");
-            if let Ok(fds) = fs::read_dir(&fd_dir) {
-                for fd in fds.flatten() {
-                    if let Ok(target) = fs::read_link(fd.path()) {
-                        if target == lock_file {
-                            let cmdline = fs::read_to_string(format!("/proc/{pid}/cmdline"))
-                                .unwrap_or_default()
-                                .replace(' ', " ");
-                            holders.push(format!(
-                                "pid {pid} holds {} -> {} (cmdline: {})",
-                                fd.path().display(),
-                                target.display(),
-                                cmdline.trim()
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-    }
-    // Can the test process itself take the lock right now?
-    let probe = match fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&lock_file)
-    {
-        Ok(file) => match file.try_lock() {
-            Ok(()) => "test process COULD take the lock now (holder released between attempts)",
-            Err(_) => "test process ALSO cannot take the lock (real persistent holder)",
-        },
-        Err(err) => panic!("cannot even open the lock file: {err}"),
-    };
-    panic!(
-        "persistent lock holder on {} (inode {inode}):\nkernel locks on this inode:\n{}\nopen descriptors on this file:\n{}\nprobe: {}\nlast child stderr:\n{}",
-        lock_file.display(),
-        locks,
-        holders.join("\n"),
-        probe,
-        stderr(&output)
+/// Runs the recovery CLI as a child of the FAULT PRODUCER child: that
+/// child process performs the in-process fault run and, having released
+/// its own lock handle when the fault stopped the run, spawns the recovery
+/// CLI itself — so the parent test process is never in the
+/// lock-contention chain (the CI anomaly this documents). The producer
+/// echoes the recovery child's exit status and output through RECOVERY_*
+/// markers, which this helper parses back into an Output.
+#[cfg(target_os = "linux")]
+fn recover_command_producer_chained(
+    fixture: &Fixture,
+    operation_id: &str,
+    args: &[&str],
+) -> Output {
+    let mut fault_command = Command::new(std::env::current_exe().expect("current test exe"));
+    fault_command
+        .arg("advancement_fault_leftover_producer")
+        .arg("--exact")
+        .arg("--nocapture")
+        .env(
+            "TALKDND_ADV_PRODUCER_ROOT",
+            fixture.root.display().to_string(),
+        )
+        .env("TALKDND_ADV_PRODUCER_OP", operation_id)
+        .env("TALKDND_ADV_PRODUCER_RECOVER_ARGS", args.join("\u{1f}"));
+    let producer = bounded_output(fault_command, 300, "fault producer + recovery CLI");
+    assert!(
+        producer.status.success(),
+        "fault+recovery producer child failed: {}{}",
+        String::from_utf8_lossy(&producer.stdout),
+        String::from_utf8_lossy(&producer.stderr)
     );
+    let text = String::from_utf8_lossy(&producer.stdout).to_string();
+    let code = text
+        .lines()
+        .find(|line| line.starts_with("RECOVERY_EXIT="))
+        .and_then(|line| line.strip_prefix("RECOVERY_EXIT="))
+        .and_then(|code| code.trim().parse::<i32>().ok())
+        .unwrap_or(-1);
+    let stdout = marker_section(&text, "RECOVERY_STDOUT_BEGIN", "RECOVERY_STDERR_BEGIN");
+    let stderr = marker_section(&text, "RECOVERY_STDERR_BEGIN", "RECOVERY_END");
+    Output {
+        status: if code == 0 {
+            std::os::unix::process::ExitStatusExt::from_raw(0)
+        } else {
+            std::os::unix::process::ExitStatusExt::from_raw(1)
+        },
+        stdout: stdout.into_bytes(),
+        stderr: stderr.into_bytes(),
+    }
 }
 
-/// Everything except the D protocol's control state file, which legitimately
-/// changes when an operation admits and stops. The lock file stays in the
-/// comparison: it is immutable by protocol.
-fn snapshot_targets(fixture: &Fixture) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut out = fixture.snapshot_tree();
-    out.remove(&PathBuf::from(".talkdnd.advancement.state"));
-    out
+/// The text between two marker lines (exclusive).
+#[cfg(target_os = "linux")]
+fn marker_section(text: &str, begin: &str, end: &str) -> String {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if inside {
+            if line.starts_with(end) {
+                break;
+            }
+            out.push(line);
+        } else if line.starts_with(begin) {
+            inside = true;
+        }
+    }
+    out.join("\n")
 }
 
 fn stderr(output: &Output) -> String {
@@ -1113,6 +1083,27 @@ fn advancement_fault_leftover_producer() {
     let failed = run_to_complete(&request).expect_err("the fault must leave a leftover");
     let error = failed.report.error.clone().unwrap_or_default();
     assert!(error.contains("日志") || error.contains("停止"), "{error}");
+
+    // The recovery CLI must run from THIS process (its lock acquire then
+    // contends only with processes outside this chain). Propagate the
+    // recovery child's exit status and output to the parent through
+    // unambiguous markers. Args are separated by the ASCII unit separator.
+    if let Ok(recovery_args) = std::env::var("TALKDND_ADV_PRODUCER_RECOVER_ARGS") {
+        let args: Vec<String> = recovery_args
+            .split('\x1f')
+            .filter(|arg| !arg.is_empty())
+            .map(str::to_owned)
+            .collect();
+        let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
+        command.arg("--root").arg(&root).args(&args);
+        let recovery = bounded_output(command, 120, "recovery CLI");
+        println!("RECOVERY_EXIT={}", recovery.status.code().unwrap_or(-1));
+        println!("RECOVERY_STDOUT_BEGIN");
+        println!("{}", String::from_utf8_lossy(&recovery.stdout));
+        println!("RECOVERY_STDERR_BEGIN");
+        println!("{}", String::from_utf8_lossy(&recovery.stderr));
+        println!("RECOVERY_END");
+    }
 }
 
 /// Producer half of the fixture pair: builds a fresh synthetic fixture and
@@ -1236,6 +1227,25 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
 /// captured output.
 #[cfg(target_os = "linux")]
 fn recovery_scenario_child(name: &str, marker: &str) -> Output {
+    // Serialize scenarios across the whole test-binary run: each scenario
+    // child runs nested producer/CLI children, and piling several of them
+    // onto a small CI runner starves them into the 300s watchdogs.
+    let mut serialization = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .read(true)
+        .open(std::env::temp_dir().join("talkdnd-adv-recovery-serial-lock"))
+        .expect("open the recovery serialization lock");
+    serialization
+        .lock()
+        .expect("lock the recovery serialization lock");
+    let output = bounded_scenario_child(name, marker);
+    drop(serialization);
+    output
+}
+
+fn bounded_scenario_child(name: &str, marker: &str) -> Output {
     let mut scenario_command = Command::new(std::env::current_exe().expect("current test exe"));
     scenario_command
         .arg(name)
@@ -1545,16 +1555,13 @@ fn a_confirmed_recovery_refuses_writes_outside_the_admitted_environment() {
         return;
     }
     let before = fixture.snapshot_tree();
-    let recover = recover_command(
-        &fixture,
-        &[
-            "advancement",
-            "recover",
-            "--choice",
-            "rollback",
-            "--confirm",
-        ],
-    );
+    let recover = fixture.command(&[
+        "advancement",
+        "recover",
+        "--choice",
+        "rollback",
+        "--confirm",
+    ]);
     assert!(!recover.status.success(), "{}", stdout(&recover));
     // Depending on how far this environment got, the refusal is either the
     // protocol preflight (no control files) or the admission observation.
