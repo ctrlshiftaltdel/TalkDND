@@ -386,75 +386,6 @@ fn leak_check(fixture: &Fixture, phase: &str) {
     );
 }
 
-/// Runs the recovery CLI as a child of the FAULT PRODUCER child: that
-/// child process performs the in-process fault run and, having released
-/// its own lock handle when the fault stopped the run, spawns the recovery
-/// CLI itself — so the parent test process is never in the
-/// lock-contention chain (the CI anomaly this documents). The producer
-/// echoes the recovery child's exit status and output through RECOVERY_*
-/// markers, which this helper parses back into an Output.
-#[cfg(target_os = "linux")]
-fn recover_command_producer_chained(
-    fixture: &Fixture,
-    operation_id: &str,
-    args: &[&str],
-) -> Output {
-    let mut fault_command = Command::new(std::env::current_exe().expect("current test exe"));
-    fault_command
-        .arg("advancement_fault_leftover_producer")
-        .arg("--exact")
-        .arg("--nocapture")
-        .env(
-            "TALKDND_ADV_PRODUCER_ROOT",
-            fixture.root.display().to_string(),
-        )
-        .env("TALKDND_ADV_PRODUCER_OP", operation_id)
-        .env("TALKDND_ADV_PRODUCER_RECOVER_ARGS", args.join("\u{1f}"));
-    let producer = bounded_output(fault_command, 300, "fault producer + recovery CLI");
-    assert!(
-        producer.status.success(),
-        "fault+recovery producer child failed: {}{}",
-        String::from_utf8_lossy(&producer.stdout),
-        String::from_utf8_lossy(&producer.stderr)
-    );
-    let text = String::from_utf8_lossy(&producer.stdout).to_string();
-    let code = text
-        .lines()
-        .find(|line| line.starts_with("RECOVERY_EXIT="))
-        .and_then(|line| line.strip_prefix("RECOVERY_EXIT="))
-        .and_then(|code| code.trim().parse::<i32>().ok())
-        .unwrap_or(-1);
-    let stdout = marker_section(&text, "RECOVERY_STDOUT_BEGIN", "RECOVERY_STDERR_BEGIN");
-    let stderr = marker_section(&text, "RECOVERY_STDERR_BEGIN", "RECOVERY_END");
-    Output {
-        status: if code == 0 {
-            std::os::unix::process::ExitStatusExt::from_raw(0)
-        } else {
-            std::os::unix::process::ExitStatusExt::from_raw(1)
-        },
-        stdout: stdout.into_bytes(),
-        stderr: stderr.into_bytes(),
-    }
-}
-
-/// The text between two marker lines (exclusive).
-#[cfg(target_os = "linux")]
-fn marker_section(text: &str, begin: &str, end: &str) -> String {
-    let mut out = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if inside {
-            if line.starts_with(end) {
-                break;
-            }
-            out.push(line);
-        } else if line.starts_with(begin) {
-            inside = true;
-        }
-    }
-    out.join("\n")
-}
-
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).to_string()
 }
@@ -1092,27 +1023,6 @@ fn advancement_fault_leftover_producer() {
     let failed = run_to_complete(&request).expect_err("the fault must leave a leftover");
     let error = failed.report.error.clone().unwrap_or_default();
     assert!(error.contains("日志") || error.contains("停止"), "{error}");
-
-    // The recovery CLI must run from THIS process (its lock acquire then
-    // contends only with processes outside this chain). Propagate the
-    // recovery child's exit status and output to the parent through
-    // unambiguous markers. Args are separated by the ASCII unit separator.
-    if let Ok(recovery_args) = std::env::var("TALKDND_ADV_PRODUCER_RECOVER_ARGS") {
-        let args: Vec<String> = recovery_args
-            .split('\x1f')
-            .filter(|arg| !arg.is_empty())
-            .map(str::to_owned)
-            .collect();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
-        command.arg("--root").arg(&root).args(&args);
-        let recovery = bounded_output(command, 120, "recovery CLI");
-        println!("RECOVERY_EXIT={}", recovery.status.code().unwrap_or(-1));
-        println!("RECOVERY_STDOUT_BEGIN");
-        println!("{}", String::from_utf8_lossy(&recovery.stdout));
-        println!("RECOVERY_STDERR_BEGIN");
-        println!("{}", String::from_utf8_lossy(&recovery.stderr));
-        println!("RECOVERY_END");
-    }
 }
 
 /// Producer half of the fixture pair: builds a fresh synthetic fixture and
@@ -1239,7 +1149,7 @@ fn recovery_scenario_child(name: &str, marker: &str) -> Output {
     // Serialize scenarios across the whole test-binary run: each scenario
     // child runs nested producer/CLI children, and piling several of them
     // onto a small CI runner starves them into the 300s watchdogs.
-    let mut serialization = std::fs::OpenOptions::new()
+    let serialization = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
@@ -1338,17 +1248,13 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
     let fixture = leftover_in_doubt_fixture("recover-rollback", "adv-leftover-1");
     eprintln!("scenario phase: rollback recovery starting");
 
-    let recover = recover_command_producer_chained(
-        &fixture,
-        "adv-leftover-1",
-        &[
-            "advancement",
-            "recover",
-            "--choice",
-            "rollback",
-            "--confirm",
-        ],
-    );
+    let recover = fixture.command(&[
+        "advancement",
+        "recover",
+        "--choice",
+        "rollback",
+        "--confirm",
+    ]);
     assert!(
         recover.status.success(),
         "{}",
@@ -1368,17 +1274,13 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
     // already resolved) and re-applies nothing: every file is already at
     // its rolled-back state and no byte changes.
     let after = fixture.snapshot_tree();
-    let repeat = recover_command_producer_chained(
-        &fixture,
-        "adv-leftover-1",
-        &[
-            "advancement",
-            "recover",
-            "--choice",
-            "rollback",
-            "--confirm",
-        ],
-    );
+    let repeat = fixture.command(&[
+        "advancement",
+        "recover",
+        "--choice",
+        "rollback",
+        "--confirm",
+    ]);
     assert!(
         !repeat.status.success(),
         "{}",
@@ -1419,17 +1321,13 @@ fn recovery_can_continue_to_the_target_and_reports_manual_items_child() {
     eprintln!("scenario phase: fixture built");
     let fixture = leftover_in_doubt_fixture("recover-continue", "adv-leftover-1");
     eprintln!("scenario phase: continue recovery starting");
-    let recover = recover_command_producer_chained(
-        &fixture,
-        "adv-leftover-1",
-        &[
-            "advancement",
-            "recover",
-            "--choice",
-            "continue",
-            "--confirm",
-        ],
-    );
+    let recover = fixture.command(&[
+        "advancement",
+        "recover",
+        "--choice",
+        "continue",
+        "--confirm",
+    ]);
     assert!(
         recover.status.success(),
         "{}",
@@ -1471,17 +1369,13 @@ fn recovery_protects_later_manual_edits_child() {
     edited.extend(b"- later hand note\n");
     fs::write(&session, &edited).unwrap();
 
-    let recover = recover_command_producer_chained(
-        &fixture,
-        "adv-leftover-1",
-        &[
-            "advancement",
-            "recover",
-            "--choice",
-            "rollback",
-            "--confirm",
-        ],
-    );
+    let recover = fixture.command(&[
+        "advancement",
+        "recover",
+        "--choice",
+        "rollback",
+        "--confirm",
+    ]);
     assert!(!recover.status.success(), "{}", stdout(&recover));
     let combined = stdout(&recover) + &stderr(&recover);
     assert!(
@@ -1534,17 +1428,13 @@ fn unknown_recovery_evidence_stops_in_doubt_child() {
     )
     .unwrap();
     let before = snapshot_targets(&fixture);
-    let recover = recover_command_producer_chained(
-        &fixture,
-        "adv-leftover-1",
-        &[
-            "advancement",
-            "recover",
-            "--choice",
-            "rollback",
-            "--confirm",
-        ],
-    );
+    let recover = fixture.command(&[
+        "advancement",
+        "recover",
+        "--choice",
+        "rollback",
+        "--confirm",
+    ]);
     assert!(!recover.status.success(), "{}", stdout(&recover));
     let combined = stdout(&recover) + &stderr(&recover);
     assert!(
