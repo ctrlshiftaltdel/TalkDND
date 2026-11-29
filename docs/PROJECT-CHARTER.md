@@ -75,6 +75,7 @@ Play and development are separate roots.
 |------|------|
 | `LetsPlay/` | Play. The DM agent starts here. `LetsPlay/README.md` is the player guide. `LetsPlay/AGENTS.md` is the core DM guide (command table first, under 150 lines); details live in `LetsPlay/docs/*.md`, read on demand. Players put book PDFs in `LetsPlay/Rules/2014/`, `LetsPlay/Rules/2024/`, and `LetsPlay/Adventures/`, one folder per book (`<slug>/` with the PDF, its converted `index/` and, for adventures, `combat/`; `talkdnd start` tidies loose files into place). Those directories are local except their README files. Combat data the engine loads lives in `LetsPlay/Rules/combat/`. Saves live in `LetsPlay/Saves/` and are not committed. The programs they run are the gitignored binaries `LetsPlay/bin/combat-sim` and `LetsPlay/bin/talkdnd` (Windows: `.exe`). |
 | Repository root | Development only. `AGENTS.md` is the collaboration contract, not the DM guide. Tools live in `tools/combat-sim` (engine), `tools/talkdnd` (play helper), `tools/advancement-lock` (shared advancement control files and the cross-CLI transition gate both programs depend on) and `tools/talkdnd-dev` (dev tools). AgentOrch core is `AGENTS.md` plus `kit/`, `editions/`, `templates/`, `scripts/`, `tests/` and `MANIFEST.json`; project configuration is `docs/PROJECT.md`, design goals are `docs/PLAN.md`, and the living charter is `docs/PROJECT-CHARTER.md`. Nothing required to play lives here. |
+| `docs/images/web-assets/` | Web design archive. Original art, WebP exports, SVGs and synthetic UI captures support the [Web visual baseline](WEB-ASSET-STYLE.md) and [asset plan](WEB-ASSET-PLAN.md). The [archive index](images/web-assets/README.md) lists the samples and source aliases. |
 
 Release archives contain the whole git-tracked `LetsPlay/` tree plus the binary at `LetsPlay/bin/`; extracting one gives a ready play folder. `build-artifacts` artifacts contain only the binary at the archive root; extracting one into `LetsPlay/bin/` is the install. No launcher script points outside `LetsPlay/`. Full-book packs are a separate release asset, not part of that archive: they are built locally from the owner's pdf2md indexes and are never committed.
 
@@ -240,6 +241,10 @@ The smallest end-to-end slice is already the play kit: a player supplies an SRD,
 Validation is the kit check, the full kit test suite and the leak check in Success criteria, plus the combat-sim and talkdnd-dev test commands in `docs/PROJECT.md`. Rollback of a charter edit is a normal Git revert of that commit. Rollback of a product change follows the task's own rollback note and, when the decision changes, a new Decision Log entry.
 
 ## Decision Log
+
+### 2026-11-29 — TalkDND Web visual baseline and sample archive (#376, #386)
+
+The owner confirmed the Mountain Observatory samples as the visual baseline for TalkDND Web art. New scenes, portraits, tactical art and icons follow the same painterly fantasy style, with indigo shadows, amber practical lights and cyan concentrated in magic. Lighting and crops follow the scene and display. The archive includes original art and synthetic UI samples for the 2024 rules direction. The owner approved publishing the original forest trail, coastal ferry and moorland camp illustrations on GitHub. The archive is a development reference. [Exploration backgrounds](images/web-assets/exploration/README.md) Runtime resource routing, visibility and release acceptance stay with the corresponding Web tasks. [Visual baseline](WEB-ASSET-STYLE.md) · [Archive task #386](https://github.com/ctrlshiftaltdel/TalkDND/issues/386)
 
 ### 2026-11-28 — Explicit advancement submit and recovery entries through the D protocol (#333)
 
