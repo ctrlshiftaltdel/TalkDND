@@ -558,6 +558,13 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).to_string()
 }
 
+/// Record a platform observation on the process stderr, which the plain
+/// `cargo test` command keeps even when the test passes.
+fn write_stderr(line: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
+}
+
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).to_string()
 }
@@ -695,13 +702,14 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
             // Windows / macOS / unadmitted Linux: the write entry must refuse
             // and leave the tree untouched. This is the negative evidence the
             // three-platform record cites for those platforms.
-            // Write the observation straight to stderr so the plain CI test
-            // command records which branch each platform took.
-            eprintln!(
+            // Write the observation straight to the process stderr (not via
+            // `eprintln!`, which libtest captures for passing tests) so the
+            // plain CI test command records which branch each platform took.
+            write_stderr(&format!(
                 "phase1 e2e: ruleset={} platform={} admitted=false (refusal path)",
                 fixture.ruleset.ruleset,
                 std::env::consts::OS
-            );
+            ));
             let before = fixture.snapshot_tree();
             // A syntactically valid digest so the refusal comes from the
             // protocol gate, not argument parsing.
@@ -721,11 +729,11 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
         }
 
         let binding = fixture.binding();
-        eprintln!(
+        write_stderr(&format!(
             "phase1 e2e: ruleset={} platform={} admitted=true (positive write path)",
             fixture.ruleset.ruleset,
             std::env::consts::OS
-        );
+        ));
 
         // Selection is verified read-only before any write.
         let args = fixture.derive_args();
@@ -866,6 +874,10 @@ fn recovery_round_trip_after_an_injected_publish_fault() {
     if !fixture.migrate_to_schema_11() {
         // A Linux filesystem the admission gate refuses (for example tmpfs)
         // still must not write; the refusal is the honest evidence there.
+        write_stderr(&format!(
+            "phase1 e2e: recovery platform={} admitted=false (refusal path)",
+            std::env::consts::OS
+        ));
         let before = fixture.snapshot_tree();
         let digest = "0".repeat(64);
         let submit_args = fixture.submit_args(&digest);
@@ -877,6 +889,10 @@ fn recovery_round_trip_after_an_injected_publish_fault() {
     }
 
     let backups_root = fixture.root.join("Saves").join("_backups");
+    write_stderr(&format!(
+        "phase1 e2e: recovery platform={} admitted=true (injected fault + explicit recovery)",
+        std::env::consts::OS
+    ));
     fs::create_dir_all(&backups_root).unwrap();
     let evidence_root = backups_root.join(".operations");
     let evidence_dir = evidence_root.join("2030-01-02-01");
