@@ -2595,8 +2595,12 @@ fn digest_issuance_requires_the_protocol_preconditions() {
     // replacement cannot be undone (the inode is new).
     let before = fixture.snapshot_tree();
     let same_bytes = fs::read(&lock_path).unwrap();
-    fs::remove_file(&lock_path).unwrap();
-    fs::write(&lock_path, &same_bytes).unwrap();
+    // A same-directory copy created while the original exists gets a
+    // different inode (unlink+rewrite can reuse the freed inode), then the
+    // rename replaces the directory entry with the copy's inode.
+    let replacement = fixture.save.join(".talkdnd.advancement.lock.replaced");
+    fs::write(&replacement, &same_bytes).unwrap();
+    fs::rename(&replacement, &lock_path).unwrap();
     let report = fixture.derive_report();
     assert_eq!(
         report["submission_binding"], "unavailable_in_read_only_preview",
