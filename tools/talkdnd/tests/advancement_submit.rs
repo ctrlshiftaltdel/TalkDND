@@ -386,6 +386,46 @@ fn leak_check(fixture: &Fixture, phase: &str) {
     );
 }
 
+/// Diagnostic: names every process holding an open descriptor on the
+/// given lock file (pid, fd, cmdline). Purely informational output for
+/// CI failures; scans are best-effort and skip unreadable entries.
+#[cfg(target_os = "linux")]
+fn dump_lock_holders(lock_file: &Path, phase: &str) {
+    let mut holders = Vec::new();
+    if let Ok(proc_dir) = fs::read_dir("/proc") {
+        for entry in proc_dir.flatten() {
+            let pid = entry.file_name().to_string_lossy().to_string();
+            if !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(fds) = fs::read_dir(entry.path().join("fd")) else {
+                continue;
+            };
+            for fd in fds.flatten() {
+                if fs::read_link(fd.path()).is_ok_and(|target| target == lock_file) {
+                    let cmdline = fs::read_to_string(entry.path().join("cmdline"))
+                        .map(|raw| raw.replace(' ', " "))
+                        .unwrap_or_else(|_| "<unreadable>".to_owned());
+                    holders.push(format!(
+                        "pid {pid} fd {} cmd {}",
+                        fd.file_name().to_string_lossy(),
+                        cmdline.trim()
+                    ));
+                }
+            }
+        }
+    }
+    eprintln!(
+        "holders[{phase}] {}: {}",
+        lock_file.display(),
+        if holders.is_empty() {
+            "none".to_owned()
+        } else {
+            holders.join("; ")
+        }
+    );
+}
+
 fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).to_string()
 }
@@ -1122,10 +1162,10 @@ fn leftover_in_doubt_fixture(tag: &str, operation_id: &str) -> Fixture {
     // The parent holds no fixture handle; prove the children acquire.
     eprintln!("fixture phase: probe inspect child starting");
     let probe = fixture.command(&["advancement", "recover"]);
+    let probe_out = stdout(&probe) + &stderr(&probe);
     assert!(
-        !stderr(&probe).contains("lock_timeout"),
-        "fresh fixture still lock_timeout: {}",
-        stderr(&probe)
+        probe_out.contains("只读检查"),
+        "fresh fixture probe inspect did not take the lock and read the leftover: {probe_out}"
     );
     fixture
 }
@@ -1248,6 +1288,8 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
     let fixture = leftover_in_doubt_fixture("recover-rollback", "adv-leftover-1");
     eprintln!("scenario phase: rollback recovery starting");
 
+    let rollback_lock = fixture.save.join(".talkdnd.advancement.lock");
+    dump_lock_holders(&rollback_lock, "before rollback recovery");
     let recover = fixture.command(&[
         "advancement",
         "recover",
@@ -1255,6 +1297,9 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
         "rollback",
         "--confirm",
     ]);
+    if !recover.status.success() {
+        dump_lock_holders(&rollback_lock, "rollback failure");
+    }
     assert!(
         recover.status.success(),
         "{}",
