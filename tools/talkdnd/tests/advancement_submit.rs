@@ -2402,30 +2402,6 @@ fn digest_issuance_requires_the_protocol_preconditions() {
     assert!(binding.starts_with("sha256:"), "{report}");
     assert!(report["submission_binding_reason"].is_null(), "{report}");
 
-    // Missing lock: readable preview, specific reason, no digest, no write,
-    // and the real submit refuses on the same save.
-    fs::remove_file(&lock_path).unwrap();
-    let before = fixture.snapshot_tree();
-    let report = fixture.derive_report();
-    assert_eq!(report["identity"], "matched", "{report}");
-    assert!(report["derived"].is_object(), "{report}");
-    assert_eq!(
-        report["submission_binding"], "unavailable_in_read_only_preview",
-        "{report}"
-    );
-    let reason = report["submission_binding_reason"].as_str().unwrap();
-    assert!(reason.contains("锁文件"), "{reason}");
-    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
-    let refused = fixture.submit(binding);
-    assert!(!refused.status.success(), "{}", stdout(&refused));
-    assert!(
-        stderr(&refused).contains("成长协议"),
-        "{}",
-        stderr(&refused)
-    );
-    assert_eq!(fixture.snapshot_tree(), before);
-    fs::write(&lock_path, &lock_bytes).unwrap();
-
     // Missing state: same contract with its own reason.
     fs::remove_file(&state_path).unwrap();
     let before = fixture.snapshot_tree();
@@ -2632,6 +2608,30 @@ fn digest_issuance_requires_the_protocol_preconditions() {
     let refused = fixture.submit(binding);
     assert!(!refused.status.success(), "{}", stdout(&refused));
     assert_eq!(fixture.snapshot_tree(), before);
+
+    // Missing lock: readable preview, specific reason, no digest, no write,
+    // and the real submit refuses on the same save.
+    fs::remove_file(&lock_path).unwrap();
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(report["identity"], "matched", "{report}");
+    assert!(report["derived"].is_object(), "{report}");
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("锁文件"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert!(
+        stderr(&refused).contains("成长协议"),
+        "{}",
+        stderr(&refused)
+    );
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&lock_path, &lock_bytes).unwrap();
 }
 
 /// Master's round-1 repro: an unmigrated (schema 10) save keeps a fully
