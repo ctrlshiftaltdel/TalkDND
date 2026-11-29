@@ -322,9 +322,11 @@ impl Fixture {
         ];
         args.extend_from_slice(select);
         let output = self.command(&args);
+        // A rejected selection prints its report to stdout and exits 1;
+        // callers assert `selection.decision` either way.
         assert!(
-            output.status.success(),
-            "derive failed: {}{}",
+            output.status.success() || !String::from_utf8_lossy(&output.stdout).is_empty(),
+            "derive produced no report: {}{}",
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
@@ -848,15 +850,28 @@ fn a_stale_preview_a_missing_binding_and_bad_input_refuse_without_writing() {
     );
     assert_eq!(fs::read(&markdown_path).unwrap(), edited, "hand edit kept");
 
-    // No binding: a missing growth record is not "matched", so the submit
+    // No binding: a missing growth record is not "matched", so the chain
+    // stays readable but issues no submission digest, and the submit
     // refuses before any re-derivation result can be applied.
     fs::write(&markdown_path, &original).unwrap();
     let sidecar = fixture.save.join("advancement/hero.yaml");
     let sidecar_bytes = fs::read(&sidecar).unwrap();
     fs::remove_file(&sidecar).unwrap();
+    let unbound_report = fixture.derive_report();
+    assert_eq!(
+        unbound_report["submission_binding"], "unavailable_in_read_only_preview",
+        "{}",
+        unbound_report
+    );
+    let reason = unbound_report["submission_binding_reason"]
+        .as_str()
+        .unwrap();
+    assert!(
+        reason.contains("身份") || reason.contains("绑定不完整"),
+        "{reason}"
+    );
     let before = fixture.snapshot_tree();
-    let fresh_binding = fixture.derive_binding(&[]);
-    let unbound = fixture.submit(&fresh_binding);
+    let unbound = fixture.submit(&binding);
     assert!(!unbound.status.success(), "{}", stdout(&unbound));
     assert!(stderr(&unbound).contains("无绑定"), "{}", stderr(&unbound));
     assert_eq!(fixture.snapshot_tree(), before);
@@ -1119,7 +1134,7 @@ fn a_recorded_repeatable_feat_can_be_taken_again() {
         )],
     );
     let report = fixture.derive_selecting(&["--select-feat", "repeatable-grant"]);
-    assert_eq!(report["decision"], "verified", "{}", report);
+    assert_eq!(report["selection"]["decision"], "verified", "{}", report);
     let binding = report["submission_binding"].as_str().unwrap().to_owned();
     let done = fixture.submit_feat(&binding, "repeatable-grant");
     assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
@@ -1156,13 +1171,13 @@ fn a_recorded_once_only_feat_and_an_unconfirmed_conditional_refuse() {
         )],
     );
     let report = fixture.derive_selecting(&["--select-feat", "silent-grant"]);
-    assert_eq!(report["decision"], "rejected", "{}", report);
+    assert_eq!(report["selection"]["decision"], "rejected", "{}", report);
     let before = fixture.snapshot_tree();
     let refused = fixture.submit_feat(&zero_digest, "silent-grant");
     assert!(!refused.status.success(), "{}", stdout(&refused));
     let combined = stdout(&refused) + &stderr(&refused);
     assert!(combined.contains("提交拒绝"), "{combined}");
-    assert!(combined.contains("已知重复"), "{combined}");
+    assert!(combined.contains("known_duplicate"), "{combined}");
     assert_eq!(fixture.snapshot_tree(), before);
 
     // Conditionally repeatable, condition unverifiable, no DM basis.
@@ -1181,7 +1196,7 @@ fn a_recorded_once_only_feat_and_an_unconfirmed_conditional_refuse() {
         )],
     );
     let report = fixture.derive_selecting(&["--select-feat", "conditional-grant"]);
-    assert_eq!(report["decision"], "rejected", "{}", report);
+    assert_eq!(report["selection"]["decision"], "rejected", "{}", report);
     let before = fixture.snapshot_tree();
     let refused = fixture.submit_feat(&zero_digest, "conditional-grant");
     assert!(!refused.status.success(), "{}", stdout(&refused));
@@ -1216,7 +1231,7 @@ fn the_in_lock_reverification_refuses_a_change_after_prevalidation() {
         )],
     );
     let report = fixture.derive_selecting(&["--select-feat", "repeatable-grant"]);
-    assert_eq!(report["decision"], "verified", "{}", report);
+    assert_eq!(report["selection"]["decision"], "verified", "{}", report);
     let binding = report["submission_binding"].as_str().unwrap().to_owned();
 
     // Sanity: the same in-lock review the submit installs accepts the
