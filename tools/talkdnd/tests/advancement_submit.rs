@@ -1217,7 +1217,9 @@ fn a_recorded_once_only_feat_and_an_unconfirmed_conditional_refuse() {
 fn the_in_lock_reverification_refuses_a_change_after_prevalidation() {
     let _serial = serial();
     let fixture = Fixture::new("reverify");
-    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+    // The sheet records the taking, so the injected catalog change below
+    // actually flips the duplicate verdict in-lock.
+    if !fixture.try_migrate_with_feats("repeatable-grant") || !admitted_ext4(&fixture) {
         return;
     }
     write_feats_pack(
