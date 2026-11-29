@@ -22,7 +22,7 @@
 - 秘密与隐私文件模式：`.local/`（除 `README.md`）、`**/dm-secrets.md`、`LetsPlay/Saves/`（除 `README.md`）、GitHub 凭据、玩家规则书与冒险书文本。
 - 破坏性操作和迁移政策：禁止改写 Git 历史、禁止强推。已有检出里的未跟踪本地书和存档用 `cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- migrate-layout`（默认 dry-run；真正移动时运行 `cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- migrate-layout --apply`），不得覆盖已有文件。主持游戏写入 `LetsPlay/Saves/` 豁免开发流程，但那些文件仍然不得提交。
 - 新依赖政策：新增依赖（Rust crate、Python 第三方包、GitHub Action 以外的外部服务）必须先得到人工批准。`tools/talkdnd-dev` 只用 Rust 标准库。AgentOrch 套件保持上游 Python 标准库，不得改写为第三方依赖。
-- 需要人工批准的变化：创建或删除 GitHub 仓库；改写历史或强推；新增依赖；合并到 `main`；规则版本语义变化（`ruleset` 分层、2014/2024 行为差异）；修改 `MANIFEST.json` 基线或重新生成清单。
+- 需要人工批准的变化：创建或删除 GitHub 仓库；改写历史或强推；新增依赖；规则版本语义变化（`ruleset` 分层、2014/2024 行为差异）；修改 `MANIFEST.json` 基线或重新生成清单。「合并到 `main`」不再是逐单人工批准项：通过 G1–G6 的常规 PR 由 Master 审查后决定并执行合并（2026-11-28 所有者决定，见 `docs/PROJECT-CHARTER.md` Decision Log）；方向未决、权限/安全边界变化、不可逆动作等仍按既有决策门与 AGENTS.md 第 5 节处理。
 - 游玩目录自洽：玩游戏需要的一切都在 `LetsPlay/`。根目录只放开发内容（源码、开发文档、CI、套件）。玩家运行的程序是不入库的 `LetsPlay/bin/combat-sim` 与 `LetsPlay/bin/talkdnd`（Windows 加 `.exe`）。`LetsPlay/` 里不得有指向目录外的启动脚本。`cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- check-letsplay` 会在跟踪的玩法文本（md、yaml、cmd、sh）引用了离开 `LetsPlay/` 的路径时失败。存档清单里从 `Saves/<存档>/combat/` 数起的 `../../../Rules` 仍在 `LetsPlay/` 内，必须通过。
 - combat-sim 源码只读约定：修改 `tools/combat-sim/src` 下的文件之前先 `chmod u+w`，改完并验证之后 `chmod a-w`。`src` 没有变化时运行 `cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- fetch-binary`（需要已登录的 `gh`），不要在本机编译。只有 `src` 变化时才运行 `cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- install-local`。
 - **PRIVACY RULE**: never put save contents, DM secrets, or copyrighted text into Issues, PRs, commit messages or CI logs.
@@ -50,7 +50,7 @@
 本项目的底座以本文件为准，不以 `scripts/orchestrator.py` 的内置缺省为准。
 
 - `edition`：`github`
-- 活跃底座是 `github`：任务单在 GitHub Issue，证据在 PR 与 CI。`editions/local/` 必须留在树里，因为 `scripts/validate_kit.py` 要求两套底座文件齐全；不得把 local 任务库当作第二套状态源，也不得双写。**不要运行** `uv run --no-project python scripts/orchestrator.py init`：它即使声明 `github` 也会写出 `.orchestration/state.sqlite3` 的本地任务库。`docs/PLAN.md` 由本文件所描述的项目内容手工维护，不通过 `init` 创建。
+- 活跃底座是 `github`：任务单在 GitHub Issue，证据在 PR 与 CI。3.0.0 只分发 GitHub 底座。`init-plan` 保留现有 `docs/PLAN.md`，不创建 SQLite 任务库。本次继续使用现有 GitHub 交付流程，批次交付的实际启用另行决定。
 - 并发策略：按机器余量动态决定，不设固定上限。同一 worktree 同一时刻只允许一个测试进程。
 - 本地私有目录：`.local/`（`.env`、机器信息）。永不入库。
 
@@ -59,7 +59,7 @@
 - 分支命名：`task/<ID>-<name>`
 - Worktree 根目录：`.worktrees/`
 - 工作目录要求：一个执行实例一个 Worktree；不共享可写工作区。
-- 默认审查修复上限：`retry_cap` 为 `3`。只有项目所有者显式修改才可改变。
+- 审查修复轮次：本项目（`edition: github`）的 GitHub 工作流**不设固定轮数上限**。续派口径以 `AGENTS.md` §6 为准（四项条件：具体缺口、明确范围、可行修复、可复验）；其中「具体缺口」须同时记录未通过的门（G1–G6）与受影响的 AC，纯门禁问题没有对应 AC 时写明 AC 不适用及理由。轮次仅用于追踪；重复无进展、没有可行下一步、缺少外部输入时按事实 `BLOCKED` 或拆分，方向未决时进入 `NEEDS_HUMAN_DECISION`。这是 TalkDND 对 AgentOrch 通用默认（默认最多 3 轮，见 `kit/orchestration.md`）的项目级覆盖，只作用于本项目的 GitHub 工作流。
 - 本地证据保留方式：github 底座的证据在 Issue、PR 与 CI 日志中，并遵守上面的 PRIVACY RULE。`.orchestration/` 不入库。
 - 备份策略：以 Git 历史与 GitHub 上的 Issue/PR 为准。不把存档、DM 秘密或版权文本复制进备份或日志。
 
@@ -71,13 +71,11 @@
 
 ## AgentOrch 本地差异
 
-本树是 **AgentOrch 1.6.3（Format 1.6）**，安装官方 `AgentOrch-1.6.3.zip` 的 92 个 `REQUIRED` 文件与官方 `MANIFEST.json` 基线。1.6.3 已包含上游对下游 `docs/`、manifest drift、路径大小写和 `check_drift` 缓存跳过的修复；本树只保留以下有意差异：
+本树是 **AgentOrch 3.0.0（Format 1.7）**，采用官方 `AgentOrch-3.0.0.zip` 的 131 个必需文件与官方 `MANIFEST.json` 基线。本树保留以下项目差异：
 
-- `scripts/validate_kit.py`：链接扫描跳过 gitignored 玩家书籍/存档（保留其 `README.md`）、pdf2md `.md/` 输出、`.worktrees`、`target` 与本地缓存；被跟踪文档的真实断链仍会报告。上游 1.6.3 的下游模式（只检查 `docs/PROJECT.md` / `docs/PLAN.md` 和清单结构，core drift 交给 `check_drift.py`）保持原样。
-- `tests/test_validate_kit.py`：在 1.6.3 上游测试上增加本地书/生成目录跳过的回归测试；没有删除断言。
-- `AGENTS.md`：TalkDND 第 8 节、顶部 PLAY 提示与合并门说明，不属于上游通用文件；1.6.3 的「阅读口径（唯一权威）」段已保留。
-
-1.6.3 新增的 `scripts/check_scope.py` 与 `tests/test_check_scope.py` 随包安装。
+- `scripts/validate_kit.py`：文档扫描跳过本地玩家书籍与存档（保留其 README）、pdf2md 输出、worktree、构建产物和本地缓存。跟踪文档的真实断链仍会报告。
+- `tests/test_validate_kit.py`：保留本地书籍和生成目录的回归测试，沿用 3.0.0 的跨平台统一诊断路径。
+- `AGENTS.md`：保留 TalkDND 第 8 节、顶部 PLAY 提示、章程路径和项目所有者确定的审查规则。
 
 预期 `check_drift.py .` 报告 **3 个 modified 文件**（`AGENTS.md`、`scripts/validate_kit.py`、`tests/test_validate_kit.py`）与 **2 个 project-profile 文件**（`docs/PROJECT.md`、`docs/PLAN.md`）。这是公开、可解释的漂移，不是失败。**不要**用本树重新生成 `MANIFEST.json`：那会把本地修改记成上游基线。后续更新先运行 `uv run --no-project python -m scripts.update_agentorch.entry --project . --request "更新 AgentOrch" --mode PLAN`；出现 `THREE_WAY_CONFLICT` 时停下交人工决定，不得自动覆盖。
 

@@ -187,9 +187,16 @@ pub struct Request<'a> {
 pub type PublishTargetHook<'a> = dyn Fn(&str, &Path) + 'a;
 /// Hook before any target is published.
 pub type PublishStartHook<'a> = dyn Fn(&Path) + 'a;
+/// Hook producing the publish candidate in-lock (ADV-P1-10 submit). Runs
+/// while the D protocol holds the SAVE lock, after the admit gates pass and
+/// before any protocol record moves. The closure re-runs the complete
+/// read-only chain against the now-locked save and returns the overlays
+/// that become the candidate; an error refuses the run with zero writes.
+pub type InLockCandidateHook<'a> =
+    dyn Fn(&Path) -> std::result::Result<BTreeMap<String, Vec<u8>>, String> + 'a;
 
-/// Test and fault-injection hooks for publish. Production callers leave
-/// every field `None`.
+/// Test, fault-injection and in-lock re-verification hooks for publish.
+/// Production callers leave the injection fields `None`.
 #[derive(Default)]
 pub struct PublishHooks<'a> {
     /// After preview_id has been accepted, before the first intent.
@@ -199,6 +206,10 @@ pub struct PublishHooks<'a> {
     /// After the preimage recheck, immediately before temp write / append.
     /// T7b injects here; the product must not print injected bytes.
     pub after_recheck_before_publish: Option<&'a PublishTargetHook<'a>>,
+    /// In-lock candidate production: the returned overlays replace
+    /// [`Request::overlays`] for the backup/candidate build. When `None`,
+    /// the request's own overlays are used unchanged.
+    pub in_lock_candidate: Option<&'a InLockCandidateHook<'a>>,
 }
 
 /// Run the D state machine through a verified candidate and stop. Never
@@ -266,6 +277,31 @@ fn run_inner(req: &Request<'_>) -> std::result::Result<(AdvancementLock, Report)
         }));
     }
 
+    // In-lock candidate production (ADV-P1-10): with the SAVE lock held,
+    // the caller re-runs the complete read-only chain and rebuilds the
+    // candidate, so every change that landed after the caller's own
+    // pre-validation reads is caught here before any protocol record or
+    // target moves. The D-protected-file digest check at publish stays.
+    let overlays = match req.hooks.in_lock_candidate {
+        Some(hook) => match hook(req.save_dir) {
+            Ok(overlays) => overlays,
+            Err(err) => {
+                return Err(fail(Failure {
+                    interrupt: InterruptStage::Admit,
+                    protocol_state: lock.state().state,
+                    stage: lock.state().stage,
+                    backup_dir: None,
+                    candidate_dir: None,
+                    backup_verified: false,
+                    candidate_verified: false,
+                    error: format!("锁内重验失败：{err}。未写 active，未写任何目标文件。"),
+                    prestate: None,
+                }));
+            }
+        },
+        None => req.overlays.clone(),
+    };
+
     if let Err(err) = lock.begin_operation(req.operation_id, req.evidence_root, req.evidence_dir) {
         let state = lock.state().state;
         let stage = lock.state().stage;
@@ -301,7 +337,7 @@ fn run_inner(req: &Request<'_>) -> std::result::Result<(AdvancementLock, Report)
         }
     };
 
-    let candidate = match build_candidate(&mut lock, req, &backup) {
+    let candidate = match build_candidate(&mut lock, req, &backup, &overlays) {
         Ok(path) => path,
         Err(err) => {
             return Err(stop_failed(
@@ -539,6 +575,7 @@ fn build_candidate(
     lock: &mut AdvancementLock,
     req: &Request<'_>,
     backup: &Path,
+    overlays: &BTreeMap<String, Vec<u8>>,
 ) -> Result<PathBuf> {
     require_existing_parent(req.candidate_parent, "candidate_parent")?;
     require_outside(req.save_dir, req.candidate_parent, "候选目录")?;
@@ -559,7 +596,7 @@ fn build_candidate(
 
     copy_verified_preimage(backup, &dest)
         .with_context(|| format!("从已验证前像构建候选 {}", dest.display()))?;
-    apply_overlays(&dest, &req.overlays)?;
+    apply_overlays(&dest, overlays)?;
 
     if req.fault == Some(Fault::CandidateValidate) {
         bail!(
@@ -1170,12 +1207,12 @@ fn validate_candidate(dest: &Path, operation_id: &str) -> Result<CandidateManife
         if entry.path == "combat/party-state.yaml" {
             match PartyState::load(&path) {
                 Ok(party) => {
-                    if party.version > 1 {
-                        errors.push(format!(
-                            "combat/party-state.yaml: unsupported schema version {}",
-                            party.version
-                        ));
-                    }
+                    // `PartyState::load` already enforces the party-state
+                    // version rules (v1 without receipts, v2 with receipts;
+                    // anything else or an inconsistent combination is an
+                    // error), so a successful load is the authority here —
+                    // rejecting every version > 1 would refuse the normal
+                    // combat tool's valid v2 receipts (round-3 review).
                     for (member_id, member) in &party.members {
                         if !sheets.contains_key(member_id) {
                             missing.push(format!(

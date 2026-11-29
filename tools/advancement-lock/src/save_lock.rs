@@ -1648,6 +1648,93 @@ pub fn open(root: &Path, save_dir: &Path, opts: &OpenOptions) -> Result<Advancem
     })
 }
 
+/// The pure state-variant writable rules, shared by a held commit
+/// ([`AdvancementLock::check_writable`], which adds the holder checks) and
+/// the read-only protocol verifier below.
+fn check_state_writable(state: &StateRecord) -> Result<()> {
+    match state.state {
+        State::Ready => Ok(()),
+        State::Complete
+            if state.pending.is_empty() && state.published.iter().all(|entry| entry.done) =>
+        {
+            Ok(())
+        }
+        State::Complete => Err(err(
+            ErrorKind::UnwritableState,
+            "complete with a pending intent or an unfinished publish is a contradiction; treat it as in_doubt",
+        )),
+        State::Failed
+            if state.published.is_empty()
+                && state.pending.is_empty()
+                && state.stage == Stage::StoppedBeforeWrite =>
+        {
+            Ok(())
+        }
+        State::Failed => Err(err(
+            ErrorKind::UnwritableState,
+            "failed records published or intended work; treat it as in_doubt",
+        )),
+        State::Active => Err(err(
+            ErrorKind::UnwritableState,
+            "a previous operation never finished (active); a human must recover from the D backup",
+        )),
+        State::InDoubt => Err(err(
+            ErrorKind::UnwritableState,
+            "the previous operation published partially or is unknown (in_doubt); a human must recover from the D backup",
+        )),
+    }
+}
+
+/// Verify the protocol for a non-locking observer (the read-only preview).
+///
+/// Applies the same authoritative rules a commit applies when it opens the
+/// protocol — the derived save path, the lock file's identity against the
+/// recorded one, the strict lock header and its schema, the state record's
+/// schema/revision/required fields, the checksum under [`reseal`]'s
+/// normalization, the `ready` invariant, the `save_id` match and the
+/// writable state-variant rules — but it never acquires the OS lock, never
+/// writes and never repairs anything. An observation is not a commit
+/// authorization (§2.7): a commit still re-verifies under the SAVE lock.
+pub fn verify_protocol_read_only(root: &Path, save_dir: &Path) -> Result<()> {
+    let save_path = derive_save_path(root, save_dir)?;
+    let lock_file = lock_path(save_dir);
+    let file = fs::File::open(&lock_file).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => err(
+            ErrorKind::NotInitialized,
+            format!(
+                "{} does not exist; the protocol is not initialized for this save",
+                lock_file.display()
+            ),
+        ),
+        _ => ctx(ErrorKind::Io, format!("open {}", lock_file.display()), e),
+    })?;
+    let identity = LockIdentity::of_file(&file)?;
+    let header = read_header(&file)?;
+    if header.schema != SCHEMA {
+        return Err(err(
+            ErrorKind::CorruptState,
+            format!(
+                "the lock header schema is {} but this build understands {SCHEMA}",
+                header.schema
+            ),
+        ));
+    }
+    let state_file = state_path(save_dir);
+    let bytes = fs::read(&state_file).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => err(
+            ErrorKind::CorruptState,
+            format!(
+                "{} is missing while the lock exists; this is unknown, never a first initialization",
+                state_file.display()
+            ),
+        ),
+        _ => ctx(ErrorKind::Io, format!("read {}", state_file.display()), e),
+    })?;
+    let record = parse_record(&bytes)?;
+    verify_record(&record, &header, &identity, &save_path)?;
+    check_state_writable(&record)
+}
+
 /// Walk every entry of `dir` and propagate an error from any of them. Reading
 /// only the iterator would not prove the directory can be listed.
 fn enumerate(dir: &Path) -> Result<()> {
@@ -1803,38 +1890,7 @@ impl AdvancementLock {
         }
         self.recheck_lock()?;
         self.verify_disk_state()?;
-        match self.state.state {
-            State::Ready => Ok(()),
-            State::Complete
-                if self.state.pending.is_empty()
-                    && self.state.published.iter().all(|entry| entry.done) =>
-            {
-                Ok(())
-            }
-            State::Complete => Err(err(
-                ErrorKind::UnwritableState,
-                "complete with a pending intent or an unfinished publish is a contradiction; treat it as in_doubt",
-            )),
-            State::Failed
-                if self.state.published.is_empty()
-                    && self.state.pending.is_empty()
-                    && self.state.stage == Stage::StoppedBeforeWrite =>
-            {
-                Ok(())
-            }
-            State::Failed => Err(err(
-                ErrorKind::UnwritableState,
-                "failed records published or intended work; treat it as in_doubt",
-            )),
-            State::Active => Err(err(
-                ErrorKind::UnwritableState,
-                "a previous operation never finished (active); a human must recover from the D backup",
-            )),
-            State::InDoubt => Err(err(
-                ErrorKind::UnwritableState,
-                "the previous operation published partially or is unknown (in_doubt); a human must recover from the D backup",
-            )),
-        }
+        check_state_writable(&self.state)
     }
 
     /// May an adopted ordinary writer (not a D commit) start writing targets?
@@ -1855,38 +1911,7 @@ impl AdvancementLock {
         }
         self.recheck_lock()?;
         self.verify_disk_state()?;
-        match self.state.state {
-            State::Ready => Ok(()),
-            State::Complete
-                if self.state.pending.is_empty()
-                    && self.state.published.iter().all(|entry| entry.done) =>
-            {
-                Ok(())
-            }
-            State::Complete => Err(err(
-                ErrorKind::UnwritableState,
-                "complete with a pending intent or an unfinished publish is a contradiction; treat it as in_doubt",
-            )),
-            State::Failed
-                if self.state.published.is_empty()
-                    && self.state.pending.is_empty()
-                    && self.state.stage == Stage::StoppedBeforeWrite =>
-            {
-                Ok(())
-            }
-            State::Failed => Err(err(
-                ErrorKind::UnwritableState,
-                "failed records published or intended work; treat it as in_doubt",
-            )),
-            State::Active => Err(err(
-                ErrorKind::UnwritableState,
-                "a previous operation never finished (active); a human must recover from the D backup",
-            )),
-            State::InDoubt => Err(err(
-                ErrorKind::UnwritableState,
-                "the previous operation published partially or is unknown (in_doubt); a human must recover from the D backup",
-            )),
-        }
+        check_state_writable(&self.state)
     }
 
     /// Snapshot the previous state, then move to `active`/`admit`.
