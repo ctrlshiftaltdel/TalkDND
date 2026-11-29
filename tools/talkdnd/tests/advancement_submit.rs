@@ -2377,6 +2377,111 @@ fn the_read_only_chain_reports_a_stable_binding_digest() {
     );
 }
 
+/// Owner decision A (round 5): only the complete read-only chain may open
+/// the save's existing lock and state, and it does so read-only — while
+/// another holder owns the SAVE lock the full derive still finishes, issues
+/// the digest and writes nothing. A non-locking observation is never a
+/// commit authorization.
+#[cfg(target_os = "linux")]
+#[test]
+fn full_derive_reads_the_protocol_without_taking_the_save_lock() {
+    let _serial = serial();
+    let fixture = Fixture::new("derive-observation");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    let before = fixture.snapshot_tree();
+    let held = adv::open(&fixture.root, &fixture.save, &adv::OpenOptions::new())
+        .expect("hold the fixture advancement lock");
+    let report = fixture.derive_report();
+    let binding = report["submission_binding"].as_str().unwrap();
+    assert!(binding.starts_with("sha256:"), "{report}");
+    assert_eq!(
+        fixture.snapshot_tree(),
+        before,
+        "the full derive must not write"
+    );
+    drop(held);
+    assert_eq!(fixture.snapshot_tree(), before);
+}
+
+/// Owner decision A: the normal preview and the selection-only run stay on
+/// the original contract and never read the protocol control files — the
+/// same command produces byte-identical output whether the files are valid
+/// or corrupted, and writes nothing. The complete derive, by contrast,
+/// observes the protocol and refuses the digest when it is unreadable.
+#[cfg(target_os = "linux")]
+#[test]
+fn normal_preview_and_selection_do_not_read_the_protocol_files() {
+    let _serial = serial();
+    let fixture = Fixture::new("preview-observation");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    let normal = |fixture: &Fixture| {
+        fixture.command(&[
+            "advancement",
+            "identity-preview",
+            "--level-up",
+            "hero",
+            "--json",
+        ])
+    };
+    let selecting = |fixture: &Fixture| {
+        fixture.command(&[
+            "advancement",
+            "identity-preview",
+            "--level-up",
+            "hero",
+            "--json",
+            "--select-opportunity",
+            ASI_2014,
+            "--select-abilities",
+            "str+2",
+        ])
+    };
+    let baseline_normal = normal(&fixture);
+    let baseline_select = selecting(&fixture);
+    assert!(
+        baseline_normal.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&baseline_normal.stdout),
+        String::from_utf8_lossy(&baseline_normal.stderr)
+    );
+    assert!(baseline_select.status.success());
+
+    let lock_path = adv::lock_path(&fixture.save);
+    let state_path = adv::state_path(&fixture.save);
+    let lock_bytes = fs::read(&lock_path).unwrap();
+    let state_bytes = fs::read(&state_path).unwrap();
+    fs::write(&lock_path, b"not a protocol lock").unwrap();
+    fs::write(&state_path, b"not a protocol state").unwrap();
+    let before = fixture.snapshot_tree();
+    let after_normal = normal(&fixture);
+    let after_select = selecting(&fixture);
+    assert!(after_normal.status.success());
+    assert!(after_select.status.success());
+    assert_eq!(
+        after_normal.stdout, baseline_normal.stdout,
+        "the normal preview must not depend on the protocol files"
+    );
+    assert_eq!(
+        after_select.stdout, baseline_select.stdout,
+        "the selection-only run must not depend on the protocol files"
+    );
+    assert_eq!(fixture.snapshot_tree(), before, "neither path may write");
+
+    // The complete derive is the one entry that observes the protocol.
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&lock_path, &lock_bytes).unwrap();
+    fs::write(&state_path, &state_bytes).unwrap();
+}
+
 /// AC-1 (round 2): digest issuance and the submit entry share the same
 /// read-only preconditions. On one admitted, schema-11, identity-matched
 /// save: the intact protocol issues a digest; a missing lock file, a
