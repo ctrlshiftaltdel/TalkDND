@@ -235,7 +235,12 @@ impl Fixture {
     /// with more than one member passes the candidate validation; the party
     /// boundary test uses it to prove other members are untouched.
     fn second_character(&self) {
-        let indented: String = FIGHTER_2014_BLOCK
+        // Distinct id and name: two identical carrier blocks would be an
+        // ambiguous identity instead of two bound characters.
+        let block = FIGHTER_2014_BLOCK
+            .replace("id: hero", "id: ally")
+            .replace("name: Synthetic Hero", "name: Synthetic Ally");
+        let indented: String = block
             .lines()
             .map(|line| {
                 if line.is_empty() {
@@ -248,7 +253,7 @@ impl Fixture {
         write(
             &self.save,
             "Characters/ally.md",
-            format!("# Synthetic Ally\n\n```combat yaml\n{FIGHTER_2014_BLOCK}```\n\n").as_bytes(),
+            format!("# Synthetic Ally\n\n```combat yaml\n{block}```\n\n").as_bytes(),
         );
         write(
             &self.save,
