@@ -45,6 +45,7 @@ const ASI_2014: &str = "ability_score_improvement_or_optional_feat";
 const ASI_2024: &str = "ability_score_improvement_feat_or_other_qualified_feat";
 const EPIC_BOON: &str = "epic_boon_or_other_qualified_feat";
 
+#[derive(Clone, Copy)]
 pub(crate) struct SelectionArgs<'a> {
     pub opportunity: &'a str,
     pub feat: Option<&'a str>,
@@ -300,7 +301,7 @@ pub(crate) struct PlayerSelectionEcho {
 #[derive(Serialize)]
 pub(crate) struct CandidateEcho {
     pub(crate) kind: &'static str,
-    id: String,
+    pub(crate) id: String,
     pub(crate) name: Option<String>,
     pub(crate) recognized: bool,
     pub(crate) source: Option<String>,
@@ -318,14 +319,14 @@ pub(crate) struct IncreaseEcho {
 
 #[derive(Serialize)]
 pub(crate) struct DmConfirmation {
-    provided: bool,
-    basis: Option<String>,
+    pub(crate) provided: bool,
+    pub(crate) basis: Option<String>,
 }
 
 #[derive(Serialize)]
 pub(crate) struct Rejection {
-    unmet_ids: Vec<String>,
-    unknown_ids: Vec<String>,
+    pub(crate) unmet_ids: Vec<String>,
+    pub(crate) unknown_ids: Vec<String>,
 }
 
 fn validate(

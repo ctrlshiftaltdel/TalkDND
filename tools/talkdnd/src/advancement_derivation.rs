@@ -53,11 +53,29 @@ pub(crate) fn run(
             &outcome,
         )?)
     };
-    let report = DeriveReport {
+    let mut report = DeriveReport {
         preview: inspection.preview,
         selection: outcome,
         derived,
     };
+    // ADV-P1-10 wiring: the full chain (preview → selection → derivation)
+    // attests the exact bytes and rule data a later `advancement submit`
+    // re-verifies. A rejected chain has no binding to present, and the
+    // digest is only issued when the save is actually submittable —
+    // admitted environment, strictly matched identity, an explicit
+    // between-encounters state and a complete protocol binding. Anything
+    // else keeps the readable preview with the reason, but never hands out
+    // a digest that would look submittable (ADV-P1-7/10, lock contract
+    // §2.7: reading a candidate is not committing to one).
+    if !rejected {
+        // One issuance path: the digest gate and the digest computation are
+        // the same function, so a failing precondition always becomes the
+        // readable reason and never loses the preview.
+        match submission_issuance(root, save, &report) {
+            Ok(digest) => report.preview.submission_binding = digest,
+            Err(reason) => report.preview.submission_binding_reason = Some(reason),
+        }
+    }
     if json {
         println!("{}", serde_json::to_string(&report)?);
     } else {
@@ -69,44 +87,163 @@ pub(crate) fn run(
     Ok(())
 }
 
+/// Issue the submission binding digest for a submittable save, or the
+/// readable reason the preview keeps instead. The gate mirrors the submit
+/// entry's own read-only preconditions — the same control-file, schema and
+/// #344 admission checks as `advancement_submit::preflight`, a strictly
+/// matched identity, an explicit between-encounters state, a readable and
+/// submittable protocol state, and an enumerable protected-target set whose
+/// files all exist (a missing target must not hash as empty bytes) — and
+/// computes the binding exactly once. The digest never escapes as an error:
+/// every failure is a reason the preview still prints.
+fn submission_issuance(
+    root: &Path,
+    save: &Path,
+    report: &DeriveReport,
+) -> std::result::Result<String, String> {
+    let lock_path = crate::advancement_lock::lock_path(save);
+    let state_path = crate::advancement_lock::state_path(save);
+    if !lock_path.is_file() {
+        return Err(
+            "缺少成长协议锁文件（.talkdnd.advancement.lock）；完成 schema 10→11 迁移后重新预览才会签发提交摘要"
+                .to_owned(),
+        );
+    }
+    if !state_path.is_file() {
+        return Err(
+            "缺少成长协议状态文件（.talkdnd.advancement.state）；完成 schema 10→11 迁移后重新预览才会签发提交摘要"
+                .to_owned(),
+        );
+    }
+    // The authoritative read-only verification: the lock crate's own
+    // save-path, lock-identity, header, state and checksum rules, applied
+    // without acquiring the SAVE lock, writing or repairing anything (§2.7).
+    // The same rules run again under the SAVE lock when the commit opens
+    // the protocol; an observation never replaces that check.
+    if let Err(err) = ::advancement_lock::save_lock::verify_protocol_read_only(root, save) {
+        let category = match err.kind() {
+            crate::advancement_lock::ErrorKind::IdentityMismatch => {
+                "成长协议锁文件身分与协议记录不符（疑似复制或替换）"
+            }
+            crate::advancement_lock::ErrorKind::SavePathMismatch => {
+                "协议记录的存档路径与实际路径不符（疑似复制）"
+            }
+            crate::advancement_lock::ErrorKind::UnwritableState => {
+                "成长协议状态不可写（有未完成或矛盾的遗留操作）"
+            }
+            crate::advancement_lock::ErrorKind::NotInitialized => {
+                "缺少成长协议锁文件（协议未初始化）"
+            }
+            _ => "成长协议状态损坏或不可辨明",
+        };
+        return Err(format!(
+            "{category}：{err}；人工核对后重新预览才会签发提交摘要"
+        ));
+    }
+    let schema = crate::migrate::detect(save)
+        .map_err(|err| format!("无法判定存档 schema：{err:#}；只读预览不含提交摘要"))?;
+    if schema != crate::migrate::CURRENT_SCHEMA {
+        return Err(format!(
+            "提交需要 schema {} 存档（当前 schema {schema}）；完成迁移后重新预览才会签发提交摘要",
+            crate::migrate::CURRENT_SCHEMA
+        ));
+    }
+    let (admitted, verdict) = crate::migrate::admission_verdict(save, root);
+    if !admitted {
+        return Err(format!(
+            "当前环境未获准真实写入（#344 准入：{verdict}）；只读预览不含提交摘要"
+        ));
+    }
+    if report.preview.identity != "matched" {
+        return Err(format!(
+            "身份绑定不是严格匹配（当前 {}）；完成身份迁移或人工核对后重新预览才会签发提交摘要",
+            report.preview.identity
+        ));
+    }
+    if report.preview.encounter != "clear_at_read" {
+        return Err(format!(
+            "遭遇未明确结束或归属无法确认（{}）；DM 明确结束后重新预览才会签发提交摘要",
+            report.preview.encounter
+        ));
+    }
+    let extra = crate::advancement_submit::registered_extra_targets(save)
+        .map_err(|err| format!("无法确定受保护目标集合（{err:#}）；成长协议绑定不完整"))?;
+    for rel in &extra {
+        let path = save.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if !path.is_file() {
+            return Err(format!(
+                "受保护目标 {rel} 缺失；成长协议绑定不完整，重新预览不会签发提交摘要"
+            ));
+        }
+    }
+    let d_binding = crate::advancement_commit::binding_preview_id(save, &extra)
+        .map_err(|err| format!("无法计算绑定摘要：{err:#}；只读预览不含提交摘要"))?;
+    submission_digest(report, &d_binding)
+        .map_err(|err| format!("无法计算提交摘要：{err:#}；只读预览不含提交摘要"))
+}
+
 #[derive(Serialize)]
-struct DeriveReport {
+pub(crate) struct DeriveReport {
     #[serde(flatten)]
-    preview: Preview,
-    selection: SelectionOutcome,
+    pub(crate) preview: Preview,
+    pub(crate) selection: SelectionOutcome,
     /// Absent when the selection was rejected: a rejected selection has no
     /// candidate to derive from.
-    derived: Option<DerivedCandidate>,
+    pub(crate) derived: Option<DerivedCandidate>,
+}
+
+/// The submit binding digest: a SHA-256 over the canonical report bytes plus
+/// the D protocol's own protected-file binding digest. Nothing here reads or
+/// writes the save; the caller passes the D digest computed at the same
+/// instant. A later submit must present this digest verbatim, so any change
+/// to the reviewed report, the selection args or any protected save file
+/// invalidates the preview.
+pub(crate) fn submission_digest(report: &DeriveReport, d_binding: &str) -> Result<String> {
+    // Serialize with the binding field pinned to the placeholder so the
+    // digest never depends on itself. The value round-trip gives a stable
+    // canonical form (deterministic key order) on both sides of the compare.
+    let mut value = serde_json::to_value(report)?;
+    value["submission_binding"] = serde_json::json!("unavailable_in_read_only_preview");
+    let canonical = serde_json::to_vec(&value)?;
+    let mut acc = Vec::with_capacity(canonical.len() + d_binding.len() + 2);
+    acc.extend_from_slice(b"talkdnd-advancement-submission-v1");
+    acc.push(0);
+    acc.extend_from_slice(&canonical);
+    acc.push(0);
+    acc.extend_from_slice(d_binding.as_bytes());
+    Ok(advancement_lock::save_lock::digest(&acc)
+        .as_str()
+        .to_owned())
 }
 
 #[derive(Serialize)]
-struct DerivedCandidate {
+pub(crate) struct DerivedCandidate {
     /// This step never applies effects; application stays outside it.
-    application: &'static str,
+    pub(crate) application: &'static str,
     /// Echo of the preview's encounter gate; the candidate never touches
     /// encounter state either way.
-    encounter_gate: String,
-    entries: Vec<Entry>,
-    dm_items: Vec<String>,
+    pub(crate) encounter_gate: String,
+    pub(crate) entries: Vec<Entry>,
+    pub(crate) dm_items: Vec<String>,
 }
 
 #[derive(Serialize)]
-struct Entry {
+pub(crate) struct Entry {
     /// Stable id inside the candidate (for example `combat.saves.wis`).
-    id: String,
-    category: &'static str,
+    pub(crate) id: String,
+    pub(crate) category: &'static str,
     /// `auto` = proposed update with provenance proof; `keep` = intentionally
     /// untouched; `dm_review` = preserved verbatim, DM must decide.
-    disposition: &'static str,
+    pub(crate) disposition: &'static str,
     /// Combat-block path an application would write (`auto` entries only).
     #[serde(skip_serializing_if = "Option::is_none")]
-    target: Option<String>,
+    pub(crate) target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    before: Option<serde_json::Value>,
+    pub(crate) before: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    after: Option<serde_json::Value>,
-    reason: String,
-    source: String,
+    pub(crate) after: Option<serde_json::Value>,
+    pub(crate) reason: String,
+    pub(crate) source: String,
 }
 
 impl Entry {
@@ -242,7 +379,7 @@ fn after_marker<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
     Some(&line[start..])
 }
 
-fn derive(
+pub(crate) fn derive(
     root: &Path,
     preview: &Preview,
     facts: &CharacterFacts,
