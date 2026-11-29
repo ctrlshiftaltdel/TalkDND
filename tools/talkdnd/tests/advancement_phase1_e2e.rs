@@ -1153,6 +1153,30 @@ impl Fixture {
         self.command_faulted(&refs, fault)
     }
 
+    /// A milestone submit guarantees `progress.yaml` changes so the progress
+    /// target is actually written (the explicit submit leaves XP alone).
+    fn milestone_args(&self, binding: &str) -> Vec<String> {
+        let mut args = self.submit_args(binding);
+        args.push("--milestone".into());
+        args.push("--reason".into());
+        args.push("Found the forge".into());
+        args
+    }
+
+    fn submit_faulted_milestone(&self, binding: &str, fault: &Fault<'_>) -> Output {
+        let args = self.milestone_args(binding);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.command_faulted(&refs, fault)
+    }
+
+    fn set_below_xp_floor(&self) {
+        write(
+            &self.save,
+            "progress.yaml",
+            b"version: 1\nxp:\n  hero: 100\npurses:\n  hero:\n    cp: 0\n",
+        );
+    }
+
     /// The migrate CLI needs the DM-confirmed preimage pairs from its own
     /// read-only dry run.
     fn migrate_confirms(&self) -> Vec<String> {
@@ -1188,7 +1212,7 @@ impl Fixture {
     /// Reaching the same target set through the explicit recovery entry when
     /// the failure published at least one target, or a fresh submit when the
     /// run failed before any target write.
-    fn retry_after_fault(&self, binding: &str) -> String {
+    fn retry_after_fault(&self, retry_args: &[String]) -> String {
         use talkdnd::advancement_lock::State;
         match self.protocol_state() {
             State::Active | State::InDoubt => {
@@ -1200,12 +1224,13 @@ impl Fixture {
                 );
                 "advancement recover --choice continue --confirm".to_owned()
             }
-            State::Failed => {
-                let args = self.submit_args(binding);
-                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+            State::Failed | State::Complete => {
+                // `failed` after a zero-target write, or the untouched state
+                // left by an admit-window refusal: a fresh submit is legal.
+                let refs: Vec<&str> = retry_args.iter().map(String::as_str).collect();
                 let out = self.command(&refs);
                 assert!(out.status.success(), "{}", stdout(&out) + &stderr(&out));
-                "talkdnd advancement submit (zero-write failure is writable again)".to_owned()
+                "talkdnd advancement submit (nothing was admitted or published)".to_owned()
             }
             other => panic!("unexpected protocol state after a fault: {other:?}"),
         }
@@ -1333,10 +1358,11 @@ fn every_registered_publish_target_records_its_own_failure() {
         let fixture = Fixture::new(ruleset);
         fixture.write_own_books();
         fixture.unlock("2024");
+        fixture.set_below_xp_floor();
         assert!(fixture.migrate_to_schema_11());
         let binding = fixture.binding();
         let before = fixture.snapshot_tree();
-        let out = fixture.submit_faulted(
+        let out = fixture.submit_faulted_milestone(
             &binding,
             &Fault {
                 mode: "enospc",
@@ -1359,23 +1385,13 @@ fn every_registered_publish_target_records_its_own_failure() {
         fixture.assert_unchanged(&before, unchanged);
         fixture.assert_changed(&before, changed);
         let state = fixture.protocol_state();
-        if changed.is_empty() {
-            assert_eq!(
-                state,
-                State::Failed,
-                "{target}: zero target writes → failed"
-            );
-        } else {
-            assert_eq!(
-                state,
-                State::InDoubt,
-                "{target}: partial publish → in_doubt"
-            );
-            assert!(
-                fixture.has_verified_backup_dir(),
-                "{target}: a verified backup must be preserved"
-            );
-        }
+        // A staged-write failure happens after the intent was recorded, so
+        // even the first target leaves `in_doubt` with a verified backup.
+        assert_eq!(state, State::InDoubt, "{target}: in_doubt after the stop");
+        assert!(
+            fixture.has_verified_backup_dir(),
+            "{target}: a verified backup must be preserved"
+        );
         assert!(
             fs::read_dir(fixture.evidence_dir())
                 .map(|entries| entries.count() > 0)
@@ -1387,7 +1403,7 @@ fn every_registered_publish_target_records_its_own_failure() {
             fixture.evidence_dir().display()
         ));
 
-        let retry = fixture.retry_after_fault(&binding);
+        let retry = fixture.retry_after_fault(&fixture.milestone_args(&binding));
         assert_eq!(fixture.protocol_state(), State::Complete, "{target}");
         assert_eq!(fixture.session_markers(), 2, "{target}: exactly once");
         write_stderr(&format!(
@@ -1502,6 +1518,10 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
         assert!(fixture.migrate_to_schema_11());
         let binding = fixture.binding();
         let before = fixture.snapshot_tree();
+        // The previous (migration) state is untouched: the admit window fails
+        // before any protocol transition, so the completed migration state
+        // stays as it was.
+        let state_before = fixture.protocol_state();
         let out = fixture.submit_faulted(
             &binding,
             &Fault {
@@ -1523,12 +1543,12 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
         );
         assert_eq!(
             fixture.protocol_state(),
-            State::Ready,
+            state_before,
             "an admit-window full disk writes no protocol state"
         );
         assert!(stderr(&out).contains("操作证据目录"), "{}", stderr(&out));
         write_stderr("phase1 e2e: full disk at admit evidence window → exit 1, zero target writes");
-        let retry = fixture.retry_after_fault(&binding);
+        let retry = fixture.retry_after_fault(&fixture.submit_args(&binding));
         assert_eq!(fixture.protocol_state(), State::Complete);
         assert_eq!(fixture.session_markers(), 2);
         write_stderr(&format!("phase1 e2e: full-disk admit retry via {retry}"));
@@ -1557,15 +1577,15 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
         );
         assert_eq!(
             fixture.protocol_state(),
-            State::Failed,
-            "a zero-target publish failure is `failed`"
+            State::InDoubt,
+            "the intent was recorded before the ENOSPC, so the run is `in_doubt`"
         );
         assert!(fixture.has_verified_backup_dir(), "backup preserved");
         assert!(fs::read_dir(fixture.evidence_dir())
             .map(|entries| entries.count() > 0)
             .unwrap_or(false));
         write_stderr("phase1 e2e: full disk at first publish write → exit 1, state=Failed");
-        let retry = fixture.retry_after_fault(&binding);
+        let retry = fixture.retry_after_fault(&fixture.submit_args(&binding));
         assert_eq!(fixture.protocol_state(), State::Complete);
         assert_eq!(fixture.session_markers(), 2);
         write_stderr(&format!("phase1 e2e: full-disk publish retry via {retry}"));
@@ -1594,11 +1614,11 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
         );
         assert_eq!(
             fixture.protocol_state(),
-            State::Failed,
-            "a truncated write never becomes a publish"
+            State::InDoubt,
+            "the truncated write never becomes a publish, but its intent is recorded"
         );
         write_stderr("phase1 e2e: short write (half write then EIO) → exit 1, state=Failed");
-        let retry = fixture.retry_after_fault(&binding);
+        let retry = fixture.retry_after_fault(&fixture.submit_args(&binding));
         assert_eq!(fixture.protocol_state(), State::Complete);
         assert_eq!(fixture.session_markers(), 2);
         write_stderr(&format!("phase1 e2e: short-write retry via {retry}"));
@@ -1705,10 +1725,10 @@ fn four_rulesets_recover_through_the_real_cli_after_a_real_interruption() {
         // Read-only inspection reports the materials and writes nothing.
         let before_inspect = fixture.snapshot_tree();
         let inspect = fixture.command(&["advancement", "recover"]);
+        let inspected = stdout(&inspect) + &stderr(&inspect);
         assert!(
-            !inspect.status.success(),
-            "an active leftover must ask for attention: {}",
-            stdout(&inspect)
+            inspected.contains("只读检查") && inspected.contains("Active"),
+            "the inspect entry must report the active leftover: {inspected}"
         );
         assert_eq!(
             fixture.snapshot_tree(),
