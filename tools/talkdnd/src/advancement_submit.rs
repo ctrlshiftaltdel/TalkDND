@@ -31,7 +31,7 @@ use anyhow::{bail, ensure, Context, Result};
 use serde_norway::Value;
 
 use crate::advancement_commit::{self, PublishHooks, Request};
-use crate::advancement_derivation::{self, DeriveReport};
+use crate::advancement_derivation::{self, DeriveReport, DerivedCandidate};
 use crate::advancement_inner_lock::InnerLockOptions;
 use crate::advancement_lock;
 use crate::advancement_preview;
@@ -155,7 +155,7 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
     // memory. The publishable candidate is rebuilt inside the SAVE lock
     // (Phase 4's in-lock hook); this pass only surfaces build errors
     // before any evidence directory is created. ----
-    let overlays = build_overlays(save, args.who, &report, args.milestone)?;
+    let (overlays, party_notes) = build_overlays(save, args.who, &report, args.milestone)?;
 
     // ---- Phase 4: hand the candidate to the D protocol. SAVE is taken by
     // the protocol itself; the wrapper never holds it (see `run_game`).
@@ -216,7 +216,7 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
         ext4_metadata: true,
     };
     match advancement_commit::run_to_complete(&request) {
-        Ok(done) => print_success(&report, &done.published_paths, &operation_id),
+        Ok(done) => print_success(&report, &done.published_paths, &operation_id, &party_notes),
         Err(failed) => {
             let recovery = &failed.report.recovery;
             bail!(
@@ -352,7 +352,8 @@ pub fn reverify_and_build(
     let (report, _d_binding, character_id) =
         review_candidate(root, save, who, selection.selection_args(), preview_id)?;
     check_xp_or_milestone(save, &character_id, report.preview.current_level, milestone)?;
-    build_overlays(save, who, &report, milestone)
+    let (overlays, _notes) = build_overlays(save, who, &report, milestone)?;
+    Ok(overlays)
 }
 
 fn joined_or_none(paths: &[String]) -> String {
@@ -454,12 +455,16 @@ fn norm_reason(reason: &str) -> String {
 /// The candidate bytes the reviewed derivation produced, in memory only.
 /// Every `auto` entry must still match its observed `before` value or the
 /// build fails closed; `keep` and `dm_review` entries never touch bytes.
+/// The reviewed candidate: the publishable overlay bytes plus the party
+/// manual items the reviewed update could not verify and apply.
+type CandidateOverlays = (BTreeMap<String, Vec<u8>>, Vec<String>);
+
 fn build_overlays(
     save: &Path,
     who: &str,
     report: &DeriveReport,
     milestone_reason: Option<&str>,
-) -> Result<BTreeMap<String, Vec<u8>>> {
+) -> Result<CandidateOverlays> {
     let derived = report
         .derived
         .as_ref()
@@ -586,10 +591,33 @@ fn build_overlays(
         sheet_rel,
         format!("{header}{}", serde_norway::to_string(&mapping)?).into_bytes(),
     );
-    // Characters/<name>.md — the same render `charsheet::commit` writes.
-    let ps = charsheet::party(save, &cf)?;
+    // The live party state, loaded as-is. `charsheet::party` performs a
+    // full member sync (max-HP reset, current-HP adjustment, resource
+    // max/recharge rewrite and current clamping); the submit path must not
+    // export that to fields it never reviewed (round-2 review, AC-3). Only
+    // the reviewed `auto` entries with matching live values are applied.
+    let party_file = save.join("combat").join(combat_sim::party::FILE_NAME);
+    let mut party_state = if party_file.is_file() {
+        Some(
+            combat_sim::party::PartyState::load(&party_file).with_context(|| {
+                format!("读取队伍状态 {} 失败；未写入任何文件", party_file.display())
+            })?,
+        )
+    } else {
+        None
+    };
+    let mut party_notes: Vec<String> = Vec::new();
+    if let Some(state) = party_state.as_mut() {
+        apply_reviewed_party_update(state, &cf.id, derived, &mut party_notes);
+    }
+
+    // Characters/<name>.md — the same render `charsheet::commit` writes,
+    // against the reviewed member (only reviewed party fields changed).
     let ledger = crate::identify::load(save).ok();
-    let markdown = charsheet::render_with(&cf, ps.members.get(&cf.id), ledger.as_ref());
+    let member = party_state
+        .as_ref()
+        .and_then(|state| state.members.get(&cf.id));
+    let markdown = charsheet::render_with(&cf, member, ledger.as_ref());
     let markdown_rel = cf.file.clone();
     ensure!(
         !markdown_rel.is_empty(),
@@ -598,8 +626,8 @@ fn build_overlays(
     overlays.insert(markdown_rel, markdown.into_bytes());
     // combat/party-state.yaml — only when the save already tracks one, so a
     // published target never appears from nowhere.
-    if save.join("combat").join("party-state.yaml").is_file() {
-        let mut current = ps.clone();
+    if let Some(current) = party_state.as_ref() {
+        let mut current = current.clone();
         current.version = if current.completed_casts.is_empty() {
             1
         } else {
@@ -645,7 +673,85 @@ fn build_overlays(
             .into_bytes(),
         );
     }
-    Ok(overlays)
+    Ok((overlays, party_notes))
+}
+
+/// Apply only the reviewed `auto` entries to the existing party member.
+///
+/// A party field is written only when the live value equals the reviewed
+/// `before`, so a hand-edited maximum (card and party disagreeing) keeps its
+/// bytes and becomes a manual item instead. Fields without a reviewed value
+/// never move: a resource whose derivation entry is `keep`/`dm_review`
+/// (including its `current` and `recharge`), any unlisted resource, every
+/// other member and the live current HP of an injured member. A full health
+/// bar (current == max) follows the new reviewed maximum; an injured one
+/// keeps its absolute current HP.
+fn apply_reviewed_party_update(
+    state: &mut combat_sim::party::PartyState,
+    character_id: &str,
+    derived: &DerivedCandidate,
+    notes: &mut Vec<String>,
+) {
+    let Some(member) = state.members.get_mut(character_id) else {
+        notes.push(format!(
+            "队伍状态没有成员 {character_id}；未同步任何队伍字段，请人工核对 combat/party-state.yaml"
+        ));
+        return;
+    };
+    for entry in &derived.entries {
+        if entry.disposition != "auto" {
+            continue;
+        }
+        let after = entry.after.as_ref().and_then(serde_json::Value::as_i64);
+        let before = entry.before.as_ref().and_then(serde_json::Value::as_i64);
+        let (Some(after), Some(before)) = (after, before) else {
+            continue;
+        };
+        if entry.id == "combat.hp" {
+            if member.max_hp != before as i32 {
+                notes.push(format!(
+                    "队伍最大 HP {} 与审阅前值 {before} 不符；保留队伍值，请人工核对",
+                    member.max_hp
+                ));
+                continue;
+            }
+            let was_full = member.hp == member.max_hp;
+            member.max_hp = after as i32;
+            if was_full {
+                member.hp = member.max_hp;
+            }
+            continue;
+        }
+        let Some(name) = entry
+            .id
+            .strip_prefix("combat.resources.")
+            .and_then(|rest| rest.strip_suffix(".max"))
+        else {
+            continue;
+        };
+        match member.resources.get_mut(name) {
+            Some(resource) => {
+                if resource.max != before as i32 {
+                    notes.push(format!(
+                        "队伍资源 {name} 的 max {} 与审阅前值 {before} 不符；保留队伍值，请人工核对",
+                        resource.max
+                    ));
+                    continue;
+                }
+                resource.max = after as i32;
+                if resource.current > resource.max {
+                    resource.current = resource.max;
+                    notes.push(format!(
+                        "队伍资源 {name} 的 current 因审阅后 max 下调而截断为 {}",
+                        resource.max
+                    ));
+                }
+            }
+            None => notes.push(format!(
+                "队伍状态没有资源 {name}；不新建，请人工核对 combat/party-state.yaml"
+            )),
+        }
+    }
 }
 
 /// Same shape as `progress::append_level_record`.
@@ -750,7 +856,12 @@ fn apply_combat_path(
     unreachable!("the last segment always returns")
 }
 
-fn print_success(report: &DeriveReport, published: &[String], operation_id: &str) {
+fn print_success(
+    report: &DeriveReport,
+    published: &[String],
+    operation_id: &str,
+    party_notes: &[String],
+) {
     println!(
         "成长提交完成（操作 {operation_id}）。已发布：{}",
         joined_or_none(published)
@@ -780,6 +891,9 @@ fn print_success(report: &DeriveReport, published: &[String], operation_id: &str
         for item in &derived.dm_items {
             println!("  人工项：{item}");
         }
+    }
+    for note in party_notes {
+        println!("  队伍状态人工项：{note}");
     }
     if report.selection.dm_confirmation.provided {
         if let Some(basis) = &report.selection.dm_confirmation.basis {

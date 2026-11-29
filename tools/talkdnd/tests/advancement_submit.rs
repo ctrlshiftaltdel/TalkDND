@@ -770,7 +770,9 @@ fn submit_applies_the_reviewed_candidate_once_and_a_repeat_is_refused() {
     .unwrap();
     let hero = &party["members"]["hero"];
     assert_eq!(hero["max_hp"].as_i64(), Some(36), "{}", show(hero));
-    assert_eq!(hero["hp"].as_i64(), Some(28), "{}", show(hero));
+    // The live member was injured (20/28): the reviewed max moves, the
+    // absolute current HP stays put (round-2 AC-3).
+    assert_eq!(hero["hp"].as_i64(), Some(20), "{}", show(hero));
     assert_eq!(hero["resources"]["hit-dice"]["current"].as_i64(), Some(1));
     assert_eq!(hero["resources"]["hit-dice"]["max"].as_i64(), Some(4));
     assert_eq!(
@@ -1934,6 +1936,120 @@ fn a_real_cli_submit_refuses_a_concurrent_encounter_reopen() {
     leak_check(&fixture, "after the concurrent CLI refusal");
 }
 
+/// AC-3 (round 2): the party target only receives reviewed, before-matched
+/// updates. Hand-edited maxima, spent currents, recharge values and other
+/// members keep their values; a consistent state receives the auto updates
+/// and a repeated submit writes nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_party_write_only_applies_reviewed_matching_updates() {
+    let _serial = serial();
+    let show = |value: &serde_norway::Value| serde_norway::to_string(value).unwrap_or_default();
+
+    // Inconsistent state: card and party disagree on every party-facing
+    // field the derivation touches, and a second member exists.
+    let fixture = Fixture::new("party-hand");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    write(
+        &fixture.save,
+        "combat/party-state.yaml",
+        b"version: 1\nmembers:\n  hero:\n    name: Synthetic Hero\n    hp: 20\n    max_hp: 30\n    resources:\n      hit-dice: {current: 1, max: 5, recharge: long}\n      second-flask: {current: 1, max: 9, recharge: short}\n  ally:\n    name: Synthetic Ally\n    hp: 7\n    max_hp: 12\n    resources:\n      hit-dice: {current: 3, max: 3, recharge: long}\n",
+    );
+    let binding = fixture.derive_binding(&[]);
+    let done = fixture.submit(&binding);
+    assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
+    // The reviewed card still gets its auto updates.
+    let sheet: serde_norway::Value =
+        serde_norway::from_str(&fs::read_to_string(fixture.save.join("sheets/hero.yaml")).unwrap())
+            .unwrap();
+    assert_eq!(sheet["combat"]["hp"].as_i64(), Some(36));
+    assert_eq!(
+        sheet["combat"]["resources"]["hit-dice"]["max"].as_i64(),
+        Some(4)
+    );
+    // Every party field kept its hand-edited value, field by field.
+    let party: serde_norway::Value = serde_norway::from_str(
+        &fs::read_to_string(fixture.save.join("combat/party-state.yaml")).unwrap(),
+    )
+    .unwrap();
+    let hero = &party["members"]["hero"];
+    assert_eq!(hero["max_hp"].as_i64(), Some(30), "{}", show(hero));
+    assert_eq!(hero["hp"].as_i64(), Some(20), "{}", show(hero));
+    assert_eq!(hero["resources"]["hit-dice"]["max"].as_i64(), Some(5));
+    assert_eq!(hero["resources"]["hit-dice"]["current"].as_i64(), Some(1));
+    assert_eq!(
+        hero["resources"]["hit-dice"]["recharge"].as_str(),
+        Some("long")
+    );
+    assert_eq!(hero["resources"]["second-flask"]["max"].as_i64(), Some(9));
+    assert_eq!(
+        hero["resources"]["second-flask"]["current"].as_i64(),
+        Some(1)
+    );
+    assert_eq!(
+        hero["resources"]["second-flask"]["recharge"].as_str(),
+        Some("short")
+    );
+    let ally = &party["members"]["ally"];
+    assert_eq!(ally["hp"].as_i64(), Some(7), "{}", show(ally));
+    assert_eq!(ally["max_hp"].as_i64(), Some(12));
+    assert_eq!(ally["resources"]["hit-dice"]["max"].as_i64(), Some(3));
+    assert_eq!(ally["resources"]["hit-dice"]["current"].as_i64(), Some(3));
+    // The skipped fields are reported as manual items, not silently lost.
+    let out = stdout(&done);
+    assert!(out.contains("队伍状态人工项"), "{out}");
+    assert!(out.contains("队伍最大 HP 30"), "{out}");
+    assert!(out.contains("队伍资源 hit-dice 的 max 5"), "{out}");
+    // A repeated submit writes nothing.
+    let after = fixture.snapshot_tree();
+    let repeat = fixture.submit(&binding);
+    assert!(!repeat.status.success(), "{}", stdout(&repeat));
+    assert_eq!(fixture.snapshot_tree(), after, "repeat must not write");
+
+    // Consistent state: the reviewed auto updates apply, currents and the
+    // unrelated resource keep their values, and nothing is reported.
+    let fixture = Fixture::new("party-match");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    write(
+        &fixture.save,
+        "combat/party-state.yaml",
+        b"version: 1\nmembers:\n  hero:\n    name: Synthetic Hero\n    hp: 28\n    max_hp: 28\n    resources:\n      hit-dice: {current: 1, max: 3, recharge: long}\n      second-flask: {current: 1, max: 2, recharge: short}\n  ally:\n    name: Synthetic Ally\n    hp: 7\n    max_hp: 12\n",
+    );
+    let binding = fixture.derive_binding(&[]);
+    let done = fixture.submit(&binding);
+    assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
+    let party: serde_norway::Value = serde_norway::from_str(
+        &fs::read_to_string(fixture.save.join("combat/party-state.yaml")).unwrap(),
+    )
+    .unwrap();
+    let hero = &party["members"]["hero"];
+    // Full health follows the reviewed maximum; the spent hit die stays
+    // spent; the dm_review resource and the other member do not move.
+    assert_eq!(hero["max_hp"].as_i64(), Some(36), "{}", show(hero));
+    assert_eq!(hero["hp"].as_i64(), Some(36), "{}", show(hero));
+    assert_eq!(hero["resources"]["hit-dice"]["max"].as_i64(), Some(4));
+    assert_eq!(hero["resources"]["hit-dice"]["current"].as_i64(), Some(1));
+    assert_eq!(hero["resources"]["second-flask"]["max"].as_i64(), Some(2));
+    assert_eq!(
+        hero["resources"]["second-flask"]["current"].as_i64(),
+        Some(1)
+    );
+    let ally = &party["members"]["ally"];
+    assert_eq!(ally["hp"].as_i64(), Some(7), "{}", show(ally));
+    assert_eq!(ally["max_hp"].as_i64(), Some(12));
+    let out = stdout(&done);
+    assert!(!out.contains("队伍状态人工项"), "{out}");
+    // Repeated submit: zero writes.
+    let after = fixture.snapshot_tree();
+    let repeat = fixture.submit(&binding);
+    assert!(!repeat.status.success(), "{}", stdout(&repeat));
+    assert_eq!(fixture.snapshot_tree(), after, "repeat must not write");
+}
+
 /// Later manual edits are protected: a file that is neither the preimage nor
 /// the target stops the recovery and keeps the edit for a human merge.
 #[cfg(target_os = "linux")]
@@ -2088,7 +2204,7 @@ fn the_read_only_chain_reports_a_stable_binding_digest() {
         );
         let reason = first["submission_binding_reason"].as_str().unwrap();
         assert!(
-            reason.contains("准入") || reason.contains("身份"),
+            reason.contains("准入") || reason.contains("身份") || reason.contains("控制文件"),
             "{reason}"
         );
         return;
@@ -2101,6 +2217,89 @@ fn the_read_only_chain_reports_a_stable_binding_digest() {
         first_binding, second,
         "an unchanged save binds to the same digest"
     );
+}
+
+/// AC-1 (round 2): digest issuance and the submit entry share the same
+/// read-only preconditions. On one admitted, schema-11, identity-matched
+/// save: the intact protocol issues a digest; a missing lock file, a
+/// missing state file and an unreadable state each keep the readable
+/// preview with a specific reason and no digest, write nothing, and the
+/// real submit refuses on the same save.
+#[cfg(target_os = "linux")]
+#[test]
+fn digest_issuance_requires_the_protocol_preconditions() {
+    let _serial = serial();
+    let fixture = Fixture::new("issuance");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    let lock_path = adv::lock_path(&fixture.save);
+    let state_path = adv::state_path(&fixture.save);
+    let lock_bytes = fs::read(&lock_path).unwrap();
+    let state_bytes = fs::read(&state_path).unwrap();
+
+    // Positive control: the intact protocol issues a digest.
+    let report = fixture.derive_report();
+    let binding = report["submission_binding"].as_str().unwrap();
+    assert!(binding.starts_with("sha256:"), "{report}");
+    assert!(report["submission_binding_reason"].is_null(), "{report}");
+
+    // Missing lock: readable preview, specific reason, no digest, no write,
+    // and the real submit refuses on the same save.
+    fs::remove_file(&lock_path).unwrap();
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(report["identity"], "matched", "{report}");
+    assert!(report["derived"].is_object(), "{report}");
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("锁文件"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert!(
+        stderr(&refused).contains("成长协议"),
+        "{}",
+        stderr(&refused)
+    );
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&lock_path, &lock_bytes).unwrap();
+
+    // Missing state: same contract with its own reason.
+    fs::remove_file(&state_path).unwrap();
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("状态文件"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before);
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&state_path, &state_bytes).unwrap();
+
+    // Unreadable protocol state: readable preview, reason, no digest, zero
+    // writes, and the submit refuses before any target moves.
+    fs::write(&state_path, b"not a state record").unwrap();
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("不可辨明"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before);
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&state_path, &state_bytes).unwrap();
 }
 
 /// Master's round-1 repro: an unmigrated (schema 10) save keeps a fully
@@ -2127,7 +2326,7 @@ fn an_unmigrated_save_previews_readably_without_a_submission_digest() {
     );
     let reason = report["submission_binding_reason"].as_str().unwrap();
     assert!(
-        reason.contains("身份") || reason.contains("准入"),
+        reason.contains("身份") || reason.contains("准入") || reason.contains("控制文件"),
         "{reason}"
     );
 }

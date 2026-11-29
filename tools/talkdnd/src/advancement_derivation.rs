@@ -68,18 +68,12 @@ pub(crate) fn run(
     // a digest that would look submittable (ADV-P1-7/10, lock contract
     // §2.7: reading a candidate is not committing to one).
     if !rejected {
-        match submission_readiness(root, save, &report) {
-            Ok(()) => {
-                let d_binding = crate::advancement_commit::binding_preview_id(
-                    save,
-                    &crate::advancement_submit::registered_extra_targets(save)?,
-                )?;
-                let digest = submission_digest(&report, &d_binding)?;
-                report.preview.submission_binding = digest;
-            }
-            Err(reason) => {
-                report.preview.submission_binding_reason = Some(reason);
-            }
+        // One issuance path: the digest gate and the digest computation are
+        // the same function, so a failing precondition always becomes the
+        // readable reason and never loses the preview.
+        match submission_issuance(root, save, &report) {
+            Ok(digest) => report.preview.submission_binding = digest,
+            Err(reason) => report.preview.submission_binding_reason = Some(reason),
         }
     }
     if json {
@@ -93,19 +87,53 @@ pub(crate) fn run(
     Ok(())
 }
 
-/// Whether this preview's save may carry a submission binding digest:
-/// admitted environment (#344), strictly matched identity, an explicit
-/// between-encounters state, and a complete protocol binding. `Err` carries
-/// the readable reason the preview keeps, without a digest.
-fn submission_readiness(
+/// Issue the submission binding digest for a submittable save, or the
+/// readable reason the preview keeps instead. The gate mirrors the submit
+/// entry's own read-only preconditions — the same control-file, schema and
+/// #344 admission checks as `advancement_submit::preflight`, a strictly
+/// matched identity, an explicit between-encounters state, a readable and
+/// submittable protocol state, and an enumerable protected-target set whose
+/// files all exist (a missing target must not hash as empty bytes) — and
+/// computes the binding exactly once. The digest never escapes as an error:
+/// every failure is a reason the preview still prints.
+fn submission_issuance(
     root: &Path,
     save: &Path,
     report: &DeriveReport,
-) -> std::result::Result<(), String> {
-    if report.preview.identity != "matched" {
+) -> std::result::Result<String, String> {
+    let lock_path = crate::advancement_lock::lock_path(save);
+    let state_path = crate::advancement_lock::state_path(save);
+    if !lock_path.is_file() || !state_path.is_file() {
+        return Err(
+            "缺少成长协议控制文件（lock/state）；完成 schema 10→11 迁移后重新预览才会签发提交摘要"
+                .to_owned(),
+        );
+    }
+    let state_text = std::fs::read_to_string(&state_path).map_err(|err| {
+        format!(
+            "成长协议状态不可辨明（读取 {} 失败：{err}）；人工核对后重新预览才会签发提交摘要",
+            state_path.display()
+        )
+    })?;
+    let record: crate::advancement_lock::StateRecord =
+        serde_json::from_str(&state_text).map_err(|err| {
+            format!("成长协议状态不可辨明（{err}）；人工核对 state 文件后重新预览才会签发提交摘要")
+        })?;
+    match record.state {
+        crate::advancement_lock::State::Active | crate::advancement_lock::State::InDoubt => {
+            return Err(format!(
+                "成长协议有未完成的操作（{:?}）；先运行 `talkdnd advancement recover` 由人显式处理，再重新预览",
+                record.state
+            ));
+        }
+        _ => {}
+    }
+    let schema = crate::migrate::detect(save)
+        .map_err(|err| format!("无法判定存档 schema：{err:#}；只读预览不含提交摘要"))?;
+    if schema != crate::migrate::CURRENT_SCHEMA {
         return Err(format!(
-            "身份绑定不是严格匹配（当前 {}）；完成身份迁移或人工核对后重新预览才会签发提交摘要",
-            report.preview.identity
+            "提交需要 schema {} 存档（当前 schema {schema}）；完成迁移后重新预览才会签发提交摘要",
+            crate::migrate::CURRENT_SCHEMA
         ));
     }
     let (admitted, verdict) = crate::migrate::admission_verdict(save, root);
@@ -114,24 +142,32 @@ fn submission_readiness(
             "当前环境未获准真实写入（#344 准入：{verdict}）；只读预览不含提交摘要"
         ));
     }
+    if report.preview.identity != "matched" {
+        return Err(format!(
+            "身份绑定不是严格匹配（当前 {}）；完成身份迁移或人工核对后重新预览才会签发提交摘要",
+            report.preview.identity
+        ));
+    }
     if report.preview.encounter != "clear_at_read" {
         return Err(format!(
             "遭遇未明确结束或归属无法确认（{}）；DM 明确结束后重新预览才会签发提交摘要",
             report.preview.encounter
         ));
     }
-    let binding = crate::advancement_commit::binding_preview_id(
-        save,
-        &crate::advancement_submit::registered_extra_targets(save)
-            .map_err(|err| format!("成长协议绑定不完整：{err:#}"))?,
-    );
-    if binding.is_err() {
-        return Err(
-            "成长协议绑定不完整（未迁移或协议文件缺失）；完成迁移后重新预览才会签发提交摘要"
-                .to_owned(),
-        );
+    let extra = crate::advancement_submit::registered_extra_targets(save)
+        .map_err(|err| format!("无法确定受保护目标集合（{err:#}）；成长协议绑定不完整"))?;
+    for rel in &extra {
+        let path = save.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        if !path.is_file() {
+            return Err(format!(
+                "受保护目标 {rel} 缺失；成长协议绑定不完整，重新预览不会签发提交摘要"
+            ));
+        }
     }
-    Ok(())
+    let d_binding = crate::advancement_commit::binding_preview_id(save, &extra)
+        .map_err(|err| format!("无法计算绑定摘要：{err:#}；只读预览不含提交摘要"))?;
+    submission_digest(report, &d_binding)
+        .map_err(|err| format!("无法计算提交摘要：{err:#}；只读预览不含提交摘要"))
 }
 
 #[derive(Serialize)]
