@@ -1207,12 +1207,12 @@ fn validate_candidate(dest: &Path, operation_id: &str) -> Result<CandidateManife
         if entry.path == "combat/party-state.yaml" {
             match PartyState::load(&path) {
                 Ok(party) => {
-                    if party.version > 1 {
-                        errors.push(format!(
-                            "combat/party-state.yaml: unsupported schema version {}",
-                            party.version
-                        ));
-                    }
+                    // `PartyState::load` already enforces the party-state
+                    // version rules (v1 without receipts, v2 with receipts;
+                    // anything else or an inconsistent combination is an
+                    // error), so a successful load is the authority here —
+                    // rejecting every version > 1 would refuse the normal
+                    // combat tool's valid v2 receipts (round-3 review).
                     for (member_id, member) in &party.members {
                         if !sheets.contains_key(member_id) {
                             missing.push(format!(

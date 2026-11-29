@@ -738,14 +738,18 @@ fn apply_reviewed_party_update(
                     ));
                     continue;
                 }
-                resource.max = after as i32;
-                if resource.current > resource.max {
-                    resource.current = resource.max;
+                // The reviewed entry covers `max` only: never rewrite a
+                // hand-edited `current`. If the new max would invalidate the
+                // live state (current above it), keep the resource's
+                // original values and report the manual item.
+                if resource.current > after as i32 {
                     notes.push(format!(
-                        "队伍资源 {name} 的 current 因审阅后 max 下调而截断为 {}",
-                        resource.max
+                        "队伍资源 {name} 的 current {} 超过审阅后 max {after}；保留原值，请人工核对",
+                        resource.current
                     ));
+                    continue;
                 }
+                resource.max = after as i32;
             }
             None => notes.push(format!(
                 "队伍状态没有资源 {name}；不新建，请人工核对 combat/party-state.yaml"

@@ -2084,6 +2084,125 @@ fn the_party_write_only_applies_reviewed_matching_updates() {
     let repeat = fixture.submit(&binding);
     assert!(!repeat.status.success(), "{}", stdout(&repeat));
     assert_eq!(fixture.snapshot_tree(), after, "repeat must not write");
+
+    // A hand-edited current above the reviewed new maximum: the resource
+    // keeps its original values (no unreviewed truncation) and the skip is
+    // reported, while the other reviewed updates still apply.
+    let fixture = Fixture::new("party-overflow");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    write(
+        &fixture.save,
+        "combat/party-state.yaml",
+        b"version: 1\nmembers:\n  hero:\n    name: Synthetic Hero\n    hp: 28\n    max_hp: 28\n    resources:\n      hit-dice: {current: 5, max: 3, recharge: long}\n      second-flask: {current: 1, max: 2, recharge: short}\n",
+    );
+    let binding = fixture.derive_binding(&[]);
+    let done = fixture.submit(&binding);
+    assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
+    let party: serde_norway::Value = serde_norway::from_str(
+        &fs::read_to_string(fixture.save.join("combat/party-state.yaml")).unwrap(),
+    )
+    .unwrap();
+    let hero = &party["members"]["hero"];
+    // The old truncation path would have set max 4 and clamped current to 4;
+    // the reviewed write keeps both live values and reports the conflict.
+    assert_eq!(hero["resources"]["hit-dice"]["max"].as_i64(), Some(3));
+    assert_eq!(hero["resources"]["hit-dice"]["current"].as_i64(), Some(5));
+    assert_eq!(hero["resources"]["second-flask"]["max"].as_i64(), Some(2));
+    // The reliable updates still apply.
+    assert_eq!(hero["max_hp"].as_i64(), Some(36), "{}", show(hero));
+    assert_eq!(hero["hp"].as_i64(), Some(36), "{}", show(hero));
+    let out = stdout(&done);
+    assert!(out.contains("超过审阅后 max 4"), "{out}");
+    assert!(out.contains("队伍状态人工项"), "{out}");
+}
+
+/// AC-3 (round 3): the candidate accepts the party-state version rules the
+/// live party loader enforces. A schema-11 save whose party state is a valid
+/// v2 with long-casting receipts submits once through the real CLI, keeps
+/// the receipts, and writes nothing on a repeated submit; an unknown version
+/// or an inconsistent receipt combination refuses without writing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_valid_v2_party_state_with_casting_receipts_can_be_submitted() {
+    let _serial = serial();
+    let fixture = Fixture::new("party-v2");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    encounter_state(
+        &fixture,
+        "fight.state.json",
+        json!({
+            "schema_version": 5,
+            "party_state": fixture.save.join("combat/party-state.yaml"),
+            "registration": registration(
+                "abababababababababababababababab",
+                Some("closed"),
+            ),
+        }),
+    );
+    write(
+        &fixture.save,
+        "combat/party-state.yaml",
+        b"version: 2\nmembers:\n  hero:\n    name: Synthetic Hero\n    hp: 28\n    max_hp: 28\n    resources:\n      hit-dice: {current: 1, max: 3, recharge: long}\n      second-flask: {current: 1, max: 2, recharge: short}\ncompleted_casts: [cast-hero-bless-1]\n",
+    );
+    let binding = fixture.derive_binding(&[]);
+    let done = fixture.submit(&binding);
+    assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
+    let text = fs::read_to_string(fixture.save.join("combat/party-state.yaml")).unwrap();
+    let party: serde_norway::Value = serde_norway::from_str(&text).unwrap();
+    assert_eq!(party["version"].as_i64(), Some(2), "{text}");
+    let receipts: Vec<String> = party["completed_casts"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(receipts, vec!["cast-hero-bless-1".to_owned()], "{text}");
+    let hero = &party["members"]["hero"];
+    assert_eq!(hero["max_hp"].as_i64(), Some(36), "{text}");
+    assert_eq!(hero["hp"].as_i64(), Some(36), "{text}");
+    assert_eq!(hero["resources"]["hit-dice"]["max"].as_i64(), Some(4));
+    assert_eq!(hero["resources"]["hit-dice"]["current"].as_i64(), Some(1));
+    // Repeated submit writes nothing.
+    let after = fixture.snapshot_tree();
+    let repeat = fixture.submit(&binding);
+    assert!(!repeat.status.success(), "{}", stdout(&repeat));
+    assert_eq!(fixture.snapshot_tree(), after, "repeat must not write");
+
+    // Unknown version refuses without writing.
+    let fixture = Fixture::new("party-v3");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    write(
+        &fixture.save,
+        "combat/party-state.yaml",
+        b"version: 3\nmembers:\n  hero:\n    name: Synthetic Hero\n    hp: 28\n    max_hp: 28\ncompleted_casts: [cast-hero-bless-1]\n",
+    );
+    let binding = fixture.derive_binding(&[]);
+    let before = fixture.snapshot_tree();
+    let refused = fixture.submit(&binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
+
+    // Inconsistent receipt combination (v2 with no receipts) refuses too.
+    let fixture = Fixture::new("party-v2-bad");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    write(
+        &fixture.save,
+        "combat/party-state.yaml",
+        b"version: 2\nmembers:\n  hero:\n    name: Synthetic Hero\n    hp: 28\n    max_hp: 28\ncompleted_casts: []\n",
+    );
+    let binding = fixture.derive_binding(&[]);
+    let before = fixture.snapshot_tree();
+    let refused = fixture.submit(&binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
 }
 
 /// Later manual edits are protected: a file that is neither the preimage nor
@@ -2338,6 +2457,132 @@ fn digest_issuance_requires_the_protocol_preconditions() {
     let refused = fixture.submit(binding);
     assert!(!refused.status.success(), "{}", stdout(&refused));
     assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&state_path, &state_bytes).unwrap();
+
+    // Checksum mismatch: the state stays legal JSON, but its body no longer
+    // matches the checksum the lock crate verifies before any commit.
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+    value["revision"] = json!(value["revision"].as_u64().unwrap() + 1);
+    fs::write(&state_path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(
+        reason.contains("checksum") || reason.contains("摘要不符"),
+        "{reason}"
+    );
+    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&state_path, &state_bytes).unwrap();
+
+    // Lock header invalid: the lock file exists but carries no header.
+    fs::write(&lock_path, b"").unwrap();
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("锁文件无效"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&lock_path, &lock_bytes).unwrap();
+
+    // The writable-state semantics the D admit enforces, crafted with
+    // valid checksums via the lock crate's own reseal.
+    let rewrite_state = |mutate: &dyn Fn(&mut adv::StateRecord)| {
+        let mut record: adv::StateRecord =
+            serde_json::from_str(&fs::read_to_string(&state_path).unwrap()).unwrap();
+        mutate(&mut record);
+        adv::reseal(&mut record).unwrap();
+        fs::write(&state_path, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
+    };
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.state = adv::State::Complete;
+        record.stage = adv::Stage::Done;
+        record.published = vec![adv::Published {
+            path: "samples/probe.txt".into(),
+            before: "a".into(),
+            after: "b".into(),
+            done: true,
+        }];
+        record.pending.clear();
+    });
+    let report = fixture.derive_report();
+    assert!(
+        report["submission_binding"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:"),
+        "a completed operation with nothing left may issue: {report}"
+    );
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.pending = vec![adv::Pending {
+            path: "samples/probe.txt".into(),
+            before: "a".into(),
+            after: "b".into(),
+        }];
+    });
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("未收尾"), "{reason}");
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.state = adv::State::Failed;
+        record.stage = adv::Stage::StoppedBeforeWrite;
+        record.published.clear();
+        record.pending.clear();
+    });
+    let report = fixture.derive_report();
+    assert!(
+        report["submission_binding"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:"),
+        "a clean pre-write stop may issue: {report}"
+    );
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.published = vec![adv::Published {
+            path: "samples/probe.txt".into(),
+            before: "a".into(),
+            after: "b".into(),
+            done: true,
+        }];
+    });
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("failed"), "{reason}");
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.state = adv::State::Active;
+        record.published.clear();
+        record.pending.clear();
+    });
+    let report = fixture.derive_report();
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("未完成"), "{reason}");
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.state = adv::State::InDoubt;
+    });
+    let report = fixture.derive_report();
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("未完成"), "{reason}");
     fs::write(&state_path, &state_bytes).unwrap();
 }
 
