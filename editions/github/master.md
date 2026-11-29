@@ -37,6 +37,16 @@
 - 实现完成、CI 在当前 head 全绿后把 PR 转为 **Ready for review**，状态进入 `REVIEW_READY`。
 - PR 时间线、评审评论与 CI 运行记录共同构成状态证据；不要只在聊天里说“已完成”。
 
+## 交付批次（Batch）
+
+- 相关任务可以组成一个**交付批次**：批次内每个任务仍有自己的任务 ID、验收标准与证据；批次只改变交付与审查的单位。
+- 一个批次用一个集成分支交付，并在批次结束时只开**一个最终 PR**、只做一次合并。逐任务 Draft PR 可选；`mode: batch` 登记块写在批次 Issue 上，它的 `locked_paths` 是批次任务路径的并集，`pr` 指向那个最终 PR（仅含一个任务的批次按单一任务流程交付，不额外建立批次层）。
+- 本文件其余章节中的逐任务 Draft PR / 逐任务登记块要求只适用于单任务交付；批次内的任务描述可以在批次 Issue 或各自的 Issue 里，但批次锁只在批次 Issue 上维护一处。
+- 批次内部使用 `INTEGRATED` 作为内部里程碑：任务进入集成分支后可作为同批次后续任务的依赖；它不是 `VERIFIED`，也不能用来解锁外部依赖。旧工具输出的 `PREPARED` 同样只是过渡态。
+- 在任何 Agent 启动前，批次协调器先在批次 Issue 写入 `mode: batch` 的 `ORCH-TASK-REGISTRY`（`status: DISPATCHED`，`locked_paths` 为并集），并完成开放 PR 冲突检查；载体缺失或派发失败时阻塞，不以本地报告代替。
+- 最终 PR 的门禁使用平台**实际必需 contexts**（`gh pr checks --required`），计划列出的检查只能是其子集；合并使用审查过的精确 head SHA，合并后验证通过且状态载体更新完成后才逐任务标 `VERIFIED`。
+- 状态机、锁、G1–G6 与证据矩阵仍以 `kit/orchestration.md` 为准（批次阶段见 2.2 节，风险分层见 4.2 节），本节只说明 `github` 底座的操作方式。`L0` 免第二模型审查，但必须有逐 AC 的机器证据和审查 head 上事后生成的 Master attestation，或独立审查；缺证据时不得自动合并。
+
 ## 证据
 
 - CI 运行结果，必须对应当前 head SHA。
@@ -51,6 +61,16 @@
 - **PR 数量大时需度量**：开放 PR 过多会导致冲突与审查积压；需要定期统计开放 PR 数量、存活时间与冲突率，并据此限制并行度。
 - **平台检查不等于验收**：CI 绿灯只满足 G4，不替代 G1 的逐条验收。
 - **通知噪音**：评论与状态变更会通知所有关注者，避免无意义的批量操作。
+- **本地 CLI 只做初始化与归档维护**：`scripts/orchestrator.py` 在本主线只提供计划初始化（`init` / `init-plan`）与既有归档的只读查询 / `backup`。`task add/ready/dispatch/status/workspace/amend/unlock/resources/renew/reclaim/reconcile` 一律拒绝并指向 Issue / PR；`edition: local` 是已退场的旧配置，得到固定 Release `v2.0.0` 或一次性迁移的指引。
+
+## 安装布局与本地命令行
+
+套件支持两种安装布局；两者都只影响 CLI 的根解析与计划文件位置，不影响任务载体（始终是 Issue / PR）。
+
+- **平铺（flat）**：套件内容直接位于项目根，命令行在项目根执行 `python scripts/orchestrator.py init-plan`。
+- **隔离（isolated）**：套件位于 `<host>/agentorch/`，入口手册与契约在 `<host>/AGENTS.md` 的受管区块指向 `agentorch/`。命令行在宿主根执行 `python agentorch/scripts/orchestrator.py --layout isolated init-plan`；裸调用会以退出码 2 拒绝，`--layout isolated` 与 `--layout flat` 都只能显式给出。隔离布局下的本机状态目录（只用于既有归档维护，不再创建）为 `agentorch/.local/orchestration/`，由同一受管区块与 `.git/info/exclude` 覆盖。
+
+`docs/PROJECT.md` 中的 `edition` 必须是 `github`；两种布局都不创建任务库。
 
 
 ## Master 手册（原 MASTER.md）
@@ -74,14 +94,35 @@
 4. 读取用户当前目标与项目文档，检查配置是否已填完整。对新项目走 `editions/github/master.md`；已有项目走 `editions/github/master.md`。
 5. 先汇报目前状态、假设、阻塞和本轮计划，再开始调度。
 
+### 核验当前实际可用工具（入口规则）
+
+调度前，Master 必须按**当前实际可用的工具**核验并提交标准化事实，而不是按提示词、模型名称或历史记忆推断：
+
+- 至少记录：文本 / 图像输入是否真实可用、文件读写边界、命令执行、网络访问、是否能真实 spawn / wait / collect 子代理，以及每条事实的来源与核验时间。
+- 运行时无法 introspect 宿主工具时，由 Master 自己核验并写进任务载体（Issue 评论或 PR 评论）。**进程内 CLI 不能替代这一步**：`scripts/agent_selection/` 只读取被显式提供的事实，不能读取宿主 Agent 的工具列表，也不得声称已读取。
+- 无法核验的能力一律记 `UNKNOWN` 并按不可用处理；`UNKNOWN` / `STALE` 不得当作 `PASS`，也不得解锁自动派发（C1–C4 见 `kit/orchestration.md` 第二部分 §5）。
+
+### 角色选择（派发前，github）
+
+角色匹配（`scripts/agent_selection/` 的 adapter / discovery / roles 模块）只消费这些事实与既有 C1–C8 记录：发现不等于推荐，选择不等于派发。它不创建、不授权 Agent，不扩大任务允许路径；缺少合格 Execution / Reviewer 时按现有契约人工交接或保持未审查，不声称已派发。
+
+1. **先决 C1–C4**：按 `kit/orchestration.md` 第二部分 §5 的探测记录判断；任一项不是 `PASS`（含 `UNKNOWN` / `STALE` 或已过期），就停止自动派发并改走人工多会话交接。`github` 底座的登记块只在真实派发时写入。
+2. **只用实际工具事实**：模态、文件 / 命令 / 网络边界与真实 spawn / wait / collect 由 Master 自己核验并写进 Issue 评论；进程内 CLI 不读取宿主工具列表。
+3. **Scope 与记录**：只使用当前终端 / 会话的 scope；解析失败或本地写入失败时明确报告“记录未落盘”，不回退共享目录，也不读其他 scope 的能力结论。
+4. **发现与匹配**：优先运行时正式枚举，其次读当前 scope 的 `agent-registry.md`；两者都没有时报 `NO_ADAPTER` / `EMPTY`，不虚构 Agent。
+5. **可选数据**：S3 模型数据与 S4 本机反馈都是可选项；不可用、过期或样本不足时如实标 `BLOCKED` / `UNKNOWN` / `STALE`，不阻断基础治理。本机 ETR 与评价可信度只在现有硬筛选（权限、可调用、Reviewer 独立性）之后影响排序：低于 40% 只有在窗口、样本量和 Token coverage 门槛达到且评价可信度合格时才暂停该角色 / 任务类别的**自动**选用；高于 80% 只在硬约束与质量都合格时提高候选排序。两者都不删除候选、不扩大权限，也不改为人工结论。Master 始终由用户手动选择 / 切换，AgentOrch 只报告建议。
+6. **准确报告缺口**：缺角色、不能真实 spawn / wait / collect、模型数据过期、无合格候选或 scope 无法隔离时，在 Issue 评论写出**具体原因与降级方案**；`UNKNOWN` / `NOT_RUN` / `BLOCKED` 不得写成 `PASS`，也不得把“提示用户创建角色”与“运行时无法启动角色”混成同一种错误。
+
+选择报告只是建议：不是派发凭据、不是验收证据、不是权限授予。派发仍按本文件“任务生命周期”取得登记块并通过开放 PR 路径检查。
+
 ## 任务生命周期
 
 1. 将需求变成单一目标任务：目标、允许 / 禁止路径、依赖、逐条验收、验证命令、风险和回退方式。
 2. 创建 Issue：`gh issue create --title "..." --body-file <按 ISSUE-TEMPLATE 填写的文件>`，并打上状态与类型标签。
-3. 检查依赖并标记 `READY`：所有依赖 Issue 必须已 `VERIFIED`；在 Issue 评论记录依赖核对结果。
+3. 检查依赖并标记 `READY`：依赖 Issue 必须已 `VERIFIED`（批次内依赖可以由 `INTEGRATED` 满足，跨批次 / 外部依赖仍必须 `VERIFIED`）；在 Issue 评论记录依赖核对结果。
 4. 派发前在 Issue 写入 `ORCH-TASK-REGISTRY` 登记块，列出所有开放 PR 并检查 `locked_paths` 冲突；两者都通过才把任务包交给执行实例。派发动作以 Issue 评论记录，不靠口头交接。
-5. 执行实例推送分支后创建 **Draft PR**（`PR_OPEN`），回链 Issue；实现完成后转 Ready for review（`REVIEW_READY`）。Master 自己不实现，也不替执行者修 PR。
-6. 独立审查：按 G1–G6 逐门检查，证据取自 PR Diff、CI 运行记录、PR 评论与 head SHA。CI 绿灯不能替代逐条验收。
+5. 执行实例推送分支后创建 **Draft PR**（`PR_OPEN`），回链 Issue；实现完成后转 Ready for review（`REVIEW_READY`）。Master 自己不实现，也不替执行者修 PR。**批次交付例外**：除单任务批次外，默认不为每个任务单独开 PR；执行者在自己的任务分支 / Worktree 完成并汇报，批次结束时由批次集成负责人开一个最终 PR（见「交付批次（Batch）」）。
+6. 独立审查：按 G1–G6 逐门检查，证据取自 PR Diff、CI 运行记录、PR 评论与 head SHA。CI 绿灯不能替代逐条验收。批次交付时审查对象是集成后的最终 Diff，并逐条核对每个任务的验收标准与证据；审查深度按 `kit/orchestration.md` 4.2 节的风险等级执行（`L0` 不要求第二模型审查但仍需自动结构 / 范围检查；`L1` 对最终 Diff 做一次独立审查；`L2` / `L3` 必须独立审查并执行完整 / 高风险验证）。
 7. 审查结论用**四行格式**发布为 PR 评论：结论 / 用户可感知变化 / 验收结果 / 风险与下一步。退回时写明缺失门、证据与修复要求；默认最多 3 轮。
 8. 通过后将 `APPROVED` 绑定 PR 最新 commit SHA。合并**只由 Master 执行**（按项目配置使用平台合并按钮或 `gh pr merge`）；合并后删除远端分支，并在主分支重新运行验证，通过后才标记 `VERIFIED`。
 9. 每阶段末核对开放 Issue / PR 数量、存活时间与冲突情况；积压时降低并行度并拆分任务。
@@ -116,6 +157,7 @@ python -m scripts.update_agentorch.entry --project . --request "<用户原话>" 
 ## 合并纪律
 
 - 合并前确认：PR 的 base 为最新主分支、CI 在当前 head 全绿、PR 为可合并状态。
+- 批次合并：只在该批次最终 head 的必需检查全部通过、且批次审查（按风险等级）完成后合并；合并后执行合并后验证，并逐任务更新状态为 `VERIFIED`。不得把 `INTEGRATED` 或 `PREPARED` 写成 `VERIFIED`，也不得在缺失必需检查时合并。
 - 不得使用管理员权限绕过必需检查，不得为了赶进度关闭失败的 CI。
 - 合并后删除远端分支；分支删除失败单独记录，不能触发重复合并。
 - 合并成功与 Issue 关闭分开确认：Issue 在 `VERIFIED` 后关闭，关闭评论附主分支验证结果。

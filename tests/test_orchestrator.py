@@ -1,4 +1,5 @@
-import contextlib, io, json, os, sqlite3, subprocess, sys, tempfile, time, unittest
+import contextlib, hashlib, io, json, os, shutil, sqlite3, subprocess, sys, tempfile, threading, time, unittest
+from datetime import datetime as _datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -34,10 +35,11 @@ print(json.dumps(out))
 class LocalOrchestratorTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
-        # The edition is read from docs/PROJECT.md only, and is required:
-        # every local-CLI test root therefore declares it explicitly.
-        self.write_edition('local')
-        orch.init(self.root)
+        # The edition is read from docs/PROJECT.md only, and is required.
+        # These fixtures exercise the retained legacy-archive library functions
+        # (no edition gate inside them); the CLI gate is covered separately.
+        self.write_edition('github')
+        orch.init_task_store(self.root)
     def tearDown(self): self.tmp.cleanup()
     def write_edition(self, value, key='edition'):
         (self.root/'docs').mkdir(parents=True, exist_ok=True)
@@ -603,18 +605,18 @@ class LocalOrchestratorTests(unittest.TestCase):
         for key in ('retry_cap','local_dir'):
             self.assertEqual(conf['sources'][key],'default',key)
         # The edition never comes from config.json: it is the project declaration.
-        self.assertEqual(conf['edition'],'local')
+        self.assertEqual(conf['edition'],'github')
         self.assertEqual(conf['sources']['edition'],'docs/PROJECT.md')
         # A root with no project file has no edition at all; it must not default to local.
         with tempfile.TemporaryDirectory() as other:
             with self.assertRaises(orch.EditionError) as cm: orch.read_config(Path(other))
             self.assertIn('docs/PROJECT.md',str(cm.exception))
         # init writes the runtime defaults only; the edition stays out of this file.
-        orch.init(self.root)
+        orch.init_task_store(self.root)
         self.assertTrue(cfg.exists())
         self.assertEqual(json.loads(cfg.read_text(encoding='utf-8')),{'retry_cap':3,'local_dir':'.local'})
         conf=orch.read_config(self.root)
-        self.assertEqual((conf['retry_cap'],conf['edition'],conf['local_dir']),(3,'local','.local'))
+        self.assertEqual((conf['retry_cap'],conf['edition'],conf['local_dir']),(3,'github','.local'))
 
     def test_runtime_keys_come_from_config_json_but_edition_does_not(self):
         (self.root/'.orchestration'/'config.json').write_text(
@@ -626,7 +628,7 @@ class LocalOrchestratorTests(unittest.TestCase):
             self.assertEqual(conf['sources'][key],'config.json',key)
         # A leftover `edition` key in config.json is a record, not a routing input:
         # the project declaration wins and no second definition is honoured.
-        self.assertEqual(conf['edition'],'local')
+        self.assertEqual(conf['edition'],'github')
         self.assertEqual(conf['sources']['edition'],'docs/PROJECT.md')
         self.assertEqual(orch.read_retry_cap(self.root),1)
         # Illegal runtime values fall back to their own default, not to the whole file.
@@ -653,7 +655,7 @@ class LocalOrchestratorTests(unittest.TestCase):
         self.assertIn('local_dir  = priv',text)
         self.assertIn('source: config.json',text)
         # The printed edition is the project declaration, not the legacy config.json key.
-        self.assertIn('edition    = local',text)
+        self.assertIn('edition    = github',text)
         self.assertIn('source: docs/PROJECT.md',text)
         self.assertIn('legacy key is ignored',text)
 
@@ -672,8 +674,8 @@ class PathConflictEventTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
         (self.root/'docs').mkdir(parents=True)
         (self.root/'docs/PROJECT.md').write_text(
-            '# Project\n\n## 运行配置\n\n- `edition`：`local`\n',encoding='utf-8')
-        orch.init(self.root)
+            '# Project\n\n## 运行配置\n\n- `edition`：`github`\n',encoding='utf-8')
+        orch.init_task_store(self.root)
 
     def tearDown(self):
         try: self.tmp.cleanup()
@@ -734,18 +736,23 @@ class PathConflictEventTests(unittest.TestCase):
         self.assertEqual(self.status('TASK-SUBJECT'),'READY')          # not DISPATCHED
 
     # --- AC-2: the observable refusal is unchanged; the event is the only delta
-    def test_cli_dispatch_conflict_keeps_exit_code_and_error_text(self):
+    def test_cli_dispatch_is_refused_without_touching_the_archive(self):
+        """Replaced: the CLI used to surface the path-conflict text.
+
+        The scheduler is retired from the CLI, so `task dispatch` now stops at the
+        retirement guard: exit 1, an Issue/PR next step, and the archived READY
+        state plus the holder's lock stay exactly as they were.
+        """
         self.hold_src()
         result=subprocess.run([sys.executable,str(SCRIPT),'--root',str(self.root),
                                'task','dispatch','TASK-SUBJECT'],
                               capture_output=True,text=True)
         self.assertEqual(result.returncode,1)
-        self.assertEqual(result.stderr,
-                         'ERROR: dispatch refused; path conflict: src/main.py overlaps src '
-                         '(task TASK-HOLDER)\n')
+        self.assertIn('cannot run `task dispatch`',result.stderr)
+        self.assertIn('issue-template.md',result.stderr)
         self.assertEqual(self.status('TASK-SUBJECT'),'READY')
         self.assertEqual(self.count('SELECT COUNT(*) FROM locks WHERE task_id=?',('TASK-SUBJECT',)),0)
-        self.assertEqual(len(self.events('TASK-SUBJECT','CONFLICT_RECORDED')),1)
+        self.assertEqual(self.events('TASK-SUBJECT','CONFLICT_RECORDED'),[])
 
     # --- AC-3: the ready preflight refusal is auditable under its own name -----
     def test_ready_preflight_conflict_is_audited_with_its_own_event(self):
@@ -778,14 +785,16 @@ class ProjectEditionTests(unittest.TestCase):
         (target/'config.json').write_text(payload,encoding='utf-8')
 
     def test_project_file_is_the_only_edition_authority(self):
-        self.project('- `edition`：`local`')
-        self.config(json.dumps({'edition':'github','retry_cap':2}))
+        self.project('- `edition`：`github`')
+        self.config(json.dumps({'retry_cap':2,'edition':'local'}))
         conf=orch.read_config(self.root)
-        self.assertEqual(conf['edition'],'local')
+        self.assertEqual(conf['edition'],'github')
         self.assertEqual(conf['sources']['edition'],'docs/PROJECT.md')
         self.assertEqual(conf['retry_cap'],2)
-        self.project('- `edition`：`github`')
-        self.assertEqual(orch.read_config(self.root)['edition'],'github')
+        # The retired `local` value is refused, and config.json cannot override it.
+        self.project('- `edition`：`local`')
+        with self.assertRaises(orch.EditionError) as cm: orch.read_config(self.root)
+        self.assertIn('v2.0.0', str(cm.exception))
 
     def test_missing_project_file_blocks(self):
         with self.assertRaises(orch.EditionError) as cm: orch.read_project_edition(self.root)
@@ -793,6 +802,14 @@ class ProjectEditionTests(unittest.TestCase):
         self.assertIn('docs/PROJECT.md',msg)
         self.assertIn('file not found',msg)
         self.assertIn(str(self.root),msg)
+
+    def test_flat_missing_project_error_text_is_byte_for_byte_unchanged(self):
+        path = self.root / 'docs' / 'PROJECT.md'
+        expected = (f'docs/PROJECT.md: file not found at {path}; '
+                    'add the key `edition` with value github')
+        with self.assertRaises(orch.EditionError) as cm:
+            orch.read_project_edition(self.root)
+        self.assertEqual(str(cm.exception), expected)
 
     def test_missing_edition_key_blocks(self):
         self.project('- `local_dir`：`.local`')
@@ -808,7 +825,7 @@ class ProjectEditionTests(unittest.TestCase):
                 with self.assertRaises(orch.EditionError) as cm: orch.read_project_edition(self.root)
                 msg=str(cm.exception)
                 self.assertIn(bad,msg)
-                self.assertIn('allowed values are local, github',msg)
+                self.assertIn('the only allowed value is github',msg)
                 self.assertIn(str(self.root/'docs/PROJECT.md'),msg)
 
     def test_wrong_type_edition_blocks(self):
@@ -836,37 +853,89 @@ class ProjectEditionTests(unittest.TestCase):
         with self.assertRaises(orch.EditionError) as cm: orch.read_project_edition(self.root)
         self.assertIn('cannot read',str(cm.exception))
 
+    def main(self, argv):
+        out,err=io.StringIO(),io.StringIO()
+        with mock.patch.object(sys,'argv',['orchestrator.py','--root',str(self.root),*argv]), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc=orch.main()
+        return rc,out.getvalue(),err.getvalue()
+
     def test_github_declaration_refuses_task_add_with_guidance(self):
+        """Replaced: the library used to raise; the CLI is the scheduling entry.
+
+        New assertion: `orchestrator.py task add` exits 1 under `edition: github`,
+        points at the Issue / PR carrier, and writes no task row.
+        """
         self.project('- `edition`：`github`')
-        orch.init(self.root)
-        a=SimpleNamespace(id='TASK-0501',title='t',description='',paths=['a.py'],depends=[],acceptance=['works'])
-        with self.assertRaises(orch.EditionError) as cm: orch.task_add(self.root,a)
-        msg=str(cm.exception)
-        self.assertIn("'github'",msg)
-        self.assertIn('read-only archive',msg)
+        orch.init_task_store(self.root)
+        rc,out,err=self.main(['task','add','--id','TASK-0501','--title','t',
+                              '--paths','a.py','--acceptance','works'])
+        self.assertEqual(rc,1)
+        msg=err
+        self.assertIn('cannot run `task add`',msg)
         self.assertIn('issue-template.md',msg)
         self.assertIn('execution.md',msg)
         con=orch.connect(self.root)
         try: self.assertEqual(con.execute('SELECT COUNT(*) FROM tasks').fetchone()[0],0)
         finally: con.close()
 
+    def test_legacy_local_edition_is_refused_with_retention_guidance(self):
+        """A retired `edition: local` fails closed before any write.
+
+        Replaced assertion: `local` used to be a legal edition. New assertion:
+        every entry point exits 1, names Release v2.0.0 and the migration path,
+        and leaves the tree byte-identical.
+        """
+        self.project('- `edition`：`local`')
+        before=sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob('*'))
+        cases=(['task','add','--id','T1','--title','t','--paths','a.py','--acceptance','x'],
+               ['task','ready','T1'], ['task','dispatch','T1'], ['init'])
+        for argv in cases:
+            with self.subTest(command=' '.join(argv)):
+                rc,out,err=self.main(argv)
+                self.assertEqual(rc,1,out+err)
+                text=out+err
+                self.assertIn('v2.0.0',text)
+                self.assertIn('Nothing was written',text)
+                self.assertIn('kit/orchestration.md section 6',text)
+        after=sorted(p.relative_to(self.root).as_posix() for p in self.root.rglob('*'))
+        self.assertEqual(after,before)
+        # Read-only maintenance of an existing archive stays available under the
+        # retired edition: it never schedules and never creates state.
+        rc,out,err=self.main(['config','show'])
+        self.assertEqual(rc,1)            # reports the invalid edition ...
+        self.assertIn('local',out+err)    # ... but still prints the runtime table
+        rc,out,err=self.main(['task','list'])
+        self.assertNotEqual(rc,0)
+        self.assertIn('legacy',err)
+
     def test_every_scheduling_command_is_refused_under_github(self):
-        self.project('- `edition`：`local`'); orch.init(self.root)
+        """The CLI refuses every scheduling verb before writing any state.
+
+        Replaced assertion: the library functions used to raise under `github`.
+        New assertion: each CLI verb exits 1 with the retirement message and the
+        archived registry keeps its status and path lock.
+        """
+        self.project('- `edition`：`local`'); orch.init_task_store(self.root)
         a=SimpleNamespace(id='TASK-0502',title='t',description='',paths=['a.py'],depends=[],acceptance=['works'])
         orch.task_add(self.root,a); orch.task_ready(self.root,'TASK-0502'); orch.task_dispatch(self.root,'TASK-0502')
         self.project('- `edition`：`github`')
         cases=[
-            ('task ready',lambda: orch.task_ready(self.root,'TASK-0502')),
-            ('task dispatch',lambda: orch.task_dispatch(self.root,'TASK-0502')),
-            ('task status',lambda: orch.task_status(self.root,SimpleNamespace(id='TASK-0502',status='IN_PROGRESS',head_sha=None,merge_sha=None,note=''))),
-            ('task workspace',lambda: orch.set_workspace(self.root,SimpleNamespace(id='TASK-0502',head_sha='',branch='',worktree='',note=''))),
-            ('task amend',lambda: orch.task_amend(self.root,SimpleNamespace(id='TASK-0502',merge_sha='a'*40,note='x'))),
-            ('task unlock',lambda: orch.unlock(self.root,SimpleNamespace(id='TASK-0502',reason='x',force=False))),
+            ['task','ready','TASK-0502'],
+            ['task','dispatch','TASK-0502'],
+            ['task','status','TASK-0502','IN_PROGRESS'],
+            ['task','workspace','TASK-0502'],
+            ['task','amend','TASK-0502','--merge-sha','a'*40,'--note','x'],
+            ['task','unlock','TASK-0502','--reason','x'],
+            ['task','resources'], ['task','renew','TASK-0502'],
+            ['task','reclaim','TASK-0502','--resource','db:x:exclusive','--reason','r','--evidence','e'],
+            ['task','reconcile'],
         ]
-        for label,call in cases:
-            with self.subTest(command=label):
-                with self.assertRaises(orch.EditionError) as cm: call()
-                self.assertIn(f'`{label}`',str(cm.exception))
+        for argv in cases:
+            with self.subTest(command=' '.join(argv)):
+                rc,out,err=self.main(argv)
+                self.assertEqual(rc,1,out+err)
+                self.assertIn('cannot run',err)
         # Refusals happen before any write: the archived registry is unchanged.
         con=orch.connect(self.root)
         try:
@@ -875,7 +944,7 @@ class ProjectEditionTests(unittest.TestCase):
         finally: con.close()
 
     def test_readonly_and_maintenance_commands_stay_available_under_github(self):
-        self.project('- `edition`：`local`'); orch.init(self.root)
+        self.project('- `edition`：`local`'); orch.init_task_store(self.root)
         a=SimpleNamespace(id='TASK-0503',title='archived',description='',paths=['a.py'],depends=[],acceptance=['works'])
         orch.task_add(self.root,a)
         self.project('- `edition`：`github`')
@@ -917,17 +986,24 @@ class PlanDocumentInitTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(); self.root=Path(self.tmp.name)
         (self.root/'docs').mkdir(parents=True, exist_ok=True)
         (self.root / 'docs').mkdir(parents=True, exist_ok=True)
-        (self.root/'docs/PROJECT.md').write_text('# Project\n\n- `edition`：`local`\n',encoding='utf-8')
+        (self.root/'docs/PROJECT.md').write_text('# Project\n\n- `edition`：`github`\n',encoding='utf-8')
     def tearDown(self): self.tmp.cleanup()
     def write_template(self, data):
         target=self.root/'templates'; target.mkdir(exist_ok=True)
         (target/'plan.md').write_bytes(data)
-    def run_init(self):
+    def run_init(self, command='init'):
         out,err=io.StringIO(),io.StringIO()
-        with mock.patch.object(sys,'argv',['orchestrator.py','--root',str(self.root),'init']), \
+        with mock.patch.object(sys,'argv',['orchestrator.py','--root',str(self.root),command]), \
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc=orch.main()
         return rc,out.getvalue(),err.getvalue()
+
+    def declare_github(self):
+        (self.root/'docs/PROJECT.md').write_text('- `edition`: `github`\n', encoding='utf-8')
+
+    def snapshot(self):
+        return {path.relative_to(self.root).as_posix(): None if path.is_dir() else path.read_bytes()
+                for path in self.root.rglob('*')}
 
     def test_init_creates_plan_byte_for_byte_from_template(self):
         # CRLF + non-ASCII bytes prove the copy is a byte copy, not a re-render.
@@ -944,17 +1020,20 @@ class PlanDocumentInitTests(unittest.TestCase):
         self.write_template(b'# Implementation Plan\n\ntemplate\n')
         sentinel=b'# my plan\n\nSENTINEL: owner content, never overwrite\n'
         (self.root/'docs').mkdir(parents=True, exist_ok=True); (self.root/'docs'/'PLAN.md').write_bytes(sentinel)
-        config=self.root/'.orchestration'/'config.json'
         rc,out,err=self.run_init(); self.assertEqual(rc,0,err)
         self.assertIn('kept unchanged',out)
         self.assertIn('judge task direction from the design goals',out)
         self.assertNotIn('Created docs/PLAN.md',out)
-        first=(self.root/'docs'/'PLAN.md').read_bytes(), config.read_bytes()
+        first=(self.root/'docs'/'PLAN.md').read_bytes()
         rc,out,err=self.run_init(); self.assertEqual(rc,0,err)
         self.assertEqual((self.root/'docs'/'PLAN.md').read_bytes(),sentinel)
-        self.assertEqual((self.root/'docs'/'PLAN.md').read_bytes(),first[0])
-        self.assertEqual(config.read_bytes(),first[1])          # runtime config untouched
-        self.assertTrue(orch.db_path(self.root).is_file())      # task store still initialised
+        self.assertEqual((self.root/'docs'/'PLAN.md').read_bytes(),first)
+        # `init` is plan-only on this mainline. The pre-#280 assertion "the
+        # runtime config is untouched" had no subject once init stopped writing
+        # it, so it is replaced by the stronger invariant: nothing at all is
+        # created under `.orchestration/` (no store, no config).
+        self.assertFalse(orch.db_path(self.root).exists())
+        self.assertFalse((self.root / '.orchestration').exists())
 
     def test_legacy_root_plan_blocks_seeding_and_is_never_touched(self):
         # A root PLAN.md is the <=1.3 location. init must not move it, must not
@@ -962,34 +1041,253 @@ class PlanDocumentInitTests(unittest.TestCase):
         self.write_template(b'# Implementation Plan\n\ntemplate\n')
         sentinel=b'# legacy design goals\n\nSENTINEL: never auto-migrated\n'
         (self.root/'PLAN.md').write_bytes(sentinel)
-        rc,out,err=self.run_init(); self.assertEqual(rc,0,err)
+        rc,out,err=self.run_init(); self.assertEqual(rc,1,err)
         self.assertFalse((self.root/'docs'/'PLAN.md').exists())
         self.assertEqual((self.root/'PLAN.md').read_bytes(),sentinel)
         self.assertIn('Legacy root PLAN.md found',out)
         self.assertIn('git mv PLAN.md docs/PLAN.md',out)
         self.assertNotIn('Created docs/PLAN.md',out)
         # Rerunning stays deterministic: no second authority appears.
-        rc,out,err=self.run_init(); self.assertEqual(rc,0,err)
+        rc,out,err=self.run_init(); self.assertEqual(rc,1,err)
         self.assertFalse((self.root/'docs'/'PLAN.md').exists())
 
-    def test_missing_template_is_reported_and_init_still_succeeds(self):
+    def test_missing_template_is_reported_and_init_exits_nonzero(self):
+        # `init` is `init-plan` on this mainline: a missing template is reported
+        # and the command exits nonzero instead of claiming a successful setup.
         rc,out,err=self.run_init()
-        self.assertEqual(rc,0,err)
-        self.assertFalse((self.root/'docs'/'PLAN.md').exists())
+        self.assertEqual(rc,1,err)
         self.assertFalse((self.root/'docs'/'PLAN.md').exists())   # no PLAN is fabricated
         self.assertIn('PLAN.md not created: template missing',out)
-        self.assertTrue(orch.db_path(self.root).is_file())
+        self.assertFalse(orch.db_path(self.root).exists())
+        self.assertFalse((self.root / '.orchestration').exists())
 
     def test_unwritable_plan_is_an_error_not_a_silent_success(self):
         self.write_template(b'# Implementation Plan\n\ntemplate\n')
         with mock.patch.object(Path,'write_bytes',side_effect=OSError('read-only file system')):
             with self.assertRaises(OSError):
-                orch.init(self.root)
+                orch.init_task_store(self.root)
+        with mock.patch.object(orch,'_publish_new_plan',side_effect=OSError('read-only file system')):
             rc,out,err=self.run_init()
         self.assertEqual(rc,1)
         self.assertIn('ERROR:',err)
         self.assertIn('read-only file system',err)
         self.assertFalse((self.root/'docs'/'PLAN.md').exists())
+
+    def test_github_init_plan_only_seeds_the_plan_and_keeps_owner_edits(self):
+        self.declare_github()
+        data = '# 设计目标\r\n\r\n- 演示\r\n'.encode('utf-8')
+        self.write_template(data)
+        (self.root/'.git/info').mkdir(parents=True)
+        (self.root/'.git/info/exclude').write_bytes(b'# project rules\nprivate/\n')
+        (self.root/'.gitignore').write_bytes(b'build/\n')
+        before = self.snapshot()
+
+        rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 0, err)
+        self.assertIn('Created docs/PLAN.md from templates/plan.md', out)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': data})
+
+        (self.root/'docs/PLAN.md').write_bytes(b'# owner design goals\n')
+        before = self.snapshot()
+        rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 0, err)
+        self.assertIn('PLAN.md already present, kept unchanged: docs/PLAN.md', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_github_init_plan_requires_an_explicit_github_edition(self):
+        self.write_template(b'# template\n')
+        project = self.root/'docs/PROJECT.md'
+        cases = (
+            ('- `edition`: `local`', 'not supported'),
+            ('- `edition`: `cloud`', "unsupported value '`cloud`'"),
+            ('# no edition', 'missing required key `edition`'),
+            (None, 'file not found'),
+        )
+        for contents, diagnostic in cases:
+            with self.subTest(contents=contents):
+                if contents is None:
+                    project.unlink()
+                else:
+                    project.write_text(contents, encoding='utf-8')
+                before = self.snapshot()
+                rc, out, err = self.run_init('init-plan')
+                self.assertEqual(rc, 1, out + err)
+                self.assertIn('docs/PROJECT.md', err)
+                self.assertIn(diagnostic, err)
+                self.assertEqual(self.snapshot(), before)
+
+    def test_github_init_plan_reports_legacy_plan_and_missing_template(self):
+        self.declare_github()
+        before = self.snapshot()
+        rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('PLAN.md not created: template missing at templates/plan.md', out)
+        self.assertEqual(self.snapshot(), before)
+
+        self.write_template(b'# template\n')
+        (self.root/'PLAN.md').write_bytes(b'# legacy design goals\n')
+        before = self.snapshot()
+        rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('git mv PLAN.md docs/PLAN.md', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_github_init_plan_rejects_non_file_plan_paths(self):
+        self.declare_github()
+        (self.root/'templates').mkdir()
+        for relative in ('docs/PLAN.md', 'templates/plan.md'):
+            with self.subTest(path=relative):
+                path = self.root/relative
+                path.mkdir()
+                before = self.snapshot()
+                rc, out, err = self.run_init('init-plan')
+                self.assertEqual(rc, 1, out + err)
+                self.assertIn(f'{relative} is not a regular file', err)
+                self.assertEqual(self.snapshot(), before)
+                path.rmdir()
+
+    def test_github_init_plan_refuses_linked_destination_and_docs_directory(self):
+        self.declare_github()
+        self.write_template(b'# template\n')
+        docs = self.root/'docs'
+        outside = self.root/'elsewhere'
+        outside.mkdir()
+        unexpected = outside/'PLAN.md'
+        target = docs/'PLAN.md'
+        def assert_refused():
+            rc, out, err = self.run_init('init-plan')
+            self.assertEqual(rc, 1, out + err)
+            self.assertIn('docs/PLAN.md must not use a linked path', err)
+            self.assertFalse(unexpected.exists())
+            self.assertFalse((self.root/'.orchestration').exists())
+
+        try:
+            target.symlink_to(unexpected)
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) != 1314:
+                raise
+            # A Windows account may not be allowed to create the fixture link.
+            # Exercise the same redirected resolution without that privilege.
+            resolve_path = Path.resolve
+            def resolve_redirect(path, *args, **kwargs):
+                if path == target:
+                    return unexpected
+                return resolve_path(path, *args, **kwargs)
+            before = self.snapshot()
+            with mock.patch.object(Path, 'resolve', resolve_redirect):
+                assert_refused()
+            self.assertEqual(self.snapshot(), before)
+            return
+        assert_refused()
+        self.assertTrue(target.is_symlink())
+
+        target.unlink()
+        (docs/'PROJECT.md').rename(outside/'PROJECT.md')
+        docs.rmdir()
+        docs.symlink_to(outside, target_is_directory=True)
+        assert_refused()
+        self.assertTrue(docs.is_symlink())
+
+    def test_github_init_plan_reports_a_write_error(self):
+        self.declare_github()
+        self.write_template(b'# template\n')
+        before = self.snapshot()
+
+        with mock.patch.object(tempfile, 'NamedTemporaryFile',
+                               side_effect=PermissionError('read-only file system')):
+            rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('ERROR: read-only file system', err)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_github_init_plan_cleans_an_interrupted_stage_before_retry(self):
+        self.declare_github()
+        data = b'# template bytes\n'
+        self.write_template(data)
+        before = self.snapshot()
+        target = self.root/'docs/PLAN.md'
+        create_stage = tempfile.NamedTemporaryFile
+
+        def interrupt_stage(*args, **kwargs):
+            stage = create_stage(*args, **kwargs)
+            write = stage.write
+            def incomplete(contents):
+                write(contents[:5])
+                self.assertFalse(target.exists())
+                raise InterruptedError('copy interrupted')
+            stage.write = incomplete
+            return stage
+
+        with mock.patch.object(tempfile, 'NamedTemporaryFile', interrupt_stage):
+            rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('copy interrupted', err)
+        self.assertEqual(self.snapshot(), before)
+
+        rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 0, out + err)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': data})
+
+    def test_github_init_plan_publishes_full_bytes_and_keeps_a_concurrent_plan(self):
+        self.declare_github()
+        data = b'# template bytes\n'
+        owner = b'# concurrent owner plan\n'
+        self.write_template(data)
+        before = self.snapshot()
+        operation = 'rename' if os.name == 'nt' else 'link'
+        publish = getattr(os, operation)
+
+        def owner_publishes_first(stage, target):
+            self.assertEqual(Path(stage).parent, target.parent)
+            self.assertEqual(Path(stage).read_bytes(), data)
+            self.assertFalse(target.exists())
+            target.write_bytes(owner)
+            return publish(stage, target)
+
+        with mock.patch.object(os, operation, owner_publishes_first):
+            rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn('kept unchanged: docs/PLAN.md', out)
+        self.assertEqual(self.snapshot(), {**before, 'docs/PLAN.md': owner})
+
+    def test_github_init_plan_leaves_an_existing_archive_and_backup_intact(self):
+        # `init` is plan-only now: seed a template and an archive store first, then
+        # prove the plan/backup workflow never rewrites the archived database.
+        self.write_template(b'# template\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.init_task_store(self.root)
+        rc, out, err = self.run_init()
+        self.assertEqual(rc, 0, out + err)
+        task = SimpleNamespace(id='TASK-0279', title='archive sample', description='',
+                               paths=['src/'], depends=[], acceptance=['sample'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.task_add(self.root, task)
+        self.declare_github()
+        source = self.root/'.orchestration/state.sqlite3'
+        with contextlib.closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as con:
+            original = list(con.iterdump())
+        rc, out, err = self.run_init('backup')
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn('Backup created:', out)
+        backups = list((self.root/'.orchestration/backups').glob('*.sqlite3'))
+        self.assertEqual(len(backups), 1)
+        for database in (source, backups[0]):
+            with contextlib.closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as con:
+                self.assertEqual(list(con.iterdump()), original)
+
+        before = self.snapshot()
+        rc, out, err = self.run_init('init-plan')
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn('kept unchanged', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_backup_without_a_database_still_refuses_without_writing(self):
+        self.declare_github()
+        before = self.snapshot()
+        rc, out, err = self.run_init('backup')
+        self.assertEqual(rc, 1, out + err)
+        self.assertIn('task database is not initialized', err)
+        self.assertEqual(self.snapshot(), before)
 
 # Real multi-process competitor: it waits for a shared start time, then opens its
 # own SQLite connection and races the same resource set. It never retries an
@@ -1100,7 +1398,7 @@ class ResourceLockTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
         (self.root / 'docs').mkdir(parents=True, exist_ok=True)
         (self.root / 'docs' / 'PROJECT.md').write_text('# Project\n\n- `edition`：`local`\n', encoding='utf-8')
-        with contextlib.redirect_stdout(io.StringIO()): orch.init(self.root)
+        with contextlib.redirect_stdout(io.StringIO()): orch.init_task_store(self.root)
         config = self.root / '.orchestration' / 'config.json'
         data = json.loads(config.read_text(encoding='utf-8'))
         data.update({'resource_lease_ttl': 600, 'resource_reclaim_grace': 30})
@@ -1622,7 +1920,7 @@ class ResourceLifecycleOnStatusTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
         (self.root / 'docs').mkdir(parents=True, exist_ok=True)
         (self.root / 'docs' / 'PROJECT.md').write_text('# Project\n\n- `edition`：`local`\n', encoding='utf-8')
-        with contextlib.redirect_stdout(io.StringIO()): orch.init(self.root)
+        with contextlib.redirect_stdout(io.StringIO()): orch.init_task_store(self.root)
         config = self.root / '.orchestration' / 'config.json'
         data = json.loads(config.read_text(encoding='utf-8')); data['resource_lease_ttl'] = 600
         config.write_text(json.dumps(data), encoding='utf-8')
@@ -1651,30 +1949,37 @@ class ResourceLifecycleOnStatusTests(unittest.TestCase):
 
 
 class TaskAddRepeatableOptionTests(unittest.TestCase):
-    """Issue #93: repeating a multi-value option must merge, not overwrite.
+    """Issue #93: repeating a multi-value input must merge, not overwrite.
 
-    The defect lived in argparse (`nargs` with the default `store` action), so
-    these tests drive the real CLI entry point instead of calling task_add().
+    Retired assertion: the argparse `extend` behaviour of the `task add` CLI.
+    The scheduling CLI was retired together with the local edition, so the same
+    merge / order / de-duplication assertions now run against the retained
+    library entry point that the CLI used to call.
     """
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.root = Path(self.tmp.name)
         (self.root / 'docs').mkdir(parents=True, exist_ok=True)
         (self.root / 'docs' / 'PROJECT.md').write_text(
-            '# Project\n\n## 运行配置\n\n- `edition`：`local`\n', encoding='utf-8')
-        with contextlib.redirect_stdout(io.StringIO()): orch.init(self.root)
+            '# Project\n\n## 运行配置\n\n- `edition`：`github`\n', encoding='utf-8')
+        with contextlib.redirect_stdout(io.StringIO()): orch.init_task_store(self.root)
 
     def tearDown(self): self.tmp.cleanup()
 
-    def cli(self, *argv):
+    def add(self, tid, *, paths=('src/',), acceptance=('works',), depends=(),
+            resources=()):
+        args = SimpleNamespace(id=tid, title=tid, description='',
+                               paths=list(paths), depends=list(depends),
+                               acceptance=list(acceptance), resources=list(resources))
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, 'argv', ['orchestrator.py', '--root', str(self.root), *argv]):
+        code = 0
+        try:
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = orch.main()
+                orch.task_add(self.root, args)
+        except Exception as exc:  # noqa: BLE001 - the assertions inspect the text
+            code = 1
+            err.write(f'ERROR: {exc}')
         return code, out.getvalue(), err.getvalue()
-
-    def add(self, tid, *extra):
-        return self.cli('task', 'add', '--id', tid, '--title', tid, *extra)
 
     def row(self, tid):
         con = orch.connect(self.root)
@@ -1682,13 +1987,13 @@ class TaskAddRepeatableOptionTests(unittest.TestCase):
         finally: con.close()
 
     def show(self, tid):
-        code, out, err = self.cli('task', 'show', tid)
-        self.assertEqual(code, 0, err)
-        return out
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            orch.task_show(self.root, tid)
+        return out.getvalue()
 
     def test_repeated_acceptance_keeps_every_criterion_in_order(self):
-        code, out, err = self.add('TASK-9301', '--paths', 'src/',
-                                  '--acceptance', 'AC-1: first', '--acceptance', 'AC-2: second')
+        code, out, err = self.add('TASK-9301', acceptance=['AC-1: first', 'AC-2: second'])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.row('TASK-9301')['acceptance_json']),
                          ['AC-1: first', 'AC-2: second'])
@@ -1698,70 +2003,969 @@ class TaskAddRepeatableOptionTests(unittest.TestCase):
         self.assertLess(shown.index('AC-1: first'), shown.index('AC-2: second'))
 
     def test_single_acceptance_occurrence_with_multiple_values_still_works(self):
-        code, out, err = self.add('TASK-9302', '--paths', 'src/', '--acceptance', 'AC-1', 'AC-2')
+        code, out, err = self.add('TASK-9302', acceptance=['AC-1', 'AC-2'])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.row('TASK-9302')['acceptance_json']), ['AC-1', 'AC-2'])
 
     def test_dispatch_keeps_every_acceptance_in_the_task_packet(self):
-        code, out, err = self.add('TASK-9303', '--paths', 'src/',
-                                  '--acceptance', 'AC-1: first', '--acceptance', 'AC-2: second')
+        code, out, err = self.add('TASK-9303', acceptance=['AC-1: first', 'AC-2: second'])
         self.assertEqual(code, 0, err)
-        for cmd in (('task', 'ready', 'TASK-9303'), ('task', 'dispatch', 'TASK-9303')):
-            code, out, err = self.cli(*cmd)
-            self.assertEqual(code, 0, err)
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.task_ready(self.root, 'TASK-9303')
+            orch.task_dispatch(self.root, 'TASK-9303')
         shown = self.show('TASK-9303')
         self.assertIn('Status: DISPATCHED', shown)
         self.assertIn('- [ ] AC-1: first', shown)
         self.assertIn('- [ ] AC-2: second', shown)
 
     def test_repeated_paths_are_merged_sorted_and_deduplicated(self):
-        code, out, err = self.add('TASK-9304', '--paths', 'tests/', '--paths', 'src/', '--paths', 'src/',
-                                  '--acceptance', 'AC-1')
+        code, out, err = self.add('TASK-9304', paths=['tests/', 'src/', 'src/'],
+                                  acceptance=['AC-1'])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.row('TASK-9304')['paths_json']), ['src', 'tests'])
 
     def test_single_paths_occurrence_with_multiple_values_still_works(self):
-        code, out, err = self.add('TASK-9305', '--paths', 'tests/', 'src/', '--acceptance', 'AC-1')
+        code, out, err = self.add('TASK-9305', paths=['tests/', 'src/'], acceptance=['AC-1'])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.row('TASK-9305')['paths_json']), ['src', 'tests'])
 
     def test_invalid_path_is_still_rejected(self):
-        code, out, err = self.add('TASK-9306', '--paths', 'src/', '--paths', '../secret', '--acceptance', 'AC-1')
+        code, out, err = self.add('TASK-9306', paths=['src/', '../secret'], acceptance=['AC-1'])
         self.assertEqual(code, 1)
         self.assertIn('invalid relative path', err)
         self.assertIsNone(self.row('TASK-9306'))
 
     def test_repeated_depends_keeps_every_dependency(self):
         for dep in ('TASK-9307-A', 'TASK-9307-B'):
-            code, out, err = self.add(dep, '--paths', dep.lower() + '/', '--acceptance', 'AC-1')
+            code, out, err = self.add(dep, paths=[dep.lower() + '/'], acceptance=['AC-1'])
             self.assertEqual(code, 0, err)
-        code, out, err = self.add('TASK-9307', '--paths', 'src/', '--acceptance', 'AC-1',
-                                  '--depends', 'TASK-9307-B', '--depends', 'TASK-9307-A')
+        code, out, err = self.add('TASK-9307', acceptance=['AC-1'],
+                                  depends=['TASK-9307-B', 'TASK-9307-A'])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.row('TASK-9307')['depends_json']),
                          ['TASK-9307-A', 'TASK-9307-B'])
 
     def test_repeated_resources_keeps_every_declaration(self):
-        code, out, err = self.add('TASK-9308', '--paths', 'src/', '--acceptance', 'AC-1',
-                                  '--resources', 'db:issue93/a:shared', '--resources', 'db:issue93/b:exclusive')
+        code, out, err = self.add('TASK-9308', acceptance=['AC-1'],
+                                  resources=['db:issue93/a:shared',
+                                             'db:issue93/b:exclusive'])
         self.assertEqual(code, 0, err)
         self.assertEqual(json.loads(self.row('TASK-9308')['resources_json']),
                          ['db:issue93/a:shared', 'db:issue93/b:exclusive'])
 
     def test_invalid_resource_is_still_rejected(self):
-        code, out, err = self.add('TASK-9309', '--paths', 'src/', '--acceptance', 'AC-1',
-                                  '--resources', 'db:issue93/a:shared', '--resources', 'DB:Issue93/B:shared')
+        # Restored in review round 1: this assertion never depended on the CLI
+        # carrier, so removing it with the retired class was unjustified.
+        code, out, err = self.add('TASK-9309', acceptance=['AC-1'],
+                                  resources=['db:issue93/a:shared', 'DB:Issue93/B:shared'])
         self.assertEqual(code, 1)
         self.assertIn('uppercase', err)
         self.assertIsNone(self.row('TASK-9309'))
 
     def test_empty_depends_and_resources_stay_empty(self):
-        code, out, err = self.add('TASK-9310', '--paths', 'src/', '--acceptance', 'AC-1',
-                                  '--depends', '--resources')
+        # Restored in review round 1: an empty declaration must stay empty.
+        code, out, err = self.add('TASK-9310', acceptance=['AC-1'], depends=[],
+                                  resources=[])
         self.assertEqual(code, 0, err)
         row = self.row('TASK-9310')
         self.assertEqual(json.loads(row['depends_json']), [])
         self.assertEqual(json.loads(row['resources_json']), [])
+
+
+class IsolatedSchedulerLayoutTests(unittest.TestCase):
+    """Issue #153: isolated root resolution, limited to the scheduler CLI.
+
+    These tests drive the real CLI from a synthetic ``<host>/agentorch`` install.
+    The scheduler's own location is used only to *detect* a layout; it is not
+    source authentication and not OS-level isolation. Direct library calls keep
+    the flat contract, so the isolated path is opt-in at the CLI boundary.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        base = Path(self.tmp.name)
+        self.host = base / 'host'
+        self.host.mkdir()
+        self.kit = self.host / 'agentorch'
+        (self.kit / 'scripts').mkdir(parents=True)
+        shutil.copyfile(SCRIPT, self.kit / 'scripts' / 'orchestrator.py')
+        (self.kit / 'docs').mkdir()
+        (self.kit / 'docs' / 'PROJECT.md').write_text(
+            '# Project\n\n- `edition`：`github`\n', encoding='utf-8')
+        (self.host / 'HOST-README.md').write_text('host owned\n', encoding='utf-8')
+        self.external = base / 'external'
+        self.external.mkdir()
+        self.scheduler = self.kit / 'scripts' / 'orchestrator.py'
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    @property
+    def state(self):
+        return self.kit / '.local' / 'orchestration'
+
+    def run_cli(self, *args, cwd=None, scheduler=None):
+        return subprocess.run(
+            [sys.executable, str(scheduler or self.scheduler), *args],
+            cwd=str(cwd or self.host), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def seed_isolated(self):
+        """Create the legacy archive store directly.
+
+        The retired scheduling CLI never creates a task database, so the
+        isolated layout is exercised through the maintenance commands
+        (`backup`, `task list`, `config show`) against a store seeded here.
+        """
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.init_task_store(self.kit, state_root=self.state)
+
+    def seed_flat(self, root):
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.init_task_store(root)
+
+    def snapshot(self, root):
+        found = {}
+        for path in sorted(root.rglob('*')):
+            rel = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                found[rel] = ('link', os.readlink(path))
+            elif path.is_dir():
+                found[rel] = ('dir',)
+            else:
+                found[rel] = ('file', hashlib.sha256(path.read_bytes()).hexdigest())
+        return found
+
+    def outside_private_state(self, snapshot):
+        private = 'agentorch/.local'
+        return {rel: value for rel, value in snapshot.items()
+                if rel != private and not rel.startswith(private + '/')}
+
+    def test_bare_isolated_scheduler_is_rejected_before_any_write(self):
+        before_host = self.snapshot(self.host)
+        before_external = self.snapshot(self.external)
+        for cwd in (self.host, self.kit, self.external):
+            for command in (('init',), ('task', 'list')):
+                with self.subTest(cwd=str(cwd), command=' '.join(command)):
+                    result = self.run_cli(*command, cwd=cwd)
+                    self.assertNotEqual(result.returncode, 0,
+                                        result.stdout + result.stderr)
+                    self.assertIn('isolated', result.stderr.lower())
+                    self.assertIn('--layout', result.stderr)
+        self.assertEqual(self.snapshot(self.host), before_host)
+        self.assertEqual(self.snapshot(self.external), before_external)
+        self.assertFalse((self.host / '.orchestration').exists())
+        self.assertFalse((self.kit / '.orchestration').exists())
+        self.assertFalse((self.external / '.orchestration').exists())
+        self.assertFalse(self.state.exists())
+
+    def test_explicit_isolated_mode_uses_kit_state_from_any_cwd(self):
+        """Replaced: `--layout isolated init` used to create the store.
+
+        New assertion: the isolated CLI keeps using `agentorch/.local/
+        orchestration` for the retained maintenance commands from any working
+        directory, never the flat store, and refuses scheduling.
+        """
+        before_host = self.snapshot(self.host)
+        for cwd in (self.host, self.kit, self.external):
+            with self.subTest(cwd=str(cwd)):
+                if self.state.exists():
+                    shutil.rmtree(self.state)
+                self.seed_isolated()
+                self.assertTrue((self.state / 'state.sqlite3').is_file())
+                self.assertTrue((self.state / 'config.json').is_file())
+                self.assertTrue((self.state / 'backups').is_dir())
+                self.assertFalse((self.host / '.orchestration').exists())
+                self.assertFalse((self.kit / '.orchestration').exists())
+                shown = self.run_cli('--layout', 'isolated', 'config', 'show', cwd=cwd)
+                self.assertEqual(shown.returncode, 0, shown.stderr)
+                self.assertIn('edition', shown.stdout)
+                self.assertIn('github', shown.stdout)
+                listed = self.run_cli('--layout', 'isolated', 'task', 'list', cwd=cwd)
+                self.assertEqual(listed.returncode, 0, listed.stderr)
+        # Scheduling is refused, and it must not fall back to the flat store.
+        added = self.run_cli('--layout', 'isolated', 'task', 'add', '--id', 'TASK-153',
+                             '--title', 'isolated state', '--paths', 'src/',
+                             '--acceptance', 'works', cwd=self.external)
+        self.assertEqual(added.returncode, 1)
+        self.assertIn('cannot run', added.stderr)
+        self.assertFalse((self.host / '.orchestration').exists())
+        self.assertEqual(self.outside_private_state(self.snapshot(self.host)),
+                         self.outside_private_state(before_host))
+
+    def test_isolated_explicit_root_is_bounded_and_symlink_refused(self):
+        link = self.host / 'kit-link'
+        link.symlink_to(self.kit, target_is_directory=True)
+        before = self.snapshot(self.host)
+        cases = (
+            ('empty', ['--root', '']),
+            ('host', ['--root', str(self.host)]),
+            ('external', ['--root', str(self.external)]),
+            ('duplicate', ['--root', str(self.kit), '--root', str(self.kit)]),
+            ('symlink', ['--root', str(link)]),
+        )
+        for name, root_args in cases:
+            with self.subTest(case=name):
+                result = self.run_cli('--layout', 'isolated', *root_args,
+                                      'config', 'show', cwd=self.external)
+                self.assertNotEqual(result.returncode, 0,
+                                    result.stdout + result.stderr)
+                self.assertIn('root', result.stderr.lower())
+        self.assertEqual(self.snapshot(self.host), before)
+        self.assertFalse(self.state.exists())
+        self.seed_isolated()
+        accepted = self.run_cli('--layout', 'isolated', '--root', str(self.kit),
+                                'backup', cwd=self.external)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertTrue((self.state / 'state.sqlite3').is_file())
+        self.assertTrue(list((self.state / 'backups').glob('*.sqlite3')))
+
+    def test_isolated_state_directory_symlink_is_refused(self):
+        outside = Path(self.tmp.name) / 'outside-state'
+        outside.mkdir()
+        (self.kit / '.local').symlink_to(outside, target_is_directory=True)
+        before = self.snapshot(outside)
+        result = self.run_cli('--layout', 'isolated', 'init')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('symlink', result.stderr.lower())
+        self.assertEqual(self.snapshot(outside), before)
+        self.assertFalse((self.host / '.orchestration').exists())
+
+    def test_isolated_mode_never_reads_or_migrates_a_host_old_store(self):
+        old = self.host / '.orchestration'
+        old.mkdir()
+        old_db = old / 'state.sqlite3'
+        sentinel = b'host old store sentinel'
+        old_db.write_bytes(sentinel)
+        bare = self.run_cli('task', 'list', cwd=self.host)
+        self.assertNotEqual(bare.returncode, 0, bare.stdout + bare.stderr)
+        self.assertEqual(old_db.read_bytes(), sentinel)
+        self.seed_isolated()
+        isolated = self.run_cli('--layout', 'isolated', 'task', 'list', cwd=self.host)
+        self.assertEqual(isolated.returncode, 0, isolated.stderr)
+        self.assertTrue((self.state / 'state.sqlite3').is_file())
+        self.assertEqual(old_db.read_bytes(), sentinel)
+        self.assertEqual(self.snapshot(old), {
+            'state.sqlite3': ('file', hashlib.sha256(sentinel).hexdigest())})
+
+    def test_isolated_state_file_symlink_is_refused(self):
+        outside = Path(self.tmp.name) / 'outside.sqlite3'
+        outside.write_bytes(b'sentinel')
+        self.state.mkdir(parents=True)
+        (self.state / 'state.sqlite3').symlink_to(outside)
+        result = self.run_cli('--layout', 'isolated', 'init')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('symlink', result.stderr.lower())
+        self.assertEqual(outside.read_bytes(), b'sentinel')
+
+    def test_isolated_resource_component_symlink_is_refused(self):
+        outside = Path(self.tmp.name) / 'outside-docs'
+        outside.mkdir()
+        (outside / 'PROJECT.md').write_text('- `edition`：`local`\n', encoding='utf-8')
+        docs = self.kit / 'docs'
+        shutil.rmtree(docs)
+        docs.symlink_to(outside, target_is_directory=True)
+        result = self.run_cli('--layout', 'isolated', 'config', 'show')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('symlink', result.stderr.lower())
+
+    def test_isolated_mode_requires_agentorch_located_scheduler(self):
+        result = self.run_cli('--layout', 'isolated', 'init',
+                              scheduler=SCRIPT, cwd=self.external)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('agentorch', result.stderr)
+
+    @staticmethod
+    def _root_spellings(root):
+        """Every spelling the CLI may print for ``root`` on this platform.
+
+        Windows is the reason this is not a single string: ``tempfile`` can hand
+        out an 8.3 short path (``C:\\Users\\RUNNER~1\\...``) while the CLI prints
+        the long path it resolved (``C:\\Users\\runneradmin\\...``), and a
+        forward-slash variant appears in POSIX-style text. Replacing the longest
+        spellings first keeps a short spelling from eating a longer one's prefix.
+        """
+        variants = set()
+        root = Path(root)
+        for candidate in (root, root.resolve()):
+            text = str(candidate)
+            if text in ('', '.'):
+                continue
+            variants.update({text, text.replace('\\', '/')})
+        return sorted(variants, key=len, reverse=True)
+
+    @classmethod
+    def _mask_root_text(cls, text, root):
+        for spelling in cls._root_spellings(root):
+            text = text.replace(spelling, '<root>')
+        return text
+
+    @classmethod
+    def _mask_printed_root(cls, output, root=None):
+        """Replace the root the CLI resolved with ``<root>``.
+
+        The two runs live in different directories, so their output can only be
+        compared after masking each run's own root. The CLI resolves ``--root``;
+        that spelling is not guaranteed to equal ``str(root)`` on Windows (case,
+        extended-length prefix, 8.3 short name). When the output carries the
+        registry marker the printed root is read back from it; the full spelling
+        set is applied in every case.
+        """
+        marker = 'Initialized local task registry: '
+        for line in output.splitlines():
+            if line.startswith(marker):
+                printed_root = Path(line[len(marker):]).parent.parent
+                if str(printed_root) not in ('', '.'):
+                    output = output.replace(str(printed_root), '<root>')
+                break
+        if root is not None:
+            output = cls._mask_root_text(output, root)
+        return output
+
+    def test_flat_cli_baseline_and_explicit_flat_override_are_unchanged(self):
+        """Replaced: `init` used to create and compare the flat store.
+
+        New: the retained `backup` maintenance command still resolves the same
+        flat state for a plain and an explicit `--layout flat` call.
+        """
+        flats = []
+        for name, extra in (('plain', ()), ('explicit', ('--layout', 'flat'))):
+            root = Path(self.tmp.name) / name
+            self._write_edition(root)
+            self.seed_flat(root)
+            result = self.run_cli(*extra, '--root', str(root), 'backup',
+                                  scheduler=SCRIPT, cwd=self.external)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue((root / '.orchestration' / 'state.sqlite3').is_file())
+            self.assertFalse((root / '.local' / 'orchestration').exists())
+            created = sorted(p.name for p in
+                             (root / '.orchestration' / 'backups').glob('*.sqlite3'))
+            self.assertEqual(len(created), 1)
+            # The backup name carries a second-granularity timestamp, so two
+            # invocations may legitimately differ by one second; compare the
+            # shape (name pattern, payload, state layout), not the wall clock.
+            self.assertRegex(created[0], r'^state-\d{8}-\d{6}\.sqlite3$')
+            layout = sorted(key.replace(created[0], 'state-<ts>.sqlite3')
+                            for key in self.snapshot(root))
+            # Restored in review round 1: the printed output is compared too,
+            # with the two deliberate variables (root spelling, backup timestamp)
+            # masked. Only the retired `init` stdout is gone; the parity claim is
+            # kept as strong as before. The mask covers every spelling the root
+            # can appear as (raw, resolved, forward slashes), because the CI
+            # runner's temp path is an 8.3 short name while the CLI prints the
+            # long one.
+            printed = self._mask_printed_root(result.stdout, root)
+            printed = printed.replace(created[0], 'state-<ts>.sqlite3')
+            flats.append((layout, printed,
+                          (root / '.orchestration' / 'config.json').read_bytes()))
+        self.assertEqual(flats[0][0], flats[1][0])
+        self.assertEqual(flats[0][1], flats[1][1])
+        self.assertEqual(flats[0][2], flats[1][2])
+        # An explicit flat override is the bounded compatibility exception for a
+        # legacy flat checkout that happens to live under an ``agentorch`` path.
+        legacy = Path(self.tmp.name) / 'legacy'
+        self._write_edition(legacy)
+        self.seed_flat(legacy)
+        result = self.run_cli('--layout', 'flat', '--root', str(legacy), 'backup',
+                              cwd=self.external)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((legacy / '.orchestration' / 'state.sqlite3').is_file())
+        self.assertFalse(self.state.exists())
+
+    def test_flat_backup_keeps_following_a_symlinked_backups_directory(self):
+        """Published flat CLI parity: HEAD follows the link and succeeds.
+
+        The isolated-layout link refusal must not leak into flat: the owner
+        froze the flat CLI, so this compatibility behaviour is pinned here.
+        """
+        flat = Path(self.tmp.name) / 'flat-backup-dir-link'
+        self._write_edition(flat)
+        self.seed_flat(flat)
+        outside = Path(self.tmp.name) / 'flat-outside-backups'
+        outside.mkdir()
+        (flat / '.orchestration' / 'backups').rmdir()
+        (flat / '.orchestration' / 'backups').symlink_to(
+            outside, target_is_directory=True)
+        result = self.run_cli('--root', str(flat), 'backup', scheduler=SCRIPT,
+                              cwd=self.external)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        created = list(outside.glob('*.sqlite3'))
+        self.assertEqual(len(created), 1,
+                         'flat backup did not follow the historical directory link')
+        self.assertTrue(created[0].read_bytes().startswith(b'SQLite format 3'))
+        self.assertFalse((flat / '.local' / 'orchestration').exists())
+
+    def test_flat_backup_keeps_following_a_preset_destination_symlink(self):
+        """HEAD writes through a preset destination link; flat must stay identical."""
+        flat = Path(self.tmp.name) / 'flat-backup-dest-link'
+        self._write_edition(flat)
+        self.seed_flat(flat)
+        outside = Path(self.tmp.name) / 'flat-outside-target.sqlite3'
+        outside.write_bytes(b'')
+        destination = (flat / '.orchestration' / 'backups'
+                       / 'state-20260102-030405.sqlite3')
+        destination.symlink_to(outside)
+        rc, _, err = self._main(
+            ['--layout', 'flat', '--root', str(flat), 'backup'],
+            patches=(('datetime', self._fixed_datetime()),))
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(outside.read_bytes().startswith(b'SQLite format 3'),
+                        'flat backup did not follow its historical destination link')
+
+    def test_flat_init_exclude_text_stays_the_historical_rule(self):
+        """A real .git directory gets the frozen flat rule, not the isolated one."""
+        flat = Path(self.tmp.name) / 'flat-exclude'
+        self._write_edition(flat)
+        (flat / '.git' / 'info').mkdir(parents=True)
+        self.seed_flat(flat)
+        rules = (flat / '.git' / 'info' / 'exclude').read_text(
+            encoding='utf-8').splitlines()
+        self.assertIn('.orchestration/', rules)
+        self.assertNotIn('.local/orchestration/', rules)
+
+    # --- review #6758453350: local scheduler defects -----------------------
+    def _write_edition(self, root):
+        (root / 'docs').mkdir(parents=True, exist_ok=True)
+        (root / 'docs' / 'PROJECT.md').write_text(
+            '# Project\n\n- `edition`：`github`\n', encoding='utf-8')
+
+    @staticmethod
+    def _fixed_datetime():
+        class Fixed:
+            @staticmethod
+            def now(tz=None):
+                return _datetime(2026, 1, 2, 3, 4, 5, tzinfo=tz)
+        return Fixed
+
+    def _main(self, argv, *, patches=()):
+        """Run the loaded scheduler in-process and return (rc, stdout, stderr)."""
+        out, err = io.StringIO(), io.StringIO()
+        stack = contextlib.ExitStack()
+        with stack:
+            stack.enter_context(mock.patch.object(orch, '__file__', str(self.scheduler)))
+            for target, value in patches:
+                stack.enter_context(mock.patch.object(orch, target, value))
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = orch.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_state_root_is_bound_to_the_call_not_a_process_global(self):
+        """The cross-database global must be gone, not merely restored."""
+        self.assertFalse(hasattr(orch, '_ACTIVE_STATE_DIR'),
+                         'scheduler still exposes a process-global state directory')
+
+    def test_direct_api_during_isolated_cli_uses_its_own_root(self):
+        """Replaced: the CLI hook used to be `init`; it is now `backup`."""
+        other = Path(self.tmp.name) / 'other'
+        self._write_edition(other)
+        real_backup = orch.backup
+        real_init = orch.init_task_store
+        entered = {'done': False}
+        self.seed_isolated()
+
+        def probing_backup(root, state_root=None):
+            if Path(root).resolve() == self.kit.resolve() and not entered['done']:
+                entered['done'] = True
+                # A direct library call for a different root, made *during* the
+                # isolated CLI call. It must keep the flat contract for its root.
+                with contextlib.redirect_stdout(io.StringIO()):
+                    real_init(other)
+            return real_backup(root, state_root=state_root)
+
+        rc, _, err = self._main(['--layout', 'isolated', 'backup'],
+                                patches=(('backup', probing_backup),))
+        self.assertEqual(rc, 0, err)
+        self.assertTrue((other / '.orchestration' / 'state.sqlite3').is_file(),
+                        'direct API call was routed into the isolated state root')
+        self.assertFalse((other / '.local').exists())
+        self.assertTrue((self.state / 'state.sqlite3').is_file())
+
+    def test_nested_flat_cli_during_isolated_cli_keeps_both_roots(self):
+        """Replaced: the CLI hook used to be `init`; it is now `backup`."""
+        other = Path(self.tmp.name) / 'nested'
+        self._write_edition(other)
+        self.seed_flat(other)
+        real_backup = orch.backup
+        entered = {'done': False}
+        self.seed_isolated()
+
+        def nested_backup(root, state_root=None):
+            if Path(root).resolve() == self.kit.resolve() and not entered['done']:
+                entered['done'] = True
+                nested_rc, _, nested_err = self._main(
+                    ['--layout', 'flat', '--root', str(other), 'backup'])
+                self.assertEqual(nested_rc, 0, nested_err)
+            return real_backup(root, state_root=state_root)
+
+        rc, _, err = self._main(['--layout', 'isolated', 'backup'],
+                                patches=(('backup', nested_backup),))
+        self.assertEqual(rc, 0, err)
+        self.assertTrue((self.state / 'state.sqlite3').is_file())
+        self.assertTrue((other / '.orchestration' / 'state.sqlite3').is_file())
+        self.assertFalse((self.kit / '.orchestration').exists())
+        self.assertFalse((other / '.local').exists())
+
+    def test_concurrent_isolated_and_flat_cli_calls_keep_their_roots(self):
+        """Replaced: the gated CLI hook used to be `init`; it is now `backup`."""
+        flat_kit = Path(self.tmp.name) / 'flatkit'
+        self._write_edition(flat_kit)
+        self.seed_isolated()
+        self.seed_flat(flat_kit)
+        a_ready = threading.Event(); b_set_none = threading.Event(); a_done = threading.Event()
+        real_backup = orch.backup
+        results = {}
+
+        def gated_backup(root, state_root=None):
+            root = Path(root).resolve()
+            if root == self.kit.resolve():
+                a_ready.set()
+                self.assertTrue(b_set_none.wait(10), 'flat CLI never reached its backup')
+                try:
+                    return real_backup(root, state_root=state_root)
+                finally:
+                    a_done.set()
+            if root == flat_kit.resolve():
+                b_set_none.set()
+                self.assertTrue(a_done.wait(10), 'isolated CLI never reached its backup')
+                return real_backup(root, state_root=state_root)
+            return real_backup(root, state_root=state_root)
+
+        def run_isolated():
+            with mock.patch.object(orch, '__file__', str(self.scheduler)), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                results['isolated'] = orch.main(['--layout', 'isolated', 'backup'])
+
+        def run_flat():
+            with contextlib.redirect_stdout(io.StringIO()):
+                results['flat'] = orch.main(['--layout', 'flat', '--root', str(flat_kit), 'backup'])
+
+        with mock.patch.object(orch, 'backup', side_effect=gated_backup):
+            first = threading.Thread(target=run_isolated)
+            second = threading.Thread(target=run_flat)
+            first.start(); second.start()
+            first.join(20); second.join(20)
+            self.assertFalse(first.is_alive(), 'isolated CLI thread did not finish')
+            self.assertFalse(second.is_alive(), 'flat CLI thread did not finish')
+
+        self.assertEqual(results.get('isolated'), 0)
+        self.assertEqual(results.get('flat'), 0)
+        self.assertTrue((self.state / 'state.sqlite3').is_file(),
+                        'isolated CLI wrote a flat state database instead')
+        self.assertFalse((self.kit / '.orchestration').exists())
+        self.assertTrue((flat_kit / '.orchestration' / 'state.sqlite3').is_file())
+
+    def test_exception_in_isolated_cli_does_not_leave_a_state_binding(self):
+        """Replaced: the CLI hook used to be `init`; it is now `backup`."""
+        other = Path(self.tmp.name) / 'after-failure'
+        self._write_edition(other)
+        self.seed_flat(other)
+        self.seed_isolated()
+
+        def boom(root, state_root=None):
+            raise RuntimeError('injected failure')
+
+        rc, _, err = self._main(['--layout', 'isolated', 'backup'], patches=(('backup', boom),))
+        self.assertNotEqual(rc, 0, err)
+        rc, _, err = self._main(['--layout', 'flat', '--root', str(other), 'backup'])
+        self.assertEqual(rc, 0, err)
+        self.assertTrue((other / '.orchestration' / 'state.sqlite3').is_file())
+        self.assertFalse(list((self.state / 'backups').glob('*.sqlite3')))
+
+    def test_backup_refuses_preset_second_named_symlink_target(self):
+        self.seed_isolated()
+        outside = Path(self.tmp.name) / 'outside.sqlite3'
+        con = sqlite3.connect(outside)
+        con.execute('CREATE TABLE sentinel(v)')
+        con.execute("INSERT INTO sentinel VALUES ('keep-me')")
+        con.commit(); con.close()
+        before = outside.read_bytes()
+        destination = self.state / 'backups' / 'state-20260102-030405.sqlite3'
+        destination.symlink_to(outside)
+        rc, _, err = self._main(['--layout', 'isolated', 'backup'],
+                                patches=(('datetime', self._fixed_datetime()),))
+        self.assertNotEqual(rc, 0, err)
+        self.assertIn('symlink', err.lower())
+        self.assertEqual(outside.read_bytes(), before,
+                         'backup wrote through the symlink into an outside database')
+        self.assertTrue(destination.is_symlink())
+        self.assertNotIn(str(self.tmp.name), err)
+        self.assertNotIn(str(Path.home()), err)
+
+    def test_backup_refuses_symlinked_backup_directory(self):
+        self.seed_isolated()
+        outside = Path(self.tmp.name) / 'outside-backups'
+        outside.mkdir()
+        before = self.snapshot(outside)
+        (self.state / 'backups').rmdir()
+        (self.state / 'backups').symlink_to(outside, target_is_directory=True)
+        rc, _, err = self._main(['--layout', 'isolated', 'backup'],
+                                patches=(('datetime', self._fixed_datetime()),))
+        self.assertNotEqual(rc, 0, err)
+        self.assertIn('symlink', err.lower())
+        self.assertEqual(self.snapshot(outside), before)
+        self.assertNotIn(str(self.tmp.name), err)
+
+    def test_backup_api_refuses_symlinked_backup_directory(self):
+        """Direct API path also refuses a linked directory (post-impl control)."""
+        self.seed_isolated()
+        outside = Path(self.tmp.name) / 'outside-api-backups'
+        outside.mkdir()
+        before = self.snapshot(outside)
+        (self.state / 'backups').rmdir()
+        (self.state / 'backups').symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(orch.LayoutError):
+            orch.backup(self.kit, state_root=self.state)
+        self.assertEqual(self.snapshot(outside), before)
+
+    def test_isolated_init_refuses_symlinked_git_directory(self):
+        host_git = self.host / '.git'
+        (host_git / 'info').mkdir(parents=True)
+        exclude = host_git / 'info' / 'exclude'
+        exclude.write_text('host-owned\n', encoding='utf-8')
+        before = self.snapshot(host_git)
+        (self.kit / '.git').symlink_to(host_git, target_is_directory=True)
+        result = self.run_cli('--layout', 'isolated', 'config', 'show')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('symlink', result.stderr.lower())
+        self.assertEqual(self.snapshot(host_git), before,
+                         'isolated init followed the .git link into host metadata')
+        self.assertFalse(self.state.exists())
+        self.assertNotIn(str(self.tmp.name), result.stderr)
+        self.assertNotIn(str(Path.home()), result.stderr)
+
+    def test_isolated_init_refuses_symlinked_git_exclude(self):
+        gitdir = self.kit / '.git'
+        (gitdir / 'info').mkdir(parents=True)
+        outside = Path(self.tmp.name) / 'outside-exclude'
+        outside.write_text('host-owned\n', encoding='utf-8')
+        before = outside.read_bytes()
+        (gitdir / 'info' / 'exclude').symlink_to(outside)
+        result = self.run_cli('--layout', 'isolated', 'config', 'show')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('symlink', result.stderr.lower())
+        self.assertEqual(outside.read_bytes(), before,
+                         'isolated init wrote through a symlinked git exclude')
+        self.assertFalse(self.state.exists())
+        self.assertNotIn(str(self.tmp.name), result.stderr)
+
+    def test_isolated_init_excludes_the_actual_state_directory(self):
+        """The real .git rule must cover where isolated state actually lands.
+
+        Replaced: the rule used to be written by the scheduling CLI's `init`.
+        New: the retained archive initializer writes the same rule, once.
+        """
+        (self.kit / '.git').mkdir()
+        self.seed_isolated()
+        exclude = self.kit / '.git' / 'info' / 'exclude'
+        actual = self.state.relative_to(self.kit).as_posix() + '/'
+        self.assertEqual(actual, '.local/orchestration/')
+        self.assertIn(actual, exclude.read_text(encoding='utf-8').splitlines(),
+                      'isolated init excluded a path it does not write')
+        self.assertTrue((self.state / 'state.sqlite3').is_file())
+        self.seed_isolated()
+        self.assertEqual(
+            exclude.read_text(encoding='utf-8').splitlines().count(actual), 1,
+            'repeated isolated init duplicated its exclude rule')
+        self.assertFalse((self.host / '.orchestration').exists())
+
+    def test_isolated_init_accepts_a_gitdir_file_at_dot_git(self):
+        """A Git linked worktree stores a ``gitdir:`` *file* at ``.git``.
+
+        The component check must not lstat ``.git/info`` through that file
+        (which raises NotADirectoryError); the child paths simply cannot exist,
+        so they are absent. Init still finishes and leaves the gitdir file
+        byte-for-byte unchanged because it is not a directory to append to.
+        """
+        gitdir_text = 'gitdir: ../../.git/worktrees/agentorch\n'
+        (self.kit / '.git').write_text(gitdir_text, encoding='utf-8')
+        self.seed_isolated()
+        self.assertTrue((self.state / 'state.sqlite3').is_file())
+        self.assertEqual((self.kit / '.git').read_text(encoding='utf-8'),
+                         gitdir_text,
+                         'isolated init rewrote the linked-worktree gitdir file')
+
+    def test_direct_init_refuses_state_root_outside_root_without_writing(self):
+        """A direct caller must not get a half-created state outside its root.
+
+        The CLI always derives the state root inside the AgentOrch root; only a
+        direct library caller can pass an outside path. Init must refuse before
+        the config/database/backups exist instead of raising ValueError after
+        the state has already been created.
+        """
+        outside = Path(self.tmp.name) / 'outside-state-root'
+        with self.assertRaises(orch.LayoutError):
+            with contextlib.redirect_stdout(io.StringIO()):
+                orch.init_task_store(self.kit, state_root=outside)
+        self.assertFalse(outside.exists(),
+                         'init created state outside the project root before refusing')
+        self.assertFalse(self.state.exists())
+
+    def test_direct_init_accepts_a_state_root_inside_root(self):
+        """The refusal stays bounded: an in-tree explicit state root still works."""
+        inside = self.kit / 'nested-state'
+        with contextlib.redirect_stdout(io.StringIO()):
+            orch.init_task_store(self.kit, state_root=inside)
+        self.assertTrue((inside / 'state.sqlite3').is_file())
+        self.assertTrue((inside / 'config.json').is_file())
+        self.assertFalse(self.state.exists())
+
+    def test_direct_init_refuses_parent_segments_that_escape_the_root(self):
+        """A lexical ``..`` must not pass as an in-tree state root.
+
+        ``<root>/..`` and ``<root>/.local/../../x`` both *start* with the root's
+        path parts, so a purely lexical ``relative_to`` accepted them while the
+        write landed beside the root. The refusal must happen before the first
+        mkdir: neither the escape target nor the normal state slot may exist
+        afterwards, and the host tree must be byte-identical.
+        """
+        cases = (
+            ('one-level', self.kit / '..' / 'outside-parent-state'),
+            ('nested', self.kit / '.local' / '..' / '..' / 'escape-parent-state'),
+        )
+        for name, state_root in cases:
+            with self.subTest(case=name):
+                if self.state.exists():
+                    shutil.rmtree(self.state)
+                if state_root.exists():
+                    shutil.rmtree(state_root)
+                before_host = self.snapshot(self.host)
+                with self.assertRaises(orch.LayoutError):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        orch.init_task_store(self.kit, state_root=state_root)
+                self.assertFalse(state_root.exists(),
+                                 'init created state through a parent segment before refusing')
+                self.assertFalse(self.state.exists(),
+                                 'init created the normal state slot before refusing')
+                self.assertEqual(self.snapshot(self.host), before_host,
+                                 'init changed the host tree before refusing a parent segment')
+
+    def test_direct_init_refuses_state_root_behind_a_symlinked_ancestor(self):
+        """A linked in-tree ancestor is an out-of-tree write.
+
+        ``<root>/state-link`` is lexically inside the root, but it points at the
+        external directory, so ``<root>/state-link/nested-state`` resolves
+        outside. The link itself is not the final entry, so only an ancestor
+        walk catches it, and it must run before any mkdir.
+        """
+        outside = self.host / 'outside-symlink-state'
+        outside.mkdir()
+        link = self.kit / 'state-link'
+        link.symlink_to(outside, target_is_directory=True)
+        before_outside = self.snapshot(outside)
+        before_host = self.snapshot(self.host)
+        with self.assertRaises(orch.LayoutError):
+            with contextlib.redirect_stdout(io.StringIO()):
+                orch.init_task_store(self.kit, state_root=link / 'nested-state')
+        self.assertFalse((outside / 'nested-state').exists(),
+                         'init wrote through a symlinked ancestor to the external directory')
+        self.assertEqual(self.snapshot(outside), before_outside,
+                         'init changed the external directory behind a symlinked ancestor')
+        self.assertFalse(self.state.exists())
+        self.assertEqual(self.snapshot(self.host), before_host,
+                         'init changed the host tree before refusing a symlinked ancestor')
+
+    def test_isolated_init_refuses_non_directory_git_info_before_writing_state(self):
+        """``.git/info`` as a regular file must fail before state exists.
+
+        The exclude append used to run after the database and config were
+        written, so the resulting layout error left a half-created store.
+        """
+        gitdir = self.kit / '.git'
+        gitdir.mkdir()
+        (gitdir / 'info').write_text('not a directory\n', encoding='utf-8')
+        before = self.snapshot(self.host)
+        with self.assertRaises(orch.LayoutError):
+            with contextlib.redirect_stdout(io.StringIO()):
+                orch.init_task_store(self.kit, state_root=self.state)
+        self.assertFalse(self.state.exists(),
+                         'init left state behind after refusing a non-directory .git/info')
+        self.assertEqual(self.snapshot(self.host), before,
+                         'init changed the host tree after refusing a non-directory .git/info')
+
+    def test_flat_init_refuses_non_directory_git_info_before_writing_state(self):
+        """The flat layout keeps the same all-or-nothing refusal."""
+        gitdir = self.kit / '.git'
+        gitdir.mkdir()
+        (gitdir / 'info').write_text('not a directory\n', encoding='utf-8')
+        flat_state = self.kit / '.orchestration'
+        before = self.snapshot(self.host)
+        with self.assertRaises(orch.LayoutError):
+            with contextlib.redirect_stdout(io.StringIO()):
+                orch.init_task_store(self.kit)
+        self.assertFalse(flat_state.exists(),
+                         'flat init wrote state before refusing a non-directory .git/info')
+        self.assertEqual(self.snapshot(self.host), before,
+                         'flat init changed the host tree after refusing a non-directory .git/info')
+
+    # --- review #6759062862: hard-link escape routes ------------------------
+    def _preset_external_hardlink(self, target, payload=b'external sentinel'):
+        """Hard-link *target* to a name outside the isolated tree."""
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists() or target.is_symlink():
+            target.unlink()
+        external = Path(self.tmp.name) / ('outside-' + target.name.replace('.', '_'))
+        external.write_bytes(payload)
+        os.link(external, target)
+        return external
+
+    def test_isolated_state_slot_hardlinks_are_refused_without_touching_external(self):
+        """A hard link hides an outside inode behind an ordinary-looking entry."""
+        cases = (
+            ('state.sqlite3', ('task', 'list')),
+            ('state.sqlite3-wal', ('backup',)),
+            ('state.sqlite3-shm', ('backup',)),
+            ('config.json', ('config', 'show')),
+        )
+        for slot, command in cases:
+            with self.subTest(slot=slot, command=' '.join(command)):
+                if self.state.exists():
+                    shutil.rmtree(self.state)
+                self.seed_isolated()
+                external = self._preset_external_hardlink(self.state / slot)
+                before = external.stat()
+                result = self.run_cli('--layout', 'isolated', *command)
+                self.assertNotEqual(result.returncode, 0,
+                                    result.stdout + result.stderr)
+                self.assertIn('hard-linked', result.stderr.lower())
+                after = external.stat()
+                self.assertEqual(external.read_bytes(), b'external sentinel',
+                                 'isolated CLI wrote through the hard link')
+                self.assertEqual(
+                    (after.st_ino, after.st_size, after.st_mtime_ns),
+                    (before.st_ino, before.st_size, before.st_mtime_ns),
+                    'external inode or bytes changed')
+                self.assertNotIn(str(self.tmp.name), result.stderr)
+                self.assertNotIn(str(Path.home()), result.stderr)
+
+    def test_isolated_init_refuses_hardlinked_git_exclude(self):
+        gitdir = self.kit / '.git'
+        (gitdir / 'info').mkdir(parents=True)
+        outside = Path(self.tmp.name) / 'outside-exclude'
+        outside.write_bytes(b'host-owned\n')
+        os.link(outside, gitdir / 'info' / 'exclude')
+        before = outside.stat()
+        result = self.run_cli('--layout', 'isolated', 'config', 'show')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('hard-linked', result.stderr.lower())
+        after = outside.stat()
+        self.assertEqual(outside.read_bytes(), b'host-owned\n',
+                         'isolated init wrote through a hard-linked git exclude')
+        self.assertEqual((after.st_ino, after.st_mtime_ns),
+                         (before.st_ino, before.st_mtime_ns))
+        self.assertFalse(self.state.exists())
+        self.assertNotIn(str(self.tmp.name), result.stderr)
+        self.assertNotIn(str(Path.home()), result.stderr)
+
+    def test_backup_refuses_hardlinked_second_named_target(self):
+        self.seed_isolated()
+        outside = Path(self.tmp.name) / 'outside-backup.sqlite3'
+        outside.write_bytes(b'external sentinel')
+        destination = self.state / 'backups' / 'state-20260102-030405.sqlite3'
+        os.link(outside, destination)
+        before = outside.stat()
+        rc, _, err = self._main(['--layout', 'isolated', 'backup'],
+                                patches=(('datetime', self._fixed_datetime()),))
+        self.assertNotEqual(rc, 0, err)
+        self.assertIn('hard-linked', err.lower())
+        after = outside.stat()
+        self.assertEqual(outside.read_bytes(), b'external sentinel',
+                         'backup wrote through the hard link into an outside file')
+        self.assertEqual((after.st_ino, after.st_size, after.st_mtime_ns),
+                         (before.st_ino, before.st_size, before.st_mtime_ns))
+        self.assertNotIn(str(self.tmp.name), err)
+        self.assertNotIn(str(Path.home()), err)
+
+    def test_isolated_edition_errors_have_no_private_path(self):
+        self.seed_isolated()
+        (self.kit / 'docs' / 'PROJECT.md').write_text(
+            '# Project\n\n- `edition`：`cloud`\n', encoding='utf-8')
+        add = ('task', 'add', '--id', 'TASK-153E', '--title', 'privacy',
+               '--paths', 'src/', '--acceptance', 'works')
+        for command in (add, ('config', 'show')):
+            with self.subTest(command=' '.join(command)):
+                result = self.run_cli('--layout', 'isolated', *command)
+                text = result.stdout + result.stderr
+                self.assertNotEqual(result.returncode, 0, text)
+                self.assertIn('docs/PROJECT.md', text)
+                self.assertIn('cloud', text)
+                self.assertNotIn(str(self.tmp.name), text)
+                self.assertNotIn(str(Path.home()), text)
+        (self.kit / 'docs' / 'PROJECT.md').unlink()
+        result = self.run_cli('--layout', 'isolated', *add)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('file not found', result.stderr)
+        self.assertIn('docs/PROJECT.md', result.stderr)
+        self.assertNotIn(str(self.tmp.name), result.stderr)
+        self.assertNotIn(str(Path.home()), result.stderr)
+
+    def test_isolated_oserror_hides_absolute_paths(self):
+        # `backup` is the retained maintenance write; an OSError there must be
+        # reported without host paths. `init` no longer touches the state tree.
+        self.state.mkdir(parents=True)
+        (self.state / 'state.sqlite3').write_bytes(b'not a database')
+        (self.state / 'backups').write_text('occupied by a file', encoding='utf-8')
+        result = self.run_cli('--layout', 'isolated', 'backup')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn(str(self.tmp.name), result.stderr)
+        self.assertNotIn(str(Path.home()), result.stderr)
+
+    def test_isolated_root_option_forms_match_custom_validation(self):
+        before_host = self.snapshot(self.host)
+        before_external = self.snapshot(self.external)
+        rejected = (
+            ('abbreviated-outside', ['--ro', str(self.external)]),
+            ('short-abbreviated-outside', ['--r', str(self.external)]),
+            ('abbreviated-equals-outside', [f'--ro={self.external}']),
+            ('mixed-duplicate', ['--root', str(self.kit), '--ro', str(self.external)]),
+            ('abbreviated-empty', ['--ro=']),
+            ('equals-empty', ['--root=']),
+            ('abbreviated-empty-separated', ['--ro', '']),
+        )
+        for name, root_args in rejected:
+            with self.subTest(case=name):
+                if self.state.exists():
+                    shutil.rmtree(self.state)
+                result = self.run_cli('--layout', 'isolated', *root_args, 'init',
+                                      cwd=self.external)
+                self.assertNotEqual(result.returncode, 0,
+                                    result.stdout + result.stderr)
+                self.assertIn('root', result.stderr.lower())
+                self.assertFalse(self.state.exists(),
+                                 'invalid root form was silently ignored and the store was written')
+                self.assertFalse((self.host / '.orchestration').exists())
+                self.assertNotIn(str(self.tmp.name), result.stderr)
+                self.assertNotIn(str(Path.home()), result.stderr)
+        self.assertEqual(self.snapshot(self.host), before_host)
+        self.assertEqual(self.snapshot(self.external), before_external)
+
+        for name, root_args in (('abbreviated-kit', ['--ro', str(self.kit)]),
+                                ('short-abbreviated-kit', ['--r', str(self.kit)]),
+                                ('equals-kit', [f'--root={self.kit}'])):
+            with self.subTest(case=name):
+                if self.state.exists():
+                    shutil.rmtree(self.state)
+                self.seed_isolated()
+                result = self.run_cli('--layout', 'isolated', *root_args, 'backup',
+                                      cwd=self.external)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue((self.state / 'state.sqlite3').is_file())
+
+    def test_isolated_uninitialized_error_has_no_private_path(self):
+        result = self.run_cli('--layout', 'isolated', 'task', 'list')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('not initialized', result.stderr)
+        self.assertNotIn(str(self.tmp.name), result.stderr)
+        self.assertNotIn(str(Path.home()), result.stderr)
+
+    def test_flat_cli_abbreviated_root_still_works(self):
+        root = Path(self.tmp.name) / 'flat-abbrev'
+        self._write_edition(root)
+        self.seed_flat(root)
+        result = self.run_cli('--ro', str(root), 'backup', scheduler=SCRIPT,
+                              cwd=self.external)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((root / '.orchestration' / 'state.sqlite3').is_file())
+        self.assertFalse((root / '.local').exists())
 
 
 if __name__=='__main__': unittest.main()
