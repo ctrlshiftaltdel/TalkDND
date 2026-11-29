@@ -4,7 +4,7 @@
 
 Web 的基础视口是竖屏 360–430 CSS px，320 CSS px 基本可用，关键触控区建议至少 44×44 CSS px。表中 px 指位图导出像素。SVG 尺寸指 viewBox。界面显示尺寸使用 CSS px。当前资料图导出规格单独标注。 [手机优先与玩家可见性](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) · [现有资料图](../LetsPlay/docs/handouts.md)
 
-已确认的原创写实奇幻风格以「山间观星台」为基准。九批打样素材及其尺寸、通道和来源对照已归档。各批次的交互与运行时集成仍按下方相应 Issue 验收。 [视觉风格基准](WEB-ASSET-STYLE.md) · [素材归档](images/web-assets/README.md) · [归档任务 #386](https://github.com/ctrlshiftaltdel/TalkDND/issues/386)
+已确认的原创写实奇幻风格以「山间观星台」为基准。十批打样素材及其尺寸、通道和来源对照已归档。探索背景提供宽幅 WebP、缩略图与竖裁预览。 [探索环境背景](images/web-assets/exploration/README.md)各批次的交互与运行时集成仍按下方相应 Issue 验收。 [视觉风格基准](WEB-ASSET-STYLE.md) · [素材归档](images/web-assets/README.md) · [归档任务 #386](https://github.com/ctrlshiftaltdel/TalkDND/issues/386)
 
 ## 品牌、背景与场景
 

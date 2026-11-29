@@ -9,7 +9,8 @@
     "TalkDND-Low-Level-Encounters": "low-level",
     "TalkDND-Creature-Families": "creatures",
     "TalkDND-Items-Spells": "items-spells",
-    "TalkDND-Brand-Release": "brand"
+    "TalkDND-Brand-Release": "brand",
+    "TalkDND-Exploration-Scenes": "exploration"
   },
   "assets": [
     {
@@ -2251,6 +2252,126 @@
       "alphaChannel": false,
       "aliases": [
         "TalkDND-Brand-Release/share/talkdnd-share-1200x630.png"
+      ]
+    },
+    {
+      "path": "exploration/masters/coastal-ferry.png",
+      "format": "png",
+      "bytes": 2154546,
+      "sha256": "aebb6d304132757865adc0729d058d7e0b33f9453010a15c34b4b3b365957b33",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/masters/coastal-ferry.png"
+      ]
+    },
+    {
+      "path": "exploration/masters/forest-trail.png",
+      "format": "png",
+      "bytes": 2585236,
+      "sha256": "651109429926ed5463f4584fbb7a5bf1706636851b1994e4daa1150ae4cc69c7",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/masters/forest-trail.png"
+      ]
+    },
+    {
+      "path": "exploration/masters/moorland-camp.png",
+      "format": "png",
+      "bytes": 2294155,
+      "sha256": "df35fc5fe39416a6903f1f86cc1130092dedff18736db993e0bfd5647fc4b293",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/masters/moorland-camp.png"
+      ]
+    },
+    {
+      "path": "exploration/mobile-crops.png",
+      "format": "png",
+      "bytes": 777943,
+      "sha256": "e2d868359ed2a5be5710096803cfe09a080dfa6b7db7c04cb04d176c34ecb406",
+      "width": 608,
+      "height": 786,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/mobile-crops.png"
+      ]
+    },
+    {
+      "path": "exploration/thumbnails/coastal-ferry.webp",
+      "format": "webp",
+      "bytes": 187042,
+      "sha256": "6cf4e29b1038190b444200ec4ac1cd21eef2b0d23fbfb02871dbcdb5cf23f68d",
+      "width": 480,
+      "height": 270,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/thumbnails/coastal-ferry.webp"
+      ]
+    },
+    {
+      "path": "exploration/thumbnails/forest-trail.webp",
+      "format": "webp",
+      "bytes": 205494,
+      "sha256": "0d2c0411fa864090b7cca4eb811cd7b9ff02b409e57f6e3a4ec8b4f1043160c1",
+      "width": 480,
+      "height": 270,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/thumbnails/forest-trail.webp"
+      ]
+    },
+    {
+      "path": "exploration/thumbnails/moorland-camp.webp",
+      "format": "webp",
+      "bytes": 188324,
+      "sha256": "0d49e97d65150c07921ffb66e37ae100b879a148bd26a5ca4b03f8c7cde716ec",
+      "width": 480,
+      "height": 270,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/thumbnails/moorland-camp.webp"
+      ]
+    },
+    {
+      "path": "exploration/web/coastal-ferry.webp",
+      "format": "webp",
+      "bytes": 1791370,
+      "sha256": "cb18bc20062e8742fff4093866d136dce601aef0e132ec84da61fd5bc88e8b1a",
+      "width": 1600,
+      "height": 900,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/web/coastal-ferry.webp"
+      ]
+    },
+    {
+      "path": "exploration/web/forest-trail.webp",
+      "format": "webp",
+      "bytes": 2040354,
+      "sha256": "ff888a758fbd617e1e8b73ee3762061800833c58c901a4b58eaf223467dd75a9",
+      "width": 1600,
+      "height": 900,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/web/forest-trail.webp"
+      ]
+    },
+    {
+      "path": "exploration/web/moorland-camp.webp",
+      "format": "webp",
+      "bytes": 1847400,
+      "sha256": "510178bc4df55ad8405d0fd5968eae826ff49fcd82e0956b85cdf0b6064b0a94",
+      "width": 1600,
+      "height": 900,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Exploration-Scenes/web/moorland-camp.webp"
       ]
     }
   ]

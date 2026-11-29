@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "relatedIssue": 379,
+  "assets": [
+    {
+      "id": "scene.forest-trail",
+      "title": "密林古道",
+      "usage": "林地旅行、探索与随机遭遇",
+      "focalLandmark": "断石与弯道",
+      "mobileObjectPosition": "57% 50%",
+      "fallback": "地点名称加通用探索背景",
+      "visibility": "玩家到达场景后可显示",
+      "source": "ImageGen 内置工具，原创合成场景",
+      "transparentBackground": false,
+      "files": [
+        {
+          "path": "masters/forest-trail.png",
+          "width": 1672,
+          "height": 941,
+          "sha256": "651109429926ed5463f4584fbb7a5bf1706636851b1994e4daa1150ae4cc69c7",
+          "bytes": 2585236
+        },
+        {
+          "path": "web/forest-trail.webp",
+          "width": 1600,
+          "height": 900,
+          "sha256": "ff888a758fbd617e1e8b73ee3762061800833c58c901a4b58eaf223467dd75a9",
+          "bytes": 2040354
+        },
+        {
+          "path": "thumbnails/forest-trail.webp",
+          "width": 480,
+          "height": 270,
+          "sha256": "0d2c0411fa864090b7cca4eb811cd7b9ff02b409e57f6e3a4ec8b4f1043160c1",
+          "bytes": 205494
+        }
+      ],
+      "prompt": "Use case: stylized-concept. Create one standalone original wide landscape environment illustration for TalkDND Web, 16:9 framing, preferably 1600×900. Painterly realism with natural scale and grounded fantasy materials. Mountain Observatory style: indigo #1D263C shadows, slate blue-grey #52627A atmosphere, selective amber #E5A356 practical light, textured stone and weathered wood, calm cinematic light and clear distant shapes. Center the focal landmark to survive a 390px portrait crop. Let the lower quarter stay quiet and dark so the game can overlay dialogue. Opaque full bleed. No magical glow, people, monsters, text, frame, borders, grid, lettering, watermark, UI or game logos. No collage. An ancient forest trail after rain, a single narrow trail curving through giant mossy trees and passing one low broken standing stone, with a distant small amber traveler lantern hung in an iron hook near the trail bend. The trail and stone are the central readable landmark, use airy blue-grey mist and wet roots near the edges. The whole lower quarter is a dark low-detail patch of trail."
+    },
+    {
+      "id": "scene.coastal-ferry",
+      "title": "海岸渡口",
+      "usage": "沿岸旅行、摆渡交涉与水路转场",
+      "focalLandmark": "码头与挂灯",
+      "mobileObjectPosition": "44% 50%",
+      "fallback": "地点名称加通用探索背景",
+      "visibility": "玩家到达场景后可显示",
+      "source": "ImageGen 内置工具，原创合成场景",
+      "transparentBackground": false,
+      "files": [
+        {
+          "path": "masters/coastal-ferry.png",
+          "width": 1672,
+          "height": 941,
+          "sha256": "aebb6d304132757865adc0729d058d7e0b33f9453010a15c34b4b3b365957b33",
+          "bytes": 2154546
+        },
+        {
+          "path": "web/coastal-ferry.webp",
+          "width": 1600,
+          "height": 900,
+          "sha256": "cb18bc20062e8742fff4093866d136dce601aef0e132ec84da61fd5bc88e8b1a",
+          "bytes": 1791370
+        },
+        {
+          "path": "thumbnails/coastal-ferry.webp",
+          "width": 480,
+          "height": 270,
+          "sha256": "6cf4e29b1038190b444200ec4ac1cd21eef2b0d23fbfb02871dbcdb5cf23f68d",
+          "bytes": 187042
+        }
+      ],
+      "prompt": "Use case: stylized-concept. Create one standalone original wide landscape environment illustration for TalkDND Web, 16:9 framing, preferably 1600×900. Painterly realism with natural scale and grounded fantasy materials. Mountain Observatory style: indigo #1D263C shadows, slate blue-grey #52627A atmosphere, selective amber #E5A356 practical light, textured stone and weathered wood, calm cinematic light and clear distant shapes. Center the focal landmark to survive a 390px portrait crop. Let the lower quarter stay quiet and dark so the game can overlay dialogue. Opaque full bleed. No magical glow, people, monsters, text, frame, borders, grid, lettering, watermark, UI or game logos. No collage. An isolated rocky coastal ferry landing, with a modest timber jetty and a small tied rowboat, a weathered stone landing post with one ordinary amber lantern, and a hazy silhouette of the far shore. Frame so the small boat and lantern are both in the central third, viewed slightly downhill from shore. Use low-detail dark coastal flagstones at the bottom, blue-gray water under a clouded indigo sky, credible water texture and natural perspective."
+    },
+    {
+      "id": "scene.moorland-camp",
+      "title": "荒原营地",
+      "usage": "野外休整、守夜和旅途场景",
+      "focalLandmark": "帐篷与篝火",
+      "mobileObjectPosition": "53% 50%",
+      "fallback": "地点名称加通用营地背景",
+      "visibility": "玩家到达场景后可显示",
+      "source": "ImageGen 内置工具，原创合成场景",
+      "transparentBackground": false,
+      "files": [
+        {
+          "path": "masters/moorland-camp.png",
+          "width": 1672,
+          "height": 941,
+          "sha256": "df35fc5fe39416a6903f1f86cc1130092dedff18736db993e0bfd5647fc4b293",
+          "bytes": 2294155
+        },
+        {
+          "path": "web/moorland-camp.webp",
+          "width": 1600,
+          "height": 900,
+          "sha256": "510178bc4df55ad8405d0fd5968eae826ff49fcd82e0956b85cdf0b6064b0a94",
+          "bytes": 1847400
+        },
+        {
+          "path": "thumbnails/moorland-camp.webp",
+          "width": 480,
+          "height": 270,
+          "sha256": "0d49e97d65150c07921ffb66e37ae100b879a148bd26a5ca4b03f8c7cde716ec",
+          "bytes": 188324
+        }
+      ],
+      "prompt": "Use case: stylized-concept. Create one standalone original wide landscape environment illustration for TalkDND Web, 16:9 framing, preferably 1600×900. Painterly realism with natural scale and grounded fantasy materials. Mountain Observatory style: indigo #1D263C shadows, slate blue-grey #52627A atmosphere, selective amber #E5A356 practical light, textured stone and weathered wood, calm cinematic light and clear distant shapes. Center the focal landmark to survive a 390px portrait crop. Let the lower quarter stay quiet and dark so the game can overlay dialogue. Opaque full bleed. No magical glow, people, monsters, text, frame, borders, grid, lettering, watermark, UI or game logos. No collage. A compact roadside camp on an open rocky upland moor at blue hour, with a single small canvas lean-to and a modest amber campfire centered in a shallow hollow, backed by wind-worn rocks and distant mountains. Focus on the camp silhouette and gently lit weathered fabric, with quiet negative space from dark, even ground in the bottom quarter. Unoccupied, with cool mist against sparse grass and a restrained warm light footprint."
+    }
+  ],
+  "cropPreview": "mobile-crops.png"
+}
