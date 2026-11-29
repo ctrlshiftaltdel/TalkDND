@@ -4,9 +4,11 @@
 >
 > 证据约定：**实测** = 命令或测试在记录的环境中真实执行并有退出码；**审阅** = 对当前提交的源码 / 测试逐行核对（file:line 落点）；**推演** = 基于源码同一性或文档推导的行为推断，未在本机执行。凡推演必须写明依据与缺口。
 >
-> 基线：本文以规划基线 `3aaf02ebf82a10c8ffaaa1c252dc72afd44785b2`（= v1.7.1 之后、#353 已合并的 main）作对照取证；证据矩阵按 PR 最新完整 head 在 Issue #355 登记。
+> 基线：本文以规划基线 `3aaf02ebf82a10c8ffaaa1c252dc72afd44785b2`（= v1.7.1 之后、#353 已合并的 main）作对照取证；分支已于 2026-11-30 以普通合并同步至 main `6af2bd9105e78336c60252c55d033e5e36aa9f97`（含 #331–#334 成长链、#375/#386 Web 资产与 #390 套件 3.0.0；`3aaf02eb..6af2bd91` 实测 diff 为空——`tools/combat-sim` 源码与测试零变化，反应路径事实不受影响）。证据矩阵按 PR 最新完整 head 在 Issue #355 登记。
 >
 > 修订：2026-11-28 按第 1 轮评审（head `a79ebab006d062daa3cb13f60def34bdb13d71fe`）修正——§2.1/2.2/2.4/2.5 的飞弹与 Shield 事实（`rolls == []` 的准确含义、shielded 免疫而非 +5 AC、数据来源分层）、§2.1 六步参数与同一遭遇续跑方式、§3.1/3.2 的 SAVE 适用范围与 rolls.log/会话日志边界、§4.1/4.2 的注入边界、integrity 失败窗口、部分写入归 A 与请求关联弱化、§2.6/§6 的检查环境归属。
+>
+> 修订：2026-11-30 基线同步（G3 复验）——普通合并 main `6af2bd91` 后逐落点复核：仅修正因基线漂移失准的三处引注（`hold_ordinary_save_lock` 现位于 `tools/talkdnd/src/lib.rs:1530-1541`；章程 Web 投影条款现位于第 131 行；`save_lock.rs` 协作写者引注收紧为 5-8 行），并在 §2.6 补记合并 head 上的反应路径同一性复测。其余事实、v1.7.1 对照与未实测项均维持第 1 轮评审后的结论；`migrate.rs` schema 引注、combat-sim 全部 file:line、ci.yml 环境归属在新基线复核仍准确。
 
 ## 1. 文档定位
 
@@ -86,10 +88,10 @@
 
 | 层 | v1.7.1 | 当前基线/PR head | 依据 |
 | --- | --- | --- | --- |
-| 反应路径源码 | 与基线字节相同 | `git diff --name-only v1.7.1 3aaf02eb… -- tools/combat-sim/src/{reactions,cli,player,state}.rs tools/combat-sim/tests/combat_ready.rs` 为空（实测 diff） | 审阅（实测的 git diff） |
-| dice.rs | 差异仅为提取 `try_fill_os_random` 辅助函数，无语义变化（实测 diff） | 同左 | 审阅 |
+| 反应路径源码 | 与基线字节相同 | 2026-11-30 于合并 head 复测：`git diff --name-only v1.7.1 HEAD -- tools/combat-sim/src/{reactions,cli,player,state}.rs tools/combat-sim/tests/combat_ready.rs` 仍为空，且 `git diff 3aaf02eb 6af2bd91 -- tools/combat-sim/` 为空（main 82 提交未触及战斗引擎；实测 diff） | 审阅（实测的 git diff） |
+| dice.rs | 差异仅为提取 `try_fill_os_random` 辅助函数，无语义变化（实测 diff） | 2026-11-30 于合并 head 复测：仍仅该提取（+6/−2，实测 diff） | 审阅 |
 | combat_ready 三回归在 v1.7.1 提交 | GitHub CI 实测：tag `v1.7.1` = `9c1896294575989fcb6de0e3af13bc3a8761e912`，CI run 45755769762 / 45755769576 success | — | 实测（CI） |
-| 三回归在当前 head | — | 规划基线 `3aaf02eb` CI run 46024748507 success（[#355](https://github.com/ctrlshiftaltdel/TalkDND/issues/355) 依赖节）；PR head 结果见 Issue 证据矩阵 | 实测（CI） |
+| 三回归在当前 head | — | 规划基线 `3aaf02eb` CI run 46024748507 success（[#355](https://github.com/ctrlshiftaltdel/TalkDND/issues/355) 依赖节）；合并 main（`6af2bd91` 为祖先）后的 PR head 结果见 Issue 证据矩阵与 PR 评论 | 实测（CI） |
 | 本机双版本实测 | 未执行：本机无 cargo，`LetsPlay/bin` 为 Linux 二进制不可在 Windows 运行 | 未执行（同因） | 缺口，如实登记 |
 | 存档层端到端（schema 10 档 + 6 步序列） | 推演：命令契约来自文档与源码，v1.7.1 无本机执行 | 推演 | 缺口，见 §2.1 |
 
@@ -125,8 +127,8 @@
 - **SAVE 锁的适用条件**：锁只覆盖「写目标位于协议启用存档内」的情形——逐个写目标查 `gate::enclosing_protocol_dir`，返回 `Some(dir)` 才对该存档取锁，`None`（无协议控制文件）时不取锁、按既有行为直接写（`cli.rs:1088-1117` `hold_adopted_save_locks`）。协议启用但 SAVE state 缺失、不可写、active 或 in_doubt 时在写任何目标前拒绝（保守处理、不自动初始化，`cli.rs:1119-1138` 注释与拒绝文案）；`rolls.log` 追加前独立校验 SAVE 锁，且与本次是否有骰行无关（`player.rs:208-225`「协议违规……未写入任何目标文件」，校验先于骰行循环 `231-241`）。
 - 实际写入顺序：`persist_state_party_log`（`tools/combat-sim/src/cli.rs:2950-2971`）：`state.save` → `write_party_state` → `append_combat_lines`，逐步停并在错误信息里报告已写阶段（三段消息逐字给出「尚未写入 party，尚未追加日志」/「已写入遭遇状态，尚未写入 party 或追加日志」/「已写入遭遇状态和 party，尚未追加日志」），注释明言「This is not a multi-file transaction」。全部叙述行先进状态文件的内嵌 `state.log`（`cli.rs:2945` 在 persist 之前 `state.log.extend`，随 ① 一起落盘）；③ 只把带骰记法的行追加进 `rolls.log`。
 - 每步的原子性与完整性：`state.save` 走 `fsutil::atomic_write`，**成功后**才刷新 integrity 基线（`tools/combat-sim/src/state.rs:1738-1755`：先写文件、后 `after_write`；注释：「The integrity lock only serializes that manifest update. It is not content protection」）——**状态文件替换与 integrity 更新之间存在失败窗口**：进程若在两步之间硬终止，状态文件已是 S1 而基线仍是 S0，下次 `talkdnd check` 会把它报为 Modified（对 §4.1 判定的影响见彼处）。遭遇级互斥是 `<state>.lock` 文件锁（`cli.rs:2811-2839`）。
-- talkdnd 侧：`talkdnd:char`（sheets/party-state/Characters/Sessions）、`talkdnd:start`（save-meta、sheets、campaign.yaml、digest.md、.cache、Sessions）等行均 AdoptedWrite；SAVE 锁同样只在写目标落入协议启用存档时取得，锁不可用即拒写（`tools/talkdnd/src/lib.rs:1398-1410` `hold_ordinary_save_lock` → `advancement_lock::open` + `check_ordinary_write`）。
-- 战斗/角色两侧对 party-state.yaml 的并发由各自 SAVE 锁持有期串行化；两侧均为「协作写者」协议（[docs/PLAN.md](PLAN.md)「写者采用同一协作协议」；`tools/advancement-lock/src/save_lock.rs:7`）。
+- talkdnd 侧：`talkdnd:char`（sheets/party-state/Characters/Sessions）、`talkdnd:start`（save-meta、sheets、campaign.yaml、digest.md、.cache、Sessions）等行均 AdoptedWrite；SAVE 锁同样只在写目标落入协议启用存档时取得，锁不可用即拒写（`tools/talkdnd/src/lib.rs:1530-1541` `hold_ordinary_save_lock` → `advancement_lock::open` + `check_ordinary_write`；2026-11-30 基线同步后的行号）。
+- 战斗/角色两侧对 party-state.yaml 的并发由各自 SAVE 锁持有期串行化；两侧均为「协作写者」协议（[docs/PLAN.md](PLAN.md)「写者采用同一协作协议」；`tools/advancement-lock/src/save_lock.rs:5-8`）。
 
 ### 3.3 读取入口（玩家投影与 DM 视图）
 
@@ -145,7 +147,7 @@
 
 1. `mask_status_json` 只做名称替换：`combatants[]` 其余字段（`conditions[].source/linked`、`senses` 原文、`ready`、资源名等）与 `outcome` 不在遮罩范围；文本 log 遮罩是逐行字符串替换，未识别名出现在别的字段形状时可能漏遮（`player.rs:115-134` 最长优先替换能降低但不能消除）。
 2. `--player` 只作用于 status/log 的展示层；状态文件、DM 视图输出与 `dm-secrets.md`/原创 hidden 面的既有边界靠纪律（[LetsPlay/AGENTS.md](../LetsPlay/AGENTS.md) 信息纪律）与 guard 保持，不是结构化权限。
-3. 章程已定为设计约束：不得把 `status --json --player` 名称遮罩当 Web 权限边界，Web 权限与玩家投影须单独定义、测试并留证据（[docs/PROJECT-CHARTER.md](PROJECT-CHARTER.md) 第 67、130 行）。
+3. 章程已定为设计约束：不得把 `status --json --player` 名称遮罩当 Web 权限边界，Web 权限与玩家投影须单独定义、测试并留证据（[docs/PROJECT-CHARTER.md](PROJECT-CHARTER.md) 第 67、131 行；2026-11-30 基线同步后行号）。
 4. 知识侧：knowledge 五入口默认玩家已知过滤（`knowledge.rs:87-121`）与 `known` 台账是结构化的；但首段叙事与行动建议尚无统一投影层（#351 要求「同一份字段投影和公开事实快照」，未交付）。
 
 ### 3.5 玩家明确选择点与待决状态 / 原骰 / 资源的证据位置
