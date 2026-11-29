@@ -2491,7 +2491,7 @@ fn digest_issuance_requires_the_protocol_preconditions() {
         "{report}"
     );
     let reason = report["submission_binding_reason"].as_str().unwrap();
-    assert!(reason.contains("锁文件无效"), "{reason}");
+    assert!(reason.contains("header"), "{reason}");
     assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
     let refused = fixture.submit(binding);
     assert!(!refused.status.success(), "{}", stdout(&refused));
@@ -2539,7 +2539,10 @@ fn digest_issuance_requires_the_protocol_preconditions() {
         "{report}"
     );
     let reason = report["submission_binding_reason"].as_str().unwrap();
-    assert!(reason.contains("未收尾"), "{reason}");
+    assert!(
+        reason.contains("不可写") && reason.contains("complete"),
+        "{reason}"
+    );
     rewrite_state(&|record: &mut adv::StateRecord| {
         record.state = adv::State::Failed;
         record.stage = adv::Stage::StoppedBeforeWrite;
@@ -2576,14 +2579,59 @@ fn digest_issuance_requires_the_protocol_preconditions() {
     });
     let report = fixture.derive_report();
     let reason = report["submission_binding_reason"].as_str().unwrap();
-    assert!(reason.contains("未完成"), "{reason}");
+    assert!(
+        reason.contains("不可写") && reason.contains("active"),
+        "{reason}"
+    );
     rewrite_state(&|record: &mut adv::StateRecord| {
         record.state = adv::State::InDoubt;
     });
     let report = fixture.derive_report();
     let reason = report["submission_binding_reason"].as_str().unwrap();
-    assert!(reason.contains("未完成"), "{reason}");
+    assert!(
+        reason.contains("不可写") && reason.contains("in_doubt"),
+        "{reason}"
+    );
     fs::write(&state_path, &state_bytes).unwrap();
+
+    // The protocol record names a different save path: the authoritative
+    // save-path rule refuses before any digest, and the commit refuses too.
+    rewrite_state(&|record: &mut adv::StateRecord| {
+        record.save_path = "/srv/elsewhere/Saves/2030-01-02-01".into();
+    });
+    let before = fixture.snapshot_tree();
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("存档路径"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
+    fs::write(&state_path, &state_bytes).unwrap();
+
+    // Same slot, replaced lock file: identical bytes, different inode. The
+    // authoritative lock-identity rule refuses; the readable preview and
+    // the whole-tree comparison stay intact. This runs last because the
+    // replacement cannot be undone (the inode is new).
+    let before = fixture.snapshot_tree();
+    let same_bytes = fs::read(&lock_path).unwrap();
+    fs::remove_file(&lock_path).unwrap();
+    fs::write(&lock_path, &same_bytes).unwrap();
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{report}"
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("身分"), "{reason}");
+    assert_eq!(fixture.snapshot_tree(), before, "derive must not write");
+    let refused = fixture.submit(binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert_eq!(fixture.snapshot_tree(), before);
 }
 
 /// Master's round-1 repro: an unmigrated (schema 10) save keeps a fully

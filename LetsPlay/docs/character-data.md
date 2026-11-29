@@ -66,7 +66,7 @@ combat-sim 仍从角色卡的 `combat yaml` 块读数据，从 `party-state.yaml
 
 预览支持 schema 9、10 和 11，按当前战役和已解锁的同版规则来源显示升级机会。5e 把可选专长与职业属性值提升分开提示。5.5e 会显示专长类别和等级安排。候选仍需核对前置条件与过往选择。属性值假设按每项单独计算。结构化记录与 Markdown 数值冲突时，预览标出冲突属性并省略该项预测。玩家和 DM 仍需确认组合、HP 与其余衍生效果。
 
-预览每次读取当前资料。只读预览与选择校验显示 `consistency: unverified` 和 `write_capability: unverified`；只有走完整只读链（预览 → 选择 → 派生，即 `--derive`）**且存档可提交**时，报告才会给出 `submission_binding` 提交绑定摘要，供下一步 `advancement submit` 使用。可提交的前置与提交入口自身的只读前置一致：成长协议控制文件（lock/state）存在且内容有效——锁文件 header 可解析、state 可解析且 checksum 与内容相符、身份字段齐全、ready 状态不自相矛盾、state 与锁的 save_id 一致；协议状态处于可写语义（ready、已收尾的 complete、未写目标的 failed 才可提交；active、in_doubt 或自相矛盾的遗留态先 `recover`）；schema 11、已获准真实写入、身份严格匹配、遭遇明确结束、受保护目标集合可枚举且文件齐全。缺任何一项时，预览照常可读并给出 `submission_binding_reason` 具体原因，不发摘要；协议里还有未完成操作时先运行 `talkdnd advancement recover` 显式处理。未登记或不明的遭遇只显示状态提示，身份未核对时也可查看有可信来源的升级资料。缺少可信职业或等级时会说明原因并停止。
+预览每次读取当前资料。只读预览与选择校验显示 `consistency: unverified` 和 `write_capability: unverified`；只有走完整只读链（预览 → 选择 → 派生，即 `--derive`）**且存档可提交**时，报告才会给出 `submission_binding` 提交绑定摘要，供下一步 `advancement submit` 使用。可提交的前置与提交入口自身的只读前置一致：成长协议通过锁 crate 的同一套权威只读校验——锁文件 header 可解析、state 可解析且 checksum 与内容相符、身份字段齐全、ready 状态不自相矛盾、state 与锁的 save_id 一致、以及协议记录的存档路径与实际路径一致、锁文件身分（设备与 inode）与记录一致（后两项即可发现整档复制或同槽替换锁文件）；协议状态处于可写语义（ready、已收尾的 complete、未写目标的 failed 才可提交；active、in_doubt 或自相矛盾的遗留态先 `recover`）；schema 11、已获准真实写入、身份严格匹配、遭遇明确结束、受保护目标集合可枚举且文件齐全。缺任何一项时，预览照常可读并给出 `submission_binding_reason` 具体原因，不发摘要；协议里还有未完成操作时先运行 `talkdnd advancement recover` 显式处理。未登记或不明的遭遇只显示状态提示，身份未核对时也可查看有可信来源的升级资料。缺少可信职业或等级时会说明原因并停止。
 
 ### 只读选择校验
 

@@ -115,115 +115,30 @@ fn submission_issuance(
                 .to_owned(),
         );
     }
-    // Lock header: the lock crate's own strict shape (unknown fields are
-    // rejected). Empty or malformed content is a corrupt protocol, never a
-    // valid one; nothing here repairs or rewrites it (§2.7 read-only).
-    let header_bytes = std::fs::read(&lock_path).map_err(|err| {
-        format!(
-            "成长协议锁文件不可辨明（读取 {} 失败：{err}）；人工核对后重新预览才会签发提交摘要",
-            lock_path.display()
-        )
-    })?;
-    let header: crate::advancement_lock::LockHeader = serde_json::from_slice(&header_bytes)
-        .map_err(|err| {
-            format!("成长协议锁文件无效（{err}）；人工核对后重新预览才会签发提交摘要")
-        })?;
-    if header.schema != crate::advancement_lock::SCHEMA {
+    // The authoritative read-only verification: the lock crate's own
+    // save-path, lock-identity, header, state and checksum rules, applied
+    // without acquiring the SAVE lock, writing or repairing anything (§2.7).
+    // The same rules run again under the SAVE lock when the commit opens
+    // the protocol; an observation never replaces that check.
+    if let Err(err) = ::advancement_lock::save_lock::verify_protocol_read_only(root, save) {
+        let category = match err.kind() {
+            crate::advancement_lock::ErrorKind::IdentityMismatch => {
+                "成长协议锁文件身分与协议记录不符（疑似复制或替换）"
+            }
+            crate::advancement_lock::ErrorKind::SavePathMismatch => {
+                "协议记录的存档路径与实际路径不符（疑似复制）"
+            }
+            crate::advancement_lock::ErrorKind::UnwritableState => {
+                "成长协议状态不可写（有未完成或矛盾的遗留操作）"
+            }
+            crate::advancement_lock::ErrorKind::NotInitialized => {
+                "缺少成长协议锁文件（协议未初始化）"
+            }
+            _ => "成长协议状态损坏或不可辨明",
+        };
         return Err(format!(
-            "成长协议锁文件 schema {} 与本程序理解的 {} 不符；升级或人工核对后重新预览才会签发提交摘要",
-            header.schema,
-            crate::advancement_lock::SCHEMA
+            "{category}：{err}；人工核对后重新预览才会签发提交摘要"
         ));
-    }
-    let state_text = std::fs::read_to_string(&state_path).map_err(|err| {
-        format!(
-            "成长协议状态不可辨明（读取 {} 失败：{err}）；人工核对后重新预览才会签发提交摘要",
-            state_path.display()
-        )
-    })?;
-    let record: crate::advancement_lock::StateRecord =
-        serde_json::from_str(&state_text).map_err(|err| {
-            format!("成长协议状态不可辨明（{err}）；人工核对 state 文件后重新预览才会签发提交摘要")
-        })?;
-    // The same record invariants the lock crate verifies before any commit,
-    // reproduced read-only: schema, revision, required identity fields,
-    // checksum (its own reseal normalization) and the ready invariants.
-    if record.schema != crate::advancement_lock::SCHEMA {
-        return Err(format!(
-            "成长协议状态 schema {} 与本程序理解的 {} 不符；升级或人工核对后重新预览才会签发提交摘要",
-            record.schema,
-            crate::advancement_lock::SCHEMA
-        ));
-    }
-    if record.revision == 0 {
-        return Err(
-            "成长协议状态 revision 为 0（无效）；人工核对后重新预览才会签发提交摘要".to_owned(),
-        );
-    }
-    if record.save_id.is_empty()
-        || record.lock_identity.is_empty()
-        || record.save_path.is_empty()
-        || record.created_at.is_empty()
-        || record.updated_at.is_empty()
-    {
-        return Err(
-            "成长协议状态缺少必需的身份字段；人工核对后重新预览才会签发提交摘要".to_owned(),
-        );
-    }
-    let mut resealed = record.clone();
-    crate::advancement_lock::reseal(&mut resealed)
-        .map_err(|err| format!("无法核对协议状态摘要：{err:#}；只读预览不含提交摘要"))?;
-    if resealed.checksum != record.checksum {
-        return Err(
-            "成长协议状态摘要不符（checksum 与内容不匹配）；人工核对后重新预览才会签发提交摘要"
-                .to_owned(),
-        );
-    }
-    if record.state == crate::advancement_lock::State::Ready
-        && (record.stage != crate::advancement_lock::Stage::Init
-            || !record.pending.is_empty()
-            || !record.published.is_empty())
-    {
-        return Err(
-            "成长协议状态自相矛盾（ready 却带阶段、未决或已发布记录）；人工核对后重新预览才会签发提交摘要"
-                .to_owned(),
-        );
-    }
-    if record.save_id != header.save_id {
-        return Err(
-            "成长协议 state 与锁文件的 save_id 不一致（疑似复制或替换）；人工核对后重新预览才会签发提交摘要"
-                .to_owned(),
-        );
-    }
-    // The same writable-state semantics the D admit enforces: ready, a
-    // completed operation with nothing left, or a clean pre-write stop may
-    // start; active, in_doubt and contradictory leftover states may not.
-    match record.state {
-        crate::advancement_lock::State::Ready => {}
-        crate::advancement_lock::State::Complete
-            if record.pending.is_empty() && record.published.iter().all(|entry| entry.done) => {}
-        crate::advancement_lock::State::Complete => {
-            return Err(
-                "成长协议上次操作未收尾（complete 带未决或未完成发布）；先运行 `talkdnd advancement recover` 由人显式处理，再重新预览"
-                    .to_owned(),
-            );
-        }
-        crate::advancement_lock::State::Failed
-            if record.published.is_empty()
-                && record.pending.is_empty()
-                && record.stage == crate::advancement_lock::Stage::StoppedBeforeWrite => {}
-        crate::advancement_lock::State::Failed => {
-            return Err(
-                "成长协议上次操作留下已写或已意图的目标（failed）；先运行 `talkdnd advancement recover` 由人显式处理，再重新预览"
-                    .to_owned(),
-            );
-        }
-        crate::advancement_lock::State::Active | crate::advancement_lock::State::InDoubt => {
-            return Err(format!(
-                "成长协议有未完成的操作（{:?}）；先运行 `talkdnd advancement recover` 由人显式处理，再重新预览",
-                record.state
-            ));
-        }
     }
     let schema = crate::migrate::detect(save)
         .map_err(|err| format!("无法判定存档 schema：{err:#}；只读预览不含提交摘要"))?;
