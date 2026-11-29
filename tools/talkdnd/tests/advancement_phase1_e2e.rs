@@ -19,10 +19,12 @@
 //! Platform contract: real positive writes exist only in the admitted
 //! environment (local Linux, #344). On Windows and macOS the same tests
 //! assert the fail-closed refusal and a byte-identical tree. The fault
-//! injection uses a small `LD_PRELOAD` shim compiled at test time on Linux;
-//! when no C compiler is present the fault scenarios record that limitation
-//! instead of pretending to run. No real saves, books or secrets are read or
-//! written; every fixture lives under the process temp dir.
+//! injection is a small Rust `LD_PRELOAD` injector compiled with `rustc` at
+//! test time (AGENTS.md §8: Rust only, no C, no new dependency). On the
+//! required Linux matrix an injector that cannot be built fails the test;
+//! `a_missing_injector_fails_the_required_matrix` is the reproducible
+//! counter-proof. No real saves, books or secrets are read or written; every
+//! fixture lives under the process temp dir.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -682,34 +684,55 @@ fn bounded_output(mut command: Command, secs: u64, what: &str) -> Output {
     }
 }
 
+/// The real `combat-sim` binary for this checkout's build. The crate is a
+/// library dependency here, so the binary is built through its own manifest
+/// and the executable path is taken from cargo's machine-readable build
+/// report; an existing stale file under a fixed `target/debug` path is never
+/// reused.
 fn combat_sim_binary() -> PathBuf {
+    use std::sync::OnceLock;
+    static BINARY: OnceLock<PathBuf> = OnceLock::new();
+    BINARY.get_or_init(build_combat_sim).clone()
+}
+
+fn build_combat_sim() -> PathBuf {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
         .unwrap()
         .to_path_buf();
-    let name = if cfg!(windows) {
-        "combat-sim.exe"
-    } else {
-        "combat-sim"
-    };
-    let binary = root
-        .join("tools")
-        .join("combat-sim")
-        .join("target")
-        .join("debug")
-        .join(name);
-    if !binary.is_file() {
-        let status = Command::new("cargo")
-            .arg("build")
-            .arg("--quiet")
-            .arg("--manifest-path")
-            .arg(root.join("tools/combat-sim/Cargo.toml"))
-            .status()
-            .expect("spawn cargo build for combat-sim");
-        assert!(status.success(), "combat-sim build failed");
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let output = Command::new(cargo)
+        .arg("build")
+        .arg("--message-format=json")
+        .arg("--manifest-path")
+        .arg(root.join("tools/combat-sim/Cargo.toml"))
+        .output()
+        .expect("spawn cargo build for combat-sim");
+    assert!(
+        output.status.success(),
+        "combat-sim build failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut built = None;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        let Ok(message) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if message["reason"] == "compiler-artifact"
+            && message["target"]["name"] == "combat-sim"
+            && message["executable"].is_string()
+        {
+            built = message["executable"].as_str().map(PathBuf::from);
+        }
     }
+    let binary = built.expect("cargo must report the combat-sim executable it just built");
+    assert!(binary.is_file(), "{}", binary.display());
+    write_stderr(&format!(
+        "phase1 e2e: combat-sim readback binary from this build: {}",
+        binary.display()
+    ));
     binary
 }
 
@@ -986,10 +1009,13 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
 
 // ------------------------------------------------------- AC-2 (real faults) --
 
-/// A small `LD_PRELOAD` shim that turns a real `write(2)` or `rename(2)` into
-/// the requested fault for the CLI child process. Paths are matched against
-/// the open descriptor's target, so a single named publish target can fail
-/// without touching anything else.
+/// A small Rust `LD_PRELOAD` injector, compiled with `rustc` at test time and
+/// loaded only into the CLI child process. It turns a real `write(2)` or
+/// `rename(2)` into the requested fault, matching paths against the open
+/// descriptor's target so one named publish target can fail on its own. The
+/// implementation is Rust (AGENTS.md §8): no C source, no external crate.
+/// A missing injector is a test failure, never a silent skip: the required
+/// Linux matrix must either run the fault or fail.
 #[cfg(target_os = "linux")]
 mod shim {
     use std::fs;
@@ -998,107 +1024,219 @@ mod shim {
     use std::sync::OnceLock;
 
     const SOURCE: &str = r#"
-#define _GNU_SOURCE
-#include <dlfcn.h>
-#include <errno.h>
-#include <limits.h>
-#include <signal.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
+#![allow(non_snake_case, unsafe_op_in_unsafe_fn)]
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-static ssize_t (*real_write_fn)(int, const void *, size_t);
-static int (*real_rename_fn)(const char *, const char *);
-static int (*real_renameat_fn)(int, const char *, int, const char *);
-static int shim_ready = 0;
-static int short_done = 0;
-static char shim_mode[16];
-static char shim_path[1024];
+const ENOSPC: c_int = 28;
+const EIO: c_int = 5;
+const SIGKILL: c_int = 9;
 
-static void shim_setup(void) {
-    const char *m;
-    const char *p;
-    if (shim_ready) return;
-    shim_ready = 1;
-    real_write_fn = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
-    real_rename_fn = (int (*)(const char *, const char *))dlsym(RTLD_NEXT, "rename");
-    real_renameat_fn = (int (*)(int, const char *, int, const char *))dlsym(RTLD_NEXT, "renameat");
-    m = getenv("TALKDND_FI_MODE");
-    p = getenv("TALKDND_FI_PATH");
-    if (m != NULL) snprintf(shim_mode, sizeof(shim_mode), "%s", m);
-    if (p != NULL) snprintf(shim_path, sizeof(shim_path), "%s", p);
+type WriteFn = unsafe extern "C" fn(c_int, *const c_void, usize) -> isize;
+type RenameFn = unsafe extern "C" fn(*const c_char, *const c_char) -> c_int;
+type RenameAtFn = unsafe extern "C" fn(c_int, *const c_char, c_int, *const c_char) -> c_int;
+
+extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn readlink(path: *const c_char, buf: *mut c_char, size: usize) -> isize;
+    fn getenv(name: *const c_char) -> *const c_char;
+    fn kill(pid: c_int, sig: c_int) -> c_int;
+    fn getpid() -> c_int;
+    fn __errno_location() -> *mut c_int;
 }
 
-static int shim_match_text(const char *text) {
-    if (shim_path[0] == '\0') return 1;
-    return strstr(text, shim_path) != NULL;
+static REAL_WRITE: AtomicUsize = AtomicUsize::new(0);
+static REAL_RENAME: AtomicUsize = AtomicUsize::new(0);
+static REAL_RENAMEAT: AtomicUsize = AtomicUsize::new(0);
+static SHORT_DONE: AtomicUsize = AtomicUsize::new(0);
+
+const MODE_ENV: &[u8] = b"TALKDND_FI_MODE\0";
+const PATH_ENV: &[u8] = b"TALKDND_FI_PATH\0";
+
+unsafe fn resolved(slot: &AtomicUsize, symbol: &[u8]) -> usize {
+    let mut value = slot.load(Ordering::Relaxed);
+    if value == 0 {
+        value = dlsym((-1isize) as *mut c_void, symbol.as_ptr() as *const c_char) as usize;
+        slot.store(value, Ordering::Relaxed);
+    }
+    value
 }
 
-static int shim_match_fd(int fd) {
-    char link[64];
-    char target[PATH_MAX];
-    ssize_t n;
-    if (shim_path[0] == '\0') return 1;
-    snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
-    n = readlink(link, target, sizeof(target) - 1);
-    if (n <= 0) return 0;
-    target[n] = '\0';
-    return strstr(target, shim_path) != NULL;
-}
-
-static void shim_after_rename(const char *new_path) {
-    if (strcmp(shim_mode, "kill") == 0 && shim_match_text(new_path)) {
-        kill(getpid(), SIGKILL);
+unsafe fn write_fn() -> Option<WriteFn> {
+    let pointer = resolved(&REAL_WRITE, b"write\0");
+    if pointer == 0 {
+        None
+    } else {
+        Some(std::mem::transmute::<usize, WriteFn>(pointer))
     }
 }
 
-ssize_t write(int fd, const void *buf, size_t count) {
-    shim_setup();
-    if (shim_match_fd(fd)) {
-        if (strcmp(shim_mode, "enospc") == 0) {
-            errno = ENOSPC;
-            return -1;
+unsafe fn rename_fn() -> Option<RenameFn> {
+    let pointer = resolved(&REAL_RENAME, b"rename\0");
+    if pointer == 0 {
+        None
+    } else {
+        Some(std::mem::transmute::<usize, RenameFn>(pointer))
+    }
+}
+
+unsafe fn renameat_fn() -> Option<RenameAtFn> {
+    let pointer = resolved(&REAL_RENAMEAT, b"renameat\0");
+    if pointer == 0 {
+        None
+    } else {
+        Some(std::mem::transmute::<usize, RenameAtFn>(pointer))
+    }
+}
+
+unsafe fn set_errno(value: c_int) {
+    *__errno_location() = value;
+}
+
+unsafe fn env_bytes(name: &[u8]) -> Option<&'static [u8]> {
+    let pointer = getenv(name.as_ptr() as *const c_char);
+    if pointer.is_null() {
+        None
+    } else {
+        Some(CStr::from_ptr(pointer).to_bytes())
+    }
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if needle.len() > haystack.len() {
+        return false;
+    }
+    haystack.windows(needle.len()).any(|window| window == needle)
+}
+
+unsafe fn fd_matches(fd: c_int, filter: &[u8]) -> bool {
+    if filter.is_empty() {
+        return true;
+    }
+    const PREFIX: &[u8] = b"/proc/self/fd/";
+    let mut link = [0u8; 40];
+    let mut length = 0usize;
+    for byte in PREFIX {
+        link[length] = *byte;
+        length += 1;
+    }
+    let mut digits = [0u8; 10];
+    let mut digit_count = 0usize;
+    let mut value = if fd < 0 { 0 } else { fd as u32 };
+    if value == 0 {
+        digits[0] = b'0';
+        digit_count = 1;
+    }
+    while value > 0 {
+        digits[digit_count] = b'0' + (value % 10) as u8;
+        digit_count += 1;
+        value /= 10;
+    }
+    while digit_count > 0 {
+        digit_count -= 1;
+        link[length] = digits[digit_count];
+        length += 1;
+    }
+    link[length] = 0;
+    let mut target = [0u8; 4096];
+    let read = readlink(
+        link.as_ptr() as *const c_char,
+        target.as_mut_ptr() as *mut c_char,
+        target.len() - 1,
+    );
+    if read <= 0 {
+        return false;
+    }
+    contains(&target[..read as usize], filter)
+}
+
+unsafe fn after_rename(new_path: *const c_char) {
+    if new_path.is_null() {
+        return;
+    }
+    if let (Some(mode), Some(filter)) = (env_bytes(MODE_ENV), env_bytes(PATH_ENV)) {
+        if mode == b"kill" && contains(CStr::from_ptr(new_path).to_bytes(), filter) {
+            kill(getpid(), SIGKILL);
         }
-        if (strcmp(shim_mode, "eio") == 0) {
-            errno = EIO;
-            return -1;
-        }
-        if (strcmp(shim_mode, "short") == 0) {
-            if (short_done == 0) {
-                size_t half = count / 2;
-                short_done = 1;
-                if (half == 0) {
-                    errno = EIO;
-                    return -1;
-                }
-                return real_write_fn(fd, buf, half);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn write(fd: c_int, buf: *const c_void, count: usize) -> isize {
+    let Some(real) = write_fn() else {
+        set_errno(EIO);
+        return -1;
+    };
+    if let (Some(mode), Some(filter)) = (env_bytes(MODE_ENV), env_bytes(PATH_ENV)) {
+        if fd_matches(fd, filter) {
+            if mode == b"enospc" {
+                set_errno(ENOSPC);
+                return -1;
             }
-            errno = EIO;
-            return -1;
+            if mode == b"eio" {
+                set_errno(EIO);
+                return -1;
+            }
+            if mode == b"short" {
+                if SHORT_DONE.swap(1, Ordering::SeqCst) == 0 {
+                    let half = count / 2;
+                    if half == 0 {
+                        set_errno(EIO);
+                        return -1;
+                    }
+                    return real(fd, buf, half);
+                }
+                set_errno(EIO);
+                return -1;
+            }
         }
     }
-    return real_write_fn(fd, buf, count);
+    real(fd, buf, count)
 }
 
-int rename(const char *old_path, const char *new_path) {
-    int rc;
-    shim_setup();
-    rc = real_rename_fn(old_path, new_path);
-    if (rc == 0) shim_after_rename(new_path);
-    return rc;
+#[no_mangle]
+pub unsafe extern "C" fn rename(old_path: *const c_char, new_path: *const c_char) -> c_int {
+    let Some(real) = rename_fn() else {
+        set_errno(EIO);
+        return -1;
+    };
+    let result = real(old_path, new_path);
+    if result == 0 {
+        after_rename(new_path);
+    }
+    result
 }
 
-int renameat(int old_fd, const char *old_path, int new_fd, const char *new_path) {
-    int rc;
-    shim_setup();
-    rc = real_renameat_fn(old_fd, old_path, new_fd, new_path);
-    if (rc == 0) shim_after_rename(new_path);
-    return rc;
+#[no_mangle]
+pub unsafe extern "C" fn renameat(
+    old_dir: c_int,
+    old_path: *const c_char,
+    new_dir: c_int,
+    new_path: *const c_char,
+) -> c_int {
+    let Some(real) = renameat_fn() else {
+        set_errno(EIO);
+        return -1;
+    };
+    let result = real(old_dir, old_path, new_dir, new_path);
+    if result == 0 {
+        after_rename(new_path);
+    }
+    result
 }
 "#;
 
+    /// The injector library for this process, compiled from the Rust source
+    /// above with the toolchain's own `rustc`. `TALKDND_FI_DISABLE_SHIM`
+    /// forces the unavailable path so the counter-proof test can show that a
+    /// missing injector fails the required matrix.
     pub fn library() -> Option<PathBuf> {
+        if std::env::var_os("TALKDND_FI_DISABLE_SHIM").is_some() {
+            return None;
+        }
         static SHIM: OnceLock<Option<PathBuf>> = OnceLock::new();
         SHIM.get_or_init(compile).clone()
     }
@@ -1106,18 +1244,28 @@ int renameat(int old_fd, const char *old_path, int new_fd, const char *new_path)
     fn compile() -> Option<PathBuf> {
         let dir = std::env::temp_dir().join(format!("talkdnd-fi-shim-{}", std::process::id()));
         fs::create_dir_all(&dir).ok()?;
-        let source = dir.join("fi.c");
+        let source = dir.join("fi.rs");
         fs::write(&source, SOURCE).ok()?;
         let library = dir.join("libfi.so");
-        let output = Command::new("cc")
-            .args(["-shared", "-fPIC", "-O1", "-o"])
+        let rustc = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
+        let output = Command::new(rustc)
+            .args([
+                "--edition",
+                "2021",
+                "--crate-type",
+                "cdylib",
+                "-O",
+                "-C",
+                "panic=abort",
+                "-o",
+            ])
             .arg(&library)
             .arg(&source)
             .output()
             .ok()?;
         if !output.status.success() {
             eprintln!(
-                "phase1 e2e: fault shim compile failed: {}",
+                "phase1 e2e: Rust fault injector build failed: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
             return None;
@@ -1265,12 +1413,12 @@ impl Fixture {
 #[test]
 fn every_registered_publish_target_records_its_own_failure() {
     use talkdnd::advancement_lock::State;
-    if shim::library().is_none() {
-        write_stderr(
-            "phase1 e2e: fault shim unavailable (no `cc`); per-target fault matrix NOT_RUN",
-        );
-        return;
-    }
+    // Required evidence: an injector that cannot be built fails the matrix
+    // instead of reporting a skip.
+    assert!(
+        shim::library().is_some(),
+        "the Rust fault injector must build for the required Linux matrix"
+    );
     let serial = {
         use std::sync::{Mutex, OnceLock};
         static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
@@ -1525,10 +1673,10 @@ fn every_registered_publish_target_records_its_own_failure() {
 fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
     use std::os::unix::process::ExitStatusExt;
     use talkdnd::advancement_lock::State;
-    if shim::library().is_none() {
-        write_stderr("phase1 e2e: fault shim unavailable (no `cc`); ENOSPC/short/kill NOT_RUN");
-        return;
-    }
+    assert!(
+        shim::library().is_some(),
+        "the Rust fault injector must build for the required Linux fault matrix"
+    );
 
     // --- full disk at the admit evidence window (ENOSPC on the prestate) ---
     {
@@ -1713,10 +1861,10 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
 fn four_rulesets_recover_through_the_real_cli_after_a_real_interruption() {
     use std::os::unix::process::ExitStatusExt;
     use talkdnd::advancement_lock::State;
-    if shim::library().is_none() {
-        write_stderr("phase1 e2e: fault shim unavailable (no `cc`); recovery matrix NOT_RUN");
-        return;
-    }
+    assert!(
+        shim::library().is_some(),
+        "the Rust fault injector must build for the required recovery matrix"
+    );
 
     for ruleset in RULESETS {
         let fixture = Fixture::new(ruleset);
@@ -1791,6 +1939,35 @@ fn four_rulesets_recover_through_the_real_cli_after_a_real_interruption() {
         assert_eq!(fixture.session_markers(), markers, "no replay");
         assert_eq!(fixture.protocol_state(), State::Complete);
     }
+}
+
+/// Counter-proof: a missing injector must make the required matrix fail
+/// (non-zero), never pass as a skip. Re-executes this test binary with the
+/// injector disabled and asserts the child matrix test fails.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_injector_fails_the_required_matrix() {
+    let exe = std::env::current_exe().expect("current test binary");
+    let output = Command::new(exe)
+        .arg("every_registered_publish_target_records_its_own_failure")
+        .arg("--exact")
+        .arg("--nocapture")
+        .env("TALKDND_FI_DISABLE_SHIM", "1")
+        .output()
+        .expect("re-exec the required matrix test");
+    assert!(
+        !output.status.success(),
+        "the required matrix must fail when the injector is unavailable; stdout:
+{}
+stderr:
+{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    write_stderr(&format!(
+        "phase1 e2e: counter-proof passed — injector unavailable → matrix exit {:?}",
+        output.status.code()
+    ));
 }
 
 // ------------------------------------------------ Windows / macOS refusal --
