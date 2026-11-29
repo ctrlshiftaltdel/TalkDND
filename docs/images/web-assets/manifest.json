@@ -1,0 +1,2257 @@
+{
+  "version": 1,
+  "bundles": {
+    "TalkDND-Visual-Baseline": "style",
+    "TalkDND-P1-P3-Assets": "encounter-p1-p3",
+    "TalkDND-P5-Tactical-Assets": "tactical-p5",
+    "TalkDND-PHB-Class-Starter": "class",
+    "TalkDND-PHB-Origins": "origins",
+    "TalkDND-Low-Level-Encounters": "low-level",
+    "TalkDND-Creature-Families": "creatures",
+    "TalkDND-Items-Spells": "items-spells",
+    "TalkDND-Brand-Release": "brand"
+  },
+  "assets": [
+    {
+      "path": "style/adventurer-alpha.png",
+      "format": "png",
+      "bytes": 2006733,
+      "sha256": "3251493e7e29afda961864e05a8f6422655ccac16a0267758053f15ad29e2d8d",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Visual-Baseline/adventurer-alpha.png",
+        "TalkDND-P1-P3-Assets/campaign/adventurer-alpha.png"
+      ]
+    },
+    {
+      "path": "style/concept-board.png",
+      "format": "png",
+      "bytes": 2194346,
+      "sha256": "97a56dbbbeb71f6a4a2ef35a6b4dc9aaeb8694288211c0f9eea0fdbf400d80d5",
+      "width": 1536,
+      "height": 1024,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Visual-Baseline/concept-board.png"
+      ]
+    },
+    {
+      "path": "style/observatory-gate.png",
+      "format": "png",
+      "bytes": 2702782,
+      "sha256": "014bf4aec6884cc5fcfa93c72dc093d1296b0a39c4276b0e79a722c7372b1fd5",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Visual-Baseline/observatory-gate.png",
+        "TalkDND-P1-P3-Assets/encounter/observatory-gate.png",
+        "TalkDND-Low-Level-Encounters/assets/observatory-gate.png",
+        "TalkDND-Brand-Release/source/observatory-gate.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/campaign-cover.png",
+      "format": "png",
+      "bytes": 2554962,
+      "sha256": "726ffa165c3811784765e865c0367d1d6ab638c4af26fa5242b597eff2f4d860",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/campaign-cover.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/dome-construct.png",
+      "format": "png",
+      "bytes": 1299826,
+      "sha256": "159115d7533d978ae09c558e7a2a092ca9df9acc651c5cdea2ade8cef7349b35",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/dome-construct.png",
+        "TalkDND-Creature-Families/art/observatory-construct.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/field-notice.png",
+      "format": "png",
+      "bytes": 2828010,
+      "sha256": "d0e3b5a0e5ade2787bd3d9f4323886e818c241a95d916d83445533eeab805360",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/field-notice.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/item-sample.png",
+      "format": "png",
+      "bytes": 728012,
+      "sha256": "056264e134b056d013b6ada0dacc6855773bcf402daa02f07038b9d480df1e20",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/item-sample.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/keeper-npc.png",
+      "format": "png",
+      "bytes": 2196223,
+      "sha256": "f38d4d022e9253a4d18f9455a3fc89b91fb80f7307f933b35173dde8bf046672",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/keeper-npc.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/upper-dome.png",
+      "format": "png",
+      "bytes": 2682488,
+      "sha256": "05144d37b3f2910b8579eb7f06e9f2938878dcb40ea1b5fb1d08ebba42455192",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/upper-dome.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/campaign/watchkeepers-room.png",
+      "format": "png",
+      "bytes": 2667657,
+      "sha256": "45f9daf1ddb6431b7249c2df0e35b8dd8bad19768d6a04370785096feea8789e",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/campaign/watchkeepers-room.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/encounter/enemy-mage-avatar.png",
+      "format": "png",
+      "bytes": 2123003,
+      "sha256": "1091a109523e4bbb99a91e94ff258b6b3e3efe065c99de297e1bffab6ad01a89",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/encounter/enemy-mage-avatar.png",
+        "TalkDND-Low-Level-Encounters/assets/enemy-mage-avatar.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/encounter/magic-missile-icon.png",
+      "format": "png",
+      "bytes": 586893,
+      "sha256": "4a09319cdf6d85d8f31af6e2f1928156437112247425141ab3d67b0f1c25aaf1",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/encounter/magic-missile-icon.png",
+        "TalkDND-Low-Level-Encounters/assets/magic-missile-icon.png",
+        "TalkDND-Items-Spells/art/spell-magic-missile.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/encounter/player-avatar.png",
+      "format": "png",
+      "bytes": 2207598,
+      "sha256": "3c2606419b1fce53ef258a2f6b0911ba8839a6a96fe02a0ff9f42a097ab520bc",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/encounter/player-avatar.png",
+        "TalkDND-Low-Level-Encounters/assets/player-avatar.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/encounter/shield-icon.png",
+      "format": "png",
+      "bytes": 743837,
+      "sha256": "aa333795c3e65184e1cc87452e21fa9bbd1fac3bee4517fd911962134a41248e",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P1-P3-Assets/encounter/shield-icon.png",
+        "TalkDND-Low-Level-Encounters/assets/shield-icon.png",
+        "TalkDND-Items-Spells/art/spell-shield.png"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/ability.svg",
+      "format": "svg",
+      "bytes": 281,
+      "sha256": "e1e9bbb2e2e567c1653824dcdeeb2451d196cb0ea8865af04313ebb5bb836eca",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/ability.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/advantage.svg",
+      "format": "svg",
+      "bytes": 250,
+      "sha256": "c032d0cc5853d5f80989a4091a51c1bb80ac2d582c4e5f22ba30664beac2ef76",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/advantage.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/ammunition.svg",
+      "format": "svg",
+      "bytes": 257,
+      "sha256": "148f7ff01117821589568066586ebfa1dd61143ffe9501a27492d31f7c83b63b",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/ammunition.svg",
+        "TalkDND-Items-Spells/icons/item-ammunition.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/armor.svg",
+      "format": "svg",
+      "bytes": 268,
+      "sha256": "1d15172203e9fdb99da651411904dab99ee3503d045c2c0d60f368a33717deac",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/armor.svg",
+        "TalkDND-Items-Spells/icons/item-armor.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/concentration.svg",
+      "format": "svg",
+      "bytes": 317,
+      "sha256": "31d5ea5ebb68a9b1ed1c04f3bd88f5d9b1fa6de53bc4d9d08224eb851c2353e9",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/concentration.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/critical.svg",
+      "format": "svg",
+      "bytes": 294,
+      "sha256": "782e31763460c0e3a7f8efa2ef605f8ac060594c82ae43c8e45b5b6afd08fa5e",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/critical.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d10.svg",
+      "format": "svg",
+      "bytes": 420,
+      "sha256": "2f784ff4b2de79bfa21679399f5dce750557818a1116642942a5fa0b35b01749",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d10.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d100.svg",
+      "format": "svg",
+      "bytes": 422,
+      "sha256": "6dda0e95ba9c952cf0496c0b672d06af419ef0f7549ffbce56b279322c10b941",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d100.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d12.svg",
+      "format": "svg",
+      "bytes": 427,
+      "sha256": "b89d08abecb8e7fbedd48b30e0605db8c8c8e22eb9cfc70a7fe2f398d3244187",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d12.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d20.svg",
+      "format": "svg",
+      "bytes": 417,
+      "sha256": "1d30d3b09db093fb480c2863705c8c759a012243661f784a740efd4058c794f7",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d20.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d4.svg",
+      "format": "svg",
+      "bytes": 406,
+      "sha256": "bccc3e8f1c9f3d5d5e12b59bab0c20bce0c31dde29db9586ecb446ef022783a2",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d4.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d6.svg",
+      "format": "svg",
+      "bytes": 402,
+      "sha256": "92c44afafb75b1c756774021e66950aef768f824abf8c472a92ea5f2bc20ff3e",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d6.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/d8.svg",
+      "format": "svg",
+      "bytes": 415,
+      "sha256": "102fde115b61e6475b1a611a528d03a8111bf176749b7ee6ec3e8cd4a928d242",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/d8.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/damage.svg",
+      "format": "svg",
+      "bytes": 286,
+      "sha256": "6d12170b8717ac19b6ae8cd75f48441a085b99106af31c9675ef45d70dc8f21d",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/damage.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/disabled.svg",
+      "format": "svg",
+      "bytes": 265,
+      "sha256": "64dfc1473da7cd874c1f0889333b2c6adc95bc79d64f8b737f56dee674005e91",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/disabled.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/disadvantage.svg",
+      "format": "svg",
+      "bytes": 248,
+      "sha256": "b372dcf4fd47deb5b55ab6904a593271e11dce5bf25b0f7d4bc13d4087bbe0c1",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/disadvantage.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/dying.svg",
+      "format": "svg",
+      "bytes": 295,
+      "sha256": "d276c417940db3dfccf3f4fb224c4925753e6226174065f697dd5183e22e5679",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/dying.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/exhausted.svg",
+      "format": "svg",
+      "bytes": 258,
+      "sha256": "7b2d84bac9bfe8dd6a92433eabe6c44945a0b76d896ee8191946896723624c04",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/exhausted.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/gem.svg",
+      "format": "svg",
+      "bytes": 270,
+      "sha256": "ad938ee2cd831aaa473783ab0174c088e795f9df36797dd338d437f315dbf14a",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/gem.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/gold.svg",
+      "format": "svg",
+      "bytes": 305,
+      "sha256": "efbd3ae9a2a0a873ad99ca5d7acad0d54d96154a722682a9489b5c2605d299a3",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/gold.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/heal.svg",
+      "format": "svg",
+      "bytes": 302,
+      "sha256": "57eae3c147e3fdb19ce14898de634586060fcdabf77ee9d149bcbb736ddc47fc",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/heal.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/hit.svg",
+      "format": "svg",
+      "bytes": 268,
+      "sha256": "f8f39033fb9cd60b6d8ec64e759e8478b67dd519bfcb4e9164ce4bcadf6e6a02",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/hit.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/invisible.svg",
+      "format": "svg",
+      "bytes": 268,
+      "sha256": "902b44c9c9165070491de1fed73e28568be122a50ea145dce2cfd3c026fce8c6",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/invisible.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/key.svg",
+      "format": "svg",
+      "bytes": 286,
+      "sha256": "185103fbd6f54d6c4111909ed20d1a4bd59e9ab06c340c86c37bb8b03663655f",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/key.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/materials.svg",
+      "format": "svg",
+      "bytes": 279,
+      "sha256": "c28a3a203d137a9333ebbf57268f1d415a754f8fa940fec47a29905f4e14b3f6",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/materials.svg",
+        "TalkDND-Items-Spells/icons/item-foci.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/miss.svg",
+      "format": "svg",
+      "bytes": 274,
+      "sha256": "7cb124a3f2dd0dcab820a70aee1041eebed87f6d62295ccb296088cf2b29bcdb",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/miss.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/poisoned.svg",
+      "format": "svg",
+      "bytes": 289,
+      "sha256": "efae1bc2250f05bbe162ac5ff1760df0740a3a74dfdf7822cd9e205fa4db6f77",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/poisoned.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/potion.svg",
+      "format": "svg",
+      "bytes": 288,
+      "sha256": "6194601f5858718024faf47b17341ab2142ff2cdbc470e1ae65b60d9c82f73cd",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/potion.svg",
+        "TalkDND-Items-Spells/icons/item-potion.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/prone.svg",
+      "format": "svg",
+      "bytes": 277,
+      "sha256": "1726a52716aaa3c7af6792671e6ccad309e3a0200e64c3f0adaae8ca949d2100",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/prone.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/ranged.svg",
+      "format": "svg",
+      "bytes": 288,
+      "sha256": "5ff0ff315b2881366e8938b3c8f22fbbd5929c9539262bab844b486bbd9cc9c4",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/ranged.svg",
+        "TalkDND-Items-Spells/icons/item-ranged.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/restrained.svg",
+      "format": "svg",
+      "bytes": 325,
+      "sha256": "6b7e57b6d1f1553d0b4da6e207410a760359a0c3161e8ad7f88b4f786d8e63f2",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/restrained.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/scroll.svg",
+      "format": "svg",
+      "bytes": 287,
+      "sha256": "fca165364c700994d372c2b6009b3db3661b16de759a1f509617e5970f70bedf",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/scroll.svg",
+        "TalkDND-Items-Spells/icons/item-scroll.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/shield.svg",
+      "format": "svg",
+      "bytes": 272,
+      "sha256": "74f96924199ed94e950c4eefb48f7fbbcc6723a786d5cf8016c00a3ffd8b64ff",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/shield.svg",
+        "TalkDND-Items-Spells/icons/item-shield.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/slots.svg",
+      "format": "svg",
+      "bytes": 343,
+      "sha256": "95b8d0e62adb79817d0a0374e233ec4fc022211128fef46fa4ef1e6dffc05589",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/slots.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/supplies.svg",
+      "format": "svg",
+      "bytes": 271,
+      "sha256": "148128105a0f0d146538c411e44415fe91f4e7973c16511b19b1c1ce8c15f104",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/supplies.svg",
+        "TalkDND-Items-Spells/icons/item-gear.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/tools.svg",
+      "format": "svg",
+      "bytes": 270,
+      "sha256": "a9d4eda2be3e51c1914c233a7bc31b5e1ac1bcc3973341ac951aa4ffc7ca055b",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/tools.svg",
+        "TalkDND-Items-Spells/icons/item-tools.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/unknown.svg",
+      "format": "svg",
+      "bytes": 292,
+      "sha256": "e802bca546e7d51a985c4392061127a8e2a2a8bf9a9c4a5a570f903d2ddfeeaf",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/unknown.svg",
+        "TalkDND-Low-Level-Encounters/assets/item-unknown.svg",
+        "TalkDND-Items-Spells/icons/unknown.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/rules/weapon.svg",
+      "format": "svg",
+      "bytes": 274,
+      "sha256": "d6351901242c9a1db7db7f3f924698b47f8a6e5afd5918a5d183dbae8cdccb60",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/rules/weapon.svg",
+        "TalkDND-Items-Spells/icons/item-weapon.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/back.svg",
+      "format": "svg",
+      "bytes": 245,
+      "sha256": "ddee91f2116922d7b79e5316dbf04ad48c2a2743672e290f58d93588591b0f89",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/back.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/bag.svg",
+      "format": "svg",
+      "bytes": 316,
+      "sha256": "91c496dcc6058beb8a4bd02b8347932cce167346c27449754abb14390e3afbe8",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/bag.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/character.svg",
+      "format": "svg",
+      "bytes": 279,
+      "sha256": "f37e358f66fc72b13e4f315237e7430f0433b5bcdc2c556f6aa09a67ac851b4e",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/character.svg",
+        "TalkDND-Low-Level-Encounters/assets/figure-unknown.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/check.svg",
+      "format": "svg",
+      "bytes": 238,
+      "sha256": "d8a9687f4df549891d74d1953ff11f115c3a2c92acafed0a887f35015d809609",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/check.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/chevron.svg",
+      "format": "svg",
+      "bytes": 236,
+      "sha256": "55841e42854b2d34e3a0aeff77c1a88513d08bc83aa726f6687e41d62ede69a6",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/chevron.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/close.svg",
+      "format": "svg",
+      "bytes": 244,
+      "sha256": "bfb328a562044cc9b873a7c3985fb5239e86035a0df51b7682aabdfae3075fcf",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/close.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/filter.svg",
+      "format": "svg",
+      "bytes": 251,
+      "sha256": "5f644b7713c017073e71befd76e0da289c64c59510b705c8cc6d287b8723e0dc",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/filter.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/info.svg",
+      "format": "svg",
+      "bytes": 270,
+      "sha256": "15593b4a65ba07ee0d1968252c417c509080ec9fffb80aabf308fb1e01c331de",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/info.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/loading.svg",
+      "format": "svg",
+      "bytes": 246,
+      "sha256": "4da89990dece7aa0303545d42c8c5086ea04ccc1a3b7548545abbdccc055edf1",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/loading.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/lock.svg",
+      "format": "svg",
+      "bytes": 307,
+      "sha256": "dcb7acc16b596a8ff7baa03b9349f551777dc702a454f9c2839a1728519a3b2b",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/lock.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/log.svg",
+      "format": "svg",
+      "bytes": 297,
+      "sha256": "afe19da45aa0f16e18fc3b060ea5761105249d07029d9bccfb46c9c547090b0b",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/log.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/map.svg",
+      "format": "svg",
+      "bytes": 274,
+      "sha256": "9e553c038d30f59541233561306d35b64bec4390ed08bc4429ffd6004660ba3b",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/map.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/minus.svg",
+      "format": "svg",
+      "bytes": 232,
+      "sha256": "4747311aef8f25c37b03735ef66f0748b2705bbf75d890f7dd1a922ecb50f06d",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/minus.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/offline.svg",
+      "format": "svg",
+      "bytes": 326,
+      "sha256": "a4cdd1c8084df164ad1a3b06f9f4a81b9ae186c5150bc2dc076a13daa4ac1b27",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/offline.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/plus.svg",
+      "format": "svg",
+      "bytes": 240,
+      "sha256": "e816ddc5dfa481bb12211c3b4af1e9c2b980c15e5d63f3743b5823c1a046c6a8",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/plus.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/quest.svg",
+      "format": "svg",
+      "bytes": 266,
+      "sha256": "30704b2252456050b44f41c2a6df2cde494ad1ba5f7faa854f19ef258cb1a13b",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/quest.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/reaction.svg",
+      "format": "svg",
+      "bytes": 254,
+      "sha256": "7bef6b18dd63ffcabdccbe7e8c07500d5450839e5ba27caa0d13a6b718691628",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/reaction.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/refresh.svg",
+      "format": "svg",
+      "bytes": 254,
+      "sha256": "7f496da9ba4c17f6c83a9bf04972dad3d22d0eca0ebbc65f244760ecde09be14",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/refresh.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/save.svg",
+      "format": "svg",
+      "bytes": 265,
+      "sha256": "2dce678d83b5b4e37d273a444d7cdf64f6d729d214bcfe6ea6a94466af4c5c97",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/save.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/scene.svg",
+      "format": "svg",
+      "bytes": 278,
+      "sha256": "5399ea0fcef2e7dc1fd9de0989223bd1b273910596f6a5b4e0de8daaffc6104e",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/scene.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/search.svg",
+      "format": "svg",
+      "bytes": 265,
+      "sha256": "6ec7c1ecc614e6038827c5a5b39fdcf0c823ac7a231e615638422c3587326bb8",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/search.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/send.svg",
+      "format": "svg",
+      "bytes": 254,
+      "sha256": "e03a885eedbf1d45cef3a9ff3c820118b49ce2808034978cb1cd566a899e16b0",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/send.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/settings.svg",
+      "format": "svg",
+      "bytes": 265,
+      "sha256": "760eedee83f2d6fd3396617a57cf6b68b305d0840f8b824e945497d5c3d51b71",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/settings.svg"
+      ]
+    },
+    {
+      "path": "encounter-p1-p3/icons/ui/spells.svg",
+      "format": "svg",
+      "bytes": 324,
+      "sha256": "66de67de63b6c0441418abde3a58c1bf2690f1420c9f34ee85d8c5e2c9de12bb",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-P1-P3-Assets/icons/ui/spells.svg",
+        "TalkDND-Items-Spells/icons/spell-generic.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/blocked.svg",
+      "format": "svg",
+      "bytes": 184,
+      "sha256": "54ba06c185474e21aa0e1938d4fdff8a8919823f75a1b9b111465f44a0c30f55",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/blocked.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/cover.svg",
+      "format": "svg",
+      "bytes": 184,
+      "sha256": "ca2cafeaadf29e05095d1512f74117ad3c20e7b95a30760f1a3fb7b910e8455c",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/cover.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/destination.svg",
+      "format": "svg",
+      "bytes": 161,
+      "sha256": "41ccbc3dcd750dbbf21a0ef71ace0856d7306418f9a070da27904d312cc37490",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/destination.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/grid.svg",
+      "format": "svg",
+      "bytes": 155,
+      "sha256": "5f9f5893d81d9cb12ac561c05e661ef18985a8fe081ddc94ea02570bd7cbd1bf",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/grid.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/height.svg",
+      "format": "svg",
+      "bytes": 198,
+      "sha256": "41df7201345249e0312dc0583abe0fc3961226cc11515d7a3583d23295b963a6",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/height.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/lighting.svg",
+      "format": "svg",
+      "bytes": 293,
+      "sha256": "4f58bc4d37cc814c1d8802b382529f88cbfa59a23a508e97cd5265663c0e8056",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/lighting.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/path.svg",
+      "format": "svg",
+      "bytes": 278,
+      "sha256": "dcdac87a7705633e9c0d3215878e5eb40f9ce7699a5e62402035afb05a69ebe3",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/path.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/reach.svg",
+      "format": "svg",
+      "bytes": 149,
+      "sha256": "ea79af62add565e5c5ffc123b840b52054ce0980b91468a54252730c091e7e02",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/reach.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/spell-area.svg",
+      "format": "svg",
+      "bytes": 183,
+      "sha256": "d2893f7c6b96c73b994df32c84570a0cc448c5c40af52ea2cb0d4fe77c8d575f",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/spell-area.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/overlays/target.svg",
+      "format": "svg",
+      "bytes": 161,
+      "sha256": "74963bd9692f7e76fb4001dd605f7dd9ecf73491880c599cbdd9aeaa6a143429",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/overlays/target.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/props/door-closed.png",
+      "format": "png",
+      "bytes": 1301960,
+      "sha256": "74e202adcc101c83632eaf35cb61a297fd911da339a7a6372127206bf3d85611",
+      "width": 2172,
+      "height": 724,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/props/door-closed.png"
+      ]
+    },
+    {
+      "path": "tactical-p5/props/stone-pillar.png",
+      "format": "png",
+      "bytes": 2305580,
+      "sha256": "bd124f1848d65637f924277aba7a882117a6007441445723d5d090f7cba78e42",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/props/stone-pillar.png"
+      ]
+    },
+    {
+      "path": "tactical-p5/props/supply-crate.png",
+      "format": "png",
+      "bytes": 1752313,
+      "sha256": "028eedbc26b07fa0d66187e277f7390cd8e84349faca82631c6bc7967008f293",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/props/supply-crate.png"
+      ]
+    },
+    {
+      "path": "tactical-p5/terrain/observatory-tactical-base.png",
+      "format": "png",
+      "bytes": 3641070,
+      "sha256": "0b153b727c8a992af6ca723316d0738d8651c1b073eff523e5fea68312c9bec9",
+      "width": 1536,
+      "height": 1024,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/terrain/observatory-tactical-base.png"
+      ]
+    },
+    {
+      "path": "tactical-p5/terrain/slate-tile.png",
+      "format": "png",
+      "bytes": 3398223,
+      "sha256": "ea2a61b01366c073d2aa663c1a11e5070627313ca5405cabdab17447ad224ab2",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/terrain/slate-tile.png"
+      ]
+    },
+    {
+      "path": "tactical-p5/terrain/timber-tile.png",
+      "format": "png",
+      "bytes": 3010061,
+      "sha256": "50c5ee28ac18150610c533aa1d6bc40c96e05f1a513f95d735c8307957b32658",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/terrain/timber-tile.png"
+      ]
+    },
+    {
+      "path": "tactical-p5/tokens/ally.svg",
+      "format": "svg",
+      "bytes": 2928787,
+      "sha256": "556899edd7731520d8c1e647411c077bcd4190e934d1dd26e3f6522682e3c0b0",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/tokens/ally.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/tokens/enemy.svg",
+      "format": "svg",
+      "bytes": 2831214,
+      "sha256": "e9d106714fc6193452dc24f26bcaf7bcfedec8b20f3940f2d8cc14b7b6d55eeb",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/tokens/enemy.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/tokens/player.svg",
+      "format": "svg",
+      "bytes": 2943947,
+      "sha256": "55dc0ab15f6124c5d6cb7815052c31962e61cb4e3d50ec70a1ec96d34377248f",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/tokens/player.svg"
+      ]
+    },
+    {
+      "path": "tactical-p5/tokens/unknown.svg",
+      "format": "svg",
+      "bytes": 507,
+      "sha256": "781e9bcd3e2d585ec88a2c75f0b0c49d7351e8a0bcbc47c5aa4ff02bec2f24f1",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-P5-Tactical-Assets/tokens/unknown.svg"
+      ]
+    },
+    {
+      "path": "class/marks/barbarian.svg",
+      "format": "svg",
+      "bytes": 303,
+      "sha256": "bc4653f176e34ce3f65a890bf1d29106650cf630aee6c7173c8c5dce4f15d853",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/barbarian.svg"
+      ]
+    },
+    {
+      "path": "class/marks/bard.svg",
+      "format": "svg",
+      "bytes": 314,
+      "sha256": "94d1454b897f8ba209d92ece06f56433af223ba8af72dcd7e9d96b727c75a146",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/bard.svg"
+      ]
+    },
+    {
+      "path": "class/marks/cleric.svg",
+      "format": "svg",
+      "bytes": 309,
+      "sha256": "386d1e85a0699b655c7a2e0a9471c1fcd41aac9f73bcdb167c73b93d399c1391",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/cleric.svg"
+      ]
+    },
+    {
+      "path": "class/marks/druid.svg",
+      "format": "svg",
+      "bytes": 290,
+      "sha256": "d660c947d9fa5894b9983dcf374a3d09b9b6420fcac575fe0d6004bd58219096",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/druid.svg"
+      ]
+    },
+    {
+      "path": "class/marks/fighter.svg",
+      "format": "svg",
+      "bytes": 292,
+      "sha256": "92e1139786c652a95eb02fb3e7b9cac6569fdb587c4fdb6acd880771b141fa39",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/fighter.svg"
+      ]
+    },
+    {
+      "path": "class/marks/monk.svg",
+      "format": "svg",
+      "bytes": 304,
+      "sha256": "c7cc90c3eca21cfaaf616a65ae8fc68e4fb21e77dca8aee96e77ac3bcaf02fa0",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/monk.svg"
+      ]
+    },
+    {
+      "path": "class/marks/paladin.svg",
+      "format": "svg",
+      "bytes": 295,
+      "sha256": "2c64c09faf5b08375b5964b52fc9e90bfed2a9fd77f23fc52371bec675c78072",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/paladin.svg"
+      ]
+    },
+    {
+      "path": "class/marks/portrait-fallback.svg",
+      "format": "svg",
+      "bytes": 280,
+      "sha256": "9cc308911dd8d7339d8d188a2be2f90d70d924b73a5533c479284c60455029c2",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/portrait-fallback.svg"
+      ]
+    },
+    {
+      "path": "class/marks/ranger.svg",
+      "format": "svg",
+      "bytes": 274,
+      "sha256": "f66e383259d5a61a72a175fc803a349280e2bc93f485a2f58e6d3e1410c7d6dd",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/ranger.svg"
+      ]
+    },
+    {
+      "path": "class/marks/rogue.svg",
+      "format": "svg",
+      "bytes": 272,
+      "sha256": "5c00edae5dce5829dee4203dfbb29fd34c5567d40aaac824472ceb0827783855",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/rogue.svg"
+      ]
+    },
+    {
+      "path": "class/marks/sorcerer.svg",
+      "format": "svg",
+      "bytes": 319,
+      "sha256": "eb260e3d0acc893f7c4ccdf8aeb6c7b0f33c96e3a14a7a7d585d9248087eb0c9",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/sorcerer.svg"
+      ]
+    },
+    {
+      "path": "class/marks/warlock.svg",
+      "format": "svg",
+      "bytes": 336,
+      "sha256": "3d5d136fcc9abad562288e1de79351095a824f028b956cb2a739bd483b31c261",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/warlock.svg"
+      ]
+    },
+    {
+      "path": "class/marks/wizard.svg",
+      "format": "svg",
+      "bytes": 303,
+      "sha256": "74790cfecac0584ab420d84bf281872e578598bbd331c04c91733205b2f8d0b1",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/marks/wizard.svg"
+      ]
+    },
+    {
+      "path": "class/mobile-preview.png",
+      "format": "png",
+      "bytes": 119192,
+      "sha256": "9ed1a6d97c80c4348f2fc1ffb2491b8018d8855b1d106cc8bc295e8dfaa842f9",
+      "width": 390,
+      "height": 860,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/mobile-preview.png"
+      ]
+    },
+    {
+      "path": "class/portraits/fighter.png",
+      "format": "png",
+      "bytes": 2097732,
+      "sha256": "d7f6a0515db9453fb05f270e9be4f2e68bcba3e6a2c3655ab778aa273821835d",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/portraits/fighter.png",
+        "TalkDND-PHB-Origins/species/human.png"
+      ]
+    },
+    {
+      "path": "class/portraits/wizard.png",
+      "format": "png",
+      "bytes": 2182392,
+      "sha256": "1bb4e7b05c091fbb41e62a6f2bb0b3e72e196718b30eb406de0b095be4f1e5dc",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Class-Starter/portraits/wizard.png"
+      ]
+    },
+    {
+      "path": "origins/backgrounds/criminal.png",
+      "format": "png",
+      "bytes": 2867764,
+      "sha256": "bdbf96f34a4853ce750007c1c87c68ea9b2b66afddaed291500ca1b1247b0994",
+      "width": 1448,
+      "height": 1086,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-PHB-Origins/backgrounds/criminal.png"
+      ]
+    },
+    {
+      "path": "origins/backgrounds/sage.png",
+      "format": "png",
+      "bytes": 2483886,
+      "sha256": "696db19f5d775968dfd48068efbefbdaa97636abca16e70c82ab88995bc82ce2",
+      "width": 1448,
+      "height": 1086,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-PHB-Origins/backgrounds/sage.png"
+      ]
+    },
+    {
+      "path": "origins/backgrounds/soldier.png",
+      "format": "png",
+      "bytes": 2719126,
+      "sha256": "6af86ddea64e7874eb80d2fef6430e8add115b7e32bf353bd11e28ab50b3c33b",
+      "width": 1448,
+      "height": 1086,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-PHB-Origins/backgrounds/soldier.png"
+      ]
+    },
+    {
+      "path": "origins/marks/acolyte.svg",
+      "format": "svg",
+      "bytes": 296,
+      "sha256": "5c17076fe923d8933e1f1025affa696c037dfc8d9521260eaf55a6d96950ccee",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/acolyte.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/awareness.svg",
+      "format": "svg",
+      "bytes": 314,
+      "sha256": "02470c409aac65ae0fd7874e8646d953e845fc6c9425b1013f540aa8e79e4f6d",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/awareness.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/control.svg",
+      "format": "svg",
+      "bytes": 286,
+      "sha256": "c5da7a7530b5504b5bbdb70ba5a84740043fb14851b20152e3af89a03da57af1",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/control.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/epic.svg",
+      "format": "svg",
+      "bytes": 280,
+      "sha256": "618fd1733d48649f31734aa5a2b4a2d2713485a48f37ba527ca043cd1724e94d",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/epic.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/growth.svg",
+      "format": "svg",
+      "bytes": 259,
+      "sha256": "fb462ab63bfef8eb09ae1485a64fa3cc5dc4dd4b148d60b054a136b526bd92f8",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/growth.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/magic.svg",
+      "format": "svg",
+      "bytes": 312,
+      "sha256": "a82b0471985f4b9616dc9752dac77d729ac5167f035942d0e396811c7a328c3e",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/magic.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/martial.svg",
+      "format": "svg",
+      "bytes": 271,
+      "sha256": "e1052c5d6c95ecb9a1d5519673ad95c4ddfda8fa097b0e39f5edf8ea13c20986",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/martial.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/portrait-fallback.svg",
+      "format": "svg",
+      "bytes": 283,
+      "sha256": "a65aab59dff7dfbd910e111d4c47760016a1ee82d2a39654e67d9e36c858aa6f",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/portrait-fallback.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/skill.svg",
+      "format": "svg",
+      "bytes": 263,
+      "sha256": "f6527c0582ba43913f5f5b8e5de7067e8859c6c1f6c8f7e258963a36ce926e96",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/skill.svg"
+      ]
+    },
+    {
+      "path": "origins/marks/style.svg",
+      "format": "svg",
+      "bytes": 274,
+      "sha256": "931289c49f37b49a65fae12aa1467106540d5ca2b2613feadd4f4b710f2bee97",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-PHB-Origins/marks/style.svg"
+      ]
+    },
+    {
+      "path": "origins/mobile-preview.png",
+      "format": "png",
+      "bytes": 125877,
+      "sha256": "31ba0205be809c0a188b6a75a08863982da86363caa0094d21e1671b844a5d7e",
+      "width": 390,
+      "height": 860,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-PHB-Origins/mobile-preview.png"
+      ]
+    },
+    {
+      "path": "origins/species/dragonborn.png",
+      "format": "png",
+      "bytes": 2363720,
+      "sha256": "3921a7e5be64818dc5e302cbaaf869e52cc9c75cc1150a7b78700138fd603d5d",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Origins/species/dragonborn.png"
+      ]
+    },
+    {
+      "path": "origins/species/dwarf.png",
+      "format": "png",
+      "bytes": 2209157,
+      "sha256": "8df3c9fcb58ffee11be9c7ff67807e303d907ef971b1e3fec155ae04e299f8a8",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Origins/species/dwarf.png"
+      ]
+    },
+    {
+      "path": "origins/species/elf.png",
+      "format": "png",
+      "bytes": 2015217,
+      "sha256": "55f5131e0a953bd192653d5541ad751f548dce1c2bfabcd8a3d4ba11110f6c7f",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Origins/species/elf.png"
+      ]
+    },
+    {
+      "path": "origins/species/gnome.png",
+      "format": "png",
+      "bytes": 2093349,
+      "sha256": "75f17242354608989c041d526241ae4c119d56ec07a5ef98a5827d21394b9d5d",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Origins/species/gnome.png"
+      ]
+    },
+    {
+      "path": "origins/species/orc.png",
+      "format": "png",
+      "bytes": 2074296,
+      "sha256": "332a4cc78c6a690d084be4406318116a0c2ab15df380c82bb33890788cd9b98a",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Origins/species/orc.png"
+      ]
+    },
+    {
+      "path": "origins/species/tiefling.png",
+      "format": "png",
+      "bytes": 2008465,
+      "sha256": "7062897bbc6b89adc75391061485b9041f6fdf77229becefe008577da32c5180",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-PHB-Origins/species/tiefling.png"
+      ]
+    },
+    {
+      "path": "low-level/assets/cistern-skeleton.png",
+      "format": "png",
+      "bytes": 943626,
+      "sha256": "2d8285e282b9667d9364391256194561310a63e3197fb1eb095d5482749f05de",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/assets/cistern-skeleton.png",
+        "TalkDND-Creature-Families/art/cistern-skeleton.png"
+      ]
+    },
+    {
+      "path": "low-level/assets/cistern.png",
+      "format": "png",
+      "bytes": 2373813,
+      "sha256": "c2f5820ee2f3039550d5b7e12cc19eca9469c81505e348d5c85f6cd09b76cc77",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/assets/cistern.png"
+      ]
+    },
+    {
+      "path": "low-level/assets/hooded-lantern.png",
+      "format": "png",
+      "bytes": 994086,
+      "sha256": "52afaba9c83711ae9b2a33104238b30918bfc87d7de5944410215b8cd6fac494",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/assets/hooded-lantern.png",
+        "TalkDND-Items-Spells/art/item-lantern-hooded.png"
+      ]
+    },
+    {
+      "path": "low-level/assets/inn-room.png",
+      "format": "png",
+      "bytes": 2699688,
+      "sha256": "bacd6cb601e563a17575d95d4ac79930b8be57fde6609553c33d2f518e18597f",
+      "width": 1672,
+      "height": 941,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/assets/inn-room.png"
+      ]
+    },
+    {
+      "path": "low-level/assets/innkeeper.png",
+      "format": "png",
+      "bytes": 2044261,
+      "sha256": "bd7fe1d164d5f916b96f72373a3fcdf09cafc78406af7870b007c2d03226055f",
+      "width": 1199,
+      "height": 1312,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/assets/innkeeper.png"
+      ]
+    },
+    {
+      "path": "low-level/assets/route-note.png",
+      "format": "png",
+      "bytes": 2879446,
+      "sha256": "af3e4044317cfcc311e51be9d4e71936616e68cd665ba5148b289cf721cfa22d",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/assets/route-note.png"
+      ]
+    },
+    {
+      "path": "low-level/mobile-preview.png",
+      "format": "png",
+      "bytes": 153972,
+      "sha256": "d8083f23e3f9861348e649cf5ca5452adc0085d4ae092af129b8b30e4ef483ff",
+      "width": 390,
+      "height": 860,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Low-Level-Encounters/mobile-preview.png",
+        "TalkDND-Brand-Release/screenshots/01-encounter.png"
+      ]
+    },
+    {
+      "path": "creatures/art/air-elemental.png",
+      "format": "png",
+      "bytes": 1293760,
+      "sha256": "b8ab9b9a042103e96b25bc89216bc1961e38f37a0a36fc92105341ab5e6d4667",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Creature-Families/art/air-elemental.png"
+      ]
+    },
+    {
+      "path": "creatures/art/animal-brown-bear.png",
+      "format": "png",
+      "bytes": 2265997,
+      "sha256": "e834cdca39d9022fe05e76101ada76af20856929701ff2436a379fbadea9f6db",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Creature-Families/art/animal-brown-bear.png"
+      ]
+    },
+    {
+      "path": "creatures/art/cistern-tactical-base.png",
+      "format": "png",
+      "bytes": 3116387,
+      "sha256": "c609dde44370348d97f8bb353f4d599466e713170f78affdf5edc90a2876a08e",
+      "width": 1536,
+      "height": 1024,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Creature-Families/art/cistern-tactical-base.png"
+      ]
+    },
+    {
+      "path": "creatures/art/humanoid-guard.png",
+      "format": "png",
+      "bytes": 2078021,
+      "sha256": "a55f17e1d81d8e67374190e0ed94d3b31ea189795924768f6810cbc08d323247",
+      "width": 1086,
+      "height": 1448,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Creature-Families/art/humanoid-guard.png"
+      ]
+    },
+    {
+      "path": "creatures/art/young-bronze-dragon.png",
+      "format": "png",
+      "bytes": 1631507,
+      "sha256": "9b1eb6758043b0733121c1517ea79792bde3bc894aeb24c0c3e3b4a91fe9515f",
+      "width": 1312,
+      "height": 1199,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Creature-Families/art/young-bronze-dragon.png"
+      ]
+    },
+    {
+      "path": "creatures/mobile-preview.png",
+      "format": "png",
+      "bytes": 219995,
+      "sha256": "6bef1f1b92a413abae9b4522353860d225e78202c71f0a98e4203ee417553f7f",
+      "width": 390,
+      "height": 860,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Creature-Families/mobile-preview.png",
+        "TalkDND-Brand-Release/screenshots/02-tactical.png"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/beast.svg",
+      "format": "svg",
+      "bytes": 204,
+      "sha256": "024c230636e1bb80a0018b11167a1934aed145b02b5b260fb791ea1c82727285",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/beast.svg"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/construct.svg",
+      "format": "svg",
+      "bytes": 318,
+      "sha256": "df1a16a1b5c8b543a2338c8f730dd5d2590a973be52883c3adf05adb24b6e105",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/construct.svg"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/dragon.svg",
+      "format": "svg",
+      "bytes": 325,
+      "sha256": "e9d6921d1eb12786b6c6974b2ed8fc6a5a4900393730a23b2008bef26da3133c",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/dragon.svg"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/elemental.svg",
+      "format": "svg",
+      "bytes": 338,
+      "sha256": "cdc524872b9bf39438a9a0322ef2bcaa4419e9339fe1e7f753818e26981338e8",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/elemental.svg"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/humanoid.svg",
+      "format": "svg",
+      "bytes": 241,
+      "sha256": "36fcd3d5a44374f4bf7eaec4fc30ab31e264bb24ea69e369dfed4542aad9be23",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/humanoid.svg"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/undead.svg",
+      "format": "svg",
+      "bytes": 361,
+      "sha256": "78b65089dbb0ad51f28df503374bad4509a6f60a29fbaa7b5b861310d6ee4921",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/undead.svg"
+      ]
+    },
+    {
+      "path": "creatures/silhouettes/unknown.svg",
+      "format": "svg",
+      "bytes": 248,
+      "sha256": "18d72928a7a14f38b2ec8405b05ae7d7b4f2049b2306ff50433c57acfe51dcd1",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Creature-Families/silhouettes/unknown.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/beast.svg",
+      "format": "svg",
+      "bytes": 3021848,
+      "sha256": "451efecf457a8d2c692a4b2ba7c0e0504d4a3ba0a0f889c4cddbbd11c38f31f4",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/beast.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/construct.svg",
+      "format": "svg",
+      "bytes": 1733629,
+      "sha256": "85e870dc3d43f78d1ec5d5c25b53728389af00cbc8b29f240b320863b15d2dd6",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/construct.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/dragon.svg",
+      "format": "svg",
+      "bytes": 2175869,
+      "sha256": "91382f93f3f5b1d2a7b9e827843079e3add71111261cc1afee3206ef8d3e1c79",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/dragon.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/elemental.svg",
+      "format": "svg",
+      "bytes": 1725538,
+      "sha256": "a14d581b2cd905a8b8f06e1d3e376b3d51ee200e09001ee3e2a41f8996406370",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/elemental.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/humanoid.svg",
+      "format": "svg",
+      "bytes": 2771221,
+      "sha256": "acd3d07e05a0f42956c503f08902b9d0e3671a35d51eadb930daf6657b476b9f",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/humanoid.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/undead.svg",
+      "format": "svg",
+      "bytes": 1258696,
+      "sha256": "7afbeff3c381b5105fdd7f3d2a50f956beacdc52fe0f977362a0ead6f0a4f1e0",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/undead.svg"
+      ]
+    },
+    {
+      "path": "creatures/tokens/unknown.svg",
+      "format": "svg",
+      "bytes": 377,
+      "sha256": "b0f4dc55b7d00a6f53990027180e3fe4730ae3296345231384c8e36c8fddd45d",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Creature-Families/tokens/unknown.svg"
+      ]
+    },
+    {
+      "path": "items-spells/art/item-leather-armor.png",
+      "format": "png",
+      "bytes": 1360124,
+      "sha256": "2803434aacb1d6c632793d97c4630e07a0e403e1c7b7314a57e634d3df15e4a8",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/art/item-leather-armor.png"
+      ]
+    },
+    {
+      "path": "items-spells/art/item-longsword.png",
+      "format": "png",
+      "bytes": 477678,
+      "sha256": "aa1cc8d60f2b9cc9ee0f8f33f61a74afb9026e98420b8e16c378289eaa1a7fce",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/art/item-longsword.png"
+      ]
+    },
+    {
+      "path": "items-spells/art/item-potion-of-healing.png",
+      "format": "png",
+      "bytes": 998725,
+      "sha256": "54e4bb07bbadbb618ad8321062b1986a033128ce21f3f0806da612ab0814283a",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/art/item-potion-of-healing.png"
+      ]
+    },
+    {
+      "path": "items-spells/art/spell-bless.png",
+      "format": "png",
+      "bytes": 584746,
+      "sha256": "48d25882449ceb0e47ea592c6af70c1990ae4d3d44c9bf8dcd25fc66332296d9",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/art/spell-bless.png"
+      ]
+    },
+    {
+      "path": "items-spells/art/spell-cure-wounds.png",
+      "format": "png",
+      "bytes": 585390,
+      "sha256": "6c82ca213416b451d476b362bf35ce8a1dcc6d0220f7bef3ad2bb1d63870f485",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/art/spell-cure-wounds.png"
+      ]
+    },
+    {
+      "path": "items-spells/art/spell-light.png",
+      "format": "png",
+      "bytes": 428437,
+      "sha256": "b22f6ab087170e13af1724587592c85badafb2b21f80c8f6ced0e044dcd34b4e",
+      "width": 1254,
+      "height": 1254,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/art/spell-light.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/abjuration.svg",
+      "format": "svg",
+      "bytes": 313,
+      "sha256": "8914722183f0e6928cd98054aa3ca659c2a626c429330e39e5a44cb012353da3",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/abjuration.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/conjuration.svg",
+      "format": "svg",
+      "bytes": 291,
+      "sha256": "f9062bd993fa7e83a2c847459a9a6ad07ab4d4166161243e86ede0cb9e4e4433",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/conjuration.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/divination.svg",
+      "format": "svg",
+      "bytes": 327,
+      "sha256": "1e9197731b5c5531b4225cc02a49474efa7071bfe0d5319eccdb4caf65772b37",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/divination.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/enchantment.svg",
+      "format": "svg",
+      "bytes": 343,
+      "sha256": "86471ea9cfedaa744c9c3eb37b85225e1abdaa776873042495b4a79d2912a988",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/enchantment.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/evocation.svg",
+      "format": "svg",
+      "bytes": 304,
+      "sha256": "62a4fe2e168720bee18eddf52b41c33c0c993b9f70e4a3e451f778db06a60ab7",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/evocation.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/illusion.svg",
+      "format": "svg",
+      "bytes": 357,
+      "sha256": "7a64b3d98704616194f74e46fbd16b1900adb026ae67f302cb6af2381aa92457",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/illusion.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/necromancy.svg",
+      "format": "svg",
+      "bytes": 376,
+      "sha256": "078ec9fb11572276a8778162a6db725d8e400e4563dcfc1f40b62fb1b9f1c660",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/necromancy.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-lantern-hooded-256.png",
+      "format": "png",
+      "bytes": 58119,
+      "sha256": "ea4604009398920f286735b07ab702c0ad7bf3d3b3bc32772b9c9313eeaa8d89",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-lantern-hooded-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-lantern-hooded-64.png",
+      "format": "png",
+      "bytes": 4509,
+      "sha256": "c7037fa6c0c9c2e34a33efe55de3a7c6095a1270a755e5f1e59ff1a1f47eae8d",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-lantern-hooded-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-leather-armor-256.png",
+      "format": "png",
+      "bytes": 73796,
+      "sha256": "d1d1aed953743ddfa19b88695830a8682ab53bdf3dd1a696a55489aec150ab57",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-leather-armor-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-leather-armor-64.png",
+      "format": "png",
+      "bytes": 5678,
+      "sha256": "d6e174a019526452e78573602d735dd0f1577f02ad8456f1bb803249f0569184",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-leather-armor-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-longsword-256.png",
+      "format": "png",
+      "bytes": 23291,
+      "sha256": "39d5430e48b76205fb0a85d416acc2d17ace92853899df2048de1574b0b71b91",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-longsword-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-longsword-64.png",
+      "format": "png",
+      "bytes": 2119,
+      "sha256": "275b7f7e42b49366f95b7df1864e6990d692be64d46262b25373b96ef9f1a1fb",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-longsword-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-potion-of-healing-256.png",
+      "format": "png",
+      "bytes": 57650,
+      "sha256": "2f6e2257a2bad747830439d1b0df94e71be6420c5db7973ce9ffa1f410d5924c",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-potion-of-healing-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/item-potion-of-healing-64.png",
+      "format": "png",
+      "bytes": 4243,
+      "sha256": "4653ebcbd26001d983c93ae0a6fc2bb0c79bb443a8919c1dab9f3ebd4e419a6b",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/item-potion-of-healing-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-bless-256.png",
+      "format": "png",
+      "bytes": 37435,
+      "sha256": "a5223f6ef699c0014138def758f6ba90552a3650b514c2e14b9d4a94052f6fde",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-bless-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-bless-64.png",
+      "format": "png",
+      "bytes": 3182,
+      "sha256": "f54060d4ccceb25569f568b09340b44371b16148f2e97f55064108f67637f989",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-bless-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-cure-wounds-256.png",
+      "format": "png",
+      "bytes": 33715,
+      "sha256": "fed9f6cf79dce882efe27f3ba50b2d50ddde8c74cea37c709da2fc1365551395",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-cure-wounds-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-cure-wounds-64.png",
+      "format": "png",
+      "bytes": 2618,
+      "sha256": "88aba88a3c23a97cd3d6430baf7294b96a89e45e4bb631e2fdc79642e8d96496",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-cure-wounds-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-light-256.png",
+      "format": "png",
+      "bytes": 30836,
+      "sha256": "ce9e18f1f56ced58a3f7b0017d77d4f95a4ea5880d336a1f5db4e218e7b2f7c1",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-light-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-light-64.png",
+      "format": "png",
+      "bytes": 2418,
+      "sha256": "d8caffaa0bac30256c077f1b3ba84123887c127a2e689ec3a8c01444848f2ed1",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-light-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-magic-missile-256.png",
+      "format": "png",
+      "bytes": 37361,
+      "sha256": "bfe7649f0c03f878ad7784d308ff08d7396c449c2225ceba405eeca57b60667c",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-magic-missile-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-magic-missile-64.png",
+      "format": "png",
+      "bytes": 3360,
+      "sha256": "4457b59a821c1621545a1816f50fcb5a07af2fc636255b6ae0099bb74484a857",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-magic-missile-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-shield-256.png",
+      "format": "png",
+      "bytes": 54141,
+      "sha256": "f64cb62a9df2be0b79ca57e256deec5a2bc58f98a5690b55db140f5ae17922a8",
+      "width": 256,
+      "height": 256,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-shield-256.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/png/spell-shield-64.png",
+      "format": "png",
+      "bytes": 4388,
+      "sha256": "f38faca1b01a1eba501df010811725b845b020ac0269ad96eb5580c3df94d9a1",
+      "width": 64,
+      "height": 64,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Items-Spells/icons/png/spell-shield-64.png"
+      ]
+    },
+    {
+      "path": "items-spells/icons/poison.svg",
+      "format": "svg",
+      "bytes": 297,
+      "sha256": "454a5b795c89b42546ef68a482f9218bf71656d98baaaa29986cc0b9fff3d42f",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/poison.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/ring.svg",
+      "format": "svg",
+      "bytes": 295,
+      "sha256": "caeffcad4d337f129f023114ce70fdc3ffb839557d1d8f1183052ebcaf48e1d7",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/ring.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/staff.svg",
+      "format": "svg",
+      "bytes": 273,
+      "sha256": "a523111be1a5e964d1e7100a180a903987c0cbc5f5fb222e22d7ede7a72c4b37",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/staff.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/transmutation.svg",
+      "format": "svg",
+      "bytes": 283,
+      "sha256": "a6fdc2a0c52496716a13c59f4181559db3304376e300703702c3c0edce739cd7",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/transmutation.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/wand.svg",
+      "format": "svg",
+      "bytes": 271,
+      "sha256": "fb09dec5766ca91616aa22a1925dfc21346432f42469f7b86069f9d0b5c4cac7",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/wand.svg"
+      ]
+    },
+    {
+      "path": "items-spells/icons/wondrous.svg",
+      "format": "svg",
+      "bytes": 277,
+      "sha256": "7415dc8b0067aeb7b4a6b1b13973cbe0b7d0e809a916e4ea5398b6543fad5782",
+      "viewBox": "0 0 24 24",
+      "aliases": [
+        "TalkDND-Items-Spells/icons/wondrous.svg"
+      ]
+    },
+    {
+      "path": "items-spells/mobile-preview.png",
+      "format": "png",
+      "bytes": 60629,
+      "sha256": "bf4fa87f3855ca6863403a4fab04f85dd82766b8a9a19f4215cc7ca10f2b6167",
+      "width": 390,
+      "height": 860,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Items-Spells/mobile-preview.png",
+        "TalkDND-Brand-Release/screenshots/03-library.png"
+      ]
+    },
+    {
+      "path": "brand/brand/brand-mark-light.svg",
+      "format": "svg",
+      "bytes": 333,
+      "sha256": "451af9b5301e6b61c33ab224d00172bf57e242f832e6f67123fc6732656eac02",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Brand-Release/brand/brand-mark-light.svg"
+      ]
+    },
+    {
+      "path": "brand/brand/brand-mark.svg",
+      "format": "svg",
+      "bytes": 336,
+      "sha256": "955626ca4737e439082a88332e3b48ea116d3a9e8b327b84a0a687233a024022",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Brand-Release/brand/brand-mark.svg"
+      ]
+    },
+    {
+      "path": "brand/brand/favicon-16.png",
+      "format": "png",
+      "bytes": 604,
+      "sha256": "ef6cebe42f4cf8dad7c06840f784ac2773cca7673356d629ad0ded0247595f66",
+      "width": 16,
+      "height": 16,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Brand-Release/brand/favicon-16.png"
+      ]
+    },
+    {
+      "path": "brand/brand/favicon-32.png",
+      "format": "png",
+      "bytes": 1339,
+      "sha256": "c9196d2f38825407bdf96733c53d54bfd67923ee3c389ad5785ed8dd083b5a28",
+      "width": 32,
+      "height": 32,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Brand-Release/brand/favicon-32.png"
+      ]
+    },
+    {
+      "path": "brand/brand/favicon-48.png",
+      "format": "png",
+      "bytes": 1973,
+      "sha256": "e0ce1994b4250db9b074a545eb0db8c2b72994115dedd7ebc560ac89d201570b",
+      "width": 48,
+      "height": 48,
+      "alphaChannel": true,
+      "aliases": [
+        "TalkDND-Brand-Release/brand/favicon-48.png"
+      ]
+    },
+    {
+      "path": "brand/brand/favicon.svg",
+      "format": "svg",
+      "bytes": 431,
+      "sha256": "bb20c89f9d1bb481a18a7fb51eaad953dc388747ee29721b5009f7519d9aec5d",
+      "viewBox": "0 0 64 64",
+      "aliases": [
+        "TalkDND-Brand-Release/brand/favicon.svg"
+      ]
+    },
+    {
+      "path": "brand/brand/wordmark-dark.svg",
+      "format": "svg",
+      "bytes": 1010,
+      "sha256": "c8dbbbbec702626a4725ba216bbd1d101b8c9abb98a7523bf45079e63199d89b",
+      "viewBox": "0 0 320 80",
+      "aliases": [
+        "TalkDND-Brand-Release/brand/wordmark-dark.svg"
+      ]
+    },
+    {
+      "path": "brand/brand/wordmark-light.svg",
+      "format": "svg",
+      "bytes": 1010,
+      "sha256": "db11b71ed726f5be474fd121462b2282100a96c1f887be8d9f6e19f9c7562e5d",
+      "viewBox": "0 0 320 80",
+      "aliases": [
+        "TalkDND-Brand-Release/brand/wordmark-light.svg"
+      ]
+    },
+    {
+      "path": "brand/share/talkdnd-share-1200x630.png",
+      "format": "png",
+      "bytes": 899793,
+      "sha256": "10bcc584ecc1fe5e2c1b269b61adbc0e9121a5c277172c234762dfc64bcd8900",
+      "width": 1200,
+      "height": 630,
+      "alphaChannel": false,
+      "aliases": [
+        "TalkDND-Brand-Release/share/talkdnd-share-1200x630.png"
+      ]
+    }
+  ]
+}
