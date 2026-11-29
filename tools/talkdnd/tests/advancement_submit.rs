@@ -404,7 +404,7 @@ fn dump_lock_holders(lock_file: &Path, phase: &str) {
             for fd in fds.flatten() {
                 if fs::read_link(fd.path()).is_ok_and(|target| target == lock_file) {
                     let cmdline = fs::read_to_string(entry.path().join("cmdline"))
-                        .map(|raw| raw.replace(' ', " "))
+                        .map(|raw| raw.replace('\0', " "))
                         .unwrap_or_else(|_| "<unreadable>".to_owned());
                     holders.push(format!(
                         "pid {pid} fd {} cmd {}",
@@ -1311,9 +1311,13 @@ fn recovery_rolls_back_by_explicit_choice_and_repeat_does_not_reapply_child() {
         out.contains("本次写入") || out.contains("此前已应用"),
         "{out}"
     );
-    let lock = adv::open(&fixture.root, &fixture.save, &adv::OpenOptions::new()).unwrap();
-    lock.check_ordinary_write()
-        .expect("a finished rollback allows ordinary writes again");
+    // Scoped: the guard holds the advancement lock, and the repeated
+    // recovery CLI below must be able to acquire it again.
+    {
+        let lock = adv::open(&fixture.root, &fixture.save, &adv::OpenOptions::new()).unwrap();
+        lock.check_ordinary_write()
+            .expect("a finished rollback allows ordinary writes again");
+    }
 
     // A repeated recovery is refused at the terminal write (the leftover is
     // already resolved) and re-applies nothing: every file is already at
