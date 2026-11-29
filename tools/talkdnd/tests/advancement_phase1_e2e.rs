@@ -1478,14 +1478,35 @@ fn every_registered_publish_target_records_its_own_failure() {
             "phase1 e2e: migrate target {target} failed with exit 1, state=InDoubt"
         ));
 
-        let recovered = fixture.recover("continue");
-        assert!(
-            recovered.status.success(),
-            "{target}: explicit recovery failed: {}{}",
-            stdout(&recovered),
-            stderr(&recovered)
-        );
+        // The CLI `advancement recover` entry requires a schema-11 save, so a
+        // stopped schema-10→11 identity publish is finished through the same
+        // explicit recovery API #330 verified (library entry, confirmed
+        // choice, no auto-resume).
+        use talkdnd::advancement_recovery::{
+            recover, RecoveryChoice, RecoveryHooks, RecoveryRequest,
+        };
+        let backups_root = fixture.root.join("Saves").join("_backups");
+        let recording_root = backups_root.join(".operations");
+        let recovered = recover(&RecoveryRequest {
+            root: &fixture.root,
+            save_dir: &fixture.save,
+            recovery_id: "phase1-migrate-target",
+            evidence_root: &recording_root,
+            evidence_dir: &recording_root.join("2030-01-02-01"),
+            choice: Some(RecoveryChoice::ContinueToTarget),
+            confirm_choice: true,
+            extra_targets: Vec::new(),
+            fault: None,
+            hooks: RecoveryHooks::default(),
+            inner_lock: Default::default(),
+        });
+        let report = recovered
+            .unwrap_or_else(|failed| panic!("{target}: explicit recovery failed: {failed}"));
+        assert!(report.determined, "{target}: {report:?}");
         assert_eq!(fixture.protocol_state(), State::Complete, "{target}");
+        write_stderr(&format!(
+            "phase1 e2e: migrate target {target} retry via explicit recovery continue"
+        ));
         let meta = fs::read_to_string(fixture.save.join("save-meta.yaml")).unwrap();
         assert!(meta.contains("schema: 11"), "{target}: {meta}");
         assert!(
@@ -1584,7 +1605,7 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
         assert!(fs::read_dir(fixture.evidence_dir())
             .map(|entries| entries.count() > 0)
             .unwrap_or(false));
-        write_stderr("phase1 e2e: full disk at first publish write → exit 1, state=Failed");
+        write_stderr("phase1 e2e: full disk at first publish write → exit 1, state=InDoubt");
         let retry = fixture.retry_after_fault(&fixture.submit_args(&binding));
         assert_eq!(fixture.protocol_state(), State::Complete);
         assert_eq!(fixture.session_markers(), 2);
@@ -1617,7 +1638,7 @@ fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
             State::InDoubt,
             "the truncated write never becomes a publish, but its intent is recorded"
         );
-        write_stderr("phase1 e2e: short write (half write then EIO) → exit 1, state=Failed");
+        write_stderr("phase1 e2e: short write (half write then EIO) → exit 1, state=InDoubt");
         let retry = fixture.retry_after_fault(&fixture.submit_args(&binding));
         assert_eq!(fixture.protocol_state(), State::Complete);
         assert_eq!(fixture.session_markers(), 2);
