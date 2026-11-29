@@ -15,11 +15,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use combat_sim::content::pack::SCHEMA_VERSION;
+use combat_sim::content::schema::{ContentFile, DomainEntity};
+use combat_sim::content::{ContentPack, Distribution, PackMeta};
 use serde_json::{json, Value};
-use talkdnd::advancement_commit::{binding_preview_id, run_to_complete, Fault, Request};
+use talkdnd::advancement_commit::{
+    binding_preview_id, run_to_complete, Fault, PublishHooks, Request,
+};
 use talkdnd::advancement_inner_lock::InnerLockOptions;
 use talkdnd::advancement_lock as adv;
 use talkdnd::advancement_sidecar::BindingConfirm;
+use talkdnd::advancement_submit::{reverify_and_build, SubmitSelection};
 use talkdnd::migrate;
 
 /// Every test here runs in-process D operations and spawns CLI children
@@ -184,6 +190,16 @@ impl Fixture {
     /// Writes the structured card and sheet exactly like the derivation
     /// fixtures, with a spells list block to prove submit never touches it.
     fn card(&self) {
+        self.card_sheet("[]");
+    }
+
+    /// The same card with the structured sheet recording prior feats, so
+    /// the selection kernel's duplicate policy is exercised end to end.
+    fn card_with_feats(&self, feats: &str) {
+        self.card_sheet(&format!("[{feats}]"));
+    }
+
+    fn card_sheet(&self, feats_list: &str) {
         let indented: String = FIGHTER_2014_BLOCK
             .lines()
             .map(|line| {
@@ -203,7 +219,7 @@ impl Fixture {
             &self.save,
             "sheets/hero.yaml",
             format!(
-                "version: 1\nid: hero\nname: Synthetic Hero\nfile: Characters/hero.md\nruleset: \"2014\"\ncontroller: player\ninfo: {{class: fighter, background: acolyte}}\nfeats: []\nspells:\n  mode: prepared\n  prepared: [bless]\ncombat:\n{indented}",
+                "version: 1\nid: hero\nname: Synthetic Hero\nfile: Characters/hero.md\nruleset: \"2014\"\ncontroller: player\ninfo: {{class: fighter, background: acolyte}}\nfeats: {feats_list}\nspells:\n  mode: prepared\n  prepared: [bless]\ncombat:\n{indented}",
             )
             .as_bytes(),
         );
@@ -216,7 +232,18 @@ impl Fixture {
     /// protocol files, which is exactly the refusal every write test below
     /// asserts on those platforms.
     fn try_migrate_to_schema_11(&self) -> bool {
-        self.card();
+        self.try_migrate_inner(None)
+    }
+
+    fn try_migrate_with_feats(&self, feats: &str) -> bool {
+        self.try_migrate_inner(Some(feats))
+    }
+
+    fn try_migrate_inner(&self, feats: Option<&str>) -> bool {
+        match feats {
+            Some(feats) => self.card_with_feats(feats),
+            None => self.card(),
+        }
         let dry = migrate::ensure_with_bindings(&self.save, &self.root, true, &[]).unwrap();
         let confirms: Vec<BindingConfirm> = dry
             .identity_pending
@@ -274,6 +301,37 @@ impl Fixture {
     /// Runs the read-only derive chain and returns the submission binding
     /// digest from the report.
     fn derive_binding(&self, _extra: &[&str]) -> String {
+        let report = self.derive_report();
+        let binding = report["submission_binding"].as_str().unwrap();
+        assert!(binding.starts_with("sha256:"), "{binding}");
+        binding.to_owned()
+    }
+
+    /// Runs the read-only derive chain with an explicit selection (for
+    /// example `["--select-feat", "<id>"]`) and returns the parsed report.
+    fn derive_selecting(&self, select: &[&str]) -> Value {
+        let mut args = vec![
+            "advancement",
+            "identity-preview",
+            "--level-up",
+            "hero",
+            "--json",
+            "--derive",
+            "--select-opportunity",
+            ASI_2014,
+        ];
+        args.extend_from_slice(select);
+        let output = self.command(&args);
+        assert!(
+            output.status.success(),
+            "derive failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    }
+
+    fn derive_report(&self) -> Value {
         let output = self.derive_raw();
         assert!(
             output.status.success(),
@@ -281,10 +339,7 @@ impl Fixture {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let binding = report["submission_binding"].as_str().unwrap();
-        assert!(binding.starts_with("sha256:"), "{binding}");
-        binding.to_owned()
+        serde_json::from_slice(&output.stdout).unwrap()
     }
 
     fn submit_args(&self, binding: &str) -> Vec<String> {
@@ -300,6 +355,24 @@ impl Fixture {
             "--preview-id".into(),
             binding.into(),
         ]
+    }
+
+    /// The submit CLI with a feat selection instead of abilities.
+    fn submit_feat(&self, binding: &str, feat: &str) -> Output {
+        let args = vec![
+            "advancement".to_owned(),
+            "submit".to_owned(),
+            "--level-up".to_owned(),
+            "hero".to_owned(),
+            "--select-opportunity".to_owned(),
+            ASI_2014.to_owned(),
+            "--select-feat".to_owned(),
+            feat.to_owned(),
+            "--preview-id".to_owned(),
+            binding.to_owned(),
+        ];
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.command(&refs)
     }
 
     fn submit(&self, binding: &str) -> Output {
@@ -468,6 +541,100 @@ fn admitted_ext4(fixture: &Fixture) -> bool {
 
 /// A crafted encounter state file. `schema_version` follows the combat-sim
 /// loader: 1 + 4 with a registration, 2 + 4 with a pending reaction.
+/// One synthetic SRD 2014 feats-pack entry. `data` carries the shapes the
+/// duplicate policy reads (`prerequisites`, `repeatable`); `text` is the
+/// retained description whose absence means unknown extraction.
+fn pack_feat(id: &str, data: Value, text: Option<&str>) -> DomainEntity {
+    DomainEntity {
+        id: id.to_owned(),
+        name: Some(format!("Fixture {id}")),
+        text: text.map(str::to_owned),
+        manual: Some("never print synthetic hidden effect".to_owned()),
+        data: Some(data),
+        ..Default::default()
+    }
+}
+
+/// Writes the fixture's authorized SRD feats catalog (2014 edition).
+fn write_feats_pack(fixture: &Fixture, feats: &[DomainEntity]) {
+    let pack = ContentPack::new(
+        PackMeta {
+            id: "srd-5.1-feats".to_owned(),
+            name: None,
+            edition: "2014".to_owned(),
+            source: Some("synthetic".to_owned()),
+            license: Some("test".to_owned()),
+            distribution: Distribution::Srd,
+            schema_version: SCHEMA_VERSION,
+            content_hash: None,
+            created_at: None,
+            description: None,
+        },
+        ContentFile {
+            feats: Some(feats.to_vec()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    write(
+        &fixture.root,
+        "Rules/combat/2014/srd/srd-5.1-feats.pack.json",
+        &serde_json::to_vec(&pack).unwrap(),
+    );
+}
+
+/// A world clock whose casting handoff is still attached to an encounter:
+/// the "unsettled clock handoff" state the advancement gate refuses.
+fn handoff_clock() -> Value {
+    json!({
+        "clock": {
+            "elapsed_seconds": 42,
+            "casting": {
+                "handoff": {
+                    "id": "cast-hero-bless",
+                    "encounter_file": "fight.state.json",
+                    "before_digest": "0".repeat(64),
+                    "start_round": 2,
+                }
+            }
+        }
+    })
+}
+
+/// Waits for an already-spawned child, killing it past `secs`, with the
+/// same captured-output contract as `bounded_output`.
+fn finish_child(mut child: std::process::Child, secs: u64, what: &str) -> Output {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        match child.try_wait().expect("try_wait child") {
+            Some(status) => {
+                let mut stdout = String::new();
+                let mut stderr = String::new();
+                if let Some(mut pipe) = child.stdout.take() {
+                    use std::io::Read;
+                    let _ = pipe.read_to_string(&mut stdout);
+                }
+                if let Some(mut pipe) = child.stderr.take() {
+                    use std::io::Read;
+                    let _ = pipe.read_to_string(&mut stderr);
+                }
+                return Output {
+                    status,
+                    stdout: stdout.into_bytes(),
+                    stderr: stderr.into_bytes(),
+                };
+            }
+            None => {
+                if std::time::Instant::now() > deadline {
+                    let _ = child.kill();
+                    panic!("{what} timed out after {secs}s");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    }
+}
+
 fn encounter_state(fixture: &Fixture, name: &str, body: Value) -> PathBuf {
     let path = fixture.save.join("combat").join(name);
     fs::write(&path, serde_json::to_vec(&body).unwrap()).unwrap();
@@ -846,30 +1013,319 @@ fn encounter_states_only_allow_preview_until_the_dm_closes_them() {
     assert!(!refused.status.success());
     assert!(stderr(&refused).contains("只允许预览"));
     assert_eq!(fixture.snapshot_tree(), before);
-    // The DM registers the old encounter and closes it with a review note.
+    // An unsettled casting handoff keeps the campaign clock attached to an
+    // encounter: preview only, and the read-only chain issues no digest.
     encounter_state(
         &fixture,
         "fight.state.json",
         json!({
             "schema_version": 5,
             "party_state": fixture.save.join("combat/party-state.yaml"),
-            "registration": closed("Reviewed old encounter"),
+            "registration": closed("closed"),
         }),
     );
+    write(
+        &fixture.save,
+        "world-time.yaml",
+        &serde_json::to_vec(&handoff_clock()).unwrap(),
+    );
+    let before = fixture.snapshot_tree();
+    let refused = fixture.submit(&binding);
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    assert!(
+        stderr(&refused).contains("只允许预览"),
+        "{}",
+        stderr(&refused)
+    );
+    assert_eq!(fixture.snapshot_tree(), before);
+    let report = fixture.derive_report();
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{}",
+        report
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(reason.contains("遭遇"), "{reason}");
+}
 
-    // A normal explicit closure and a DM-retreat closure both allow submit.
+/// Each documented close form is submitted against on its own fixture, so
+/// no later state can overwrite the one the submit actually runs against.
+#[cfg(target_os = "linux")]
+fn submit_succeeds_with_closed(tag: &str, close_reason: &str) {
+    let _serial = serial();
+    let fixture = Fixture::new(tag);
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
     encounter_state(
         &fixture,
         "fight.state.json",
         json!({
             "schema_version": 5,
             "party_state": fixture.save.join("combat/party-state.yaml"),
-            "registration": closed("Fixture retreat"),
+            "registration": registration(
+                "abababababababababababababababab",
+                Some(close_reason),
+            ),
         }),
     );
-    let fresh_binding = fixture.derive_binding(&[]);
-    let done = fixture.submit(&fresh_binding);
+    let binding = fixture.derive_binding(&[]);
+    let done = fixture.submit(&binding);
     assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
+    leak_check(&fixture, "after the submit");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn submit_succeeds_after_a_normal_explicit_closure() {
+    submit_succeeds_with_closed("close-normal", "closed");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn submit_succeeds_after_a_dm_retreat_closure() {
+    submit_succeeds_with_closed("close-retreat", "Fixture retreat");
+}
+
+/// The old encounter is registered and closed with a review note, and that
+/// exact state is the one the submit runs against (round-1 fix: it used to
+/// be overwritten by the retreat state before the call).
+#[cfg(target_os = "linux")]
+#[test]
+fn submit_succeeds_after_the_old_encounter_is_registered_and_reviewed() {
+    submit_succeeds_with_closed("close-reviewed", "Reviewed old encounter");
+}
+
+/// AC-3: the duplicate policy is the selection kernel's alone. A grant
+/// the rule data marks explicitly repeatable can be taken again even
+/// though the sheet already records it: the real CLI submits, and the
+/// sheet records both takings.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recorded_repeatable_feat_can_be_taken_again() {
+    let _serial = serial();
+    let fixture = Fixture::new("feat-repeat");
+    if !fixture.try_migrate_with_feats("repeatable-grant") || !admitted_ext4(&fixture) {
+        return;
+    }
+    write_feats_pack(
+        &fixture,
+        &[pack_feat(
+            "repeatable-grant",
+            json!({
+                "repeatable": "You can take this feat more than once.",
+            }),
+            Some("Fixture description retained."),
+        )],
+    );
+    let report = fixture.derive_selecting(&["--select-feat", "repeatable-grant"]);
+    assert_eq!(report["decision"], "verified", "{}", report);
+    let binding = report["submission_binding"].as_str().unwrap().to_owned();
+    let done = fixture.submit_feat(&binding, "repeatable-grant");
+    assert!(done.status.success(), "{}", stdout(&done) + &stderr(&done));
+    let sheet = fs::read_to_string(fixture.save.join("sheets/hero.yaml")).unwrap();
+    assert_eq!(
+        sheet.matches("repeatable-grant").count(),
+        2,
+        "both takings must be recorded: {sheet}"
+    );
+    leak_check(&fixture, "after the repeatable-feat submit");
+}
+
+/// The two refused duplicate shapes: a once-only grant already recorded,
+/// and a conditionally repeatable grant whose condition cannot be checked
+/// without a DM confirmation. Both refuse through the real CLI and write
+/// nothing.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_recorded_once_only_feat_and_an_unconfirmed_conditional_refuse() {
+    let _serial = serial();
+    let zero_digest = format!("sha256:{}", "0".repeat(64));
+
+    // Once-only (SRD default), already recorded: known duplicate.
+    let fixture = Fixture::new("feat-once");
+    if !fixture.try_migrate_with_feats("silent-grant") || !admitted_ext4(&fixture) {
+        return;
+    }
+    write_feats_pack(
+        &fixture,
+        &[pack_feat(
+            "silent-grant",
+            json!({}),
+            Some("Fixture description retained."),
+        )],
+    );
+    let report = fixture.derive_selecting(&["--select-feat", "silent-grant"]);
+    assert_eq!(report["decision"], "rejected", "{}", report);
+    let before = fixture.snapshot_tree();
+    let refused = fixture.submit_feat(&zero_digest, "silent-grant");
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    let combined = stdout(&refused) + &stderr(&refused);
+    assert!(combined.contains("提交拒绝"), "{combined}");
+    assert!(combined.contains("已知重复"), "{combined}");
+    assert_eq!(fixture.snapshot_tree(), before);
+
+    // Conditionally repeatable, condition unverifiable, no DM basis.
+    let fixture = Fixture::new("feat-cond");
+    if !fixture.try_migrate_with_feats("conditional-grant") || !admitted_ext4(&fixture) {
+        return;
+    }
+    write_feats_pack(
+        &fixture,
+        &[pack_feat(
+            "conditional-grant",
+            json!({
+                "repeatable": "You can take this feat more than once, but you must choose a different spell list each time.",
+            }),
+            Some("Fixture description retained."),
+        )],
+    );
+    let report = fixture.derive_selecting(&["--select-feat", "conditional-grant"]);
+    assert_eq!(report["decision"], "rejected", "{}", report);
+    let before = fixture.snapshot_tree();
+    let refused = fixture.submit_feat(&zero_digest, "conditional-grant");
+    assert!(!refused.status.success(), "{}", stdout(&refused));
+    let combined = stdout(&refused) + &stderr(&refused);
+    assert!(combined.contains("提交拒绝"), "{combined}");
+    assert!(combined.contains("未知"), "{combined}");
+    assert_eq!(fixture.snapshot_tree(), before);
+}
+
+/// AC-1: the D protocol re-runs the complete review with the SAVE lock
+/// held (the in-lock candidate hook) and rebuilds the candidate from that
+/// pass. A rule/authorization change injected after the pre-validation
+/// reads — here: the authorized feats catalog flips the selected grant
+/// from plainly repeatable to conditional — is refused with zero writes,
+/// while the D-protected-file digests stay identical.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_in_lock_reverification_refuses_a_change_after_prevalidation() {
+    let _serial = serial();
+    let fixture = Fixture::new("reverify");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    write_feats_pack(
+        &fixture,
+        &[pack_feat(
+            "repeatable-grant",
+            json!({
+                "repeatable": "You can take this feat more than once.",
+            }),
+            Some("Fixture description retained."),
+        )],
+    );
+    let report = fixture.derive_selecting(&["--select-feat", "repeatable-grant"]);
+    assert_eq!(report["decision"], "verified", "{}", report);
+    let binding = report["submission_binding"].as_str().unwrap().to_owned();
+
+    // Sanity: the same in-lock review the submit installs accepts the
+    // attested binding before anything is injected.
+    let selection = SubmitSelection {
+        opportunity: ASI_2014,
+        feat: Some("repeatable-grant"),
+        abilities: None,
+        declared_source: None,
+        dm_confirm: None,
+    };
+    reverify_and_build(
+        &fixture.root,
+        &fixture.save,
+        &selection,
+        &binding,
+        None,
+        "hero",
+    )
+    .expect("the pre-injection in-lock review accepts the attested binding");
+
+    let before = snapshot_targets(&fixture);
+    let d_binding_before = binding_preview_id(
+        &fixture.save,
+        &[
+            "advancement/hero.yaml".to_owned(),
+            "save-meta.yaml".to_owned(),
+        ],
+    )
+    .unwrap();
+
+    let slot = "2030-01-02-01";
+    let backups_root = fixture.root.join("Saves").join("_backups");
+    let evidence_root = backups_root.join(".operations");
+    let evidence_dir = evidence_root.join(slot);
+    fs::create_dir_all(&evidence_dir).unwrap();
+    let hook = |_locked_save: &Path| {
+        // THE INJECTION: lands after the pre-validation reads and before
+        // the in-lock review runs. The grant now reads conditionally
+        // repeatable, which the kernel refuses without a DM confirmation.
+        write_feats_pack(
+            &fixture,
+            &[pack_feat(
+                "repeatable-grant",
+                json!({
+                    "repeatable": "You can take this feat more than once, but you must choose a different spell list each time.",
+                }),
+                Some("Fixture description retained."),
+            )],
+        );
+        reverify_and_build(
+            &fixture.root,
+            &fixture.save,
+            &selection,
+            &binding,
+            None,
+            "hero",
+        )
+        .map_err(|err| format!("{err:#}"))
+    };
+    let request = Request {
+        root: &fixture.root,
+        save_dir: &fixture.save,
+        operation_id: "adv-reverify-probe",
+        evidence_root: &evidence_root,
+        evidence_dir: &evidence_dir,
+        backup_parent: &backups_root,
+        candidate_parent: &backups_root,
+        overlays: BTreeMap::new(),
+        fault: None,
+        extra_targets: vec![
+            "advancement/hero.yaml".to_owned(),
+            "save-meta.yaml".to_owned(),
+        ],
+        preview_id: Some(fixture.d_binding()),
+        instance_tag: "",
+        hooks: PublishHooks {
+            in_lock_candidate: Some(&hook),
+            ..Default::default()
+        },
+        inner_lock: InnerLockOptions::default(),
+        ext4_metadata: true,
+    };
+    let failed = run_to_complete(&request).expect_err("the in-lock review must refuse");
+    assert!(
+        failed.report.published_paths.is_empty(),
+        "{:?}",
+        failed.report.published_paths
+    );
+    let error = failed.report.error.clone().unwrap_or_default();
+    assert!(error.contains("锁内重验失败"), "{error}");
+    assert_eq!(
+        snapshot_targets(&fixture),
+        before,
+        "the refusal must not write"
+    );
+    assert_eq!(
+        binding_preview_id(
+            &fixture.save,
+            &[
+                "advancement/hero.yaml".to_owned(),
+                "save-meta.yaml".to_owned(),
+            ],
+        )
+        .unwrap(),
+        d_binding_before,
+        "the D-protected-file digests must be unchanged"
+    );
+    leak_check(&fixture, "after the in-lock refusal");
 }
 
 /// The concurrency proof: the encounter gate is re-evaluated with the SAVE
@@ -926,6 +1382,7 @@ fn a_concurrent_reopen_is_caught_by_the_in_lock_gate() {
             }),
             after_intent: None,
             after_recheck_before_publish: None,
+            in_lock_candidate: None,
         },
         inner_lock: InnerLockOptions::default(),
         ext4_metadata: true,
@@ -1390,6 +1847,76 @@ fn recovery_can_continue_to_the_target_and_reports_manual_items_child() {
         .expect("a completed recovery allows ordinary writes again");
 }
 
+/// The real-CLI concurrency proof: while a genuine `talkdnd advancement
+/// submit` process is mid-run — held at the D admit behind the SAVE lock —
+/// an undisciplined writer reopens the encounter. When the CLI acquires
+/// the lock, its in-lock admit gate reads the reopened state and refuses;
+/// the final file comparison shows nothing written except the reopened
+/// encounter state itself.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_real_cli_submit_refuses_a_concurrent_encounter_reopen() {
+    let _serial = serial();
+    let fixture = Fixture::new("cli-reopen");
+    if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
+        return;
+    }
+    let state_path = encounter_state(
+        &fixture,
+        "fight.state.json",
+        json!({
+            "schema_version": 5,
+            "party_state": fixture.save.join("combat/party-state.yaml"),
+            "registration": registration(
+                "abababababababababababababababab",
+                Some("closed"),
+            ),
+        }),
+    );
+    let binding = fixture.derive_binding(&[]);
+    let mut before_targets = snapshot_targets(&fixture);
+    before_targets.remove(&PathBuf::from("combat/fight.state.json"));
+
+    // Hold the advancement lock so the CLI blocks between its own
+    // pre-validation reads and the D admit; the reopen lands in that
+    // window.
+    let held = adv::open(&fixture.root, &fixture.save, &adv::OpenOptions::new())
+        .expect("hold the fixture advancement lock");
+    let args = fixture.submit_args(&binding);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
+    command.arg("--root").arg(&fixture.root).args(&refs);
+    let child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn the submit CLI");
+    // Give the CLI time to finish its pre-lock phases and block at admit.
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let open = open_state(&fixture, "abababababababababababababababab");
+    fs::write(&state_path, serde_json::to_vec(&open).unwrap()).unwrap();
+    drop(held);
+
+    let output = finish_child(child, 120, "the concurrent submit CLI");
+    assert!(
+        !output.status.success(),
+        "the reopened encounter must refuse: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let combined =
+        String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
+    assert!(combined.contains("只允许预览"), "{combined}");
+    let mut after_targets = snapshot_targets(&fixture);
+    after_targets.remove(&PathBuf::from("combat/fight.state.json"));
+    assert_eq!(
+        after_targets, before_targets,
+        "the final file comparison: nothing written but the reopened state"
+    );
+    leak_check(&fixture, "after the concurrent CLI refusal");
+}
+
 /// Later manual edits are protected: a file that is neither the preimage nor
 /// the target stops the recovery and keeps the edit for a human merge.
 #[cfg(target_os = "linux")]
@@ -1526,14 +2053,64 @@ fn a_confirmed_recovery_refuses_writes_outside_the_admitted_environment() {
     assert_eq!(fixture.snapshot_tree(), before);
 }
 
-/// Keep the digest recomputation exercised on platforms where the write
-/// tests are skipped: an unchanged save binds to the same digest.
+/// The digest is only issued for a submittable save, and an unchanged
+/// submittable save binds to the same digest. On an unadmitted
+/// environment the migration never happens; the chain stays readable but
+/// must not hand out a digest that would look submittable.
 #[test]
 fn the_read_only_chain_reports_a_stable_binding_digest() {
     let _serial = serial();
     let fixture = Fixture::new("digest");
-    let _ = fixture.try_migrate_to_schema_11();
-    let first = fixture.derive_binding(&[]);
+    let migrated = fixture.try_migrate_to_schema_11();
+    let first = fixture.derive_report();
+    if !migrated {
+        assert_eq!(
+            first["submission_binding"], "unavailable_in_read_only_preview",
+            "{}",
+            first
+        );
+        let reason = first["submission_binding_reason"].as_str().unwrap();
+        assert!(
+            reason.contains("准入") || reason.contains("身份"),
+            "{reason}"
+        );
+        return;
+    }
+    let first_binding = first["submission_binding"].as_str().unwrap();
+    assert!(first_binding.starts_with("sha256:"), "{first_binding}");
+    assert!(first["submission_binding_reason"].is_null(), "{}", first);
     let second = fixture.derive_binding(&[]);
-    assert_eq!(first, second, "an unchanged save binds to the same digest");
+    assert_eq!(
+        first_binding, second,
+        "an unchanged save binds to the same digest"
+    );
+}
+
+/// Master's round-1 repro: an unmigrated (schema 10) save keeps a fully
+/// readable preview and a plain-language reason, but never receives a
+/// submission binding digest.
+#[test]
+fn an_unmigrated_save_previews_readably_without_a_submission_digest() {
+    let _serial = serial();
+    let fixture = Fixture::new("digest-less");
+    fixture.card();
+    let output = fixture.derive_raw();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_ne!(report["identity"], "matched", "{}", report);
+    assert_eq!(
+        report["submission_binding"], "unavailable_in_read_only_preview",
+        "{}",
+        report
+    );
+    let reason = report["submission_binding_reason"].as_str().unwrap();
+    assert!(
+        reason.contains("身份") || reason.contains("准入"),
+        "{reason}"
+    );
 }

@@ -30,7 +30,7 @@ use std::path::Path;
 use anyhow::{bail, ensure, Context, Result};
 use serde_norway::Value;
 
-use crate::advancement_commit::{self, Request};
+use crate::advancement_commit::{self, PublishHooks, Request};
 use crate::advancement_derivation::{self, DeriveReport};
 use crate::advancement_inner_lock::InnerLockOptions;
 use crate::advancement_lock;
@@ -118,6 +118,14 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
         );
     }
     let preview_id = parse_preview_id(args.preview_id)?;
+    let selection = SubmitSelection {
+        opportunity: args.opportunity,
+        feat: args.feat,
+        abilities: args.abilities,
+        declared_source: args.declared_source,
+        dm_confirm: args.dm_confirm,
+    };
+    let selection_args = selection.selection_args();
 
     // ---- Phase 0: preflight. Nothing has been read or written yet. ----
     preflight(root, save)?;
@@ -126,64 +134,14 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
     combat_sim::encounter_lifecycle::require_between_encounters(save)
         .context("当前只允许预览：遭遇未明确结束或归属无法确认；未写入任何文件")?;
 
-    // ---- Phase 1: recompute the read-only chain on the live save. ----
-    let inspection = advancement_preview::inspect(root, save, args.who)?;
-    ensure!(
-        inspection.preview.identity == "matched",
-        "无绑定：角色的身份绑定不是严格匹配（当前 {}）；请先完成身份迁移或人工核对成长记录；本次未写入任何文件",
-        inspection.preview.identity
-    );
-    let sheet = inspection
-        .facts
-        .sheet
-        .as_ref()
-        .context("旧式角色卡（无结构化 sheets/<id>.yaml）暂不支持成长提交：请先由 DM 完成结构化迁移；本次未写入任何文件")?;
-    let character_id = sheet.id.clone();
-
-    let selection_args = SelectionArgs {
-        opportunity: args.opportunity,
-        feat: args.feat,
-        abilities: args.abilities,
-        declared_source: args.declared_source,
-        dm_confirm: args.dm_confirm,
-    };
-    let outcome = advancement_selection::evaluate(
-        root,
-        &inspection.preview,
-        &inspection.facts,
-        selection_args,
-    )?;
-    if outcome.decision == "rejected" {
-        let detail = match &outcome.rejection {
-            Some(rejection) => format!(
-                "不满足：{}；未知：{}",
-                joined_or_none(&rejection.unmet_ids),
-                joined_or_none(&rejection.unknown_ids)
-            ),
-            None => "条件校验拒绝".to_owned(),
-        };
-        bail!("提交拒绝：选择校验未通过（{detail}）；请重新预览并修正选择；未写入任何文件");
-    }
-    let derived =
-        advancement_derivation::derive(root, &inspection.preview, &inspection.facts, &outcome)?;
-
-    // ---- Phase 2: binding attestation. The digest covers the reviewed
-    // report (rules, authorization, conditions, derivation, unknowns) plus
-    // the D protocol's protected-file binding at this instant. The stale
+    // ---- Phase 1-2: recompute the read-only chain on the live save and
+    // attest the binding. The digest covers the reviewed report (rules,
+    // authorization, conditions, derivation, unknowns) plus the D
+    // protocol's protected-file binding at this instant. The stale
     // attestation check runs before eligibility so a re-preview is always
     // the first thing a refused submit is told to do. ----
-    let extra_targets = registered_extra_targets(save)?;
-    let d_binding = advancement_commit::binding_preview_id(save, &extra_targets)?;
-    let report = DeriveReport {
-        preview: inspection.preview,
-        selection: outcome,
-        derived: Some(derived),
-    };
-    let digest = advancement_derivation::submission_digest(&report, &d_binding)?;
-    ensure!(
-        digest == preview_id,
-        "绑定变化，原因未知：--preview-id 与当前绑定摘要不一致（预览过期、选择参数不一致或存档/规则数据已变化）。请重新运行 `talkdnd advancement identity-preview --derive …` 并用新的 --preview-id 提交；未写入任何文件"
-    );
+    let (report, d_binding, character_id) =
+        review_candidate(root, save, args.who, selection_args, &preview_id)?;
 
     // ---- Phase 2b: eligibility (the existing level-up XP rule). ----
     check_xp_or_milestone(
@@ -193,11 +151,19 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
         args.milestone,
     )?;
 
-    // ---- Phase 3: build the reviewed candidate bytes in memory. ----
+    // ---- Phase 3 (fail fast): build the reviewed candidate bytes in
+    // memory. The publishable candidate is rebuilt inside the SAVE lock
+    // (Phase 4's in-lock hook); this pass only surfaces build errors
+    // before any evidence directory is created. ----
     let overlays = build_overlays(save, args.who, &report, args.milestone)?;
 
     // ---- Phase 4: hand the candidate to the D protocol. SAVE is taken by
-    // the protocol itself; the wrapper never holds it (see `run_game`). ----
+    // the protocol itself; the wrapper never holds it (see `run_game`).
+    // The in-lock hook re-runs the complete review against the locked
+    // save — identity, rules, authorization, eligibility, derivation and
+    // the full binding — and its rebuilt overlays are the ones that
+    // become the candidate, so every change that landed after Phase 1's
+    // reads is refused before anything is written. ----
     let slot = save
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
@@ -216,6 +182,17 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
         character_id,
         chrono::Local::now().format("%Y%m%d-%H%M%S-%6f")
     );
+    let reverify = |_locked_save: &Path| {
+        reverify_and_build(
+            root,
+            save,
+            &selection,
+            &preview_id,
+            args.milestone,
+            args.who,
+        )
+        .map_err(|err| format!("{err:#}"))
+    };
     let request = Request {
         root,
         save_dir: save,
@@ -226,10 +203,13 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
         candidate_parent: &backups_root,
         overlays,
         fault: None,
-        extra_targets,
+        extra_targets: registered_extra_targets(save)?,
         preview_id: Some(d_binding),
         instance_tag: "",
-        hooks: Default::default(),
+        hooks: PublishHooks {
+            in_lock_candidate: Some(&reverify),
+            ..Default::default()
+        },
         inner_lock: InnerLockOptions::default(),
         // The preflight admission observation established the ext4
         // environment; the publish must preserve and re-verify ACL/xattr.
@@ -269,6 +249,110 @@ pub(crate) fn submit(root: &Path, save: &Path, args: SubmitArgs<'_>) -> Result<(
         }
     }
     Ok(())
+}
+
+/// The complete review half of one submission: recompute the read-only
+/// chain on the live save, attest the binding digest against the
+/// presented `preview_id`, and return the reviewed report with the D
+/// binding. Called once before the D protocol takes the SAVE lock (fail
+/// fast with precise errors) and again inside the lock by
+/// [`reverify_and_build`] — the authoritative pass.
+fn review_candidate(
+    root: &Path,
+    save: &Path,
+    who: &str,
+    selection_args: SelectionArgs<'_>,
+    preview_id: &str,
+) -> Result<(DeriveReport, String, String)> {
+    let inspection = advancement_preview::inspect(root, save, who)?;
+    ensure!(
+        inspection.preview.identity == "matched",
+        "无绑定：角色的身份绑定不是严格匹配（当前 {}）；请先完成身份迁移或人工核对成长记录；本次未写入任何文件",
+        inspection.preview.identity
+    );
+    let sheet = inspection
+        .facts
+        .sheet
+        .as_ref()
+        .context("旧式角色卡（无结构化 sheets/<id>.yaml）暂不支持成长提交：请先由 DM 完成结构化迁移；本次未写入任何文件")?;
+    let character_id = sheet.id.clone();
+    let outcome = advancement_selection::evaluate(
+        root,
+        &inspection.preview,
+        &inspection.facts,
+        selection_args,
+    )?;
+    if outcome.decision == "rejected" {
+        let detail = match &outcome.rejection {
+            Some(rejection) => format!(
+                "不满足：{}；未知：{}",
+                joined_or_none(&rejection.unmet_ids),
+                joined_or_none(&rejection.unknown_ids)
+            ),
+            None => "条件校验拒绝".to_owned(),
+        };
+        bail!("提交拒绝：选择校验未通过（{detail}）；请重新预览并修正选择；未写入任何文件");
+    }
+    let derived =
+        advancement_derivation::derive(root, &inspection.preview, &inspection.facts, &outcome)?;
+    let extra_targets = registered_extra_targets(save)?;
+    let d_binding = advancement_commit::binding_preview_id(save, &extra_targets)?;
+    let report = DeriveReport {
+        preview: inspection.preview,
+        selection: outcome,
+        derived: Some(derived),
+    };
+    let digest = advancement_derivation::submission_digest(&report, &d_binding)?;
+    ensure!(
+        digest == preview_id,
+        "绑定变化，原因未知：--preview-id 与当前绑定摘要不一致（预览过期、选择参数不一致或存档/规则数据已变化）。请重新运行 `talkdnd advancement identity-preview --derive …` 并用新的 --preview-id 提交；未写入任何文件"
+    );
+    Ok((report, d_binding, character_id))
+}
+
+/// The player's reviewed selection, in the form the submit entry takes.
+/// The same fields the read-only `--derive` chain validated; a submit is
+/// only ever accepted for a selection whose digest was issued from these.
+pub struct SubmitSelection<'a> {
+    pub opportunity: &'a str,
+    pub feat: Option<&'a str>,
+    pub abilities: Option<&'a str>,
+    pub declared_source: Option<&'a str>,
+    pub dm_confirm: Option<&'a str>,
+}
+
+impl<'a> SubmitSelection<'a> {
+    fn selection_args(&self) -> SelectionArgs<'a> {
+        SelectionArgs {
+            opportunity: self.opportunity,
+            feat: self.feat,
+            abilities: self.abilities,
+            declared_source: self.declared_source,
+            dm_confirm: self.dm_confirm,
+        }
+    }
+}
+
+/// The in-lock half of one submission (ADV-P1-10): with the D protocol
+/// holding the SAVE lock, re-run the entire review — admission, identity,
+/// rules, authorization, selection conditions, derivation, binding digest
+/// and eligibility — against the locked save, then rebuild the candidate
+/// bytes. Any change that landed after the caller's pre-validation reads
+/// surfaces here and refuses the run before anything is written. The
+/// returned overlays become the published candidate.
+pub fn reverify_and_build(
+    root: &Path,
+    save: &Path,
+    selection: &SubmitSelection<'_>,
+    preview_id: &str,
+    milestone: Option<&str>,
+    who: &str,
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    preflight(root, save)?;
+    let (report, _d_binding, character_id) =
+        review_candidate(root, save, who, selection.selection_args(), preview_id)?;
+    check_xp_or_milestone(save, &character_id, report.preview.current_level, milestone)?;
+    build_overlays(save, who, &report, milestone)
 }
 
 fn joined_or_none(paths: &[String]) -> String {
@@ -411,14 +495,13 @@ fn build_overlays(
     }
 
     // The recorded choice: a selected feat id joins the sheet's feat list,
-    // where later duplicate checks read it.
+    // where later duplicate checks read it. The duplicate policy is the
+    // selection kernel's alone (ADV-P1-7): an explicitly repeatable grant
+    // may be taken again, a once-only grant already recorded is rejected
+    // there, and a conditionally repeatable one stays unknown unless the
+    // DM confirmed it. This stage never re-judges duplicates.
     if report.selection.candidate.kind == "feat" {
-        let feat_id = report.selection.candidate.id.clone();
-        ensure!(
-            !cf.feats.contains(&feat_id),
-            "专长 {feat_id} 已在角色卡上；重复选择被拒绝；未写入任何文件"
-        );
-        cf.feats.push(feat_id);
+        cf.feats.push(report.selection.candidate.id.clone());
     }
 
     // The level record the HP provenance chain reads on the next

@@ -60,14 +60,27 @@ pub(crate) fn run(
     };
     // ADV-P1-10 wiring: the full chain (preview → selection → derivation)
     // attests the exact bytes and rule data a later `advancement submit`
-    // re-verifies. A rejected chain has no binding to present.
+    // re-verifies. A rejected chain has no binding to present, and the
+    // digest is only issued when the save is actually submittable —
+    // admitted environment, strictly matched identity, an explicit
+    // between-encounters state and a complete protocol binding. Anything
+    // else keeps the readable preview with the reason, but never hands out
+    // a digest that would look submittable (ADV-P1-7/10, lock contract
+    // §2.7: reading a candidate is not committing to one).
     if !rejected {
-        let d_binding = crate::advancement_commit::binding_preview_id(
-            save,
-            &crate::advancement_submit::registered_extra_targets(save)?,
-        )?;
-        let digest = submission_digest(&report, &d_binding)?;
-        report.preview.submission_binding = digest;
+        match submission_readiness(root, save, &report) {
+            Ok(()) => {
+                let d_binding = crate::advancement_commit::binding_preview_id(
+                    save,
+                    &crate::advancement_submit::registered_extra_targets(save)?,
+                )?;
+                let digest = submission_digest(&report, &d_binding)?;
+                report.preview.submission_binding = digest;
+            }
+            Err(reason) => {
+                report.preview.submission_binding_reason = Some(reason);
+            }
+        }
     }
     if json {
         println!("{}", serde_json::to_string(&report)?);
@@ -76,6 +89,47 @@ pub(crate) fn run(
     }
     if rejected {
         std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// Whether this preview's save may carry a submission binding digest:
+/// admitted environment (#344), strictly matched identity, an explicit
+/// between-encounters state, and a complete protocol binding. `Err` carries
+/// the readable reason the preview keeps, without a digest.
+fn submission_readiness(
+    root: &Path,
+    save: &Path,
+    report: &DeriveReport,
+) -> std::result::Result<(), String> {
+    if report.preview.identity != "matched" {
+        return Err(format!(
+            "身份绑定不是严格匹配（当前 {}）；完成身份迁移或人工核对后重新预览才会签发提交摘要",
+            report.preview.identity
+        ));
+    }
+    let (admitted, verdict) = crate::migrate::admission_verdict(save, root);
+    if !admitted {
+        return Err(format!(
+            "当前环境未获准真实写入（#344 准入：{verdict}）；只读预览不含提交摘要"
+        ));
+    }
+    if report.preview.encounter != "clear_at_read" {
+        return Err(format!(
+            "遭遇未明确结束或归属无法确认（{}）；DM 明确结束后重新预览才会签发提交摘要",
+            report.preview.encounter
+        ));
+    }
+    let binding = crate::advancement_commit::binding_preview_id(
+        save,
+        &crate::advancement_submit::registered_extra_targets(save)
+            .map_err(|err| format!("成长协议绑定不完整：{err:#}"))?,
+    );
+    if binding.is_err() {
+        return Err(
+            "成长协议绑定不完整（未迁移或协议文件缺失）；完成迁移后重新预览才会签发提交摘要"
+                .to_owned(),
+        );
     }
     Ok(())
 }

@@ -45,6 +45,7 @@ const ASI_2014: &str = "ability_score_improvement_or_optional_feat";
 const ASI_2024: &str = "ability_score_improvement_feat_or_other_qualified_feat";
 const EPIC_BOON: &str = "epic_boon_or_other_qualified_feat";
 
+#[derive(Clone, Copy)]
 pub(crate) struct SelectionArgs<'a> {
     pub opportunity: &'a str,
     pub feat: Option<&'a str>,
