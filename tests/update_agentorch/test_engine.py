@@ -23,17 +23,17 @@ NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
 UPSTREAM_15 = {
     'AGENTS.md': b'# AGENTS v1.5\n',
-    'kit/orchestration.md': b'# orchestration v1.5\n',
+    'docs/orchestration.md': b'# orchestration v1.5\n',
     'templates/task-packet.md': b'# packet v1.5\n',
     'editions/github/master.md': b'# master v1.5\n',
 }
 
 UPSTREAM_16 = {
     'AGENTS.md': b'# AGENTS v1.6\n',
-    'kit/orchestration.md': b'# orchestration v1.6\n',
+    'docs/orchestration.md': b'# orchestration v1.6\n',
     'templates/task-packet.md': b'# packet v1.6\n',
     'editions/github/master.md': b'# master v1.6\n',
-    'kit/new-in-16.md': b'# new in 1.6\n',
+    'templates/new-in-16.md': b'# new in 1.6\n',
 }
 
 PROJECT_FILES = {
@@ -127,11 +127,11 @@ class CleanUpgradeTests(unittest.TestCase):
     def test_new_upstream_file_is_created(self):
         with tempfile.TemporaryDirectory() as tmp:
             project, source, _, _ = prepare(tmp)
-            self.assertFalse(project.exists('kit/new-in-16.md'))
+            self.assertFalse(project.exists('templates/new-in-16.md'))
             result = run(project, source)
             self.assertEqual(result['result'], 'APPLIED')
-            self.assertEqual(project.read('kit/new-in-16.md'), b'# new in 1.6\n')
-            self.assertEqual(file_entry(result, 'kit/new-in-16.md')['class'], 'UPSTREAM_UNCHANGED')
+            self.assertEqual(project.read('templates/new-in-16.md'), b'# new in 1.6\n')
+            self.assertEqual(file_entry(result, 'templates/new-in-16.md')['class'], 'UPSTREAM_UNCHANGED')
 
     def test_unknown_local_file_is_kept_and_reported(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -360,6 +360,72 @@ class UnsafePackageTests(unittest.TestCase):
                 self.assertEqual(result['target']['version'], '1.6.0')
 
 
+class FormatCompatibilityEngineTests(unittest.TestCase):
+    """The engine must bridge only through an explicit, caller-supplied matrix."""
+
+    def test_unbumped_minor_without_a_matrix_stops_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, tag='v1.8.0', baseline_format='1.7', target_format='1.7')
+            before = project.snapshot()
+            result = run(project, source)
+
+            self.assertEqual(result['result'], 'STOPPED_UNSAFE_PACKAGE')
+            checks = {c['check']: c['result'] for c in result['target']['verification']['checks']}
+            self.assertEqual(checks['VERSION_MATCH'], 'FAIL')
+            self.assertEqual(project.snapshot(), before)
+            self.assertEqual(report_module.validate_report(result), [])
+
+    def test_declared_matrix_plans_an_unbumped_minor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, tag='v1.8.0', baseline_format='1.7', target_format='1.7')
+            before = project.snapshot()
+            result = run(project, source, mode='PLAN', supported_formats=('1.7',))
+
+            self.assertEqual(result['result'], 'PLANNED')
+            checks = {c['check']: c['result'] for c in result['target']['verification']['checks']}
+            self.assertEqual(checks['VERSION_MATCH'], 'PASS')
+            self.assertEqual(result['target']['release_tag'], 'v1.8.0')
+            self.assertEqual(result['target']['version'], '1.8.0')
+            self.assertEqual(project.snapshot(), before)
+            self.assertEqual(report_module.validate_report(result), [])
+
+    def test_empty_matrix_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, tag='v1.8.0', baseline_format='1.7', target_format='1.7')
+            result = run(project, source, supported_formats=())
+            self.assertEqual(result['result'], 'STOPPED_UNSAFE_PACKAGE')
+            checks = {c['check']: c['result'] for c in result['target']['verification']['checks']}
+            self.assertEqual(checks['VERSION_MATCH'], 'FAIL')
+
+    def test_matrix_does_not_bypass_the_downgrade_guard(self):
+        # Format 1.8 is declared in the matrix for this fixture, so VERSION_MATCH
+        # passes; the release is still not newer than the installed baseline and
+        # must stop with HD-16 instead of being applied.
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, tag='v1.8.0', baseline_format='1.8', target_format='1.7')
+            before = project.snapshot()
+            result = run(project, source, supported_formats=('1.7',))
+
+            self.assertEqual(result['result'], 'BLOCKED')
+            self.assertIn('HD-16', {entry['decision_id'] for entry in result['human_decisions']})
+            self.assertEqual(project.snapshot(), before)
+
+    def test_declared_matrix_is_the_only_bridge(self):
+        # A tag/format pair outside both the tag rule and the matrix is rejected
+        # even when the matrix itself is valid.
+        with tempfile.TemporaryDirectory() as tmp:
+            project, source, _, _ = prepare(
+                tmp, tag='v1.9.0', baseline_format='1.7', target_format='1.8')
+            result = run(project, source, supported_formats=('1.7',))
+            self.assertEqual(result['result'], 'STOPPED_UNSAFE_PACKAGE')
+            checks = {c['check']: c['result'] for c in result['target']['verification']['checks']}
+            self.assertEqual(checks['VERSION_MATCH'], 'FAIL')
+
+
 class WorkspaceTests(unittest.TestCase):
     def test_dirty_git_worktree_is_isolated_and_left_untouched(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -455,7 +521,7 @@ class WorkspaceTests(unittest.TestCase):
             project, source, _, _ = prepare(tmp)
             outside = Path(tmp) / 'outside.txt'
             outside.write_bytes(b'outside data\n')
-            link = project.path('kit/new-in-16.md')
+            link = project.path('templates/new-in-16.md')
             link.symlink_to(outside)
             before = project.snapshot()
 
@@ -470,6 +536,13 @@ class WorkspaceTests(unittest.TestCase):
 
 class CliTests(unittest.TestCase):
     def test_read_edition_accepts_both_colon_styles(self):
+        """Retired assertion map (AC-4).
+
+        Replaced: both ``- `edition`：…`` and ``- edition: …`` parsed `local`
+        as a legal edition. New: the parser still accepts both colon styles,
+        but `local` raises the shared retirement guidance and only `github`
+        parses.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             (project / 'docs').mkdir()
@@ -477,8 +550,14 @@ class CliTests(unittest.TestCase):
                 '- `edition`：`github`\n', encoding='utf-8')
             self.assertEqual(support.cli.read_edition(project), 'github')
             (project / 'docs' / 'PROJECT.md').write_text(
+                '- edition: `github`\n', encoding='utf-8')
+            self.assertEqual(support.cli.read_edition(project), 'github')
+            (project / 'docs' / 'PROJECT.md').write_text(
                 '- edition: local\n', encoding='utf-8')
-            self.assertEqual(support.cli.read_edition(project), 'local')
+            with self.assertRaises(ValueError) as caught:
+                support.cli.read_edition(project)
+            self.assertIn('retired', str(caught.exception))
+            self.assertIn('v2.0.0', str(caught.exception))
 
     def test_missing_or_invalid_edition_fails_closed(self):
         import contextlib

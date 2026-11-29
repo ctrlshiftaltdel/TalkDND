@@ -15,56 +15,78 @@ use crate::advancement_validation::{self, ConditionCheck, ConditionStatus, Valid
 use crate::{advancement_identity, charsheet, classdata, data, identity_diag, library, migrate};
 
 #[derive(Serialize)]
-struct Preview {
-    consistency: &'static str,
-    write_capability: &'static str,
-    submission_binding: &'static str,
-    identity: &'static str,
-    encounter: &'static str,
-    ruleset: Ruleset,
-    class: String,
-    class_source: &'static str,
-    current_level: i32,
-    target_level: i32,
-    proficiency_bonus: i32,
-    xp_threshold: i64,
-    opportunity: Option<&'static str>,
-    opportunity_source: &'static str,
-    class_features: Vec<String>,
-    abilities: Vec<AbilityPotential>,
-    abilities_with_conflicting_sources: Vec<&'static str>,
-    candidates: Vec<Candidate>,
-    unknowns: Vec<&'static str>,
-    dm_review: &'static str,
+pub(crate) struct Preview {
+    pub(crate) consistency: &'static str,
+    pub(crate) write_capability: &'static str,
+    /// `unavailable_in_read_only_preview` until the full chain (preview →
+    /// selection → derivation) runs; that chain overwrites this field with
+    /// the submit binding digest a later `advancement submit --preview-id`
+    /// must present verbatim. The digest is only issued for a submittable
+    /// save (admitted, strictly matched identity, explicit encounter
+    /// closure, complete protocol binding); see
+    /// `submission_binding_reason`.
+    pub(crate) submission_binding: String,
+    /// Why no submission binding digest was issued for this preview.
+    /// Absent whenever `submission_binding` carries a `sha256:` digest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) submission_binding_reason: Option<String>,
+    pub(crate) identity: &'static str,
+    pub(crate) encounter: &'static str,
+    pub(crate) ruleset: Ruleset,
+    pub(crate) class: String,
+    pub(crate) class_source: &'static str,
+    pub(crate) current_level: i32,
+    pub(crate) target_level: i32,
+    pub(crate) proficiency_bonus: i32,
+    pub(crate) xp_threshold: i64,
+    pub(crate) opportunity: Option<&'static str>,
+    pub(crate) opportunity_source: &'static str,
+    pub(crate) class_features: Vec<String>,
+    pub(crate) abilities: Vec<AbilityPotential>,
+    pub(crate) abilities_with_conflicting_sources: Vec<&'static str>,
+    pub(crate) candidates: Vec<Candidate>,
+    pub(crate) unknowns: Vec<&'static str>,
+    pub(crate) dm_review: &'static str,
 }
 
 #[derive(Serialize)]
-struct AbilityPotential {
-    ability: &'static str,
-    current_score: i32,
-    current_modifier: i32,
-    modifier_after_plus_one: Option<i32>,
-    modifier_after_plus_two: Option<i32>,
+pub(crate) struct AbilityPotential {
+    pub(crate) ability: &'static str,
+    pub(crate) current_score: i32,
+    pub(crate) current_modifier: i32,
+    pub(crate) modifier_after_plus_one: Option<i32>,
+    pub(crate) modifier_after_plus_two: Option<i32>,
 }
 
-#[derive(Serialize)]
-struct Candidate {
-    id: String,
-    name: String,
-    source: String,
-    category: Option<String>,
-    minimum_level: Option<i64>,
-    eligibility: &'static str,
+#[derive(Clone, Serialize)]
+pub(crate) struct Candidate {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) source: String,
+    pub(crate) category: Option<String>,
+    pub(crate) minimum_level: Option<i64>,
+    pub(crate) eligibility: &'static str,
 }
 
-struct CharacterFacts {
-    class: String,
-    class_source: &'static str,
-    structured_combat: Option<Value>,
+pub(crate) struct CharacterFacts {
+    pub(crate) class: String,
+    pub(crate) class_source: &'static str,
+    pub(crate) structured_combat: Option<Value>,
+    /// The structured sheet when one exists; legacy Markdown-only cards have
+    /// none, so recorded feats and the subclass stay unknown to selection.
+    pub(crate) sheet: Option<charsheet::CharFile>,
+    /// The Markdown card's combat block (the block the preview itself reads).
+    pub(crate) markdown_combat: Value,
+    /// `## 升级记录` lines from the card: sheet `tail_md` for structured
+    /// cards, the rendered Markdown section otherwise. Each program level-up
+    /// appends one line, so they are the provenance record for accumulated
+    /// values such as max HP.
+    pub(crate) level_records: Vec<String>,
 }
 
 pub(crate) fn run(root: &Path, save: &Path, who: &str, json: bool) -> Result<()> {
-    let preview = inspect(root, save, who)?;
+    let inspection = inspect(root, save, who)?;
+    let preview = inspection.preview;
     if json {
         println!("{}", serde_json::to_string(&preview)?);
     } else {
@@ -73,7 +95,15 @@ pub(crate) fn run(root: &Path, save: &Path, who: &str, json: bool) -> Result<()>
     Ok(())
 }
 
-fn inspect(root: &Path, save: &Path, who: &str) -> Result<Preview> {
+/// What one inspection produced: the player-facing preview plus the character
+/// facts (including the structured sheet, when one exists) that read-only
+/// selection validation reuses.
+pub(crate) struct Inspection {
+    pub(crate) preview: Preview,
+    pub(crate) facts: CharacterFacts,
+}
+
+pub(crate) fn inspect(root: &Path, save: &Path, who: &str) -> Result<Inspection> {
     let saves = root.join("Saves");
     ensure!(
         save.parent() == Some(saves.as_path()),
@@ -101,7 +131,7 @@ fn inspect(root: &Path, save: &Path, who: &str) -> Result<Preview> {
         .map_err(|_| anyhow::anyhow!("无法读取当前存档 schema"))?
         .context("缺少存档 schema")?
         .schema;
-    ensure!(matches!(schema, 9 | 10), "成长预览支持 schema 9 和 10");
+    ensure!(matches!(schema, 9..=11), "成长预览支持 schema 9、10 和 11");
 
     let diagnostic = identity_diag::diagnose(save);
     ensure!(
@@ -123,7 +153,8 @@ fn inspect(root: &Path, save: &Path, who: &str) -> Result<Preview> {
     let current_level = level(&combat)?;
     ensure!(current_level < 20, "角色已达 20 级");
     let target_level = current_level + 1;
-    let character_facts = character_facts(save, character, &combat, current_level, ruleset)?;
+    let character_facts =
+        character_facts(save, character, &combat, current_level, ruleset, &markdown)?;
 
     let edition = ruleset.edition();
     let book = classdata::Book::srd(edition);
@@ -137,6 +168,9 @@ fn inspect(root: &Path, save: &Path, who: &str) -> Result<Preview> {
         .filter(|feature| feature.0 == target_level)
         .map(|feature| feature.1.clone())
         .collect();
+    // #331 behavior: a class whose book entry carries no explicit `asi`
+    // list fails closed here; enabling the generator's standard pattern is
+    // a separate direction decision, not part of this task.
     let has_asi = definition
         .asi
         .as_ref()
@@ -189,31 +223,35 @@ fn inspect(root: &Path, save: &Path, who: &str) -> Result<Preview> {
     } else {
         "active_or_unknown"
     };
-    Ok(Preview {
-        consistency: "unverified",
-        write_capability: "unverified",
-        submission_binding: "unavailable_in_read_only_preview",
-        identity: advancement_identity::binding_status(save, &diagnostic, character),
-        encounter,
-        ruleset,
-        class: character_facts.class,
-        class_source: character_facts.class_source,
-        current_level,
-        target_level,
-        proficiency_bonus: crate::progress::prof_for_level(target_level),
-        xp_threshold: crate::progress::XP_TABLE[current_level as usize],
-        opportunity,
-        opportunity_source: if edition == "2014" {
-            "SRD 5.1 class progression"
-        } else {
-            "SRD 5.2.1 class progression"
+    Ok(Inspection {
+        preview: Preview {
+            consistency: "unverified",
+            write_capability: "unverified",
+            submission_binding: "unavailable_in_read_only_preview".to_owned(),
+            submission_binding_reason: None,
+            identity: advancement_identity::binding_status(save, &diagnostic, character),
+            encounter,
+            ruleset,
+            class: character_facts.class.clone(),
+            class_source: character_facts.class_source,
+            current_level,
+            target_level,
+            proficiency_bonus: crate::progress::prof_for_level(target_level),
+            xp_threshold: crate::progress::XP_TABLE[current_level as usize],
+            opportunity,
+            opportunity_source: if edition == "2014" {
+                "SRD 5.1 class progression"
+            } else {
+                "SRD 5.2.1 class progression"
+            },
+            class_features,
+            abilities,
+            abilities_with_conflicting_sources,
+            candidates,
+            unknowns,
+            dm_review: "专长前置、能力值分配、HP 与其他衍生效果需由玩家和 DM 核对",
         },
-        class_features,
-        abilities,
-        abilities_with_conflicting_sources,
-        candidates,
-        unknowns,
-        dm_review: "专长前置、能力值分配、HP 与其他衍生效果需由玩家和 DM 核对",
+        facts: character_facts,
     })
 }
 
@@ -241,7 +279,9 @@ fn character_facts(
     combat: &Value,
     current_level: i32,
     ruleset: Ruleset,
+    markdown: &str,
 ) -> Result<CharacterFacts> {
+    let records = level_record_lines(markdown);
     let inferred = charsheet::infer_controller(character.markdown(), combat);
     let Some(path) = character.sheet_path() else {
         ensure!(inferred == charsheet::PLAYER, "未找到该玩家角色");
@@ -261,6 +301,9 @@ fn character_facts(
             class: class.to_ascii_lowercase(),
             class_source: "generated_card",
             structured_combat: None,
+            sheet: None,
+            markdown_combat: combat.clone(),
+            level_records: records,
         });
     };
     let text = regular_text(&save.join(path), "结构化角色卡不可读取")?;
@@ -288,11 +331,29 @@ fn character_facts(
     Ok(CharacterFacts {
         class: class.to_ascii_lowercase(),
         class_source: "structured_sheet",
-        structured_combat: Some(sheet.combat),
+        structured_combat: Some(sheet.combat.clone()),
+        sheet: Some(sheet),
+        markdown_combat: combat.clone(),
+        level_records: records,
     })
 }
 
-fn ability_potential(
+/// The `## 升级记录` bullet lines of a card. Structured sheets render their
+/// `tail_md` into the Markdown card, so one parse covers both carriers.
+fn level_record_lines(markdown: &str) -> Vec<String> {
+    let Some(index) = markdown.find("## 升级记录") else {
+        return Vec::new();
+    };
+    markdown[index..]
+        .lines()
+        .skip(1)
+        .skip_while(|line| line.trim().is_empty())
+        .take_while(|line| line.trim_start().starts_with('-'))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(crate) fn ability_potential(
     markdown: &Value,
     structured: Option<&Value>,
 ) -> (Vec<AbilityPotential>, Vec<&'static str>) {
@@ -325,7 +386,7 @@ fn ability_potential(
     (values, conflicts)
 }
 
-fn candidates(
+pub(crate) fn candidates(
     root: &Path,
     ruleset: Ruleset,
     target_level: i32,

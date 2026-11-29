@@ -34,10 +34,10 @@ drift = load('check_drift_under_test', SCRIPT)
 validate = load('validate_kit_under_test', VALIDATOR)
 
 SUITE = 'Agent-Orchestration Starter Kit'
-FORMAT = '1.2'
+FORMAT = '1.7'
 
 TREE_FILES = {
-    'kit/orchestration.md': '# core contract\n',
+    'docs/orchestration.md': '# core contract\n',
     'editions/local/master.md': '# local edition\n',
     'docs/PROJECT.md': '- `edition`: `local`\n',
 }
@@ -93,7 +93,7 @@ def run_cli(*args, cwd=None):
 
 class ManifestGenerationTests(unittest.TestCase):
     def test_entries_are_sorted_and_carry_the_contract_fields(self):
-        files = {'editions/local/master.md': b'e', 'kit/orchestration.md': b'c',
+        files = {'editions/local/master.md': b'e', 'docs/orchestration.md': b'c',
                  'templates/plan.md': b't', 'docs/PROJECT.md': b'p'}
         manifest = drift.build_manifest(files, SUITE, FORMAT)
         self.assertEqual(sorted(manifest), ['files', 'format_version', 'schema_version', 'suite'])
@@ -108,7 +108,7 @@ class ManifestGenerationTests(unittest.TestCase):
             self.assertRegex(entry['sha256'], r'^[0-9a-f]{64}$')
 
     def test_manifest_has_no_timestamp_and_is_byte_stable(self):
-        files = {'kit/orchestration.md': b'# core\n', 'kit/orchestration.md': b'# boot\n'}
+        files = {'docs/orchestration.md': b'# core\n', 'docs/orchestration.md': b'# boot\n'}
         first = drift.dumps_manifest(drift.build_manifest(files, SUITE, FORMAT))
         second = drift.dumps_manifest(drift.build_manifest(files, SUITE, FORMAT))
         self.assertEqual(first, second)
@@ -117,7 +117,7 @@ class ManifestGenerationTests(unittest.TestCase):
             self.assertNotIn(key, payload)
 
     def test_hash_and_size_follow_lf_normalization(self):
-        manifest = drift.build_manifest({'kit/orchestration.md': b'# a\r\n# b\r\n'},
+        manifest = drift.build_manifest({'docs/orchestration.md': b'# a\r\n# b\r\n'},
                                         SUITE, FORMAT)
         entry = manifest['files'][0]
         self.assertEqual(entry['size'], len(b'# a\n# b\n'))
@@ -155,7 +155,7 @@ class ManifestGenerationTests(unittest.TestCase):
     def test_two_archives_of_one_tree_are_byte_identical(self):
         builder = load('build_release_under_test', BUILD)
         files = {
-            'kit/orchestration.md': b'# core\n',
+            'docs/orchestration.md': b'# core\n',
             'editions/local/master.md': b'# edition\n',
             'docs/PROJECT.md': b'# project\n',
         }
@@ -191,11 +191,20 @@ class ReleaseAssetNamingTests(unittest.TestCase):
         self.assertEqual(stem, 'AgentOrch-1.6')
         self.assertEqual(f'{stem}.zip', 'AgentOrch-1.6.zip')
         self.assertEqual(f'{stem}/{drift.MANIFEST_NAME}', 'AgentOrch-1.6/MANIFEST.json')
+        # The current 1.7.0 feature release keeps asset and top dir in lockstep,
+        # and still rejects a tag-style `v` prefix.
+        current = self.builder.release_asset_stem(None, '1.7.0')
+        self.assertEqual(current, 'AgentOrch-1.7.0')
+        self.assertEqual(f'{current}.zip', 'AgentOrch-1.7.0.zip')
+        self.assertEqual(f'{current}/{drift.MANIFEST_NAME}', 'AgentOrch-1.7.0/MANIFEST.json')
+        with self.assertRaises(SystemExit):
+            self.builder.release_asset_stem(None, 'v1.7.0')
 
     def test_patch_release_version_is_allowed(self):
         self.assertEqual(self.builder.release_asset_stem(None, '1.6.1'), 'AgentOrch-1.6.1')
         self.assertEqual(self.builder.release_asset_stem(None, '1.6.2'), 'AgentOrch-1.6.2')
         self.assertEqual(self.builder.release_asset_stem(None, '1.6.3'), 'AgentOrch-1.6.3')
+        self.assertEqual(self.builder.release_asset_stem(None, '1.7.0'), 'AgentOrch-1.7.0')
 
     def test_default_date_naming_still_works(self):
         self.assertEqual(self.builder.release_asset_stem('20261026'), 'agentorch-20261026')
@@ -220,7 +229,7 @@ class ReleaseAssetNamingTests(unittest.TestCase):
 
     def test_archive_follows_the_release_stem_and_keeps_the_format_version(self):
         files = {
-            'kit/orchestration.md': b'# core\n',
+            'docs/orchestration.md': b'# core\n',
             'editions/local/master.md': b'# edition\n',
         }
         manifest = drift.build_manifest(files, SUITE, FORMAT)
@@ -241,29 +250,29 @@ class ReleaseAssetNamingTests(unittest.TestCase):
             self.assertEqual(shipped['format_version'], FORMAT)
 
     def test_patch_archive_keeps_the_format_version_and_is_reproducible(self):
-        """1.6.1 is a release number: the top dir follows it, the Format does not."""
+        """1.7.0 is a release number: the top dir follows it, the Format does not."""
         files = {
-            'kit/orchestration.md': b'# core\n',
+            'docs/orchestration.md': b'# core\n',
             'editions/local/master.md': b'# edition\n',
         }
         suite, format_version = drift.read_version(ROOT)
-        self.assertEqual(format_version, '1.6')
+        self.assertEqual(format_version, '1.7')
         manifest = drift.build_manifest(files, suite, format_version)
-        self.assertEqual(manifest['format_version'], '1.6')
+        self.assertEqual(manifest['format_version'], '1.7')
         files[drift.MANIFEST_NAME] = drift.dumps_manifest(manifest).encode('utf-8')
         with tempfile.TemporaryDirectory() as tmp:
-            first = Path(tmp) / 'AgentOrch-1.6.1.zip'
+            first = Path(tmp) / 'AgentOrch-1.7.0.zip'
             second = Path(tmp) / 'second.zip'
-            self.builder.write_zip(first, files, 'AgentOrch-1.6.1')
-            self.builder.write_zip(second, files, 'AgentOrch-1.6.1')
+            self.builder.write_zip(first, files, 'AgentOrch-1.7.0')
+            self.builder.write_zip(second, files, 'AgentOrch-1.7.0')
             self.assertEqual(drift.sha256_bytes(first.read_bytes()),
                              drift.sha256_bytes(second.read_bytes()))
             with zipfile.ZipFile(first) as archive:
                 names = sorted(archive.namelist())
-                shipped = json.loads(archive.read(f'AgentOrch-1.6.1/{drift.MANIFEST_NAME}'))
-            self.assertEqual(names, sorted(f'AgentOrch-1.6.1/{rel}' for rel in files))
-            self.assertIn('AgentOrch-1.6.1/MANIFEST.json', names)
-            self.assertEqual(shipped['format_version'], '1.6')
+                shipped = json.loads(archive.read(f'AgentOrch-1.7.0/{drift.MANIFEST_NAME}'))
+            self.assertEqual(names, sorted(f'AgentOrch-1.7.0/{rel}' for rel in files))
+            self.assertIn('AgentOrch-1.7.0/MANIFEST.json', names)
+            self.assertEqual(shipped['format_version'], '1.7')
 
     def test_cli_rejects_a_v_prefixed_version_without_building(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -286,12 +295,16 @@ class ReleaseAssetNamingTests(unittest.TestCase):
 
 
 class VersionConsistencyTests(unittest.TestCase):
-    """Format and Release version have to agree for the published tag.
+    """Release tag, Format version and the updater's compatibility rules agree.
 
-    The update engine's VERSION_MATCH check accepts a release only when the
-    tag's major.minor equals MANIFEST.json's format_version (versions.py owns
-    that rule), so the two numbers in VERSION.md cannot be reviewed separately:
-    a `v1.6` tag with a `1.5` Format version is rejected as UNSAFE_PACKAGE.
+    Two rules can accept a release: the historical VERSION_MATCH rule (the tag's
+    major.minor equals MANIFEST.json's format_version, which every published
+    client still applies) and the explicit compatibility matrix of the current
+    updater. A MAJOR release can keep the Format while the old rule still
+    rejects it, so both rules need positive and negative assertions: a `v3.0.0`
+    tag with Format `1.7` must fail the old rule and pass only the declared
+    matrix, while a `v1.6` tag with a `1.5` Format version stays an
+    UNSAFE_PACKAGE under the old rule.
     """
 
     @classmethod
@@ -304,29 +317,74 @@ class VersionConsistencyTests(unittest.TestCase):
         self.assertIsNotNone(match, 'VERSION.md must declare "Release version: <x.y>"')
         return match.group(1)
 
-    def test_version_file_parses_as_suite_and_format_1_6(self):
-        self.assertEqual(drift.read_version(ROOT), (SUITE, '1.6'))
+    def test_version_file_parses_as_suite_and_format_1_7(self):
+        self.assertEqual(drift.read_version(ROOT), (SUITE, '1.7'))
 
     def test_release_tag_matches_the_format_version(self):
         release = self.release_version()
         _, format_version = drift.read_version(ROOT)
-        self.assertEqual(release, '1.6.3')
-        self.assertEqual(format_version, '1.6')
-        self.assertTrue(self.versions.tag_matches_format(f'v{release}', format_version))
-        # The rule compares major.minor: a different major.minor (v1.5) must NOT
-        # be accepted, while patch tags that share the Format (v1.6 / v1.6.1 /
-        # v1.6.2 / v1.6.3) all match. A silent mismatch would be a real defect.
-        self.assertTrue(self.versions.tag_matches_format('v1.6', format_version))
-        self.assertTrue(self.versions.tag_matches_format('v1.6.1', format_version))
-        self.assertTrue(self.versions.tag_matches_format('v1.6.2', format_version))
+        self.assertEqual(release, '3.0.0')
+        self.assertEqual(format_version, '1.7')
+        # A MAJOR release number is not the Format contract: the current v3.0.0
+        # candidate tag deliberately does NOT satisfy the historical rule, so the
+        # published v1.7.0 client fails closed instead of installing a package
+        # whose semantics it does not know. Both spellings of the tag must fail.
+        self.assertFalse(self.versions.tag_matches_format(f'v{release}', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v3.0', format_version))
+        # The historical rule keeps accepting every tag whose major.minor equals
+        # the Format; the 1.7 patch tags still match Format 1.7.
+        self.assertTrue(self.versions.tag_matches_format('v1.7', format_version))
+        self.assertTrue(self.versions.tag_matches_format('v1.7.0', format_version))
+        self.assertTrue(self.versions.tag_matches_format('v1.7.1', format_version))
         self.assertFalse(self.versions.tag_matches_format('v1.5', format_version))
+        # Historical compatibility: the 1.6 patch tags still match Format 1.6,
+        # and they must NOT be accepted by the current Format 1.7.
+        self.assertTrue(self.versions.tag_matches_format('v1.6', '1.6'))
+        self.assertTrue(self.versions.tag_matches_format('v1.6.1', '1.6'))
+        self.assertTrue(self.versions.tag_matches_format('v1.6.2', '1.6'))
+        self.assertTrue(self.versions.tag_matches_format('v1.6.3', '1.6'))
+        self.assertFalse(self.versions.tag_matches_format('v1.6', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v1.6.1', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v1.6.2', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v1.6.3', format_version))
+        self.assertFalse(self.versions.tag_matches_format('v1.5', '1.6'))
+        # The current updater accepts v3.0.0 through its explicit matrix, which
+        # is keyed on the package's Format, not on the release number: no matrix
+        # and a matrix missing 1.7 must fail closed.
+        declared = self.versions.format_compatibility(
+            f'v{release}', format_version, self.versions.DECLARED_SUPPORTED_FORMATS)
+        self.assertTrue(declared.accepted)
+        self.assertEqual(declared.rule, self.versions.RULE_DECLARED_SUPPORTED_FORMAT)
+        self.assertIn(format_version, self.versions.DECLARED_SUPPORTED_FORMATS)
+        no_matrix = self.versions.format_compatibility(f'v{release}', format_version)
+        self.assertFalse(no_matrix.accepted)
+        self.assertIsNone(no_matrix.rule)
+        missing_format = self.versions.format_compatibility(
+            f'v{release}', '1.6', self.versions.DECLARED_SUPPORTED_FORMATS)
+        self.assertFalse(missing_format.accepted)
+        # A package that declares Format 3.0 is accepted by the *historical*
+        # rule instead, because tag 3.0 equals Format 3.0; the matrix plays no
+        # part. Keeping this assertion makes the two rules explicitly distinct
+        # rather than implying the matrix gates every non-1.7 Format.
+        format_3 = self.versions.format_compatibility(
+            f'v{release}', '3.0', self.versions.DECLARED_SUPPORTED_FORMATS)
+        self.assertTrue(format_3.accepted)
+        self.assertEqual(format_3.rule, self.versions.RULE_TAG_MATCHES_FORMAT)
+        # The published bridge (v1.7.1) also matches under the historical rule,
+        # which is what makes the two-step upgrade path through it possible.
+        self.assertTrue(self.versions.format_compatibility(
+            'v1.7.1', format_version, self.versions.DECLARED_SUPPORTED_FORMATS).accepted)
+        self.assertEqual(
+            self.versions.format_compatibility(
+                'v1.7.1', format_version, self.versions.DECLARED_SUPPORTED_FORMATS).rule,
+            self.versions.RULE_TAG_MATCHES_FORMAT)
 
-    def test_manifest_generated_from_version_file_records_format_1_6(self):
+    def test_manifest_generated_from_version_file_records_format_1_7(self):
         suite, format_version = drift.read_version(ROOT)
         manifest = drift.build_manifest({'AGENTS.md': b'# agents\n'}, suite, format_version)
-        self.assertEqual(manifest['format_version'], '1.6')
+        self.assertEqual(manifest['format_version'], '1.7')
         shipped = json.loads(drift.dumps_manifest(manifest))
-        self.assertEqual(shipped['format_version'], '1.6')
+        self.assertEqual(shipped['format_version'], '1.7')
         self.assertEqual(shipped['suite'], SUITE)
 
 
@@ -356,7 +414,7 @@ class ManifestValidationTests(unittest.TestCase):
         self.assertTrue(any('missing on disk' in e for e in errors), errors)
 
     def test_hash_mismatch_is_reported(self):
-        self.tree.write('kit/orchestration.md', '# tampered\n')
+        self.tree.write('docs/orchestration.md', '# tampered\n')
         errors = drift.validate_manifest(self.tree.root, self.manifest)
         self.assertTrue(any('sha256 does not match' in e for e in errors), errors)
 
@@ -400,10 +458,10 @@ class ManifestValidationTests(unittest.TestCase):
         self.assertTrue(any('must not contain' in e for e in errors), errors)
 
     def test_manifest_does_not_list_itself(self):
-        files = {'kit/orchestration.md': b'c', drift.MANIFEST_NAME: b'{}'}
+        files = {'docs/orchestration.md': b'c', drift.MANIFEST_NAME: b'{}'}
         manifest = drift.build_manifest(files, SUITE, FORMAT)
         self.assertEqual([entry['path'] for entry in manifest['files']],
-                         ['kit/orchestration.md'])
+                         ['docs/orchestration.md'])
 
     def test_schema_newer_than_supported_is_not_a_structure_error(self):
         manifest = json.loads(drift.dumps_manifest(self.manifest))
@@ -432,11 +490,11 @@ class DiagnosisTests(unittest.TestCase):
             self.assertEqual(report['findings'][key], [])
 
     def test_modified_core_file_is_drift(self):
-        self.tree.write('kit/orchestration.md', '# changed contract\n')
+        self.tree.write('docs/orchestration.md', '# changed contract\n')
         report = drift.diagnose(self.tree.root)
         self.assertEqual(report['status'], 'drift')
         self.assertEqual(report['exit_code'], 2)
-        self.assertEqual(self.paths(report, 'modified'), ['kit/orchestration.md'])
+        self.assertEqual(self.paths(report, 'modified'), ['docs/orchestration.md'])
         item = report['findings']['modified'][0]
         self.assertEqual(item['category'], 'core')
         self.assertNotEqual(item['expected_sha256'], item['actual_sha256'])
@@ -493,7 +551,7 @@ class DiagnosisTests(unittest.TestCase):
         self.assertTrue(any('outside this tool' in note for note in report['notes']))
 
     def test_crlf_checkout_is_not_reported_as_modified(self):
-        path = self.tree.root / 'kit/orchestration.md'
+        path = self.tree.root / 'docs/orchestration.md'
         path.write_bytes(b'# core contract\r\n')
         report = drift.diagnose(self.tree.root)
         self.assertEqual(report['findings']['modified'], [])
@@ -515,7 +573,7 @@ class DiagnosisTests(unittest.TestCase):
         self.assertIn('does not exist', result.stderr)
 
     def test_file_as_root_is_a_tool_error(self):
-        result = run_cli(str(self.tree.root / 'kit/orchestration.md'))
+        result = run_cli(str(self.tree.root / 'docs/orchestration.md'))
         self.assertEqual(result.returncode, 1)
         self.assertIn('not a directory', result.stderr)
 
@@ -592,7 +650,7 @@ class CliContractTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_json_mode_prints_only_json_on_stdout(self):
-        self.tree.write('kit/orchestration.md', '# changed\n')
+        self.tree.write('docs/orchestration.md', '# changed\n')
         result = run_cli(str(self.tree.root), '--json')
         self.assertEqual(result.returncode, 2, result.stderr)
         report = json.loads(result.stdout)
@@ -600,7 +658,7 @@ class CliContractTests(unittest.TestCase):
         self.assertEqual(report['exit_code'], 2)
         self.assertEqual(report['report_schema_version'], drift.REPORT_SCHEMA_VERSION)
         self.assertEqual(set(report), self.REPORT_KEYS)
-        self.assertEqual(report['findings']['modified'][0]['path'], 'kit/orchestration.md')
+        self.assertEqual(report['findings']['modified'][0]['path'], 'docs/orchestration.md')
         self.assertIn('status: drift', result.stderr)
 
     def test_json_mode_reports_clean_with_exit_zero(self):
@@ -656,6 +714,223 @@ class ValidateKitManifestTests(unittest.TestCase):
         self.assertNotIn(drift.MANIFEST_NAME, validate.REQUIRED)
         self.assertIn('scripts/check_drift.py', validate.REQUIRED)
         self.assertIn('tests/test_release_drift.py', validate.REQUIRED)
+
+
+# Frozen REQUIRED list from published tag v1.7.0. Shallow CI cannot
+# `git show` that tag, and a release package has no .git.
+PUBLISHED_V170_REQUIRED = (
+    'AGENTS.md',
+    'LICENSE.md',
+    'VERSION.md',
+    'kit/orchestration.md',
+    'editions/github/active-task-registry.md',
+    'editions/github/issue-template.md',
+    'editions/github/execution.md',
+    'editions/github/master.md',
+    'editions/github/pr-template.md',
+    'editions/local/master.md',
+    'editions/local/execution.md',
+    'templates/architecture/README.md',
+    'templates/architecture/contract.example.json',
+    'templates/contract-decision-log.md',
+    'templates/design.md',
+    'templates/implementation-plan.md',
+    'templates/metrics.md',
+    'templates/milestone-audit.md',
+    'templates/plan.md',
+    'templates/project.md',
+    'templates/project-charter.md',
+    'templates/review-checklist.md',
+    'templates/runtime-capability.md',
+    'templates/task-packet.md',
+    'templates/gitignore.snippet',
+    'templates/self-improvement/README.md',
+    'templates/self-improvement/closure-report.md',
+    'templates/self-improvement/proposal.md',
+    'templates/self-improvement/sources.example.json',
+    'templates/self-improvement/task-packet.md',
+    'scripts/architecture/__init__.py',
+    'scripts/architecture/check.py',
+    'scripts/architecture/contract.py',
+    'scripts/architecture/report.py',
+    'scripts/architecture/rules.py',
+    'scripts/architecture/adapters/__init__.py',
+    'scripts/architecture/adapters/python_ast.py',
+    'scripts/architecture/adapters/rust.py',
+    'scripts/agent_selection/__init__.py',
+    'scripts/agent_selection/scope.py',
+    'scripts/agent_selection/local_store.py',
+    'scripts/agent_selection/runtime_adapter.py',
+    'scripts/agent_selection/discovery.py',
+    'scripts/agent_selection/roles.py',
+    'scripts/agent_selection/model_selection.py',
+    'scripts/agent_selection/feedback.py',
+    'scripts/agent_selection/model_sources/__init__.py',
+    'scripts/agent_selection/model_sources/snapshot.py',
+    'scripts/agent_selection/model_sources/artificial_analysis.py',
+    'scripts/check_drift.py',
+    'scripts/check_scope.py',
+    'scripts/orchestrator.py',
+    'scripts/report_metrics.py',
+    'scripts/run_delivery_scenarios.py',
+    'scripts/validate_kit.py',
+    'scripts/self_improvement/__init__.py',
+    'scripts/self_improvement/cli.py',
+    'scripts/self_improvement/collect.py',
+    'scripts/self_improvement/lessons.py',
+    'scripts/self_improvement/orchestration.py',
+    'scripts/self_improvement/pipeline.py',
+    'scripts/self_improvement/planning.py',
+    'scripts/self_improvement/sources.py',
+    'scripts/self_improvement/untrusted.py',
+    'scripts/update_agentorch/__init__.py',
+    'scripts/update_agentorch/__main__.py',
+    'scripts/update_agentorch/classify.py',
+    'scripts/update_agentorch/cli.py',
+    'scripts/update_agentorch/engine.py',
+    'scripts/update_agentorch/entry.py',
+    'scripts/update_agentorch/package.py',
+    'scripts/update_agentorch/report.py',
+    'scripts/update_agentorch/sources.py',
+    'scripts/update_agentorch/versions.py',
+    'scripts/update_agentorch/workspace.py',
+    'tests/architecture/__init__.py',
+    'tests/architecture/test_architecture_checker.py',
+    'tests/agent_selection/__init__.py',
+    'tests/agent_selection/test_scope.py',
+    'tests/agent_selection/test_local_store.py',
+    'tests/agent_selection/support.py',
+    'tests/agent_selection/test_runtime_adapter.py',
+    'tests/agent_selection/test_discovery.py',
+    'tests/agent_selection/test_roles.py',
+    'tests/agent_selection/test_model_selection.py',
+    'tests/agent_selection/test_feedback.py',
+    'tests/agent_selection/test_e2e.py',
+    'tests/agent_selection/model_sources/__init__.py',
+    'tests/agent_selection/model_sources/fixtures.py',
+    'tests/agent_selection/model_sources/test_snapshot.py',
+    'tests/agent_selection/model_sources/test_artificial_analysis.py',
+    'tests/self_improvement/__init__.py',
+    'tests/self_improvement/loop_support.py',
+    'tests/self_improvement/support.py',
+    'tests/self_improvement/test_acceptance_report.py',
+    'tests/self_improvement/test_collection.py',
+    'tests/self_improvement/test_lesson_lifecycle.py',
+    'tests/self_improvement/test_orchestration.py',
+    'tests/self_improvement/test_pipeline.py',
+    'tests/self_improvement/test_planning.py',
+    'tests/self_improvement/test_registry.py',
+    'tests/self_improvement/test_routing.py',
+    'tests/test_check_scope.py',
+    'tests/test_orchestrator.py',
+    'tests/test_release_drift.py',
+    'tests/test_report_metrics.py',
+    'tests/test_run_delivery_scenarios.py',
+    'tests/test_update_entry.py',
+    'tests/test_validate_kit.py',
+    'tests/update_agentorch/__init__.py',
+    'tests/update_agentorch/support.py',
+    'tests/update_agentorch/test_classification.py',
+    'tests/update_agentorch/test_dependencies.py',
+    'tests/update_agentorch/test_engine.py',
+    'tests/update_agentorch/test_entry_release.py',
+    'tests/update_agentorch/test_package.py',
+    'tests/update_agentorch/test_versions_and_sources.py',
+)
+
+
+@unittest.skipUnless(BUILD.is_file(), 'build_release.py is repository-only')
+class PackagedDocRuleTests(unittest.TestCase):
+    """Only the core contract may reach the package from docs/.
+
+    The contract now lives under docs/, so the old blanket "no docs/ segment"
+    rule cannot simply be relaxed: it has to become a single-file allowlist, or
+    every design draft and plan in docs/ would ride along in the release.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.builder = load('build_release_doc_rule_under_test', BUILD)
+
+    def test_allowlist_is_exactly_the_core_contract(self):
+        self.assertEqual(self.builder.PACKAGE_DOC_PATHS, set())
+        self.assertEqual(validate.CORE_DOC, 'kit/orchestration.md')
+        self.assertNotIn('docs/orchestration.md', validate.REQUIRED)
+        self.assertFalse(any(rel.startswith('docs/') for rel in validate.REQUIRED))
+        self.assertNotIn('docs', self.builder.FORBIDDEN_SEGMENTS)
+
+    def test_published_v1_7_0_classifier_blocks_only_the_retired_edition(self):
+        """The published updater treats docs/ as project-owned and a missing
+        baseline file as a blocking removal. This release creates no docs/ entry;
+        the only removals are the retired `editions/local/` files, which is the
+        documented fail-closed path (stay on Release v2.0.0 or migrate).
+
+        The published REQUIRED list is frozen here. CI checkouts are shallow and
+        do not have the v1.7.0 tag, so this test must not call git.
+        """
+        required = set(validate.REQUIRED)
+        self.assertIn('kit/orchestration.md', required)
+        owned_prefixes = (
+            'docs/', 'src/', '.github/', '.local/', '.orchestration/',
+            '.worktrees/', '.workbuddy/', 'release/',
+        )
+        shipped_owned = [rel for rel in required if rel.startswith(owned_prefixes)]
+        self.assertEqual(shipped_owned, [])
+        self.assertEqual(sorted(set(PUBLISHED_V170_REQUIRED) - required),
+                         ['editions/local/execution.md', 'editions/local/master.md'])
+
+    def test_the_real_package_ships_only_the_contract_from_docs(self):
+        files = self.builder.collect_sources(validate.REQUIRED)
+        shipped_docs = sorted(path for path in files if 'docs' in path.split('/'))
+        self.assertEqual(shipped_docs, [])
+        self.assertIn(validate.CORE_DOC, files)
+
+    def test_any_other_docs_source_is_a_build_error(self):
+        for rel in ('docs/design/resource-locks.md', 'docs/README.md',
+                    'docs/implementation-plan.md'):
+            with self.subTest(rel=rel), self.assertRaises(SystemExit):
+                self.builder.collect_sources([rel])
+
+
+@unittest.skipUnless(BUILD.is_file(), 'build_release.py is repository-only')
+class PackageSetRuleTests(unittest.TestCase):
+    """Self-check (a): the packaged set must equal REQUIRED + MANIFEST.json.
+
+    Both directions are negative-tested here without building a whole archive:
+    a file that silently stopped shipping and a file that should never ship are
+    different defects, and an exit code alone cannot tell them apart.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.builder = load('build_release_package_set_under_test', BUILD)
+
+    def errors(self, packaged, required=('AGENTS.md', 'docs/orchestration.md')):
+        return self.builder.package_set_errors(list(packaged), list(required))
+
+    def test_exact_set_passes(self):
+        self.assertEqual(
+            self.errors(['AGENTS.md', 'docs/orchestration.md', drift.MANIFEST_NAME]), [])
+
+    def test_missing_required_file_is_reported(self):
+        errors = self.errors(['AGENTS.md', drift.MANIFEST_NAME])
+        self.assertTrue(any('missing REQUIRED files: docs/orchestration.md' in e for e in errors), errors)
+
+    def test_extra_file_is_reported(self):
+        errors = self.errors(
+            ['AGENTS.md', 'docs/orchestration.md', drift.MANIFEST_NAME,
+             'docs/design/resource-locks.md'])
+        self.assertTrue(any('not in REQUIRED' in e and 'docs/design/resource-locks.md' in e
+                            for e in errors), errors)
+
+    def test_missing_manifest_is_reported(self):
+        errors = self.errors(['AGENTS.md', 'docs/orchestration.md'])
+        self.assertTrue(any(drift.MANIFEST_NAME in e for e in errors), errors)
+
+    def test_duplicate_package_entry_is_reported(self):
+        errors = self.errors(['AGENTS.md', 'AGENTS.md', 'docs/orchestration.md',
+                              drift.MANIFEST_NAME])
+        self.assertTrue(any('lists a file more than once' in e for e in errors), errors)
 
 
 if __name__ == '__main__':

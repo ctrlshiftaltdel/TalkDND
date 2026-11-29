@@ -319,7 +319,7 @@
 - **建议允许路径：** `tools/talkdnd/src/`（新增预览模块与只读发现接线）、`tools/talkdnd/tests/`、`LetsPlay/docs/`（玩家/DM 预览说明）
 - **Depends on:** #326 验收；复用 #275 的只读身份发现与诊断。首批只读切片可在现有 schema 9/10 交付。
 - **Acceptance criteria:**
-  - [ ] `AC-1`: 预览不打开、不创建、不锁定 lock 或 state，不写探针、`.cache`、日志或任何文件；合成用例比较预览前后整树字节。
+  - [ ] `AC-1`: 普通预览与仅选择校验不打开、不创建、不锁定 lock 或 state，不写探针、`.cache`、日志或任何文件；完整只读链（`--derive`）在判定是否签发提交摘要时，可按**所有者决定 A（2026-11-29）**以只读方式打开既有 lock/state 核验协议（不获取 SAVE 锁、不创建/改写/修复、不写探针/缓存/日志，观察不授权提交）；合成用例分别比较三类入口前后整树字节，并证明普通预览/仅选择校验与协议文件内容无关。
   - [ ] `AC-2`: 输出 `consistency: unverified` 与 `write_capability`。首批只读切片及缺少 lock/state、只读目录或无法探测的情况都输出 `write_capability: unverified`。已知阻塞说明原因，单凭预览不得承诺可提交。
   - [ ] `AC-3`: 展示升级等级、可用机会及来源、候选、潜在属性与派生变化、未知项与手动效果；不掷持久化骰。
   - [ ] `AC-4`: 缺少可信职业/等级/资格来源时停止并解释，不猜测；不暗示所有候选均合法。
@@ -358,7 +358,7 @@
 - **建议允许路径：** `tools/talkdnd/src/`（提交接线与 `lib.rs`）、`tools/talkdnd/tests/`、`LetsPlay/docs/`（玩家/DM 提交说明）、`docs/PROJECT-CHARTER.md`（按 LIVING CHARTER）
 - **Depends on:** `ADV-P1-1pre`、`ADV-P1-1a`–`ADV-P1-1e`、`ADV-P1-3`、`ADV-P1-6`、`ADV-P1-7`、`ADV-P1-8`、`ADV-P1-9`，以及已验收的显式遭遇登记与结束流程。
 - **Acceptance criteria:**
-  - [ ] `AC-1`: 提交用预览须满足 `ADV-P1-7` 的完整绑定要求。提交按 §2.4 顺序取锁、重新发现、重算绑定并与 `preview_id` 比较；不一致、缺少 `preview_id`、预览后内容/授权/遭遇变化一律拒绝并要求重新预览，首批无绑定的只读结果同样拒绝；只给单一摘要时只报“绑定变化，原因未知”。
+  - [ ] `AC-1`: 提交用预览须满足 `ADV-P1-7` 的完整绑定要求；签发摘要的完整预览可按所有者决定 A（2026-11-29）只读打开既有 lock/state（不取 SAVE 锁、不写、不自修，见锁契约 §2.7）。提交按 §2.4 顺序取锁、重新发现、重算绑定并与 `preview_id` 比较；不一致、缺少 `preview_id`、预览后内容/授权/遭遇变化一律拒绝并要求重新预览，首批无绑定的只读结果同样拒绝；只给单一摘要时只报“绑定变化，原因未知”。
   - [ ] `AC-2`: 提交前重新执行选择与校验；请求必须携带玩家显式选择，缺失即拒绝、不自动替选；任一条件变为不满足或未知而缺少有效确认时拒绝，不写入。
   - [ ] `AC-3`: 提交经 D 协议一次应用：属性、派生数值、party、进度、日志与完整性按 `ADV-P1-4` 的基础顺序与幂等规则处理，并由 `ADV-P1-6` 扩展的选择 sidecar 与主 schema 元数据目标一并纳入 intent、前像/目标比对与发布。
   - [ ] `AC-4`: **提交启用前必须在本块直接验收派生值边界**：不可靠或无法判定的派生值保留原值、提示 DM、不覆盖手改、不静默重生成；用本块合成用例直接取证，不得只引用 `ADV-P1-9` 的结论。
@@ -378,6 +378,8 @@
   - [ ] `AC-4`: 四规则集隔离（FULL 缺书/未解锁/错版拒绝，SRD 不读取 FULL）用合成包验证，不读取玩家书籍。
   - [ ] `AC-5`: 网络盘、FUSE、同步目录、跨主机互斥、掉电/目录持久性、整盘镜像与重放检测、共同复制检测：已运行项按环境/范围/head 记录结果，未运行项标 `NOT_RUN`，无法判定标 `UNKNOWN`；任何结果都不得扩展支持范围或承诺跨主机安全。
   - [ ] `AC-6`: 报告明确列出仍未实现的能力与残留风险：#264、无强制准入、无多文件原子性、无共同复制/重放检测、旧二进制不受约束；不得出现“已安全”“原子提交”一类表述。
+
+**验收入口与证据回链（TASK-0169 / Issue #334）：** 本块的合成回归入口是 `tools/talkdnd/tests/advancement_phase1_e2e.rs`（新增测试目标，由既有 `cargo test --manifest-path tools/talkdnd/Cargo.toml` 在 Linux、Windows、macOS 上运行，因此不新增 CI 步骤）。它在同一 head 上覆盖四规则集（`5e-srd`、`5.5e-srd`、`5e-full`、`5.5e-full`）的 9/10→11 迁移、只读预览、显式选择校验、提交、角色 / 队伍 / 进度 / 法术 / 战斗读回与恢复；非准入平台（Windows、macOS、未准入 Linux）断言 10→11 身份写入与提交均失败关闭且目标逐字节不变。四规则集隔离负向（FULL 对 SRD 不可见、未解锁 FULL 拒绝、缺 FULL 包失败关闭、错版拒绝）在同一文件内。读回分两层记账：库级严格 schema（`CampaignManifest` / `Creature` / `PartyState`）与真实 `combat-sim party show` 对**同一份成长后存档**的 CLI 消费分别取证；配对 sample 的打包冒烟继续单独记账，不替代这一层。显式恢复在四个规则集上分别经真实 `talkdnd advancement recover --choice continue --confirm` 执行，左侧为注入的真实 `SIGKILL` 遗留。`AC-2` 的满盘（`ENOSPC`）、短写与真实进程中断在 Linux 上用测试期以 `rustc` 编译的 Rust `LD_PRELOAD` 注入器（无 C 源、无新依赖，符合 AGENTS.md §8）注入到真实 CLI 子进程的真实 `write`/`rename`，并逐目标（`sheets`、`party-state`、`Characters`、`progress`、`advancement/hero.yaml`、`save-meta.yaml`、日志、`integrity.yaml`）记录退出码、目标前像/目标、协议终态、恢复材料与显式重试；注入器不可构建、指定故障未触发或恢复读回未完成都会使测试失败，`a_missing_injector_fails_the_required_matrix` 提供可复跑反证。`ENOSPC` 记为故障注入，物理卷写满仍为未验证边界；不改变产品准入或发布工作流。`combat-sim` 读回所用二进制由当前 checkout 的 `cargo build --message-format=json` 报告给出，不复用既有 `target/debug` 文件。既有 `Fault`/hook 注入继续作为各自行。**阶段审计写在 Issue #334 的 PR 评论**（十项结论、九字段矩阵、五字段场景、CI 与 `release.yml` 干跑运行号）；本文件不复制状态表，也不把该评论当作已通过的收口结论。`AC-1`–`AC-6` 的勾选与阶段是否收口仍以 Issue / PR 中绑定实际 head 的证据和 Master 的独立复核为准；本记录不宣称阶段已完成。#264、未获准平台与网络文件系统、掉电、整盘镜像与重放、共同复制检测与物理卷写满仍按该评论逐项记为 `NOT_RUN` / `UNKNOWN`，不因本块落地而扩展支持范围。
 
 ### Task: `ADV-P1-12` — #264 现场采集（并行调查，不可替代）
 

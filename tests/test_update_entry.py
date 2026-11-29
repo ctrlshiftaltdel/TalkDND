@@ -52,16 +52,16 @@ EDITION_CONFIG = {
 
 UPSTREAM_15 = {
     'AGENTS.md': b'# AGENTS v1.5\n',
-    'kit/orchestration.md': b'# orchestration v1.5\n',
+    'docs/orchestration.md': b'# orchestration v1.5\n',
     'templates/task-packet.md': b'# packet v1.5\n',
     'editions/github/master.md': b'# master v1.5\n',
 }
 UPSTREAM_16 = {
     'AGENTS.md': b'# AGENTS v1.6\n',
-    'kit/orchestration.md': b'# orchestration v1.6\n',
+    'docs/orchestration.md': b'# orchestration v1.6\n',
     'templates/task-packet.md': b'# packet v1.6\n',
     'editions/github/master.md': b'# master v1.6\n',
-    'kit/new-in-16.md': b'# new in 1.6\n',
+    'templates/new-in-16.md': b'# new in 1.6\n',
 }
 PROJECT_FILES = {
     'src/app.py': b'print("project source")\n',
@@ -179,22 +179,38 @@ class EditionDeliveryTests(unittest.TestCase):
         return project, entry.prepare_update(
             project.root, '更新 AgentOrch', mode='PLAN', source=source, now=NOW)
 
-    def test_local_delivery_is_a_task_packet_and_never_a_pr(self):
+    def test_local_project_is_refused_with_retirement_guidance(self):
+        """Retired assertion map (AC-4).
+
+        Replaced: `edition: local` produced `PREPARED` plus a
+        `local_task_database` delivery with a task packet and
+        `orchestrator.py task …` next steps.
+
+        New: the entry stops before the engine with `STOPPED_INVALID_EDITION`
+        and the shared retirement guidance (Release v2.0.0 retention, one-time
+        migration, single rollback), writes nothing, and returns no delivery,
+        gate record or engine report. The release source is never fetched, so a
+        local project cannot even plan an upgrade through this entry.
+        """
         with tempfile.TemporaryDirectory() as tmp:
-            project, payload = self._prepare(tmp, 'local')
-            self.assertEqual(payload['status'], 'PREPARED')
-            self.assertEqual(payload['engine_report']['result'], 'PLANNED')
-            self.assertEqual(payload['environment']['edition'], 'local')
-            delivery = payload['delivery']
-            self.assertEqual(delivery['carrier'], 'local_task_database')
-            self.assertEqual(delivery['automation'], 'manual')
-            self.assertEqual(delivery['writes'], [])
-            self.assertIn('task_packet', delivery)
-            self.assertNotIn('draft_pr', delivery)
-            self.assertNotIn('issue', delivery)
-            self.assertIn('orchestrator.py', delivery['task_packet']['task id'])
-            self.assertTrue(delivery['next_steps'])
-            self.assertIn('orchestrator.py', ' '.join(delivery['next_steps']))
+            project, source = prepare_project(tmp, 'local')
+            payload = entry.prepare_update(
+                project.root, '更新 AgentOrch', mode='PLAN', source=source, now=NOW)
+            self.assertEqual(payload['status'], 'STOPPED_INVALID_EDITION')
+            message = payload['message']
+            self.assertIn('retired', message)
+            self.assertIn('v2.0.0', message)
+            self.assertIn('kit/orchestration.md section 6', message)
+            self.assertIn('Nothing was written', message)
+            self.assertIsNone(payload['delivery'])
+            self.assertIsNone(payload['gates'])
+            self.assertIsNone(payload['engine_report'])
+            self.assertIsNone(payload['environment']['edition'])
+            self.assertIn('retired', payload['environment']['edition_error'])
+            self.assertEqual(source.fetch_count, 0)
+        # The local delivery helpers are gone, not merely unreachable.
+        self.assertFalse(hasattr(entry, '_local_delivery'))
+        self.assertFalse(hasattr(entry, '_local_next_steps'))
 
     def test_github_delivery_is_an_issue_and_draft_pr_and_never_the_task_db(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -212,24 +228,25 @@ class EditionDeliveryTests(unittest.TestCase):
             self.assertEqual(delivery['draft_pr']['base'], 'main')
             self.assertTrue(delivery['draft_pr']['head'].startswith('task/'))
             self.assertNotIn('orchestrator.py', ' '.join(delivery['next_steps']))
+            # The generated Issue must cite the contract path the package ships.
+            body = delivery['issue']['body']
+            self.assertIn('`kit/orchestration.md`', body)
+            self.assertNotIn('`docs/orchestration.md`', body)
 
-    def test_both_editions_share_the_same_gate_record(self):
-        with tempfile.TemporaryDirectory() as local_tmp, \
-                tempfile.TemporaryDirectory() as github_tmp:
-            _, local = self._prepare(local_tmp, 'local')
+    def test_github_gate_record_is_explicit_and_unmerged(self):
+        """Retired: the same gate record was compared across both editions.
+
+        There is only the `github` gate record now; the local project is refused
+        before any gate exists (see the retirement test above). Every gate
+        assertion that protects the update entry is kept unchanged.
+        """
+        with tempfile.TemporaryDirectory() as github_tmp:
             _, github = self._prepare(github_tmp, 'github')
-            local_gates, github_gates = local['gates'], github['gates']
-            self.assertEqual(set(local_gates), set(github_gates))
-            self.assertTrue(local_gates['requires_review'])
-            self.assertFalse(local_gates['self_approval_allowed'])
-            self.assertFalse(local_gates['auto_merge'])
-            self.assertTrue(local_gates['report_valid'])
-            for key in ('mode', 'engine_result', 'conflicts', 'human_decisions',
-                        'requires_review', 'self_approval_allowed', 'auto_merge',
-                        'report_valid'):
-                with self.subTest(key=key):
-                    self.assertEqual(local_gates[key], github_gates[key])
-            self.assertEqual(local_gates['edition'], 'local')
+            github_gates = github['gates']
+            self.assertTrue(github_gates['requires_review'])
+            self.assertFalse(github_gates['self_approval_allowed'])
+            self.assertFalse(github_gates['auto_merge'])
+            self.assertTrue(github_gates['report_valid'])
             self.assertEqual(github_gates['edition'], 'github')
 
     def test_cli_payload_can_be_written_to_a_file(self):
