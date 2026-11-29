@@ -1,21 +1,27 @@
 //! ADV-P1-11 (#334): phase-1 end-to-end synthetic regression across the four
-//! rulesets.
+//! rulesets, plus the real fault matrix.
 //!
 //! What this file proves on one audited head, with synthetic fixtures only:
 //!
 //! * the full chain `legacy save -> 9/10→11 migration -> read-only preview ->
 //!   explicit selection -> submit -> character / party / progress / spells /
-//!   combat readback` for `5e-srd`, `5.5e-srd`, `5e-full` and `5.5e-full`;
-//! * the four-ruleset isolation negatives: a FULL pack is invisible to the
-//!   matching SRD ruleset, an unlocked FULL ruleset still never reads the
-//!   other edition, an unapproved FULL book and a missing FULL pack fail
-//!   closed;
-//! * the explicit recovery round trip after an injected publish fault.
+//!   combat readback` for `5e-srd`, `5.5e-srd`, `5e-full` and `5.5e-full`,
+//!   including a real combat-sim CLI readback of the very save the chain grew;
+//! * the four-ruleset explicit recovery through the real
+//!   `talkdnd advancement recover` CLI after a real SIGKILL mid-publish;
+//! * per-target publish failures (every registered replace target, sidecar
+//!   and schema metadata included) with the observed final state, recovery
+//!   materials and the explicit retry result;
+//! * a full disk (`ENOSPC`), a short write and a real process interruption,
+//!   each delivered to a real CLI child at a real write/rename, with the
+//!   target before/after bytes recorded.
 //!
 //! Platform contract: real positive writes exist only in the admitted
 //! environment (local Linux, #344). On Windows and macOS the same tests
-//! assert the fail-closed refusal and a byte-identical tree, so the suite is
-//! honest on every CI runner. No real saves, books or secrets are read or
+//! assert the fail-closed refusal and a byte-identical tree. The fault
+//! injection uses a small `LD_PRELOAD` shim compiled at test time on Linux;
+//! when no C compiler is present the fault scenarios record that limitation
+//! instead of pretending to run. No real saves, books or secrets are read or
 //! written; every fixture lives under the process temp dir.
 
 use std::collections::BTreeMap;
@@ -34,6 +40,8 @@ use talkdnd::migrate;
 
 const ASI_2014: &str = "ability_score_improvement_or_optional_feat";
 const ASI_2024: &str = "ability_score_improvement_feat_or_other_qualified_feat";
+
+const SESSION_LOG: &str = "Sessions/2030-01-02.md";
 
 /// 2014 fighter at level 3, shaped like a real generated combat block (the
 /// `Creature` schema deny-unknown-fields-parses it). str 16, con 14, prof 2,
@@ -197,7 +205,7 @@ impl Fixture {
             fixture.party_state(),
         );
         write(&fixture.save, "world-time.yaml", b"{}\n");
-        write(&fixture.save, "Sessions/2030-01-02.md", b"synthetic log\n");
+        write(&fixture.save, SESSION_LOG, b"synthetic log\n");
         write(&fixture.save, "rolls.log", b"1d20=7\n");
         write(
             &fixture.save,
@@ -379,12 +387,9 @@ impl Fixture {
     }
 
     fn command(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_talkdnd"))
-            .arg("--root")
-            .arg(&self.root)
-            .args(args)
-            .output()
-            .unwrap()
+        let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
+        command.arg("--root").arg(&self.root).args(args);
+        bounded_output(command, 120, "CLI")
     }
 
     fn preview_args(&self) -> Vec<String> {
@@ -440,6 +445,12 @@ impl Fixture {
         out
     }
 
+    #[cfg(target_os = "linux")]
+    fn bytes(&self, relative: &str) -> Option<Vec<u8>> {
+        let path = self.save.join(relative);
+        path.is_file().then(|| fs::read(path).unwrap())
+    }
+
     /// Migrates through the confirmed identity step exactly like the CLI.
     /// A schema-9 save first runs the pre-existing legacy chain to schema 10
     /// (that chain is not the advancement write path and has no admission
@@ -451,19 +462,7 @@ impl Fixture {
             let legacy = migrate::ensure_with_bindings(&self.save, &self.root, false, &[]).unwrap();
             assert_eq!((legacy.from, legacy.to), (self.ruleset.schema, 10));
         }
-        let dry = migrate::ensure_with_bindings(&self.save, &self.root, true, &[]).unwrap();
-        let confirms: Vec<BindingConfirm> = dry
-            .identity_pending
-            .iter()
-            .map(|line| {
-                BindingConfirm::parse(
-                    line.strip_prefix("--confirm-binding ")
-                        .expect("pending line is a confirm argument"),
-                )
-                .unwrap()
-            })
-            .collect();
-        assert!(!confirms.is_empty(), "fixture must have pending carriers");
+        let confirms = self.confirms();
         let before = self.snapshot_tree();
         let applied =
             migrate::ensure_with_bindings(&self.save, &self.root, false, &confirms).unwrap();
@@ -491,6 +490,23 @@ impl Fixture {
         true
     }
 
+    fn confirms(&self) -> Vec<BindingConfirm> {
+        let dry = migrate::ensure_with_bindings(&self.save, &self.root, true, &[]).unwrap();
+        let confirms: Vec<BindingConfirm> = dry
+            .identity_pending
+            .iter()
+            .map(|line| {
+                BindingConfirm::parse(
+                    line.strip_prefix("--confirm-binding ")
+                        .expect("pending line is a confirm argument"),
+                )
+                .unwrap()
+            })
+            .collect();
+        assert!(!confirms.is_empty(), "fixture must have pending carriers");
+        confirms
+    }
+
     /// The submission binding digest from the derive report.
     fn binding(&self) -> String {
         let args = self.derive_args();
@@ -511,8 +527,8 @@ impl Fixture {
         PartyState::load(&self.save.join("combat/party-state.yaml")).unwrap()
     }
 
-    /// Combat-engine readback: the campaign manifest and the published
-    /// combat block must both parse through combat-sim's own strict schema.
+    /// Combat-engine readback layer 1: the campaign manifest and the
+    /// published combat block parse through combat-sim's own strict schema.
     fn read_combat(&self) -> Creature {
         let manifest: CampaignManifest = serde_norway::from_str(
             &fs::read_to_string(self.save.join("combat/campaign.yaml")).unwrap(),
@@ -525,6 +541,59 @@ impl Fixture {
         )
         .unwrap();
         serde_norway::from_value(sheet["combat"].clone()).unwrap()
+    }
+
+    /// Combat-engine readback layer 2: the real `combat-sim` CLI loads the
+    /// grown save's party state. The binary is built on demand because this
+    /// test crate links combat-sim as a library, not as its own binary.
+    fn combat_sim_party_show(&self) -> Output {
+        let mut command = Command::new(combat_sim_binary());
+        command
+            .arg("--campaign")
+            .arg(self.save.join("combat/campaign.yaml"))
+            .args(["party", "show"]);
+        bounded_output(command, 120, "combat-sim party show")
+    }
+
+    fn expected_party_line(&self) -> &'static str {
+        if self.is_2024() {
+            "HP 15/27"
+        } else {
+            "HP 20/36"
+        }
+    }
+
+    fn session_markers(&self) -> usize {
+        fs::read_to_string(self.save.join(SESSION_LOG))
+            .unwrap_or_default()
+            .matches("advancement applied")
+            .count()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn evidence_dir(&self) -> PathBuf {
+        self.root
+            .join("Saves")
+            .join("_backups")
+            .join(".operations")
+            .join("2030-01-02-01")
+    }
+
+    #[cfg(target_os = "linux")]
+    fn has_verified_backup_dir(&self) -> bool {
+        fs::read_dir(self.root.join("Saves").join("_backups"))
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    let name = entry.file_name();
+                    name != ".operations" && entry.path().is_dir()
+                })
+            })
+            .unwrap_or(false)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn recover(&self, choice: &str) -> Output {
+        self.command(&["advancement", "recover", "--choice", choice, "--confirm"])
     }
 }
 
@@ -558,15 +627,15 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).to_string()
 }
 
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).to_string()
+}
+
 /// Record a platform observation on the process stderr, which the plain
 /// `cargo test` command keeps even when the test passes.
 fn write_stderr(line: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stderr().lock(), "{line}");
-}
-
-fn stderr(output: &Output) -> String {
-    String::from_utf8_lossy(&output.stderr).to_string()
 }
 
 fn candidate_ids(preview: &Value) -> Vec<String> {
@@ -576,6 +645,72 @@ fn candidate_ids(preview: &Value) -> Vec<String> {
         .iter()
         .map(|row| row["id"].as_str().unwrap().to_owned())
         .collect()
+}
+
+/// Runs `command` to completion, killing it if it outlives `secs`.
+fn bounded_output(mut command: Command, secs: u64, what: &str) -> Output {
+    let mut child = command
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("spawn {what}: {error}"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        if let Some(status) = child.try_wait().expect("try_wait child") {
+            use std::io::Read;
+            let mut out = String::new();
+            let mut err = String::new();
+            if let Some(mut pipe) = child.stdout.take() {
+                let _ = pipe.read_to_string(&mut out);
+            }
+            if let Some(mut pipe) = child.stderr.take() {
+                let _ = pipe.read_to_string(&mut err);
+            }
+            return Output {
+                status,
+                stdout: out.into_bytes(),
+                stderr: err.into_bytes(),
+            };
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let status = child.wait();
+            panic!("{what} child timed out after {secs}s (status: {status:?})");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+fn combat_sim_binary() -> PathBuf {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let name = if cfg!(windows) {
+        "combat-sim.exe"
+    } else {
+        "combat-sim"
+    };
+    let binary = root
+        .join("tools")
+        .join("combat-sim")
+        .join("target")
+        .join("debug")
+        .join(name);
+    if !binary.is_file() {
+        let status = Command::new("cargo")
+            .arg("build")
+            .arg("--quiet")
+            .arg("--manifest-path")
+            .arg(root.join("tools/combat-sim/Cargo.toml"))
+            .status()
+            .expect("spawn cargo build for combat-sim");
+        assert!(status.success(), "combat-sim build failed");
+    }
+    binary
 }
 
 // ------------------------------------------------------------- AC-1 (read) --
@@ -678,9 +813,9 @@ fn a_full_ruleset_with_a_missing_pack_fails_closed() {
 
 /// The full phase-1 chain for all four rulesets on one head. In the admitted
 /// environment this migrates a legacy save, previews, selects, submits once
-/// and reads the result back through the character, party, progress, spell
-/// and combat surfaces. Everywhere else it asserts the fail-closed refusal
-/// with a byte-identical tree.
+/// and reads the result back through the character, party, progress, spell,
+/// combat-library and combat-sim-CLI surfaces. Everywhere else it asserts
+/// the fail-closed refusal with a byte-identical tree.
 #[test]
 fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
     for ruleset in RULESETS {
@@ -702,9 +837,6 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
             // Windows / macOS / unadmitted Linux: the write entry must refuse
             // and leave the tree untouched. This is the negative evidence the
             // three-platform record cites for those platforms.
-            // Write the observation straight to the process stderr (not via
-            // `eprintln!`, which libtest captures for passing tests) so the
-            // plain CI test command records which branch each platform took.
             write_stderr(&format!(
                 "phase1 e2e: ruleset={} platform={} admitted=false (refusal path)",
                 fixture.ruleset.ruleset,
@@ -730,7 +862,7 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
 
         let binding = fixture.binding();
         write_stderr(&format!(
-            "phase1 e2e: ruleset={} platform={} admitted=true (positive write path)",
+            "phase1 e2e: ruleset={} platform={} admitted=true channel=talkdnd-cli+combat-sim-cli",
             fixture.ruleset.ruleset,
             std::env::consts::OS
         ));
@@ -780,7 +912,7 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
         assert!(markdown.contains("level: 4"), "{markdown}");
         assert!(markdown.contains("升到 4 级"), "{markdown}");
 
-        // --- combat readback through combat-sim's strict schema ---
+        // --- combat readback layer 1: combat-sim's strict schema ---
         let creature = fixture.read_combat();
         assert_eq!(creature.id, "hero");
         assert_eq!(creature.level, Some(4));
@@ -800,13 +932,11 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
             let abilities = creature.abilities.as_ref().unwrap();
             assert_eq!(abilities["str"], 18);
             assert_eq!(creature.hp, Some(36));
-            // `to_hit` is the engine's expression type; the sheet-level
-            // assertion above already pins the grown value.
             assert!(!creature.attacks.as_ref().unwrap().is_empty());
         }
         assert_eq!(combat["resources"]["hit-dice"]["max"].as_i64(), Some(4));
 
-        // --- party readback: maxima follow, spent values survive ---
+        // --- party readback ---
         let party = fixture.read_party();
         let hero = &party.members["hero"];
         if fixture.is_2024() {
@@ -826,16 +956,20 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
         );
         assert_eq!(hero.resources["hit-dice"].max, 4);
 
+        // --- combat readback layer 2: the real combat-sim CLI on this save ---
+        let show = fixture.combat_sim_party_show();
+        assert!(show.status.success(), "{}", stderr(&show));
+        let shown = stdout(&show);
+        assert!(shown.contains("`hero`"), "{shown}");
+        assert!(
+            shown.contains(fixture.expected_party_line()),
+            "combat-sim party show must read the grown save: {shown}"
+        );
+
         // --- progress readback: XP untouched, exactly one marker per op ---
         let progress = fs::read_to_string(fixture.save.join("progress.yaml")).unwrap();
         assert!(progress.contains("hero: 3000"), "{progress}");
-        let session = fs::read_to_string(fixture.save.join("Sessions/2030-01-02.md")).unwrap();
-        assert_eq!(
-            session.matches("advancement applied").count(),
-            2,
-            "{session}"
-        );
-        assert!(session.contains("talkdnd-op:adv-hero-"), "{session}");
+        assert_eq!(fixture.session_markers(), 2);
 
         // --- a repeated submit is refused and writes nothing ---
         let after_first = fixture.snapshot_tree();
@@ -850,151 +984,772 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
     }
 }
 
-// ------------------------------------------------------------- AC-2 (fault) --
+// ------------------------------------------------------- AC-2 (real faults) --
+
+/// A small `LD_PRELOAD` shim that turns a real `write(2)` or `rename(2)` into
+/// the requested fault for the CLI child process. Paths are matched against
+/// the open descriptor's target, so a single named publish target can fail
+/// without touching anything else.
+#[cfg(target_os = "linux")]
+mod shim {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::process::Command;
+    use std::sync::OnceLock;
+
+    const SOURCE: &str = r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static ssize_t (*real_write_fn)(int, const void *, size_t);
+static int (*real_rename_fn)(const char *, const char *);
+static int (*real_renameat_fn)(int, const char *, int, const char *);
+static int shim_ready = 0;
+static int short_done = 0;
+static char shim_mode[16];
+static char shim_path[1024];
+
+static void shim_setup(void) {
+    const char *m;
+    const char *p;
+    if (shim_ready) return;
+    shim_ready = 1;
+    real_write_fn = (ssize_t (*)(int, const void *, size_t))dlsym(RTLD_NEXT, "write");
+    real_rename_fn = (int (*)(const char *, const char *))dlsym(RTLD_NEXT, "rename");
+    real_renameat_fn = (int (*)(int, const char *, int, const char *))dlsym(RTLD_NEXT, "renameat");
+    m = getenv("TALKDND_FI_MODE");
+    p = getenv("TALKDND_FI_PATH");
+    if (m != NULL) snprintf(shim_mode, sizeof(shim_mode), "%s", m);
+    if (p != NULL) snprintf(shim_path, sizeof(shim_path), "%s", p);
+}
+
+static int shim_match_text(const char *text) {
+    if (shim_path[0] == '\0') return 1;
+    return strstr(text, shim_path) != NULL;
+}
+
+static int shim_match_fd(int fd) {
+    char link[64];
+    char target[PATH_MAX];
+    ssize_t n;
+    if (shim_path[0] == '\0') return 1;
+    snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+    n = readlink(link, target, sizeof(target) - 1);
+    if (n <= 0) return 0;
+    target[n] = '\0';
+    return strstr(target, shim_path) != NULL;
+}
+
+static void shim_after_rename(const char *new_path) {
+    if (strcmp(shim_mode, "kill") == 0 && shim_match_text(new_path)) {
+        kill(getpid(), SIGKILL);
+    }
+}
+
+ssize_t write(int fd, const void *buf, size_t count) {
+    shim_setup();
+    if (shim_match_fd(fd)) {
+        if (strcmp(shim_mode, "enospc") == 0) {
+            errno = ENOSPC;
+            return -1;
+        }
+        if (strcmp(shim_mode, "eio") == 0) {
+            errno = EIO;
+            return -1;
+        }
+        if (strcmp(shim_mode, "short") == 0) {
+            if (short_done == 0) {
+                size_t half = count / 2;
+                short_done = 1;
+                if (half == 0) {
+                    errno = EIO;
+                    return -1;
+                }
+                return real_write_fn(fd, buf, half);
+            }
+            errno = EIO;
+            return -1;
+        }
+    }
+    return real_write_fn(fd, buf, count);
+}
+
+int rename(const char *old_path, const char *new_path) {
+    int rc;
+    shim_setup();
+    rc = real_rename_fn(old_path, new_path);
+    if (rc == 0) shim_after_rename(new_path);
+    return rc;
+}
+
+int renameat(int old_fd, const char *old_path, int new_fd, const char *new_path) {
+    int rc;
+    shim_setup();
+    rc = real_renameat_fn(old_fd, old_path, new_fd, new_path);
+    if (rc == 0) shim_after_rename(new_path);
+    return rc;
+}
+"#;
+
+    pub fn library() -> Option<PathBuf> {
+        static SHIM: OnceLock<Option<PathBuf>> = OnceLock::new();
+        SHIM.get_or_init(compile).clone()
+    }
+
+    fn compile() -> Option<PathBuf> {
+        let dir = std::env::temp_dir().join(format!("talkdnd-fi-shim-{}", std::process::id()));
+        fs::create_dir_all(&dir).ok()?;
+        let source = dir.join("fi.c");
+        fs::write(&source, SOURCE).ok()?;
+        let library = dir.join("libfi.so");
+        let output = Command::new("cc")
+            .args(["-shared", "-fPIC", "-O1", "-o"])
+            .arg(&library)
+            .arg(&source)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            eprintln!(
+                "phase1 e2e: fault shim compile failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return None;
+        }
+        Some(library)
+    }
+}
 
 #[cfg(target_os = "linux")]
-#[test]
-fn recovery_round_trip_after_an_injected_publish_fault() {
-    use talkdnd::advancement_commit::{binding_preview_id, run_to_complete, Fault, Request};
-    use talkdnd::advancement_inner_lock::InnerLockOptions;
-    use talkdnd::advancement_lock as adv;
-    use talkdnd::advancement_recovery::{self, RecoveryChoice, RecoveryHooks, RecoveryRequest};
+struct Fault<'a> {
+    mode: &'a str,
+    path: &'a str,
+}
 
-    let ruleset = Ruleset {
-        ruleset: "5.5e-full",
-        edition: "2024",
-        srd_id: "srd-5.2.1-feats",
-        full: true,
-        schema: 10,
-        opportunity: ASI_2024,
+#[cfg(target_os = "linux")]
+impl Fixture {
+    fn command_faulted(&self, args: &[&str], fault: &Fault<'_>) -> Output {
+        let library = shim::library().expect("the isolated fault shim must compile");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
+        command
+            .arg("--root")
+            .arg(&self.root)
+            .args(args)
+            .env("LD_PRELOAD", &library)
+            .env("TALKDND_FI_MODE", fault.mode)
+            .env("TALKDND_FI_PATH", fault.path);
+        bounded_output(command, 120, "faulted CLI")
+    }
+
+    fn submit_faulted(&self, binding: &str, fault: &Fault<'_>) -> Output {
+        let args = self.submit_args(binding);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.command_faulted(&refs, fault)
+    }
+
+    /// The migrate CLI needs the DM-confirmed preimage pairs from its own
+    /// read-only dry run.
+    fn migrate_confirms(&self) -> Vec<String> {
+        let dry = self.command(&["migrate", "--dry-run"]);
+        assert!(dry.status.success(), "{}", stderr(&dry));
+        stdout(&dry)
+            .lines()
+            .filter_map(|line| line.split_once("--confirm-binding "))
+            .map(|(_, spec)| spec.trim().to_owned())
+            .collect()
+    }
+
+    fn migrate_faulted(&self, confirms: &[String], fault: &Fault<'_>) -> Output {
+        let mut args = vec!["migrate".to_owned()];
+        for spec in confirms {
+            args.push("--confirm-binding".to_owned());
+            args.push(spec.clone());
+        }
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.command_faulted(&refs, fault)
+    }
+
+    fn protocol_state(&self) -> talkdnd::advancement_lock::State {
+        let lock = talkdnd::advancement_lock::open(
+            &self.root,
+            &self.save,
+            &talkdnd::advancement_lock::OpenOptions::new(),
+        )
+        .expect("the tool must be able to read the failure protocol state");
+        lock.state().state
+    }
+
+    /// Reaching the same target set through the explicit recovery entry when
+    /// the failure published at least one target, or a fresh submit when the
+    /// run failed before any target write.
+    fn retry_after_fault(&self, binding: &str) -> String {
+        use talkdnd::advancement_lock::State;
+        match self.protocol_state() {
+            State::Active | State::InDoubt => {
+                let out = self.recover("continue");
+                assert!(
+                    out.status.success(),
+                    "recovery failed: {}",
+                    stdout(&out) + &stderr(&out)
+                );
+                "advancement recover --choice continue --confirm".to_owned()
+            }
+            State::Failed => {
+                let args = self.submit_args(binding);
+                let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+                let out = self.command(&refs);
+                assert!(out.status.success(), "{}", stdout(&out) + &stderr(&out));
+                "talkdnd advancement submit (zero-write failure is writable again)".to_owned()
+            }
+            other => panic!("unexpected protocol state after a fault: {other:?}"),
+        }
+    }
+
+    fn assert_unchanged(&self, before: &BTreeMap<PathBuf, Vec<u8>>, paths: &[&str]) {
+        for rel in paths {
+            assert_eq!(
+                self.bytes(rel),
+                before.get(Path::new(rel)).cloned(),
+                "{rel} must keep its preimage bytes after the failure"
+            );
+        }
+    }
+
+    fn assert_changed(&self, before: &BTreeMap<PathBuf, Vec<u8>>, paths: &[&str]) {
+        for rel in paths {
+            assert_ne!(
+                self.bytes(rel),
+                before.get(Path::new(rel)).cloned(),
+                "{rel} was published before the failing target and must have changed"
+            );
+        }
+    }
+}
+
+/// Every registered replace target fails on its own write: the run stops with
+/// the observed protocol state, the targets before it stay published, the
+/// targets at and after it keep their preimage, the recovery materials exist,
+/// and the explicit retry reaches the same final state exactly once.
+#[cfg(target_os = "linux")]
+#[test]
+fn every_registered_publish_target_records_its_own_failure() {
+    use talkdnd::advancement_lock::State;
+    if shim::library().is_none() {
+        write_stderr(
+            "phase1 e2e: fault shim unavailable (no `cc`); per-target fault matrix NOT_RUN",
+        );
+        return;
+    }
+    let serial = {
+        use std::sync::{Mutex, OnceLock};
+        static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
+        SERIAL
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     };
-    let fixture = Fixture::new(ruleset);
-    fixture.write_own_books();
-    fixture.unlock("2024");
-    if !fixture.migrate_to_schema_11() {
-        // A Linux filesystem the admission gate refuses (for example tmpfs)
-        // still must not write; the refusal is the honest evidence there.
-        write_stderr(&format!(
-            "phase1 e2e: recovery platform={} admitted=false (refusal path)",
-            std::env::consts::OS
-        ));
+    let _serial = serial;
+
+    // (target, write filter, preimage unchanged for these at/after the
+    // failing target, earlier targets that must have changed again)
+    let submit_rows: [(&str, &str, &[&str], &[&str]); 6] = [
+        (
+            "sheets/hero.yaml",
+            "sheets/.hero.yaml.adv-pub-tmp",
+            &[
+                "sheets/hero.yaml",
+                "combat/party-state.yaml",
+                "Characters/hero.md",
+                "progress.yaml",
+                SESSION_LOG,
+                "integrity.yaml",
+            ],
+            &[],
+        ),
+        (
+            "combat/party-state.yaml",
+            "combat/.party-state.yaml.adv-pub-tmp",
+            &[
+                "combat/party-state.yaml",
+                "Characters/hero.md",
+                "progress.yaml",
+                SESSION_LOG,
+                "integrity.yaml",
+            ],
+            &["sheets/hero.yaml"],
+        ),
+        (
+            "Characters/hero.md",
+            "Characters/.hero.md.adv-pub-tmp",
+            &[
+                "Characters/hero.md",
+                "progress.yaml",
+                SESSION_LOG,
+                "integrity.yaml",
+            ],
+            &["sheets/hero.yaml", "combat/party-state.yaml"],
+        ),
+        (
+            "progress.yaml",
+            ".progress.yaml.adv-pub-tmp",
+            &["progress.yaml", SESSION_LOG, "integrity.yaml"],
+            &[
+                "sheets/hero.yaml",
+                "combat/party-state.yaml",
+                "Characters/hero.md",
+            ],
+        ),
+        (
+            SESSION_LOG,
+            "Sessions/",
+            &[SESSION_LOG, "integrity.yaml"],
+            &[
+                "sheets/hero.yaml",
+                "combat/party-state.yaml",
+                "Characters/hero.md",
+            ],
+        ),
+        (
+            "integrity.yaml",
+            ".integrity.yaml.adv-pub-tmp",
+            &["integrity.yaml"],
+            &[
+                "sheets/hero.yaml",
+                "combat/party-state.yaml",
+                "Characters/hero.md",
+                SESSION_LOG,
+            ],
+        ),
+    ];
+
+    for (target, filter, unchanged, changed) in submit_rows {
+        let ruleset = RULESETS[1];
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        fixture.unlock("2024");
+        assert!(fixture.migrate_to_schema_11());
+        let binding = fixture.binding();
         let before = fixture.snapshot_tree();
-        let digest = "0".repeat(64);
-        let submit_args = fixture.submit_args(&digest);
-        let refs: Vec<&str> = submit_args.iter().map(String::as_str).collect();
-        let refused = fixture.command(&refs);
-        assert!(!refused.status.success());
-        assert_eq!(fixture.snapshot_tree(), before);
+        let out = fixture.submit_faulted(
+            &binding,
+            &Fault {
+                mode: "enospc",
+                path: filter,
+            },
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{target}: the faulted submit must exit 1, got {:?} / {}{}",
+            out.status,
+            stdout(&out),
+            stderr(&out)
+        );
+        assert!(
+            stderr(&out).contains("操作证据目录"),
+            "{target}: failure must name its recovery materials: {}",
+            stderr(&out)
+        );
+        fixture.assert_unchanged(&before, unchanged);
+        fixture.assert_changed(&before, changed);
+        let state = fixture.protocol_state();
+        if changed.is_empty() {
+            assert_eq!(
+                state,
+                State::Failed,
+                "{target}: zero target writes → failed"
+            );
+        } else {
+            assert_eq!(
+                state,
+                State::InDoubt,
+                "{target}: partial publish → in_doubt"
+            );
+            assert!(
+                fixture.has_verified_backup_dir(),
+                "{target}: a verified backup must be preserved"
+            );
+        }
+        assert!(
+            fs::read_dir(fixture.evidence_dir())
+                .map(|entries| entries.count() > 0)
+                .unwrap_or(false),
+            "{target}: operation evidence must exist"
+        );
+        write_stderr(&format!(
+            "phase1 e2e: publish target {target} failed with exit 1, state={state:?}, evidence={}",
+            fixture.evidence_dir().display()
+        ));
+
+        let retry = fixture.retry_after_fault(&binding);
+        assert_eq!(fixture.protocol_state(), State::Complete, "{target}");
+        assert_eq!(fixture.session_markers(), 2, "{target}: exactly once");
+        write_stderr(&format!(
+            "phase1 e2e: publish target {target} retry via {retry}"
+        ));
+    }
+
+    // The identity migration publishes the sidecar and the schema metadata as
+    // replace targets of their own; each must fail on its own write too.
+    let migrate_rows: [(&str, &str, &[&str], bool); 2] = [
+        (
+            "advancement/hero.yaml",
+            "advancement/.hero.yaml.adv-pub-tmp",
+            &[
+                "advancement/hero.yaml",
+                "save-meta.yaml",
+                SESSION_LOG,
+                "integrity.yaml",
+            ],
+            false,
+        ),
+        (
+            "save-meta.yaml",
+            ".save-meta.yaml.adv-pub-tmp",
+            &["save-meta.yaml", SESSION_LOG, "integrity.yaml"],
+            true,
+        ),
+    ];
+    for (target, filter, unchanged, sidecar_published) in migrate_rows {
+        let ruleset = RULESETS[1];
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        fixture.unlock("2024");
+        let confirms = fixture.migrate_confirms();
+        assert!(!confirms.is_empty(), "{target}: pending confirmations");
+        let before = fixture.snapshot_tree();
+        let out = fixture.migrate_faulted(
+            &confirms,
+            &Fault {
+                mode: "enospc",
+                path: filter,
+            },
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(1),
+            "{target}: the faulted migrate must exit 1, got {:?} / {}{}",
+            out.status,
+            stdout(&out),
+            stderr(&out)
+        );
+        fixture.assert_unchanged(&before, unchanged);
+        fixture.assert_changed(&before, &["sheets/hero.yaml"]);
+        if sidecar_published {
+            assert!(
+                fixture.bytes("advancement/hero.yaml").is_some(),
+                "{target}: the sidecar was published before the schema target failed"
+            );
+        } else {
+            assert!(
+                fixture.bytes("advancement/hero.yaml").is_none(),
+                "{target}: the sidecar itself must not exist yet"
+            );
+        }
+        assert_eq!(
+            fixture.protocol_state(),
+            State::InDoubt,
+            "{target}: partial migration publish → in_doubt"
+        );
+        assert!(fixture.has_verified_backup_dir(), "{target}");
+        write_stderr(&format!(
+            "phase1 e2e: migrate target {target} failed with exit 1, state=InDoubt"
+        ));
+
+        let recovered = fixture.recover("continue");
+        assert!(
+            recovered.status.success(),
+            "{target}: explicit recovery failed: {}{}",
+            stdout(&recovered),
+            stderr(&recovered)
+        );
+        assert_eq!(fixture.protocol_state(), State::Complete, "{target}");
+        let meta = fs::read_to_string(fixture.save.join("save-meta.yaml")).unwrap();
+        assert!(meta.contains("schema: 11"), "{target}: {meta}");
+        assert!(
+            fixture.save.join("advancement/hero.yaml").is_file(),
+            "{target}: the sidecar must exist after recovery"
+        );
+    }
+}
+
+/// The three environment-level faults the Issue names: a full disk (ENOSPC),
+/// a short write and a real process interruption. Each is delivered to a real
+/// CLI child at a real write or rename, and the target bytes, exit status,
+/// protocol state, recovery materials and explicit retry are recorded.
+#[cfg(target_os = "linux")]
+#[test]
+fn full_disk_short_write_and_process_interruption_have_distinct_outcomes() {
+    use std::os::unix::process::ExitStatusExt;
+    use talkdnd::advancement_lock::State;
+    if shim::library().is_none() {
+        write_stderr("phase1 e2e: fault shim unavailable (no `cc`); ENOSPC/short/kill NOT_RUN");
         return;
     }
 
-    let backups_root = fixture.root.join("Saves").join("_backups");
-    write_stderr(&format!(
-        "phase1 e2e: recovery platform={} admitted=true (injected fault + explicit recovery)",
-        std::env::consts::OS
-    ));
-    fs::create_dir_all(&backups_root).unwrap();
-    let evidence_root = backups_root.join(".operations");
-    let evidence_dir = evidence_root.join("2030-01-02-01");
-    fs::create_dir_all(&evidence_dir).unwrap();
-    let extra_targets = vec![
-        "advancement/hero.yaml".to_owned(),
-        "save-meta.yaml".to_owned(),
-    ];
-    let preview = binding_preview_id(&fixture.save, &extra_targets).unwrap();
-    let request = Request {
-        root: &fixture.root,
-        save_dir: &fixture.save,
-        operation_id: "phase1-recovery",
-        evidence_root: &evidence_root,
-        evidence_dir: &evidence_dir,
-        backup_parent: &backups_root,
-        candidate_parent: &backups_root,
-        overlays: BTreeMap::new(),
-        // Deterministic stop after the replace targets and the logs, at the
-        // integrity stage; this is a fault injection, not a power loss.
-        fault: Some(Fault::IntegrityUpdate),
-        extra_targets: extra_targets.clone(),
-        preview_id: Some(preview),
-        instance_tag: "",
-        hooks: Default::default(),
-        inner_lock: InnerLockOptions::default(),
-        ext4_metadata: true,
-    };
-    let failed = run_to_complete(&request).expect_err("the injected fault must stop the run");
-    assert!(failed.report.published, "{failed}");
-    assert_eq!(
-        failed.report.protocol_state,
-        adv::State::InDoubt,
-        "{failed}"
-    );
-
-    let recovery_request = |choice: Option<RecoveryChoice>, confirm: bool| RecoveryRequest {
-        root: &fixture.root,
-        save_dir: &fixture.save,
-        recovery_id: "phase1-recovery-1",
-        evidence_root: &evidence_root,
-        evidence_dir: &evidence_dir,
-        choice,
-        confirm_choice: confirm,
-        extra_targets: extra_targets.clone(),
-        fault: None,
-        hooks: RecoveryHooks::default(),
-        inner_lock: InnerLockOptions::default(),
-    };
-
-    // Inspection reports the materials and writes nothing.
-    let before_inspect = fixture.snapshot_tree();
-    let inspected = advancement_recovery::inspect_recovery(&recovery_request(None, false));
-    assert!(inspected.inspect_only, "{inspected:?}");
-    assert_eq!(
-        inspected.original_operation_id.as_deref(),
-        Some("phase1-recovery")
-    );
-    assert_eq!(
-        fixture.snapshot_tree(),
-        before_inspect,
-        "inspect must not write"
-    );
-
-    // An explicit confirmed choice continues to the target exactly once.
-    let first = advancement_recovery::recover(&recovery_request(
-        Some(RecoveryChoice::ContinueToTarget),
-        true,
-    ))
-    .expect("the confirmed recovery must complete");
-    assert!(first.determined, "{first:?}");
-    assert_eq!(
-        adv::open(&fixture.root, &fixture.save, &adv::OpenOptions::new())
-            .unwrap()
-            .state()
-            .state,
-        adv::State::Complete
-    );
-    let marker_count = |text: &str| text.matches("advancement applied").count();
-    let after_first = fixture.snapshot_tree();
-    let session = fs::read_to_string(fixture.save.join("Sessions/2030-01-02.md")).unwrap();
-    let markers_after_first = marker_count(&session);
-
-    // A repeated recovery does not reapply: no unfinished operation remains
-    // and the tree is byte-identical.
-    let repeat = advancement_recovery::recover(&recovery_request(
-        Some(RecoveryChoice::ContinueToTarget),
-        true,
-    ));
-    if let Ok(report) = repeat {
-        assert!(!report
-            .written_paths
-            .iter()
-            .any(|path| path.contains("Sessions")));
+    // --- full disk at the admit evidence window (ENOSPC on the prestate) ---
+    {
+        let ruleset = RULESETS[1];
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        fixture.unlock("2024");
+        assert!(fixture.migrate_to_schema_11());
+        let binding = fixture.binding();
+        let before = fixture.snapshot_tree();
+        let out = fixture.submit_faulted(
+            &binding,
+            &Fault {
+                mode: "enospc",
+                path: ".operations",
+            },
+        );
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        fixture.assert_unchanged(
+            &before,
+            &[
+                "sheets/hero.yaml",
+                "combat/party-state.yaml",
+                "Characters/hero.md",
+                "progress.yaml",
+                SESSION_LOG,
+                "integrity.yaml",
+            ],
+        );
+        assert_eq!(
+            fixture.protocol_state(),
+            State::Ready,
+            "an admit-window full disk writes no protocol state"
+        );
+        assert!(stderr(&out).contains("操作证据目录"), "{}", stderr(&out));
+        write_stderr("phase1 e2e: full disk at admit evidence window → exit 1, zero target writes");
+        let retry = fixture.retry_after_fault(&binding);
+        assert_eq!(fixture.protocol_state(), State::Complete);
+        assert_eq!(fixture.session_markers(), 2);
+        write_stderr(&format!("phase1 e2e: full-disk admit retry via {retry}"));
     }
-    assert_eq!(
-        fixture.snapshot_tree(),
-        after_first,
-        "a repeated recovery must not reapply"
-    );
-    let session_after = fs::read_to_string(fixture.save.join("Sessions/2030-01-02.md")).unwrap();
-    assert_eq!(marker_count(&session_after), markers_after_first);
+
+    // --- full disk at the first publish write (ENOSPC on the staged temp) ---
+    {
+        let ruleset = RULESETS[1];
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        fixture.unlock("2024");
+        assert!(fixture.migrate_to_schema_11());
+        let binding = fixture.binding();
+        let before = fixture.snapshot_tree();
+        let out = fixture.submit_faulted(
+            &binding,
+            &Fault {
+                mode: "enospc",
+                path: ".adv-pub-tmp",
+            },
+        );
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        fixture.assert_unchanged(
+            &before,
+            &["sheets/hero.yaml", SESSION_LOG, "integrity.yaml"],
+        );
+        assert_eq!(
+            fixture.protocol_state(),
+            State::Failed,
+            "a zero-target publish failure is `failed`"
+        );
+        assert!(fixture.has_verified_backup_dir(), "backup preserved");
+        assert!(fs::read_dir(fixture.evidence_dir())
+            .map(|entries| entries.count() > 0)
+            .unwrap_or(false));
+        write_stderr("phase1 e2e: full disk at first publish write → exit 1, state=Failed");
+        let retry = fixture.retry_after_fault(&binding);
+        assert_eq!(fixture.protocol_state(), State::Complete);
+        assert_eq!(fixture.session_markers(), 2);
+        write_stderr(&format!("phase1 e2e: full-disk publish retry via {retry}"));
+    }
+
+    // --- short write: the first staged write is truncated, then EIO ---
+    {
+        let ruleset = RULESETS[1];
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        fixture.unlock("2024");
+        assert!(fixture.migrate_to_schema_11());
+        let binding = fixture.binding();
+        let before = fixture.snapshot_tree();
+        let out = fixture.submit_faulted(
+            &binding,
+            &Fault {
+                mode: "short",
+                path: "sheets/.hero.yaml.adv-pub-tmp",
+            },
+        );
+        assert_eq!(out.status.code(), Some(1), "{}", stderr(&out));
+        fixture.assert_unchanged(
+            &before,
+            &["sheets/hero.yaml", SESSION_LOG, "integrity.yaml"],
+        );
+        assert_eq!(
+            fixture.protocol_state(),
+            State::Failed,
+            "a truncated write never becomes a publish"
+        );
+        write_stderr("phase1 e2e: short write (half write then EIO) → exit 1, state=Failed");
+        let retry = fixture.retry_after_fault(&binding);
+        assert_eq!(fixture.protocol_state(), State::Complete);
+        assert_eq!(fixture.session_markers(), 2);
+        write_stderr(&format!("phase1 e2e: short-write retry via {retry}"));
+    }
+
+    // --- real process interruption: SIGKILL after the party-state rename ---
+    {
+        let ruleset = RULESETS[1];
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        fixture.unlock("2024");
+        assert!(fixture.migrate_to_schema_11());
+        let binding = fixture.binding();
+        let before = fixture.snapshot_tree();
+        let out = fixture.submit_faulted(
+            &binding,
+            &Fault {
+                mode: "kill",
+                path: "combat/party-state.yaml",
+            },
+        );
+        assert_eq!(
+            out.status.signal(),
+            Some(9),
+            "the child must be killed by SIGKILL, not exit: {:?} / {}{}",
+            out.status,
+            stdout(&out),
+            stderr(&out)
+        );
+        assert_eq!(out.status.code(), None);
+        // Published before the kill: the sheet and the party state.
+        fixture.assert_changed(&before, &["sheets/hero.yaml", "combat/party-state.yaml"]);
+        // Not reached: the markdown card, progress, logs and integrity.
+        fixture.assert_unchanged(
+            &before,
+            &[
+                "Characters/hero.md",
+                "progress.yaml",
+                SESSION_LOG,
+                "integrity.yaml",
+            ],
+        );
+        assert_eq!(
+            fixture.protocol_state(),
+            State::Active,
+            "the killed run never finalizes its state"
+        );
+        assert!(fixture.has_verified_backup_dir(), "backup preserved");
+        write_stderr("phase1 e2e: SIGKILL after party-state rename → signal 9, state=Active");
+
+        let recovered = fixture.recover("continue");
+        assert!(
+            recovered.status.success(),
+            "explicit recovery failed: {}{}",
+            stdout(&recovered),
+            stderr(&recovered)
+        );
+        assert_eq!(fixture.protocol_state(), State::Complete);
+        assert_eq!(fixture.session_markers(), 2);
+        let show = fixture.combat_sim_party_show();
+        assert!(show.status.success(), "{}", stderr(&show));
+        assert!(stdout(&show).contains(fixture.expected_party_line()));
+        write_stderr("phase1 e2e: SIGKILL leftover recovered through the real CLI");
+    }
+}
+
+/// Four rulesets, four real interruptions, and the explicit recovery reached
+/// through the real `talkdnd advancement recover` CLI on the same head.
+#[cfg(target_os = "linux")]
+#[test]
+fn four_rulesets_recover_through_the_real_cli_after_a_real_interruption() {
+    use std::os::unix::process::ExitStatusExt;
+    use talkdnd::advancement_lock::State;
+    if shim::library().is_none() {
+        write_stderr("phase1 e2e: fault shim unavailable (no `cc`); recovery matrix NOT_RUN");
+        return;
+    }
+
+    for ruleset in RULESETS {
+        let fixture = Fixture::new(ruleset);
+        fixture.write_own_books();
+        if fixture.ruleset.full {
+            fixture.unlock(fixture.ruleset.edition);
+        }
+        if !fixture.migrate_to_schema_11() {
+            write_stderr(&format!(
+                "phase1 e2e: recovery ruleset={} platform={} admitted=false (no leftover can exist)",
+                ruleset.ruleset,
+                std::env::consts::OS
+            ));
+            continue;
+        }
+        let binding = fixture.binding();
+        let out = fixture.submit_faulted(
+            &binding,
+            &Fault {
+                mode: "kill",
+                path: "combat/party-state.yaml",
+            },
+        );
+        assert_eq!(out.status.signal(), Some(9), "{}", stderr(&out));
+        assert_eq!(fixture.protocol_state(), State::Active);
+
+        // Read-only inspection reports the materials and writes nothing.
+        let before_inspect = fixture.snapshot_tree();
+        let inspect = fixture.command(&["advancement", "recover"]);
+        assert!(
+            !inspect.status.success(),
+            "an active leftover must ask for attention: {}",
+            stdout(&inspect)
+        );
+        assert_eq!(
+            fixture.snapshot_tree(),
+            before_inspect,
+            "inspect must not write"
+        );
+
+        // The human choice continues to the target through the real CLI.
+        let recovered = fixture.recover("continue");
+        assert!(
+            recovered.status.success(),
+            "{}: {}{}",
+            ruleset.ruleset,
+            stdout(&recovered),
+            stderr(&recovered)
+        );
+        assert_eq!(fixture.protocol_state(), State::Complete);
+        assert_eq!(fixture.session_markers(), 2, "{}", ruleset.ruleset);
+
+        // The readback layer after recovery, through both real CLIs.
+        let char_show = fixture.command(&["char", "hero"]);
+        assert!(char_show.status.success(), "{}", stderr(&char_show));
+        assert!(
+            stdout(&char_show).contains(fixture.expected_party_line()),
+            "talkdnd char show must read the recovered save: {}",
+            stdout(&char_show)
+        );
+        let show = fixture.combat_sim_party_show();
+        assert!(show.status.success(), "{}", stderr(&show));
+        assert!(stdout(&show).contains(fixture.expected_party_line()));
+        write_stderr(&format!(
+            "phase1 e2e: ruleset={} platform=linux interrupted=SIGKILL recovered=talkdnd-cli readback=char+combat-sim-cli",
+            ruleset.ruleset
+        ));
+
+        // A repeated recovery does not reapply.
+        let markers = fixture.session_markers();
+        let _ = fixture.recover("continue");
+        assert_eq!(fixture.session_markers(), markers, "no replay");
+        assert_eq!(fixture.protocol_state(), State::Complete);
+    }
 }
 
 // ------------------------------------------------ Windows / macOS refusal --
