@@ -103,9 +103,15 @@ fn submission_issuance(
 ) -> std::result::Result<String, String> {
     let lock_path = crate::advancement_lock::lock_path(save);
     let state_path = crate::advancement_lock::state_path(save);
-    if !lock_path.is_file() || !state_path.is_file() {
+    if !lock_path.is_file() {
         return Err(
-            "缺少成长协议控制文件（lock/state）；完成 schema 10→11 迁移后重新预览才会签发提交摘要"
+            "缺少成长协议锁文件（.talkdnd.advancement.lock）；完成 schema 10→11 迁移后重新预览才会签发提交摘要"
+                .to_owned(),
+        );
+    }
+    if !state_path.is_file() {
+        return Err(
+            "缺少成长协议状态文件（.talkdnd.advancement.state）；完成 schema 10→11 迁移后重新预览才会签发提交摘要"
                 .to_owned(),
         );
     }

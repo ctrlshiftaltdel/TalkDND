@@ -231,6 +231,35 @@ impl Fixture {
     /// identity write is refused and the save stays at schema 10 with no
     /// protocol files, which is exactly the refusal every write test below
     /// asserts on those platforms.
+    /// Writes a second character (markdown + structured sheet) so a party
+    /// with more than one member passes the candidate validation; the party
+    /// boundary test uses it to prove other members are untouched.
+    fn second_character(&self) {
+        let indented: String = FIGHTER_2014_BLOCK
+            .lines()
+            .map(|line| {
+                if line.is_empty() {
+                    String::from("\n")
+                } else {
+                    format!("  {line}\n")
+                }
+            })
+            .collect();
+        write(
+            &self.save,
+            "Characters/ally.md",
+            format!("# Synthetic Ally\n\n```combat yaml\n{FIGHTER_2014_BLOCK}```\n\n").as_bytes(),
+        );
+        write(
+            &self.save,
+            "sheets/ally.yaml",
+            format!(
+                "version: 1\nid: ally\nname: Synthetic Ally\nfile: Characters/ally.md\nruleset: \"2014\"\ncontroller: player\ninfo: {{class: fighter, background: acolyte}}\nfeats: []\nspells:\n  mode: prepared\n  prepared: [bless]\ncombat:\n{indented}"
+            )
+            .as_bytes(),
+        );
+    }
+
     fn try_migrate_to_schema_11(&self) -> bool {
         self.try_migrate_inner(None)
     }
@@ -1949,6 +1978,7 @@ fn the_party_write_only_applies_reviewed_matching_updates() {
     // Inconsistent state: card and party disagree on every party-facing
     // field the derivation touches, and a second member exists.
     let fixture = Fixture::new("party-hand");
+    fixture.second_character();
     if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
         return;
     }
@@ -2011,6 +2041,7 @@ fn the_party_write_only_applies_reviewed_matching_updates() {
     // Consistent state: the reviewed auto updates apply, currents and the
     // unrelated resource keep their values, and nothing is reported.
     let fixture = Fixture::new("party-match");
+    fixture.second_character();
     if !fixture.try_migrate_to_schema_11() || !admitted_ext4(&fixture) {
         return;
     }
@@ -2204,7 +2235,10 @@ fn the_read_only_chain_reports_a_stable_binding_digest() {
         );
         let reason = first["submission_binding_reason"].as_str().unwrap();
         assert!(
-            reason.contains("准入") || reason.contains("身份") || reason.contains("控制文件"),
+            reason.contains("准入")
+                || reason.contains("身份")
+                || reason.contains("锁文件")
+                || reason.contains("状态文件"),
             "{reason}"
         );
         return;
@@ -2326,7 +2360,10 @@ fn an_unmigrated_save_previews_readably_without_a_submission_digest() {
     );
     let reason = report["submission_binding_reason"].as_str().unwrap();
     assert!(
-        reason.contains("身份") || reason.contains("准入") || reason.contains("控制文件"),
+        reason.contains("身份")
+            || reason.contains("准入")
+            || reason.contains("锁文件")
+            || reason.contains("状态文件"),
         "{reason}"
     );
 }
