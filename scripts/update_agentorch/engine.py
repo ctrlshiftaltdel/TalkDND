@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import classify, package, report as report_module, sources, versions, workspace
+from . import classify, migrate, package, report as report_module, sources, versions, workspace
 
 EXIT_CODES = {
     'PLANNED': 0,
@@ -103,6 +103,18 @@ def _decision(decision_id: str, question: str, options: list[str]) -> dict:
         'options': options,
         'status': 'OPEN',
     }
+
+
+def _dedupe_decisions(decisions: list[dict]) -> list[dict]:
+    """Keep the first entry per decision id (the contract-specific wording wins)."""
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for decision in decisions:
+        if decision['decision_id'] in seen:
+            continue
+        seen.add(decision['decision_id'])
+        unique.append(decision)
+    return unique
 
 
 HD_DECISIONS = {
@@ -229,12 +241,19 @@ def _rollback_failed(report: dict, problems: list[str]) -> None:
 def run_update(project, *, mode: str, source, edition: str,
                now: datetime | None = None, fault_injector=None,
                limits: package.PackageLimits | None = None,
+               supported_formats: object = None,
                isolation: bool = True) -> dict:
     """Run one PLAN or APPLY against ``project`` and return the report dict."""
     if mode not in ('PLAN', 'APPLY'):
         raise ValueError(f'mode must be PLAN or APPLY, got {mode!r}')
-    if edition not in ('local', 'github'):
-        raise ValueError(f'edition must be local or github, got {edition!r}')
+    if edition == 'local':
+        raise ValueError(
+            'edition `local` is retired: the mainline and every next-generation install '
+            'package provide the `github` edition only. Keep the project on the verified '
+            'Release v2.0.0 (tag v2.0.0) and do not upgrade this kit, or run the one-time '
+            'approved local -> github migration in kit/orchestration.md section 6 first.')
+    if edition != 'github':
+        raise ValueError(f'edition must be github, got {edition!r}')
     project = Path(project)
     if not project.is_dir():
         raise ValueError(f'project root does not exist or is not a directory: {project}')
@@ -328,7 +347,7 @@ def run_update(project, *, mode: str, source, edition: str,
         return report
 
     pkg = package.verify_package(release, payload, expected_suite=baseline.suite,
-                                 limits=limits)
+                                 supported_formats=supported_formats, limits=limits)
     report['target'].update(_target_fields(release, asset, now))
     report['target']['asset_sha256'] = _raw_sha256(payload)
     report['target']['manifest_sha256'] = pkg.manifest_sha256
@@ -375,14 +394,25 @@ def run_update(project, *, mode: str, source, edition: str,
         report['classification'] = {'counts': classification.counts,
                                     'files': classification.files}
 
-        if classification.blocked:
+        # The core contract move has its own fail-closed rule, on top of the
+        # frozen three-way classification: never install the new path while the
+        # old authority is still on disk, and never overwrite a local copy.
+        contract_issue = migrate.contract_conflict(
+            current_paths=current_files, target_paths=target_hashes,
+            entries=classification.files)
+
+        if classification.blocked or contract_issue is not None:
             report['result'] = 'STOPPED_CONFLICT'
             decisions = []
+            if contract_issue is not None:
+                decision_id, question = contract_issue
+                decisions.append(_decision(decision_id, question,
+                                           migrate.CONTRACT_OPTIONS[decision_id]))
             if classification.removals or classification.renames:
                 decisions.append(HD_DECISIONS['HD-09']())
             if classification.conflicts:
                 decisions.append(HD_DECISIONS['HD-10']())
-            report['human_decisions'] = decisions
+            report['human_decisions'] = _dedupe_decisions(decisions)
             return report
 
         if mode == 'PLAN':

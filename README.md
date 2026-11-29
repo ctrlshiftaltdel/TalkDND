@@ -59,7 +59,7 @@ cargo deny --manifest-path tools/combat-sim/Cargo.toml check
 cargo deny --manifest-path tools/talkdnd/Cargo.toml check
 cargo deny --manifest-path tools/talkdnd-dev/Cargo.toml check
 
-# AgentOrch 套件（Format 1.6）
+# AgentOrch 3.0.0 套件（Format 1.7）
 uv run --no-project python scripts/validate_kit.py --project-ready
 uv run --no-project python -m unittest discover -s tests
 uv run --no-project python -m compileall -q scripts tests

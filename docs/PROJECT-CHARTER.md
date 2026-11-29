@@ -60,7 +60,7 @@ TalkDND is an unofficial fan project. It is not affiliated with or endorsed by W
 - Do not commit save contents, character sheets, session logs, or DM secrets. `LetsPlay/Saves/README.md` is the only save-tree file that belongs in Git.
 - Do not mix 5e and 5.5e rules inside one save.
 - Do not hard-code a campaign, an adventure, or a monster that is outside the SRD into the engine or into tracked combat data.
-- Do not run a second task system. The `local` AgentOrch edition files stay in the tree only because kit validation requires them. They are not a source of truth.
+- GitHub Issues are the sole task system. AgentOrch 3.0.0 ships the GitHub edition.
 - Keep the current local CLI free of a network service, an account system, or a hosted game. The confirmed Web direction may add a game server and explicitly enabled remote access, but its deployment and authentication model is still an owner decision; no network exposure is approved by this charter yet.
 - Do not treat suggested Web technology as approved. React/TypeScript/Vite, Rust/Axum/Tokio, SQLite, PWA and 2D map libraries are candidates until Phase 0 freezes them with owner approval. New Rust crates, Python packages and external services still need the approval in Tech stack.
 - Do not put a native app, forced cloud hosting, multiplayer, or 3D rendering into the confirmed scope. Do not let a model perform mechanical resolution or choose a player action, advice option or reaction.
@@ -146,11 +146,11 @@ There is no prebuilt package for Intel macOS (x86_64). Other machines build `too
 
 ## Development process
 
-- Orchestration is AgentOrch, **github** edition. Issues are the task list. Evidence is the pull request, CI, and the head SHA. Do not run `uv run --no-project python scripts/orchestrator.py init`. Do not keep a parallel local task database.
+- Orchestration uses AgentOrch 3.0.0, **github** edition. Issues are the task list. Evidence is the pull request, CI, and the head SHA. The `init-plan` entry preserves the existing design plan and creates no task database. TalkDND continues its current GitHub workflow. Enabling batch delivery requires a separate decision.
 - The Execution Agent is a Grok Build session. It implements one dispatched task in its own worktree on a `task/<ID>-<name>` branch. It does not approve or merge its own work.
 - The Master Agent plans, schedules, reviews, and merges. A routine pull request whose gates G1–G6 all pass is reviewed and merged by the Master without per-PR owner confirmation; approval binds the exact head SHA and the merged main branch is re-verified (2026-11-28 decision below). The Master does not implement a task unless the owner writes that exception into the task record.
 - Review uses the merge gates in `kit/orchestration.md`. A green CI run does not replace a criterion-by-criterion review.
-- Review–fix rounds are tracking metadata, not a cap. This project's GitHub workflow has no fixed round limit (2026-11-28 decision below). The Master may dispatch another round when four things are all present: the failing merge gates (G1–G6) and the affected acceptance criteria (AC ids) are both named, with "AC not applicable" plus a reason written down when the finding is gate-only and no AC covers it; a concrete and bounded fix scope; a feasible next step whose inputs, environment and permissions are available; and a stated re-verification plan for the new head SHA. Repeating the same gap without progress, having no feasible next step, or missing required external input stops the loop as `BLOCKED` (or a split task); an undecided direction, scope or product behaviour goes to `NEEDS_HUMAN_DECISION`. G1–G6, approval bound to the exact head SHA with fresh evidence after any head change, independent Master review (executors never approve or merge their own work), activity-lock release only at `VERIFIED` / `CANCELED`, and the rule that tests may not be weakened all still apply. This override covers only this project's GitHub workflow; the AgentOrch generic default of three rounds and the `local` edition's `retry_cap` behaviour are unchanged.
+- Review–fix rounds are tracking metadata, not a cap. This project's GitHub workflow has no fixed round limit (2026-11-28 decision below). The Master may dispatch another round when four things are all present: the failing merge gates (G1–G6) and the affected acceptance criteria (AC ids) are both named, with "AC not applicable" plus a reason written down when the finding is gate-only and no AC covers it; a concrete and bounded fix scope; a feasible next step whose inputs, environment and permissions are available; and a stated re-verification plan for the new head SHA. Repeating the same gap without progress, having no feasible next step, or missing required external input stops the loop as `BLOCKED` (or a split task); an undecided direction, scope or product behaviour goes to `NEEDS_HUMAN_DECISION`. G1–G6, approval bound to the exact head SHA with fresh evidence after any head change, independent Master review (executors never approve or merge their own work), activity-lock release only at `VERIFIED` / `CANCELED`, and the rule that tests may not be weakened all still apply. This project-level override applies to TalkDND's GitHub workflow. The upstream generic default is three rounds.
 - The project allows edits to `CHANGELOG.md` for release records and to `docs/ADVANCEMENT-*.md` for advancement design and evidence. Each task still lists its permitted paths in its GitHub Issue.
 - **Living charter.** The Master MUST update `docs/PROJECT-CHARTER.md` (the Decision Log and every affected section) in the same pull request whenever a task changes scope, goals, tech stack, rules support, or a user decision. Reviewers check this at the merge gate. If that update is missing, the review fails and the pull request is not merged.
 - Agent bootstrap treats the charter as present when this file exists and has no placeholders. The path is recorded in `AGENTS.md` and `docs/PROJECT.md`. The kit is maintained in-project, but the charter lookup stays at `docs/PROJECT-CHARTER.md`; no kit file hard-codes a different path.
@@ -192,7 +192,7 @@ There is no prebuilt package for Intel macOS (x86_64). Other machines build `too
 Current choices. The dated record and the rejected alternatives are in the Decision Log.
 
 - Play files live under `LetsPlay/`. Development files live at the repository root.
-- The AgentOrch edition is `github`.
+- The AgentOrch edition is `github`. The installed release is 3.0.0 (Format 1.7), using the official manifest with the documented TalkDND adaptations.
 - Player-visible rulesets are the four save values `5.5e-full`, `5e-full`, `5.5e-srd`, `5e-srd`. The edition layer stays `2024` / `2014`; the suffix controls whether unlocked full packs load. FULL fails closed when its edition has no unlocked pack.
 - Implementation language is Rust, plus the named exceptions in Tech stack. The confirmed Web direction keeps that rule: the browser client, server framework, storage engine and map library remain candidates requiring owner approval and the dependency policy, and no candidate technology is approved by #351.
 - The play directory is self-contained. The binary lives in `LetsPlay/bin/` and is not committed.
@@ -241,6 +241,10 @@ The smallest end-to-end slice is already the play kit: a player supplies an SRD,
 Validation is the kit check, the full kit test suite and the leak check in Success criteria, plus the combat-sim and talkdnd-dev test commands in `docs/PROJECT.md`. Rollback of a charter edit is a normal Git revert of that commit. Rollback of a product change follows the task's own rollback note and, when the decision changes, a new Decision Log entry.
 
 ## Decision Log
+
+### 2026-11-29 — Adopt AgentOrch 3.0.0 for GitHub orchestration
+
+The owner approved installing the official [AgentOrch v3.0.0 release](https://github.com/ctrlshiftaltdel/AgentOrch/releases/tag/v3.0.0) baseline and removing the two retired `editions/local/` handbooks ([#389](https://github.com/ctrlshiftaltdel/TalkDND/issues/389)). GitHub Issues remain the task authority. The migration preserves independent Master review on the exact head, the project’s review continuation rules, and its local-document scan exclusions and regression. The existing GitHub delivery workflow continues. Activating batch delivery is outside this decision.
 
 ### 2026-11-29 — TalkDND Web visual baseline and sample archive (#376, #386)
 
