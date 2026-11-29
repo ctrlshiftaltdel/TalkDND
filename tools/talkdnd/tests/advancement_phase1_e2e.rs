@@ -695,6 +695,13 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
             // Windows / macOS / unadmitted Linux: the write entry must refuse
             // and leave the tree untouched. This is the negative evidence the
             // three-platform record cites for those platforms.
+            // Write the observation straight to stderr so the plain CI test
+            // command records which branch each platform took.
+            eprintln!(
+                "phase1 e2e: ruleset={} platform={} admitted=false (refusal path)",
+                fixture.ruleset.ruleset,
+                std::env::consts::OS
+            );
             let before = fixture.snapshot_tree();
             // A syntactically valid digest so the refusal comes from the
             // protocol gate, not argument parsing.
@@ -714,6 +721,11 @@ fn four_rulesets_run_migrate_preview_select_submit_and_readback_once() {
         }
 
         let binding = fixture.binding();
+        eprintln!(
+            "phase1 e2e: ruleset={} platform={} admitted=true (positive write path)",
+            fixture.ruleset.ruleset,
+            std::env::consts::OS
+        );
 
         // Selection is verified read-only before any write.
         let args = fixture.derive_args();
