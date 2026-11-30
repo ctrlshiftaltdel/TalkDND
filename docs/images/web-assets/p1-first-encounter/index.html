@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「法师的飞弹」P1 素材与状态预览 · TalkDND #377</title>
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<div class="screen">
+
+  <header class="app-bar">
+    <div class="app-bar__brand">
+      <img src="../brand/brand/brand-mark-light.svg" alt="" width="24" height="24">
+      <span>TalkDND · P1 素材预览</span>
+    </div>
+    <span class="pill">合成示例</span>
+  </header>
+
+  <div class="stage">
+    <img class="stage__art" src="../character-hud/web/observatory-banner.webp"
+         alt="山间观星台：暮色中的石砌拱门、远山与一盏灯" width="1200" height="600">
+    <div class="stage__veil"></div>
+    <div class="stage__caption">
+      <p class="stage__place">地点 · 山间观星台</p>
+      <h1 class="stage__title">法师的飞弹</h1>
+      <p class="stage__sub">P1 首场景素材包 · 五件母版引用</p>
+    </div>
+  </div>
+
+  <section class="panel panel--intro" aria-labelledby="intro-title">
+    <h2 class="panel__title" id="intro-title">关于本页</h2>
+    <p class="scene-text text">这是 #377 的静态素材预览：五件母版只读引用公开归档，派生尺寸与清单在本目录，容器、排版和状态语义沿用 #396 的手机竖屏原型。页面不连接服务、不提交状态，按钮只用于展示可用性与选中态。</p>
+    <p class="data-note">状态与数值都是合成展示值，不是实测；断线后的网络恢复、请求回执与权威状态核对属于后续 Web 运行时任务。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="assets-title">
+    <h2 class="panel__title" id="assets-title">素材消费位（五件母版）</h2>
+    <div class="hud">
+      <div class="hud__card">
+        <img src="derived/avatars/player-128.png"
+             alt="冒险者头像：披斗篷的年轻施法者" width="128" height="128">
+        <div class="hud__body">
+          <span class="chip__name">冒险者</span>
+          <p class="hud__stats"><span>128² 派生</span><span>显示 44</span></p>
+        </div>
+      </div>
+      <div class="hud__card hud__card--enemy">
+        <img src="derived/avatars/enemy-mage-128.png"
+             alt="灰发法师头像：神情冷峻的施法者" width="128" height="128">
+        <div class="hud__body">
+          <span class="chip__name">灰发法师</span>
+          <p class="hud__stats"><span>128² 派生</span><span>显示 44</span></p>
+        </div>
+      </div>
+    </div>
+
+    <div class="asset-row">
+      <figure class="asset-cell">
+        <img src="derived/icons/magic-missile-256.png" alt="魔法飞弹：三枚斜向光矢" width="256" height="256">
+        <figcaption>魔法飞弹<br><code>256² → 48</code></figcaption>
+      </figure>
+      <figure class="asset-cell">
+        <img src="derived/icons/shield-256.png" alt="护盾术：青色盾形光幕" width="256" height="256">
+        <figcaption>护盾术<br><code>256² → 48</code></figcaption>
+      </figure>
+      <figure class="asset-cell">
+        <img src="../p0-export/icons/spell/magic-missile-24.svg" alt="魔法飞弹 24 px 简化轮廓" width="24" height="24">
+        <figcaption>飞弹 24<br><code>SVG</code></figcaption>
+      </figure>
+      <figure class="asset-cell">
+        <img src="../p0-export/icons/spell/shield-24.svg" alt="护盾术 24 px 简化轮廓" width="24" height="24">
+        <figcaption>护盾 24<br><code>SVG</code></figcaption>
+      </figure>
+    </div>
+
+    <dl class="ledger">
+      <div class="ledger__row"><dt>背景</dt><dd>1200×600 母版 → 舞台 cover</dd></div>
+      <div class="ledger__row"><dt>头像</dt><dd>1254² 母版 → 512² / 128² 派生</dd></div>
+      <div class="ledger__row"><dt>法术图标</dt><dd>1254² 母版 → 256² / 64² 派生 + 24 SVG</dd></div>
+    </dl>
+    <p class="note">派生文件在 <code>derived/</code>；完整稳定 ID、来源、授权、尺寸、透明通道、哈希、玩家可见性与缺图回退见 <code>manifest.json</code> 与 <code>README.md</code>。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="normal-title">
+    <h2 class="panel__title" id="normal-title">状态 1 · 普通回合</h2>
+    <div class="state-line">
+      <img src="../character-hud/icons/hud/turn-current.svg" alt="">
+      <div>
+        <span class="state-line__label">普通回合 · 没有待决反应</span>
+        <p>建议行动与自由输入都可用。没有反应窗口，也没有预选。</p>
+      </div>
+    </div>
+    <p class="scene-text text">灰发法师抬手，三枚光矢停在半空，青色星辉映着湿滑的石阶。你还没有行动，护盾尚未触发。</p>
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/scene.svg" alt="">
+        <span class="option__label">观察法师的手势</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/map.svg" alt="">
+        <span class="option__label">退到石墙后寻找掩护</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/spells.svg" alt="">
+        <span class="option__label">施放魔法飞弹</span>
+        <span class="option__cost">1 环 · 2→1</span>
+      </button>
+    </div>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-normal">自定义行动</label>
+      <input class="free-input__field" id="free-normal" type="text" placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="pending-title">
+    <h2 class="panel__title" id="pending-title">状态 2 · 护盾待决</h2>
+    <div class="state-line state-line--pending">
+      <img src="../encounter-p1-p3/icons/ui/reaction.svg" alt="">
+      <div>
+        <span class="state-line__label">护盾待决 · 尚未选择</span>
+        <p>灰发法师施放了魔法飞弹（3 枚）。你可以在第一枚飞弹结算之前使用护盾术反应。两个选项都未选中，页面不会替你选择。</p>
+      </div>
+    </div>
+
+    <section class="reaction" aria-labelledby="pending-reaction-title">
+      <div class="reaction__head">
+        <div class="reaction__icon">
+          <img src="derived/icons/shield-256.png" alt="护盾术图标：青色盾形光幕" width="256" height="256">
+        </div>
+        <div class="reaction__heading">
+          <h2 class="reaction__title" id="pending-reaction-title">护盾术（反应）</h2>
+          <p class="reaction__meta">反应 · 1 环法术位 2→1 · 直到你的下个回合开始</p>
+        </div>
+      </div>
+      <p class="reaction__desc text">一枚淡青色的盾形光幕在你身前合拢，带魔法飞弹标记的伤害对你降为 0。护盾的 +5 护甲等级只对攻击检定生效，本场景的飞弹不是攻击检定，因此那一条不参与结算。</p>
+      <p class="reaction__prompt">请选择：两个选项都未选中，也不会自动选择。</p>
+      <div class="reaction__choices">
+        <button class="reaction-btn reaction-btn--unselected" type="button" aria-pressed="false">
+          <img src="derived/icons/shield-64.png" alt="">
+          <span>使用护盾术</span>
+          <span class="reaction-btn__hint">消耗反应与 1 环法术位</span>
+        </button>
+        <button class="reaction-btn reaction-btn--unselected" type="button" aria-pressed="false">
+          <img src="../encounter-p1-p3/icons/ui/close.svg" alt="">
+          <span>放弃</span>
+          <span class="reaction-btn__hint">保留法术位与反应</span>
+        </button>
+      </div>
+      <dl class="ledger">
+        <div class="ledger__row"><dt>待决者</dt><dd>冒险者</dd></div>
+        <div class="ledger__row"><dt>触发</dt><dd>魔法飞弹 · 3 枚</dd></div>
+        <div class="ledger__row"><dt>已冻结的骰前缀</dt><dd>无（飞弹不是攻击检定）</dd></div>
+      </dl>
+    </section>
+
+    <div class="free-input">
+      <label class="visually-hidden" for="free-pending">自定义行动</label>
+      <input class="free-input__field" id="free-pending" type="text" placeholder="护盾待决期间暂停自由输入" autocomplete="off" disabled>
+      <button class="free-input__send" type="button" aria-label="提交自定义行动" disabled>
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="take-title">
+    <h2 class="panel__title" id="take-title">状态 3 · 明确使用护盾术</h2>
+    <div class="state-line state-line--chosen">
+      <img src="../encounter-p1-p3/icons/ui/check.svg" alt="">
+      <div>
+        <span class="state-line__label">已选择 · 使用护盾术</span>
+        <p>玩家明确选择「使用」。选择已落地，本状态只展示结果呈现。</p>
+      </div>
+    </div>
+
+    <section class="reaction" aria-labelledby="take-reaction-title">
+      <div class="reaction__head">
+        <div class="reaction__icon">
+          <img src="derived/icons/shield-256.png" alt="护盾术图标：青色盾形光幕" width="256" height="256">
+        </div>
+        <div class="reaction__heading">
+          <h2 class="reaction__title" id="take-reaction-title">护盾术（反应）</h2>
+          <p class="reaction__meta">反应 · 1 环法术位 2→1 · 已结算（展示值）</p>
+        </div>
+      </div>
+      <div class="reaction__choices">
+        <button class="reaction-btn reaction-btn--chosen" type="button" aria-pressed="true" disabled>
+          <img src="../encounter-p1-p3/icons/ui/check.svg" alt="">
+          <span>已选择：使用护盾术</span>
+          <span class="reaction-btn__hint">反应与 1 环法术位已消耗</span>
+        </button>
+        <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+          <img src="../encounter-p1-p3/icons/ui/close.svg" alt="">
+          <span>未选择：放弃</span>
+          <span class="reaction-btn__hint">本窗口已关闭</span>
+        </button>
+      </div>
+      <p class="data-note">以下为合成展示数据，不是 #355 的实测数值</p>
+      <dl class="ledger">
+        <div class="ledger__row ledger__row--cost"><dt>法术位</dt><dd>2 → 1</dd></div>
+        <div class="ledger__row ledger__row--cost"><dt>反应</dt><dd>可用 → 已消耗</dd></div>
+        <div class="ledger__row ledger__row--zero"><dt>飞弹伤害（3 枚）</dt><dd>0 / 0 / 0</dd></div>
+        <div class="ledger__row"><dt>你的 HP</dt><dd>18 / 18</dd></div>
+      </dl>
+    </section>
+
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/spells.svg" alt="">
+        <span class="option__label">施放魔法飞弹反击</span>
+        <span class="option__cost">1 环 · 1→0</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/search.svg" alt="">
+        <span class="option__label">逼问法师为何来观星台</span>
+      </button>
+    </div>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-take">自定义行动</label>
+      <input class="free-input__field" id="free-take" type="text" placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="pass-title">
+    <h2 class="panel__title" id="pass-title">状态 4 · 明确放弃</h2>
+    <div class="state-line state-line--chosen">
+      <img src="../encounter-p1-p3/icons/ui/check.svg" alt="">
+      <div>
+        <span class="state-line__label">已选择 · 放弃</span>
+        <p>玩家明确选择「放弃」。资源保留，按重放骰结算；不是自动拒绝。</p>
+      </div>
+    </div>
+
+    <section class="reaction" aria-labelledby="pass-reaction-title">
+      <div class="reaction__head">
+        <div class="reaction__icon">
+          <img src="derived/icons/shield-256.png" alt="护盾术图标：青色盾形光幕" width="256" height="256">
+        </div>
+        <div class="reaction__heading">
+          <h2 class="reaction__title" id="pass-reaction-title">护盾术（反应）</h2>
+          <p class="reaction__meta">反应 · 1 环法术位保留 · 已结算（展示值）</p>
+        </div>
+      </div>
+      <div class="reaction__choices">
+        <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+          <img src="derived/icons/shield-64.png" alt="">
+          <span>未选择：使用护盾术</span>
+          <span class="reaction-btn__hint">本窗口已关闭</span>
+        </button>
+        <button class="reaction-btn reaction-btn--chosen" type="button" aria-pressed="true" disabled>
+          <img src="../encounter-p1-p3/icons/ui/check.svg" alt="">
+          <span>已选择：放弃</span>
+          <span class="reaction-btn__hint">资源未消耗</span>
+        </button>
+      </div>
+      <p class="data-note">以下为合成展示数据，不是 #355 的实测数值</p>
+      <dl class="ledger">
+        <div class="ledger__row"><dt>法术位</dt><dd>保持 2</dd></div>
+        <div class="ledger__row"><dt>反应</dt><dd>保持可用</dd></div>
+        <div class="ledger__row ledger__row--cost"><dt>飞弹伤害（3 枚）</dt><dd>3 / 4 / 5 = 12</dd></div>
+        <div class="ledger__row"><dt>你的 HP</dt><dd>18 → 6</dd></div>
+      </dl>
+    </section>
+
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/spells.svg" alt="">
+        <span class="option__label">施放魔法飞弹反击</span>
+        <span class="option__cost">1 环 · 2→1</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/map.svg" alt="">
+        <span class="option__label">退到拱门后寻找掩护</span>
+      </button>
+    </div>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-pass">自定义行动</label>
+      <input class="free-input__field" id="free-pass" type="text" placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="offline-title">
+    <h2 class="panel__title" id="offline-title">状态 5 · 断线 / 重连</h2>
+    <div class="state-line state-line--alert">
+      <img src="../encounter-p1-p3/icons/ui/offline.svg" alt="">
+      <div>
+        <span class="state-line__label">连接中断 · 正在重连</span>
+        <p>重连只恢复订阅与状态查询，不会自动重发你刚才的输入，也不会替你补选。断线前没有发出任何选择。</p>
+      </div>
+    </div>
+
+    <section class="alert-card" aria-labelledby="offline-note-title">
+      <div class="alert-card__head">
+        <img src="../encounter-p1-p3/icons/ui/offline.svg" alt="">
+        <h2 class="alert-card__title" id="offline-note-title">重连期间保持可读</h2>
+      </div>
+      <ul>
+        <li>最后已确认状态照常显示，不因断线被清空或改写。</li>
+        <li>输入框保留位置但暂停提交；重连成功后回到普通回合或继续待决，由权威状态决定。</li>
+        <li>没有盲重试按钮：结果未知时先核对，再决定下一步。</li>
+      </ul>
+    </section>
+
+    <section class="reaction" aria-labelledby="offline-reaction-title">
+      <div class="reaction__head">
+        <div class="reaction__icon">
+          <img src="derived/icons/shield-256.png" alt="护盾术图标：青色盾形光幕" width="256" height="256">
+        </div>
+        <div class="reaction__heading">
+          <h2 class="reaction__title" id="offline-reaction-title">护盾术（反应）</h2>
+          <p class="reaction__meta">重连中 · 不提供盲重试</p>
+        </div>
+      </div>
+      <p class="reaction__prompt">两个选项都未选中，也不会自动选择。核对权威状态前不要重复提交。</p>
+      <div class="reaction__choices">
+        <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+          <img src="derived/icons/shield-64.png" alt="">
+          <span>使用护盾术</span>
+          <span class="reaction-btn__hint">状态未知，暂停</span>
+        </button>
+        <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+          <img src="../encounter-p1-p3/icons/ui/close.svg" alt="">
+          <span>放弃</span>
+          <span class="reaction-btn__hint">状态未知，暂停</span>
+        </button>
+      </div>
+      <div class="actions">
+        <button class="btn btn--primary" type="button">
+          <img src="../encounter-p1-p3/icons/ui/refresh.svg" alt="">
+          重新连接并核对状态
+        </button>
+        <button class="btn btn--quiet" type="button">
+          <img src="../encounter-p1-p3/icons/ui/log.svg" alt="">
+          查看最后已确认状态
+        </button>
+      </div>
+      <p class="data-note">展示用：真实重连、状态查询与恢复流程留给后续 Web 运行时任务。</p>
+    </section>
+
+    <div class="free-input">
+      <label class="visually-hidden" for="free-offline">自定义行动</label>
+      <input class="free-input__field" id="free-offline" type="text" placeholder="重连与核对完成前暂停提交" autocomplete="off" disabled>
+      <button class="free-input__send" type="button" aria-label="提交自定义行动" disabled>
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="unverified-title">
+    <h2 class="panel__title" id="unverified-title">状态 6 · 结果待核对</h2>
+    <div class="state-line state-line--alert">
+      <img src="../character-hud/icons/feedback/result-unverified.svg" alt="">
+      <div>
+        <span class="state-line__label">结果待核对 · 不是「已结算」，也不是「失败」</span>
+        <p>护盾选择发出后连接中断，没有收到结果。本页不知道这次选择是否已经提交，因此不会替你选择，也不会自动重试。</p>
+      </div>
+    </div>
+
+    <section class="alert-card" aria-labelledby="unverified-note-title">
+      <div class="alert-card__head">
+        <img src="../character-hud/icons/feedback/result-unverified.svg" alt="">
+        <h2 class="alert-card__title" id="unverified-note-title">两种可能，当前无法区分</h2>
+      </div>
+      <ul>
+        <li>可能一：选择已提交并结算——护盾生效，或放弃后照常受击。</li>
+        <li>可能二：选择没有到达，服务端仍停在护盾待决。</li>
+        <li>现有 CLI 没有请求级回执与命令标识，状态查询只能说明「权威状态现在是 X」，不能证明「刚才那次选择的结果是 Y」。</li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="last-confirmed-title">
+      <h2 class="panel__title" id="last-confirmed-title">最后已确认状态（断线前）</h2>
+      <dl class="ledger">
+        <div class="ledger__row"><dt>回合</dt><dd>第 2 回合 · 你的行动</dd></div>
+        <div class="ledger__row"><dt>反应状态</dt><dd>护盾待决 · 未选择</dd></div>
+        <div class="ledger__row"><dt>你的 HP</dt><dd>18 / 18</dd></div>
+        <div class="ledger__row"><dt>法术位</dt><dd>2</dd></div>
+      </dl>
+      <p class="note">这只是断线前的快照，不能代表断线后发生了什么。</p>
+    </section>
+
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/log.svg" alt="">
+        <span class="option__label">查看本地战斗记录</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/refresh.svg" alt="">
+        <span class="option__label">重新连接并核对权威状态</span>
+      </button>
+    </div>
+    <p class="note">两个动作都不写入战斗状态：一个只读本地记录，一个只查询。核对完成前不提供重复提交。</p>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-unverified">自定义行动</label>
+      <input class="free-input__field" id="free-unverified" type="text" placeholder="核对完成前暂停提交" autocomplete="off" disabled>
+      <button class="free-input__send" type="button" aria-label="提交自定义行动" disabled>
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="unknown-title">
+    <h2 class="panel__title" id="unknown-title">回退 1 · 未识别敌人</h2>
+    <div class="hud">
+      <div class="hud__card">
+        <img src="derived/avatars/player-128.png" alt="冒险者头像" width="128" height="128">
+        <div class="hud__body">
+          <span class="chip__name">冒险者</span>
+          <p class="hud__stats"><span>HP <strong>18 / 18</strong></span><span>法术位 <strong>2</strong></span></p>
+        </div>
+      </div>
+      <div class="hud__card hud__card--enemy hud__card--unknown">
+        <img src="../class/marks/portrait-fallback.svg" alt="通用占位：未识别单位">
+        <div class="hud__body">
+          <span class="chip__name">未识别单位</span>
+          <p class="hud__stats"><span>外观未知</span><span>HP 未知</span></p>
+        </div>
+      </div>
+    </div>
+    <p class="scene-text text">雾里只有一个轮廓。你还没看清对方是谁，因此界面不显示真名、数值或弱点，只保留可感知信息。</p>
+    <div class="state-line state-line--pending">
+      <img src="../creatures/silhouettes/unknown.svg" alt="">
+      <div>
+        <span class="state-line__label">仅使用安全外观</span>
+        <p>未识别单位一律使用通用占位；识别成功前不会加载专图，也不会泄露未公开的身份。</p>
+      </div>
+    </div>
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/search.svg" alt="">
+        <span class="option__label">仔细观察轮廓</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/map.svg" alt="">
+        <span class="option__label">保持距离并后退</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/reaction.svg" alt="">
+        <span class="option__label">准备一个反应</span>
+      </button>
+    </div>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-unknown">自定义行动</label>
+      <input class="free-input__field" id="free-unknown" type="text" placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="missing-title">
+    <h2 class="panel__title" id="missing-title">回退 2 · 缺图仍可操作</h2>
+    <div class="fallback-scene">
+      <img src="../character-hud/web/scene-fallback.webp" alt="通用场景回退图：无具体地点" width="960" height="480">
+      <div class="fallback-scene__caption">
+        <span>场景图缺失 → 通用场景</span>
+        <p>舞台高度与焦点保持不变，地点与回合文字照常显示。</p>
+      </div>
+    </div>
+    <div class="hud">
+      <div class="hud__card">
+        <img src="../class/marks/portrait-fallback.svg" alt="通用占位：冒险者">
+        <div class="hud__body">
+          <span class="chip__name">冒险者</span>
+          <p class="hud__stats"><span>头像缺失 → 通用占位</span></p>
+        </div>
+      </div>
+      <div class="hud__card hud__card--enemy hud__card--unknown">
+        <img src="../class/marks/portrait-fallback.svg" alt="通用占位：未识别单位">
+        <div class="hud__body">
+          <span class="chip__name">未识别单位</span>
+          <p class="hud__stats"><span>无专图</span><span>安全外观</span></p>
+        </div>
+      </div>
+    </div>
+    <div class="text-fallback">
+      <img src="../character-hud/icons/feedback/empty.svg" alt="">
+      <p><strong>连通用回退图也缺失时：</strong>只保留文字块与图标，不显示破图；行动区继续可读、可操作。</p>
+    </div>
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/scene.svg" alt="">
+        <span class="option__label">观察法师的手势</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../encounter-p1-p3/icons/ui/spells.svg" alt="">
+        <span class="option__label">施放魔法飞弹</span>
+        <span class="option__cost">1 环 · 2→1</span>
+      </button>
+    </div>
+    <p class="note">缺图判定发生在请求之前：先检查资源是否登记，再决定加载专图、通用回退或纯文字。缺图不会清空行动、禁用自由输入或改变数值。</p>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-missing">自定义行动</label>
+      <input class="free-input__field" id="free-missing" type="text" placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <p class="note footnote">静态设计样例（#377）：本页所有状态与数值均为合成示例，不是实测。素材只读引用公开归档，派生文件见 <code>derived/</code>，清单见 <code>manifest.json</code>。真实请求、权限、网络恢复与手机真机验收由后续 Web 任务完成。</p>
+
+</div>
+</body>
+</html>
