@@ -321,16 +321,16 @@
 
 | ID | 决定（权威原文见 Issue） | 决定人 | 本文落实处 | 章程落实处 | PLAN 落实处 |
 | --- | --- | --- | --- | --- | --- |
-| D-01 | 采用方案 A：新 Web 战役以 SQLite WAL 为唯一事务权威。领域状态、命令结果与玩家可见的结算事件同库同事务。 | 所有者 | 0.1、2.1、4.1、4.2 | Purpose；Goals；Architecture decisions；Decision Log | 「Web 事务与存储边界」 |
-| D-02 | 新 Web 存档从新档开始，首版无旧档兼容、导入或迁移；schema 10/11 的导入与保真不进本范围。现有存档与 CLI 的后续处置按 D-09。 | 所有者 | 0.1、2.1 注、第 3 节表后注 | Non-goals；Decision Log | 同节「不导入旧档」 |
-| D-03 | 首版无 Markdown/YAML 导出、无文件回写；查看与编辑在网页内。内部灾备恢复属于 D-06。 | 所有者 | 0.1、2.1 第 6 步、6.2 | Non-goals；Architecture decisions | 同节「无导出与文件回写」 |
-| D-04 | 客户端生成 UUID v4；同一战役与提交者范围内重试沿用同一 ID，同 ID 不同命令内容拒绝。已提交结果带格式版本，保留期为战役存续期，首版零自动过期；重试返回已提交结果，骰值不重掷、资源不重复扣除。 | Master（所有者授权） | 4.2、4.3 | Decision Log | 同节「命令身份与结果保留」 |
-| D-05 | 领域状态、命令结果与玩家可见结算事件同事务提交；重连按服务端事件序号与当前玩家可见权限补发。待决反应持久化并由玩家确认或放弃；模型叙事在结算后另存并关联原命令，生成失败不阻塞或重做结算。 | Master（所有者授权） | 4.1 残留、4.2、4.3 | Goals；Decision Log | 同节「事件、反应与叙事」 |
-| D-06 | SQLite 在线备份；记录并核对战役身份与格式版本，校验完整性；先还原到独立位置并演练续档。运行中单拷数据库主文件不能作为快照通过验收。首版备份是运维恢复能力。 | Master（所有者授权） | 7.3、8 | Platform targets；Decision Log | 同节「备份与恢复」 |
-| D-07 | 只支持 Linux 服务端，首批可写验收为单主机本地 ext4；Windows/macOS 服务端不在范围；网络文件系统不承载 WAL。浏览器客户端平台另按 Web UX 边界。 | 所有者 | 0.1、2.1 能力对照、第 3 节 | Platform targets；Constraints；Decision Log | 同节「平台验收边界」 |
-| D-08 | 批准 Web 服务端按需采用 rusqlite 的 bundled 与 backup 功能；实现任务核定受维护版本、锁定依赖并验证 Linux C 工具链。本 PR 只登记决定。 | Master（所有者授权） | 8 | Tech stack；Decision Log | 同节「依赖」 |
-| D-09 | 冻结旧 CLI `advancement-*` 的功能扩展，保留已验证的 Linux 能力与必要修复；新 Web 成长使用 SQLite 事务。 | 所有者 | 5.3 | Architecture decisions；Open decisions | 同节「旧 CLI 处置」 |
-| D-10 | 独立 Web 数据库格式标识与 schema 1，产品目标 v2.0；在同一 PR 更新 RFC、活章程 Decision Log 与受影响章节、PLAN。 | 所有者 | 头部、7.3 | Decision Log；Success criteria | 同节「独立 schema 1」 |
+| D-01 | 采用方案 A：新 Web 战役以 SQLite WAL 为唯一事务权威。领域状态、命令结果与玩家可见的结算事件同库同事务。 | 所有者 | 0.1、2.1、4.1、4.2 | Purpose；Goals；Architecture decisions；Decision Log | 「存储目标」 |
+| D-02 | 新 Web 存档从新档开始，首版无旧档兼容、导入或迁移；schema 10/11 的导入与保真不进本范围。现有存档与 CLI 的后续处置按 D-09。 | 所有者 | 0.1、2.1 注、第 3 节表后注 | Purpose；Goals；Non-goals；Constraints；Decision Log | 同节「首版范围」 |
+| D-03 | 首版无 Markdown/YAML 导出、无文件回写；查看与编辑在网页内。内部灾备恢复属于 D-06。 | 所有者 | 0.1、2.1 第 6 步、6.2 | Goals；Non-goals；Architecture decisions；Decision Log | 同节「首版范围」 |
+| D-04 | 客户端生成 UUID v4；同一战役与提交者范围内重试沿用同一 ID，同 ID 不同命令内容拒绝。已提交结果带格式版本，保留期为战役存续期，首版零自动过期；重试返回已提交结果，骰值不重掷、资源不重复扣除。 | Master（所有者授权） | 4.2、4.3 | Goals；Success criteria；Decision Log | 同节「存储目标」 |
+| D-05 | 领域状态、命令结果与玩家可见结算事件同事务提交；重连按服务端事件序号与当前玩家可见权限补发。待决反应持久化并由玩家确认或放弃；模型叙事在结算后另存并关联原命令，生成失败不阻塞或重做结算。 | Master（所有者授权） | 4.1 残留、4.2、4.3 | Goals；Success criteria；Decision Log | 同节「存储目标」 |
+| D-06 | SQLite 在线备份；记录并核对战役身份与格式版本，校验完整性；先还原到独立位置并演练续档。运行中单拷数据库主文件不能作为快照通过验收。首版备份是运维恢复能力。 | Master（所有者授权） | 7.3、8 | Goals；Platform targets；Success criteria；Decision Log | 同节「首版范围」；「后续实现门」 |
+| D-07 | 只支持 Linux 服务端，首批可写验收为单主机本地 ext4；Windows/macOS 服务端不在范围；网络文件系统不承载 WAL。浏览器客户端平台另按 Web UX 边界。 | 所有者 | 0.1、2.1 能力对照、第 3 节 | Platform targets；Constraints；Decision Log | 同节「Linux 验收边界」 |
+| D-08 | 批准 Web 服务端按需采用 rusqlite 的 bundled 与 backup 功能；实现任务核定受维护版本、锁定依赖并验证 Linux C 工具链。本 PR 只登记决定。 | Master（所有者授权） | 8 | Tech stack；Non-goals；Decision Log | 同节「后续实现门」 |
+| D-09 | 冻结旧 CLI `advancement-*` 的功能扩展，保留已验证的 Linux 能力与必要修复；新 Web 成长使用 SQLite 事务。 | 所有者 | 5.3 | Architecture decisions；Open decisions；Decision Log | 同节「旧 CLI 成长协议处置」 |
+| D-10 | 独立 Web 数据库格式标识与 schema 1，产品目标 v2.0；在同一 PR 更新 RFC、活章程 Decision Log 与受影响章节、PLAN。 | 所有者 | 头部、7.3 | Purpose；Goals；Success criteria；Decision Log | 同节「独立 schema 1」 |
 
 ### 6.2 历史决策清单（初稿保留，取值以 6.1 为准）
 
