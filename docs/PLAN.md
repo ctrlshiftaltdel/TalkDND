@@ -74,6 +74,19 @@
 - **P1 合成档的 schema。** P1 使用 v1.7.1 的 schema 10 合成 SRD 档作为刻意选择的兼容 fixture。schema 11 的身份迁移及其自身恢复由 [#330](https://github.com/ctrlshiftaltdel/TalkDND/issues/330) 验证，玩家成长提交与恢复依赖 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333)，主机平台支持依赖 [#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334)。本文不改写该历史。
 - **未决事项。** 具体 Web 技术栈（前端框架、地图库、服务端框架）、PWA 交付、网络部署与认证、命令/领域状态/玩家事件的事务权威、部分写入的核对与重试判定、建议数量是否可变及是否同步修改共用桌规、以及版本编号，均待所有者决定；见[章程的 Open decisions](PROJECT-CHARTER.md)。
 
+## Web 前置工程优化
+
+这组工程工作为 [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) 的 P0 架构与 P1 合成闭环提供 Rust 复用基础，并保留本地 CLI 的参数、退出码、输出、规则语义和存档兼容性。Web 分期、首个合成场景及可写入口的验收仍以 #351 为准；本节不新建第二套任务状态，任务与证据只在 GitHub Issues。
+
+- **工程基线。** 活章程保留现行条款、活 Decision Log 和归档索引，归档的决定可逐条追溯。四个 Rust crate 计划使用同一个 Cargo Workspace 维护版本、依赖锁和检查入口，使构建、测试、格式、Clippy 与发布入口对齐。[统一构建 #369](https://github.com/ctrlshiftaltdel/TalkDND/issues/369)
+- **领域模块。** 按职责拆分战斗、空间、AI、命令、角色卡和迁移中的超大单文件，保持既有公开接口，拆出的目标模块以生产代码每文件不超过 2,500 行为验收。拆分只改组织方式，不改规则、骰子、存档格式或 CLI 行为。[模块拆分 #370](https://github.com/ctrlshiftaltdel/TalkDND/issues/370)
+- **类型化服务。** 把 #351 首个合成闭环所需的操作抽成结构化请求、结果和错误，终端输出与退出码留在 CLI 边缘；权限、玩家投影和可见性校验由服务层提供，只有通过校验的游戏命令才能写入权威状态。用同一场景验证待决反应、原骰续跑、资源扣减和玩家可见内容。Web 鉴权与玩家事件投影仍按 #351 独立取证。[服务与 CLI 边界 #371](https://github.com/ctrlshiftaltdel/TalkDND/issues/371)
+- **长期进程可靠性。** 在引擎与共享锁库限制 `unsafe` 和非测试路径上的直接 `unwrap()`，把平台系统调用及其安全前提留在私有适配层。保留备份元数据保真、故障恢复和未准入平台拒写的回归。服务端 panic 策略按故障影响、恢复能力和跨平台证据评估，不因 Web 计划降低现有拒绝写入的边界。[库可靠性 #374](https://github.com/ctrlshiftaltdel/TalkDND/issues/374)
+- **事务及事件权威。** RFC 比较 SQLite WAL 加可读文件导出与现有协作式平面文件协议，覆盖命令幂等、部分写入、结果丢失、确定性恢复、schema 10/11 导入和本地成长协议边界。项目所有者决定权威模型、迁移和新增依赖后再实施；本地成长提交与恢复继续受 #333 的准入、绑定与恢复门约束，主机平台能力随 #334 取证。[事务 RFC #372](https://github.com/ctrlshiftaltdel/TalkDND/issues/372)
+- **两版 SRD 法术元数据覆盖。** 在 [#335](https://github.com/ctrlshiftaltdel/TalkDND/issues/335) 样本验证后，用确定性 Rust 导入流程补齐基础字段，按版报告 300+ SRD 法术的元数据覆盖和机器结算覆盖，保留原始引用、署名、手写层优先级及旧数据兼容性。不能可靠建模的效果继续标记为人工裁定；高级结算沿 [#336](https://github.com/ctrlshiftaltdel/TalkDND/issues/336) 单独验证。[SRD 导入 #373](https://github.com/ctrlshiftaltdel/TalkDND/issues/373)
+
+**状态口径。** 已批准的边界沿用章程现有决定：Rust 技术栈与三项例外、四规则集与既有存档 schema、本地 CLI 兼容、隐私与 SRD-only 数据边界、协作锁及成长协议的准入与恢复门。属于计划而非新批准的是 Cargo Workspace 的具体合并方式、模块拆分粒度和服务接口形态，它们按各自 Issue 的验收门实施。仍为候选、需所有者决定的是事务权威模型、新增依赖、Web 前端/服务端/存储/PWA 技术、认证与部署；候选不等于批准（见章程 Open decisions 与 Non-goals）。工程基线先对齐，再开展依赖工作；可独立推进的领域重构、RFC 与 SRD 工作按各 Issue 的依赖与实际路径占用调度。
+
 ## 推进顺序
 
 | 顺序 | 交付 | 通过条件 |
