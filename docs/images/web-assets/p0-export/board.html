@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P0 素材导出 · 四档并排预览板（#376）</title>
+<style>
+  html, body { margin: 0; background: #101524; color: #e8ecf4;
+    font: 12px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+  .wrap { padding: 10px; }
+  h1 { margin: 0; font-size: 15px; }
+  p { margin: 2px 0 0; color: #a7b3c7; font-size: 11px; }
+  .cols { display: flex; align-items: flex-start; gap: 16px; margin-top: 10px; }
+  .col { flex: none; }
+  .col > b { display: block; margin-bottom: 4px; color: #72dceb; font-size: 11px;
+    letter-spacing: .04em; border-bottom: 1px solid #38445c; padding-bottom: 3px; }
+  .col--430 > b { color: #e5a356; }
+  iframe { display: block; border: 0; border-radius: 10px; background: #141a29; }
+  .w320 { width: 320px; height: 2040px; }
+  .w360 { width: 360px; height: 2040px; }
+  .w390 { width: 390px; height: 2040px; }
+  .w430 { width: 430px; height: 2040px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>山间观星台 · 四档并排预览板</h1>
+  <p>四列为 320 / 360 / 390 / 430 CSS px，1:1 渲染同一份 preview.html；浏览器模拟（Chromium），非真机。</p>
+  <div class="cols">
+    <div class="col col--320"><b>320 CSS px</b><iframe class="w320" src="preview.html" title="320 CSS px 预览" scrolling="no"></iframe></div>
+    <div class="col col--360"><b>360 CSS px</b><iframe class="w360" src="preview.html" title="360 CSS px 预览" scrolling="no"></iframe></div>
+    <div class="col col--390"><b>390 CSS px</b><iframe class="w390" src="preview.html" title="390 CSS px 预览" scrolling="no"></iframe></div>
+    <div class="col col--430"><b>430 CSS px</b><iframe class="w430" src="preview.html" title="430 CSS px 预览" scrolling="no"></iframe></div>
+  </div>
+</div>
+</body>
+</html>

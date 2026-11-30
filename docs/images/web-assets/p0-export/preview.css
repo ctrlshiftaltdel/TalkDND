@@ -1,0 +1,657 @@
+/* P0 素材导出 · 四档预览板样式
+ *
+ * 用途：#376 的资产验收页。容器尺寸、配色与状态语义对齐 docs/web-p0-prototype
+ * （#396 已合并原型）的 token；本文件只做静态排版，不含脚本、服务或交互逻辑。
+ * 素材全部来自 docs/images/web-assets/ 的公开归档与同目录派生图标。
+ *
+ * 版式目标：320 CSS px 下整页 ≤ 2000 px 高，使四档能 1:1 并排进同一张预览板。
+ */
+
+:root {
+  --indigo-900: #141a29;
+  --indigo-800: #1d263c;
+  --surface: #232c40;
+  --surface-raised: #2a3448;
+  --line: #38445c;
+  --slate: #52627a;
+  --text: #e8ecf4;
+  --text-dim: #a7b3c7;
+  --amber: #e5a356;
+  --teal: #72dceb;
+  --danger: #e08a7a;
+  --tap: 44px;
+  --radius: 12px;
+  --radius-sm: 8px;
+  --stage-h: clamp(220px, 58vw, 300px);
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC",
+    "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0 0 10px;
+  color: var(--text);
+  background: var(--indigo-900);
+  font: 12px/1.5 var(--font);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+p,
+h1,
+h2,
+figure,
+figcaption,
+dl,
+dd,
+dt,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+p,
+h1,
+h2,
+dd,
+figcaption {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* ---------- 页头 ---------- */
+.board__head {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--indigo-800);
+}
+
+.kicker {
+  color: var(--amber);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.board__head h1 {
+  margin-top: 1px;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.board__meta {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+/* ---------- 卡片 ---------- */
+.card {
+  margin: 6px 10px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+}
+
+.card__head h2 {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.card__id {
+  color: var(--teal);
+  font: 600 10px/1.4 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.card__note {
+  margin-top: 4px;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+/* ---------- 1 背景舞台 ---------- */
+.stage {
+  position: relative;
+  height: var(--stage-h);
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--indigo-800);
+}
+
+.stage__art {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 46%;
+}
+
+.stage__guides {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.stage__guides span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed rgba(114, 220, 235, 0.55);
+}
+
+.stage__guides .g1 {
+  left: 33.33%;
+}
+
+.stage__guides .g2 {
+  left: 66.66%;
+}
+
+.stage__guides .g3 {
+  top: auto;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22%;
+  width: auto;
+  border-left: 0;
+  border-top: 1px dashed rgba(229, 163, 86, 0.6);
+  background: linear-gradient(to top, rgba(20, 26, 41, 0.62), transparent);
+}
+
+.stage__caption {
+  position: absolute;
+  inset: auto 10px 6px;
+}
+
+.stage__place {
+  color: var(--text-dim);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.stage__title {
+  margin-top: 1px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+}
+
+.legend {
+  margin-top: 6px;
+  list-style: none;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.legend li {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.legend li::before {
+  content: "";
+  width: 9px;
+  height: 0;
+  flex: none;
+  border-top: 1px dashed var(--teal);
+}
+
+.legend li.legend--amber::before {
+  border-top-color: var(--amber);
+}
+
+/* ---------- 2 透明人物 ---------- */
+.duo {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--indigo-800);
+}
+
+.frame figcaption {
+  padding: 3px 5px;
+  color: var(--text-dim);
+  font-size: 9px;
+  line-height: 1.3;
+}
+
+.frame--scene {
+  height: 152px;
+  background-image: url("../character-hud/web/observatory-banner.webp");
+  background-size: cover;
+  background-position: 50% 46%;
+}
+
+.frame--scene img {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  height: 94%;
+  width: auto;
+  transform: translateX(-50%);
+}
+
+.frame--scene figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  background: linear-gradient(to top, rgba(20, 26, 41, 0.9), transparent);
+}
+
+.frame--check {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 152px;
+  background-color: #1b2233;
+  background-image: repeating-conic-gradient(#232c40 0% 25%, #1b2233 0% 50%);
+  background-size: 14px 14px;
+}
+
+.frame--check figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  background: linear-gradient(to top, rgba(20, 26, 41, 0.9), transparent);
+}
+
+.frame--check img {
+  height: 94%;
+  width: auto;
+}
+
+.avatars {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.avatars img {
+  flex: none;
+  border-radius: 50%;
+  background: var(--indigo-800);
+  object-fit: cover;
+}
+
+.avatar-44 {
+  width: 44px;
+  height: 44px;
+}
+
+.avatar-128 {
+  width: 56px;
+  height: 56px;
+}
+
+.avatars__note {
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+/* ---------- 3 图标 ---------- */
+.icon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 5px 3px;
+  margin-top: 8px;
+}
+
+.icon-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 0;
+  border-radius: 6px;
+  background: var(--surface-raised);
+}
+
+.icon-cell img {
+  width: 24px;
+  height: 24px;
+}
+
+.icon-cell b {
+  color: var(--text-dim);
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.zoom-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 8px;
+  padding: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--indigo-800);
+}
+
+.zoom-row figure {
+  flex: none;
+  text-align: center;
+}
+
+.zoom-row img {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto;
+}
+
+.zoom-row figcaption {
+  margin-top: 2px;
+  color: var(--text-dim);
+  font-size: 9px;
+  line-height: 1.2;
+}
+
+/* ---------- 4 组件状态 ---------- */
+.state-line {
+  display: flex;
+  gap: 7px;
+  margin-top: 5px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--slate);
+  border-radius: 6px;
+  background: var(--indigo-800);
+}
+
+.state-line img {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.state-line__label {
+  display: block;
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.state-line p {
+  margin-top: 1px;
+  font-size: 11px;
+}
+
+.state-line--pending {
+  border-left-color: var(--teal);
+}
+
+.state-line--pending .state-line__label {
+  color: var(--teal);
+}
+
+.state-line--chosen {
+  border-left-color: var(--amber);
+}
+
+.state-line--chosen .state-line__label {
+  color: var(--amber);
+}
+
+.state-line--alert {
+  border-left-color: var(--danger);
+}
+
+.state-line--alert .state-line__label {
+  color: var(--danger);
+}
+
+.buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.reaction-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 56px;
+  padding: 6px 8px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+}
+
+.reaction-btn img {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.reaction-btn--selected {
+  border: 2px solid var(--teal);
+  background: rgba(114, 220, 235, 0.1);
+}
+
+.reaction-btn__tag {
+  display: block;
+  color: var(--teal);
+  font-size: 9px;
+  font-weight: 700;
+}
+
+/* ---------- 5 缺图回退 ---------- */
+.fallbacks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.fallback {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--indigo-800);
+}
+
+.fallback--wide {
+  grid-column: 1 / -1;
+}
+
+.fallback__art {
+  position: relative;
+  width: 56px;
+  height: 40px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 5px;
+  background: #2a3448;
+}
+
+.fallback__art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.fallback__art--square {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.fallback__art--square img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.fallback__text {
+  min-width: 0;
+}
+
+.fallback__text b {
+  display: block;
+  font-size: 10.5px;
+}
+
+.fallback__text span {
+  color: var(--text-dim);
+  font-size: 9.5px;
+}
+
+/* ---------- 6 玩家可见性 ---------- */
+.vis {
+  margin-top: 8px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.vis li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  background: var(--indigo-800);
+  font-size: 11px;
+}
+
+.vis li + li {
+  border-top: 1px solid var(--line);
+}
+
+.vis img {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.vis b {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.vis .hidden b,
+.vis .absent b {
+  color: var(--text-dim);
+  font-weight: 500;
+}
+
+.vis .absent {
+  color: var(--text-dim);
+}
+
+/* ---------- 证据注记 ---------- */
+.evidence {
+  margin: 6px 10px 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--indigo-800);
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.evidence b {
+  color: var(--text);
+}
+
+.evidence ul {
+  margin-top: 4px;
+  list-style: none;
+}
+
+.evidence li::before {
+  content: "· ";
+}
+
+.evidence a {
+  color: var(--teal);
+}
+
+/* 证据链接是触控目标：按 #351 契约给足 44 CSS px 命中区 */
+.evidence .link-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.evidence .link-row a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--teal);
+  font-size: 11px;
+  text-decoration: none;
+}
+
+/* 舞台保留区宽度：cover 裁切后可见的横向比例（320→72.7%，360→81.8%，390/430→86.2%）。
+   #376 的裁切安全区核对用，不参与任何运行时布局。 */
+@media (max-width: 359px) {
+  .crop-note::after {
+    content: "320 档：保留中央 72.7%，两侧各裁 13.6%";
+  }
+}
+
+@media (min-width: 360px) and (max-width: 389px) {
+  .crop-note::after {
+    content: "360 档：保留中央 81.8%，两侧各裁 9.1%";
+  }
+}
+
+@media (min-width: 390px) {
+  .crop-note::after {
+    content: "390/430 档：保留中央 86.2%，两侧各裁 6.9%";
+  }
+}

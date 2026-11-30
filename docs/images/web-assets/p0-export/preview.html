@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P0 素材导出 · 四档预览（#376）</title>
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<main class="board">
+
+  <header class="board__head">
+    <p class="kicker">TALKDND · WEB P0 素材导出</p>
+    <h1>山间观星台 · 资产样例</h1>
+    <p class="board__meta">背景 · 透明人物 · 24 CSS px 图标 · 组件状态 —— 容器取自 #396 手机原型，宽度随视口收缩（≤430）。</p>
+  </header>
+
+  <section class="card" id="background">
+    <div class="card__head"><h2>1 · 背景舞台</h2><p class="card__id">p0.bg.observatory-banner.stage</p></div>
+    <figure class="stage">
+      <img class="stage__art" src="../character-hud/web/observatory-banner.webp"
+        alt="山间观星台：靛蓝暮色下的石台与远山，中央为亮度焦点">
+      <div class="stage__guides" aria-hidden="true">
+        <span class="g1"></span>
+        <span class="g2"></span>
+        <span class="g3"></span>
+      </div>
+      <figcaption class="stage__caption">
+        <p class="stage__place">地点 · 观星台</p>
+        <p class="stage__title">山间观星台</p>
+        <p class="stage__sub">焦点保持在中央三分区</p>
+      </figcaption>
+    </figure>
+    <ul class="legend">
+      <li>浅青虚线：中央三分区，裁切时保留</li>
+      <li class="legend--amber">琥珀区：底部低细节带，留给对话与按钮</li>
+          </ul>
+    <p class="card__note">母版 1200×600，<code>cover</code> + 焦点 <code>50% 46%</code>；只等比缩放，不裁图。<span class="crop-note"></span></p>
+  </section>
+
+  <section class="card" id="portrait">
+    <div class="card__head"><h2>2 · 透明人物</h2><p class="card__id">p0.char.adventurer.full</p></div>
+    <div class="duo">
+      <figure class="frame frame--scene">
+        <img src="../style/adventurer-alpha.png" alt="冒险者半身立绘，靛蓝披风与黄铜扣，合成在观星台前">
+        <figcaption>合成到舞台：光向与色温一致</figcaption>
+      </figure>
+      <figure class="frame frame--check">
+        <img src="../style/adventurer-alpha.png" alt="同一立绘置于棋盘格上，用于检查透明边缘">
+        <figcaption>棋盘格：查白边 / 灰边与锯齿</figcaption>
+      </figure>
+    </div>
+    <div class="avatars">
+      <img class="avatar-44" src="../style/adventurer-alpha.png" alt="44 像素圆形头像裁切">
+      <img class="avatar-128" src="../character-hud/portraits/goliath-128.png" alt="128 像素头像样例，脸位于圆形中央">
+      <p class="avatars__note">44 圆头像（同源脸部裁切）· 128 归档头像</p>
+    </div>
+    <p class="card__note">立绘母版 1086×1448 RGBA；导出 512×683 / 128×171，头像 128²。透明边 ≤1 px 过渡，无白边。</p>
+  </section>
+
+  <section class="card" id="icons">
+    <div class="card__head"><h2>3 · 24 CSS px 图标</h2><p class="card__id">p0.icon.*</p></div>
+    <div class="icon-grid">
+      <figure class="icon-cell"><img src="../character-hud/icons/hud/turn-current.svg" alt="当前回合"><b>当前回合</b></figure>
+      <figure class="icon-cell"><img src="../encounter-p1-p3/icons/ui/reaction.svg" alt="反应"><b>反应</b></figure>
+      <figure class="icon-cell"><img src="../character-hud/icons/hud/hit-points.svg" alt="生命"><b>生命</b></figure>
+      <figure class="icon-cell"><img src="../character-hud/icons/hud/armor-class.svg" alt="护甲等级"><b>护甲</b></figure>
+      <figure class="icon-cell"><img src="../character-hud/icons/condition/blinded.svg" alt="目盲"><b>目盲</b></figure>
+      <figure class="icon-cell"><img src="../character-hud/icons/condition/stunned.svg" alt="震慑"><b>震慑</b></figure>
+      <figure class="icon-cell"><img src="icons/spell/magic-missile-24.svg" alt="魔法飞弹，三枚斜向光矢"><b>魔法飞弹</b></figure>
+      <figure class="icon-cell"><img src="icons/spell/shield-24.svg" alt="护盾术，盾形轮廓"><b>护盾术</b></figure>
+      <figure class="icon-cell"><img src="../encounter-p1-p3/icons/ui/offline.svg" alt="断线"><b>断线</b></figure>
+      <figure class="icon-cell"><img src="../encounter-p1-p3/icons/ui/check.svg" alt="完成"><b>完成</b></figure>
+      <figure class="icon-cell"><img src="../character-hud/icons/feedback/result-unverified.svg" alt="结果待核对"><b>待核对</b></figure>
+      <figure class="icon-cell"><img src="../class/marks/portrait-fallback.svg" alt="通用头像"><b>通用头像</b></figure>
+      <figure class="icon-cell"><img src="../creatures/silhouettes/unknown.svg" alt="未知类别"><b>未知</b></figure>
+    </div>
+    <div class="zoom-row">
+      <figure><img src="icons/spell/magic-missile-24.svg" alt=""><figcaption>飞弹 4×</figcaption></figure>
+      <figure><img src="icons/spell/shield-24.svg" alt=""><figcaption>护盾 4×</figcaption></figure>
+      <figure><img src="../character-hud/icons/feedback/result-unverified.svg" alt=""><figcaption>待核对 4×</figcaption></figure>
+    </div>
+    <p class="card__note">上排 24 CSS px 实际大小，下排放大 4×；24 档用简化 SVG（<code>1.65</code> 描边、<code>currentColor</code>）。</p>
+  </section>
+
+  <section class="card" id="states">
+    <div class="card__head"><h2>4 · 通用组件状态</h2><p class="card__id">p0.ui.state.*</p></div>
+
+    <div class="state-line">
+      <img src="../character-hud/icons/hud/turn-current.svg" alt="">
+      <div><span class="state-line__label">状态 · 普通回合</span>
+        <p>建议行动与自由输入可用，无待决反应。</p></div>
+    </div>
+
+    <div class="state-line state-line--pending">
+      <img src="../encounter-p1-p3/icons/ui/reaction.svg" alt="">
+      <div><span class="state-line__label">待决 · 护盾术</span>
+        <p>两个选项都未选中、无预选；不自动代选。</p></div>
+    </div>
+
+    <div class="state-line state-line--chosen">
+      <img src="../encounter-p1-p3/icons/ui/check.svg" alt="">
+      <div><span class="state-line__label">已选择 · 使用护盾术</span>
+        <p>反应与 1 环法术位已消耗（展示数据）。</p></div>
+    </div>
+
+    <div class="state-line state-line--chosen">
+      <img src="../encounter-p1-p3/icons/ui/close.svg" alt="">
+      <div><span class="state-line__label">已放弃 · 不使用</span>
+        <p>资源保留，按重放骰结算；不是自动拒绝。</p></div>
+    </div>
+
+    <div class="state-line state-line--alert">
+      <img src="../character-hud/icons/feedback/result-unverified.svg" alt="">
+      <div><span class="state-line__label">断线 · 结果待核对</span>
+        <p>不是已结算，也不是失败；不提供盲重试。</p></div>
+    </div>
+
+    <div class="buttons">
+      <button class="reaction-btn" type="button">
+        <img src="icons/spell/shield-24.svg" alt="">
+        <span>使用护盾术<span class="state-line__label">消耗反应与 1 环法术位</span></span>
+      </button>
+      <button class="reaction-btn reaction-btn--selected" type="button" aria-pressed="true">
+        <img src="../encounter-p1-p3/icons/ui/check.svg" alt="">
+        <span>已选择<span class="reaction-btn__tag">已选择 · 使用护盾术</span></span>
+      </button>
+    </div>
+    <p class="card__note">文字 + 图标 + 边框形状三重表达；按钮最小高 56。</p>
+  </section>
+
+  <section class="card" id="fallback">
+    <div class="card__head"><h2>5 · 缺图回退</h2><p class="card__id">p0.ui.fallback.*</p></div>
+    <div class="fallbacks">
+      <div class="fallback fallback--wide">
+        <div class="fallback__art"><img src="../character-hud/web/scene-fallback.webp" alt="通用场景回退图：夜色石台剪影"></div>
+        <div class="fallback__text"><b>场景缺失 → 通用场景</b><span>保留舞台高度与焦点</span></div>
+      </div>
+      <div class="fallback">
+        <div class="fallback__art fallback__art--square"><img src="../class/marks/portrait-fallback.svg" alt="通用头像"></div>
+        <div class="fallback__text"><b>头像缺失 → 通用头像</b><span>圆形位与名称不变</span></div>
+      </div>
+      <div class="fallback">
+        <div class="fallback__art fallback__art--square"><img src="../creatures/silhouettes/unknown.svg" alt="未知类别轮廓"></div>
+        <div class="fallback__text"><b>图标缺失 → 未知轮廓</b><span>配文字，不用空格</span></div>
+      </div>
+    </div>
+    <p class="card__note">请求前判定：不要缺失文件、不重试、不改尺寸，只换内容。</p>
+  </section>
+
+  <section class="card" id="visibility">
+    <div class="card__head"><h2>6 · 玩家可见性</h2><p class="card__id">p0.ui.visibility</p></div>
+    <ul class="vis">
+      <li><img src="../character-hud/icons/hud/hit-points.svg" alt=""> 冒险者生命 <b>18 / 18</b></li>
+      <li class="hidden"><img src="../encounter-p1-p3/icons/ui/lock.svg" alt=""> 敌方生命 <b>未公开</b></li>
+      <li class="absent"><span>敌方法术位</span> <b>不显示</b></li>
+    </ul>
+    <p class="card__note">只展示玩家投影字段；隐藏值用「未公开」+ 锁形；DM 素材不进 Web 包。</p>
+  </section>
+
+  <aside class="evidence">
+    <p><b>证据注记（#376）</b></p>
+    <ul>
+      <li>Windows 11 11.0.26100 x64 · 浏览器模拟（Chromium），<b>不是真机</b>。</li>
+      <li>素材只读自公开归档（#386 / #391），无存档、DM 秘密或规则书文本。</li>
+    </ul>
+    <p>四档截图（CSS px）：</p>
+    <div class="link-row">
+      <a href="viewport-320.png">320</a>
+      <a href="viewport-360.png">360</a>
+      <a href="viewport-390.png">390</a>
+      <a href="viewport-430.png">430</a>
+    </div>
+  </aside>
+
+</main>
+</body>
+</html>
