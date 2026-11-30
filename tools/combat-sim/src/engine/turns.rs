@@ -1,0 +1,535 @@
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Initiative and turns
+// ---------------------------------------------------------------------------
+
+/// Rolls initiative for every non-dormant combatant.
+pub fn init(
+    state: &mut EncounterState,
+    overrides: &[(usize, i32)],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    init_with_modes(state, overrides, &[], rng, log)
+}
+
+/// [`init`] with per-combatant roll modes. 2024 PHB: a Surprised creature
+/// rolls initiative with Disadvantage; Invisible creatures roll with Advantage.
+pub fn init_with_modes(
+    state: &mut EncounterState,
+    overrides: &[(usize, i32)],
+    modes: &[(usize, RollMode)],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    state.initiative.clear();
+    state.round = 1;
+    state.turn = 0;
+    state.outcome = None;
+
+    let mut rows: Vec<(usize, i32, bool)> = Vec::new();
+    for (index, combatant) in state.combatants.iter_mut().enumerate() {
+        combatant.initiative_total = None;
+        if combatant.dormant || combatant.is_dead() {
+            continue;
+        }
+        if let Some((_, total)) = overrides.iter().find(|(target, _)| *target == index) {
+            combatant.initiative_total = Some(*total);
+            rows.push((index, *total, true));
+            continue;
+        }
+        let has_advantage = modes
+            .iter()
+            .any(|(target, mode)| *target == index && *mode == RollMode::Advantage);
+        let has_disadvantage = modes
+            .iter()
+            .any(|(target, mode)| *target == index && *mode == RollMode::Disadvantage);
+        let mode = RollMode::from_flags(has_advantage, has_disadvantage);
+        let roll = D20Roll::roll(combatant.creature.init_bonus(), mode, rng);
+        combatant.initiative_total = Some(roll.total);
+        log.log(format_args!(
+            "Initiative {}: {}",
+            combatant.name,
+            roll.text()
+        ));
+        rows.push((index, roll.total, false));
+    }
+
+    rows.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| {
+                state.combatants[b.0]
+                    .creature
+                    .init_bonus()
+                    .cmp(&state.combatants[a.0].creature.init_bonus())
+            })
+            .then_with(|| {
+                state.combatants[b.0]
+                    .creature
+                    .ability_modifier(AbilityName::Dex)
+                    .cmp(
+                        &state.combatants[a.0]
+                            .creature
+                            .ability_modifier(AbilityName::Dex),
+                    )
+            })
+            .then_with(|| a.0.cmp(&b.0))
+    });
+    state.initiative = rows.iter().map(|(index, _, _)| *index).collect();
+    if state.initiative.is_empty() {
+        bail!("no non-dormant combatants to roll initiative for");
+    }
+    for (index, total, set) in rows {
+        if set {
+            log.log(format_args!(
+                "Initiative {}: {total} (set)",
+                state.combatants[index].name
+            ));
+        }
+    }
+
+    let first = state.initiative[0];
+    let _ = start_turn(state, first, rng, log);
+    if let Some(combatant) = state.combatants.get(first) {
+        log.log(format_args!(
+            "Round {} - {}'s turn",
+            state.round, combatant.name
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn eligible_for_turn(combatant: &CombatantState) -> bool {
+    !combatant.dormant && !combatant.is_dead()
+}
+
+/// Ends the current turn and starts the next eligible one.
+pub fn next_turn(
+    state: &mut EncounterState,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if state.initiative.is_empty() {
+        bail!("initiative has not been rolled; run `init` first");
+    }
+    let current = state
+        .initiative
+        .get(state.turn)
+        .copied()
+        .ok_or_else(|| anyhow!("turn index is outside the initiative order"))?;
+    end_turn(state, current, rng, log)?;
+
+    let len = state.initiative.len();
+    let mut position = state.turn;
+    let mut wrapped = false;
+    loop {
+        let mut found = None;
+        for _ in 0..len {
+            position += 1;
+            if position >= len {
+                position = 0;
+                if !wrapped {
+                    wrapped = true;
+                    state.round = state.round.saturating_add(1);
+                    reset_round_state(state, rng, log);
+                }
+            }
+            let candidate = state.initiative[position];
+            if eligible_for_turn(&state.combatants[candidate]) {
+                found = Some(candidate);
+                break;
+            }
+        }
+        let Some(next_index) = found else {
+            bail!("no eligible combatant remains in the initiative order");
+        };
+        state.turn = position;
+        if !wrapped && state.round == 0 {
+            state.round = 1;
+        }
+        if !start_turn(state, next_index, rng, log) {
+            // The automatic death save at the start of the turn killed this
+            // combatant; keep advancing without running their turn.
+            continue;
+        }
+        let name = state.combatants[next_index].name.clone();
+        log.log(format_args!("Round {} - {name}'s turn", state.round));
+        log_outcome(state, log);
+        return Ok(());
+    }
+}
+
+pub(super) fn reset_round_state(
+    state: &mut EncounterState,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
+    for index in 0..state.combatants.len() {
+        state.combatants[index]
+            .once_used
+            .retain(|key, _| !key.starts_with("round:"));
+    }
+    for index in 0..state.combatants.len() {
+        recharge_resources(state, index, RechargePhase::Round, rng, log);
+    }
+}
+
+pub(super) fn start_turn(
+    state: &mut EncounterState,
+    index: usize,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> bool {
+    for combatant in &mut state.combatants {
+        combatant.once_used.remove(TURN_BONUS_SPELL);
+        combatant.once_used.remove(TURN_OTHER_SPELL);
+        combatant.once_used.remove(TURN_SLOT_SPELL);
+    }
+    let speed = effective_speed(state, index);
+    {
+        let combatant = &mut state.combatants[index];
+        combatant.action_used = false;
+        combatant.bonus_action_used = false;
+        combatant.reaction_round = None;
+        combatant.speed_left = speed;
+        combatant
+            .once_used
+            .retain(|key, _| !key.starts_with("turn:"));
+    }
+    if state.combatants[index].is_dead() {
+        clear_ready_if_any(state, index, "dead", log);
+        return false;
+    }
+    if state.combatants[index].dormant {
+        clear_ready_if_any(state, index, "no longer active", log);
+        return false;
+    }
+    expire_ready(state, index, log);
+    expire_start_phases(state, index, log);
+    expire_subject_conditions(state, index, UntilPhase::Start, log);
+    recharge_resources(state, index, RechargePhase::Turn, rng, log);
+    if state.combatants[index].is_dying() {
+        let name = state.combatants[index].name.clone();
+        log.log(format_args!(
+            "{name} is dying and must make a death saving throw"
+        ));
+        let _ = death_save_at(state, index, rng, log);
+        if state.combatants[index].is_dead() {
+            clear_ready_if_any(state, index, "dead", log);
+            return false;
+        }
+    }
+    run_ready_triggers(state, ReadyTrigger::TurnStart, index, rng, log);
+    if state.combatants[index].is_dead() {
+        return false;
+    }
+    run_owned_triggers(state, index, TriggerWhen::StartOfTurn, None, rng, log);
+    true
+}
+
+pub(super) fn end_turn(
+    state: &mut EncounterState,
+    index: usize,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let missed = state.casting.as_ref().is_some_and(|casting| {
+        casting.casts.values().any(|cast| {
+            cast.progress.status == crate::long_cast::CastStatus::Casting
+                && cast.progress.recipe.caster_id == state.combatants[index].creature_id()
+                && (cast.last_action_round != Some(state.round)
+                    || cast.progress.ready_to_complete())
+        })
+    });
+    if missed {
+        break_concentration(state, index, log);
+    }
+    run_owned_triggers(state, index, TriggerWhen::EndOfTurn, None, rng, log);
+    expire_conditions(state, index, rng, log)?;
+    expire_subject_conditions(state, index, UntilPhase::End, log);
+    Ok(())
+}
+
+pub(super) fn expire_conditions(
+    state: &mut EncounterState,
+    index: usize,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if state.combatants[index].conditions.is_empty() {
+        return Ok(());
+    }
+    let name = state.combatants[index].name.clone();
+    let exhaustion_id = exhaustion_condition_id(state).to_string();
+    let mut remove = Vec::new();
+    let mut still_active = Vec::new();
+    let mut concentration_broken = false;
+    let conditions = state.combatants[index].conditions.clone();
+    for (position, mut instance) in conditions.into_iter().enumerate() {
+        let mut expired = false;
+        if let Some(save_ends) = instance.save_ends.clone() {
+            let bonus = state.combatants[index].save_bonus(save_ends.ability);
+            let roll = D20Roll::roll(bonus, RollMode::Normal, rng);
+            log.log(format_args!(
+                "{} save to end {}: {}",
+                name,
+                instance.condition,
+                roll.vs_dc(save_ends.dc)
+            ));
+            if roll.total >= save_ends.dc {
+                expired = true;
+            }
+        }
+        if !expired {
+            match instance.duration.as_mut() {
+                Some(ActiveDuration::Rounds { remaining }) => {
+                    if *remaining > 0 {
+                        *remaining -= 1;
+                    }
+                    if *remaining == 0 {
+                        expired = true;
+                    }
+                }
+                Some(ActiveDuration::Minutes { remaining }) => {
+                    if *remaining > 0 {
+                        *remaining -= 1;
+                    }
+                    if *remaining == 0 {
+                        expired = true;
+                    }
+                }
+                Some(ActiveDuration::Until {
+                    until,
+                    subject,
+                    end_round,
+                }) => {
+                    let is_end_phase = matches!(
+                        until,
+                        DurationUntil::EndOfSourceNextTurn | DurationUntil::EndOfTargetNextTurn
+                    );
+                    if is_end_phase
+                        && subject.eq_ignore_ascii_case(&name)
+                        && state.round >= *end_round
+                    {
+                        expired = true;
+                    }
+                }
+                Some(ActiveDuration::Permanent) | None => {}
+            }
+        }
+        if expired {
+            remove.push(position);
+            log.log(format_args!("{name} is no longer {}", instance.condition));
+            if instance.condition.eq_ignore_ascii_case(&exhaustion_id) {
+                let previous = state.combatants[index].exhaustion_level;
+                state.combatants[index].exhaustion_level = 0;
+                log.log(format_args!(
+                    "{name}'s exhaustion ends (level {previous} -> 0)"
+                ));
+            }
+            if instance.concentration {
+                concentration_broken = true;
+            }
+        } else {
+            instance.applied_round = instance.applied_round.min(state.round);
+            still_active.push(instance);
+        }
+    }
+    let _ = remove;
+    if concentration_broken {
+        still_active.retain(|condition| !condition.concentration);
+    }
+    state.combatants[index].conditions = still_active;
+    if concentration_broken {
+        break_concentration(state, index, log);
+    }
+    Ok(())
+}
+
+pub(super) fn expire_start_phases(state: &mut EncounterState, index: usize, log: &mut dyn LogSink) {
+    if state.combatants[index].conditions.is_empty() {
+        return;
+    }
+    let name = state.combatants[index].name.clone();
+    let mut keep = Vec::new();
+    for instance in state.combatants[index].conditions.clone() {
+        let expired = match &instance.duration {
+            Some(ActiveDuration::Until {
+                until: DurationUntil::StartOfSourceNextTurn,
+                subject,
+                end_round,
+            }) => subject.eq_ignore_ascii_case(&name) && state.round >= *end_round,
+            _ => false,
+        };
+        if expired {
+            log.log(format_args!("{name} is no longer {}", instance.condition));
+        } else {
+            keep.push(instance);
+        }
+    }
+    state.combatants[index].conditions = keep;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum UntilPhase {
+    Start,
+    End,
+}
+
+/// Ends `Until` conditions held by another combatant when the named subject
+/// reaches the matching phase. Conditions held by the subject itself are
+/// handled by `expire_start_phases`/`expire_conditions`.
+pub(super) fn expire_subject_conditions(
+    state: &mut EncounterState,
+    subject_index: usize,
+    phase: UntilPhase,
+    log: &mut dyn LogSink,
+) {
+    if state
+        .combatants
+        .iter()
+        .all(|combatant| combatant.conditions.is_empty())
+    {
+        return;
+    }
+    let subject = state.combatants[subject_index].name.clone();
+    for holder in 0..state.combatants.len() {
+        if holder == subject_index {
+            continue;
+        }
+        let holder_name = state.combatants[holder].name.clone();
+        let mut concentration_broken = false;
+        let mut keep = Vec::new();
+        for instance in state.combatants[holder].conditions.clone() {
+            let expired = match &instance.duration {
+                Some(ActiveDuration::Until {
+                    until,
+                    subject: named,
+                    end_round,
+                }) => {
+                    let matches_phase = match phase {
+                        UntilPhase::Start => *until == DurationUntil::StartOfSourceNextTurn,
+                        UntilPhase::End => matches!(
+                            until,
+                            DurationUntil::EndOfSourceNextTurn | DurationUntil::EndOfTargetNextTurn
+                        ),
+                    };
+                    matches_phase
+                        && named.eq_ignore_ascii_case(&subject)
+                        && state.round >= *end_round
+                }
+                _ => false,
+            };
+            if expired {
+                log.log(format_args!(
+                    "{holder_name} is no longer {}",
+                    instance.condition
+                ));
+                if instance.concentration {
+                    concentration_broken = true;
+                }
+            } else {
+                keep.push(instance);
+            }
+        }
+        state.combatants[holder].conditions = keep;
+        if concentration_broken {
+            break_concentration(state, holder, log);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RechargePhase {
+    Turn,
+    Round,
+}
+
+pub(super) fn recharge_resources(
+    state: &mut EncounterState,
+    index: usize,
+    phase: RechargePhase,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
+    if state.combatants[index].resources.is_empty() {
+        return;
+    }
+    let name = state.combatants[index].name.clone();
+    let ids: Vec<String> = state.combatants[index].resources.keys().cloned().collect();
+    for id in ids {
+        let resource = state.combatants[index]
+            .resources
+            .get(&id)
+            .expect("resource id came from the same map");
+        if resource.is_full() {
+            continue;
+        }
+        let recharge = resource.recharge.clone();
+        let applies = matches!(
+            (phase, &recharge),
+            (RechargePhase::Turn, Recharge::Turn) | (RechargePhase::Round, Recharge::Round)
+        );
+        if applies {
+            restore_resource(state, index, &id, log);
+            continue;
+        }
+        let in_range = match (&recharge, phase) {
+            (Recharge::Single(minimum), RechargePhase::Turn) => rng.roll_die(6) >= *minimum,
+            (Recharge::Range { min, max }, RechargePhase::Turn) => {
+                let roll = rng.roll_die(6);
+                roll >= *min && roll <= *max
+            }
+            _ => false,
+        };
+        if in_range {
+            log.log(format_args!("{name} recharges {id}"));
+            restore_resource(state, index, &id, log);
+        }
+    }
+}
+
+pub(super) fn restore_resource(
+    state: &mut EncounterState,
+    index: usize,
+    id: &str,
+    _log: &mut dyn LogSink,
+) {
+    if let Some(resource) = state.combatants[index].resources.get_mut(id) {
+        resource.current = resource.max;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Combat outcome
+// ---------------------------------------------------------------------------
+
+pub fn combat_outcome(state: &EncounterState) -> Option<CombatOutcome> {
+    let mut side: Option<&str> = None;
+    for combatant in state
+        .combatants
+        .iter()
+        .filter(|combatant| combatant.is_active())
+    {
+        match side {
+            None => side = Some(combatant.side.as_str()),
+            Some(known) if known == combatant.side.as_str() => {}
+            Some(_) => return None,
+        }
+    }
+    match side {
+        None => Some(CombatOutcome::Draw),
+        Some(side) => Some(CombatOutcome::Winner(side.to_string())),
+    }
+}
+
+pub(super) fn log_outcome(state: &mut EncounterState, log: &mut dyn LogSink) {
+    let outcome = combat_outcome(state);
+    if outcome.is_some() && state.outcome != outcome {
+        if let Some(outcome) = &outcome {
+            log.log(format_args!("Outcome: {outcome}"));
+        }
+    }
+    state.outcome = outcome;
+}
