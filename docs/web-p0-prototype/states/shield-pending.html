@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>护盾待决 · TalkDND Web P0 原型</title>
+<link rel="stylesheet" href="../assets/prototype.css">
+</head>
+<body>
+<div class="screen">
+
+  <header class="app-bar">
+    <div class="app-bar__brand">
+      <img src="../../images/web-assets/brand/brand/brand-mark-light.svg" alt="" width="24" height="24">
+      <span>TalkDND</span>
+    </div>
+    <span class="pill pill--pending">
+      <img src="../../images/web-assets/encounter-p1-p3/icons/ui/reaction.svg" alt="">
+      护盾待决 · 需要你选择
+    </span>
+  </header>
+
+  <div class="stage">
+    <img class="stage__art" src="../../images/web-assets/character-hud/web/observatory-banner.webp"
+         alt="山间观星台：暮色中的石砌拱门、远山与一盏灯" width="1200" height="600">
+    <div class="stage__veil"></div>
+    <div class="stage__caption">
+      <p class="stage__place">地点 · 山间观星台</p>
+      <h1 class="stage__title">法师的飞弹</h1>
+      <p class="stage__sub">合成场景 · 沿用 #355 的 CLI 基线</p>
+    </div>
+  </div>
+
+  <div class="state-line state-line--pending">
+    <img src="../../images/web-assets/encounter-p1-p3/icons/ui/reaction.svg" alt="">
+    <div>
+      <span class="state-line__label">护盾待决 · 尚未选择</span>
+      <p>灰发法师施放了魔法飞弹（3 枚）。你可以在第一枚飞弹结算之前使用护盾术反应。两个选项都未选中，页面不会替你选择。</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="party-title">
+    <h2 class="panel__title" id="party-title">本场遭遇</h2>
+    <div class="hud">
+      <div class="hud__card">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/player-avatar.png"
+             alt="冒险者的头像" width="1254" height="1254" loading="lazy">
+        <div class="hud__body">
+          <span class="chip__name">冒险者</span>
+          <p class="hud__stats"><span>HP <strong>18 / 18</strong></span><span>法术位 <strong>2</strong></span><span>反应 <strong>可用</strong></span></p>
+        </div>
+      </div>
+      <div class="hud__card hud__card--enemy">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/enemy-mage-avatar.png"
+             alt="灰发法师的头像" width="1254" height="1254" loading="lazy">
+        <div class="hud__body">
+          <span class="chip__name">灰发法师</span>
+          <p class="hud__stats"><span>HP <strong>22 / 22</strong></span><span>施法者</span></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="reaction" aria-labelledby="reaction-title">
+    <div class="reaction__head">
+      <div class="reaction__icon">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/shield-icon.png"
+             alt="护盾术图标：青色盾形光幕" width="1254" height="1254">
+      </div>
+      <div class="reaction__heading">
+        <h2 class="reaction__title" id="reaction-title">护盾术（反应）</h2>
+        <p class="reaction__meta">反应 · 1 环法术位 2→1 · 直到你的下个回合开始</p>
+      </div>
+    </div>
+
+    <p class="reaction__desc text">一枚淡青色的盾形光幕在你身前合拢，带魔法飞弹标记的伤害对你降为 0。护盾的 +5 护甲等级只对攻击检定生效，本场景的飞弹不是攻击检定，因此那一条不参与结算。</p>
+
+    <p class="reaction__prompt">请选择：两个选项都未选中，也不会自动选择。</p>
+
+    <div class="reaction__choices">
+      <button class="reaction-btn reaction-btn--unselected" type="button" aria-pressed="false">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/rules/shield.svg" alt="">
+        <span>使用护盾术</span>
+        <span class="reaction-btn__hint">消耗反应与 1 环法术位</span>
+      </button>
+      <button class="reaction-btn reaction-btn--unselected" type="button" aria-pressed="false">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/close.svg" alt="">
+        <span>放弃</span>
+        <span class="reaction-btn__hint">保留法术位与反应</span>
+      </button>
+    </div>
+
+    <dl class="ledger">
+      <div class="ledger__row"><dt>待决者</dt><dd>冒险者</dd></div>
+      <div class="ledger__row"><dt>触发</dt><dd>魔法飞弹 · 3 枚</dd></div>
+      <div class="ledger__row"><dt>已冻结的骰前缀</dt><dd>无（飞弹不是攻击检定）</dd></div>
+    </dl>
+    <p class="note">待决事实与 #355 的 CLI 合成回归一致：窗口在任何伤害骰掷出之前提出，确认后才按原 seed 重放并逐枚结算。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="pending-actions">
+    <h2 class="panel__title" id="pending-actions">行动暂时锁定</h2>
+    <p class="note">护盾待决期间，其它状态写入会被拒绝（#355 §2.3），因此输入框保留位置但暂停使用。</p>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-pending">自定义行动</label>
+      <input class="free-input__field" id="free-pending" type="text"
+             placeholder="护盾待决期间暂停自由输入" autocomplete="off" disabled>
+      <button class="free-input__send" type="button" aria-label="提交自定义行动" disabled>
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <p class="note footnote">静态设计样例：按钮不连接服务。「使用」与「放弃」是两个独立页面，可分别查看选定后的呈现。</p>
+
+  <nav class="state-nav" aria-label="状态预览">
+    <p class="state-nav__title">状态预览（逐一查看）</p>
+    <ul>
+      <li><a href="turn.html">普通回合</a></li>
+      <li><a href="shield-pending.html" aria-current="page">护盾待决</a></li>
+      <li><a href="shield-take.html">使用护盾术</a></li>
+      <li><a href="shield-pass.html">放弃护盾术</a></li>
+      <li><a href="disconnected-unverified.html">断线 · 结果待核对</a></li>
+    </ul>
+    <p class="note"><a href="../index.html">返回原型说明与容器规格</a></p>
+  </nav>
+
+</div>
+</body>
+</html>

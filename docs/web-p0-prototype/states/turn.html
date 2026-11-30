@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>普通回合 · TalkDND Web P0 原型</title>
+<link rel="stylesheet" href="../assets/prototype.css">
+</head>
+<body>
+<div class="screen">
+
+  <header class="app-bar">
+    <div class="app-bar__brand">
+      <img src="../../images/web-assets/brand/brand/brand-mark-light.svg" alt="" width="24" height="24">
+      <span>TalkDND</span>
+    </div>
+    <span class="pill">第 2 回合 · 你的行动</span>
+  </header>
+
+  <div class="stage">
+    <img class="stage__art" src="../../images/web-assets/character-hud/web/observatory-banner.webp"
+         alt="山间观星台：暮色中的石砌拱门、远山与一盏灯" width="1200" height="600">
+    <div class="stage__veil"></div>
+    <div class="stage__caption">
+      <p class="stage__place">地点 · 山间观星台</p>
+      <h1 class="stage__title">法师的飞弹</h1>
+      <p class="stage__sub">合成场景 · 沿用 #355 的 CLI 基线</p>
+    </div>
+  </div>
+
+  <div class="state-line">
+    <img src="../../images/web-assets/character-hud/icons/hud/turn-current.svg" alt="">
+    <div>
+      <span class="state-line__label">普通回合</span>
+      <p>没有待决反应。你可以选择下面的行动，或直接在输入框写下你想做的事。</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="party-title">
+    <h2 class="panel__title" id="party-title">本场遭遇</h2>
+    <div class="hud">
+      <div class="hud__card">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/player-avatar.png"
+             alt="冒险者的头像" width="1254" height="1254" loading="lazy">
+        <div class="hud__body">
+          <span class="chip__name">冒险者</span>
+          <p class="hud__stats"><span>HP <strong>18 / 18</strong></span><span>法术位 <strong>2</strong></span><span>反应 <strong>可用</strong></span></p>
+        </div>
+      </div>
+      <div class="hud__card hud__card--enemy">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/enemy-mage-avatar.png"
+             alt="灰发法师的头像" width="1254" height="1254" loading="lazy">
+        <div class="hud__body">
+          <span class="chip__name">灰发法师</span>
+          <p class="hud__stats"><span>HP <strong>22 / 22</strong></span><span>施法者</span></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="turn-title">
+    <h2 class="panel__title" id="turn-title">本回合</h2>
+    <p class="scene-text text">灰发法师抬手，三枚光矢停在半空，青色星辉映着湿滑的石阶。你还没有行动，护盾尚未触发。</p>
+
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/scene.svg" alt="">
+        <span class="option__label">观察法师的手势</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/map.svg" alt="">
+        <span class="option__label">退到石墙后寻找掩护</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/spells.svg" alt="">
+        <span class="option__label">施放魔法飞弹</span>
+        <span class="option__cost">1 环 · 2→1</span>
+      </button>
+    </div>
+
+    <div class="free-input">
+      <label class="visually-hidden" for="free-turn">自定义行动</label>
+      <input class="free-input__field" id="free-turn" type="text"
+             placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+    <p class="note">自定义行动的位置始终保留；行动建议只是提示，不是闭集。</p>
+  </section>
+
+  <p class="note footnote">静态设计样例：页面不连接服务，数值为合成演示值，不代表运行时行为。</p>
+
+  <nav class="state-nav" aria-label="状态预览">
+    <p class="state-nav__title">状态预览（逐一查看）</p>
+    <ul>
+      <li><a href="turn.html" aria-current="page">普通回合</a></li>
+      <li><a href="shield-pending.html">护盾待决</a></li>
+      <li><a href="shield-take.html">使用护盾术</a></li>
+      <li><a href="shield-pass.html">放弃护盾术</a></li>
+      <li><a href="disconnected-unverified.html">断线 · 结果待核对</a></li>
+    </ul>
+    <p class="note"><a href="../index.html">返回原型说明与容器规格</a></p>
+  </nav>
+
+</div>
+</body>
+</html>

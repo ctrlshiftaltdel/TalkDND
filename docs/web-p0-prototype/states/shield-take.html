@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>使用护盾术 · TalkDND Web P0 原型</title>
+<link rel="stylesheet" href="../assets/prototype.css">
+</head>
+<body>
+<div class="screen">
+
+  <header class="app-bar">
+    <div class="app-bar__brand">
+      <img src="../../images/web-assets/brand/brand/brand-mark-light.svg" alt="" width="24" height="24">
+      <span>TalkDND</span>
+    </div>
+    <span class="pill pill--chosen">已选择 · 使用护盾术</span>
+  </header>
+
+  <div class="stage">
+    <img class="stage__art" src="../../images/web-assets/character-hud/web/observatory-banner.webp"
+         alt="山间观星台：暮色中的石砌拱门、远山与一盏灯" width="1200" height="600">
+    <div class="stage__veil"></div>
+    <div class="stage__caption">
+      <p class="stage__place">地点 · 山间观星台</p>
+      <h1 class="stage__title">法师的飞弹</h1>
+      <p class="stage__sub">合成场景 · 沿用 #355 的 CLI 基线</p>
+    </div>
+  </div>
+
+  <div class="state-line state-line--chosen">
+    <img src="../../images/web-assets/encounter-p1-p3/icons/ui/check.svg" alt="">
+    <div>
+      <span class="state-line__label">已选择：使用护盾术 · 已结算</span>
+      <p>你明确选择了使用护盾术。合成样例：护盾生效，带魔法飞弹标记的伤害对你为 0，本轮结算完成。</p>
+    </div>
+  </div>
+
+  <section class="panel" aria-labelledby="party-title">
+    <h2 class="panel__title" id="party-title">本场遭遇</h2>
+    <div class="hud">
+      <div class="hud__card">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/player-avatar.png"
+             alt="冒险者的头像" width="1254" height="1254" loading="lazy">
+        <div class="hud__body">
+          <span class="chip__name">冒险者</span>
+          <p class="hud__stats"><span>HP <strong>18 / 18</strong></span><span>法术位 <strong>1</strong></span><span>反应 <strong>已用</strong></span></p>
+        </div>
+      </div>
+      <div class="hud__card hud__card--enemy">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/enemy-mage-avatar.png"
+             alt="灰发法师的头像" width="1254" height="1254" loading="lazy">
+        <div class="hud__body">
+          <span class="chip__name">灰发法师</span>
+          <p class="hud__stats"><span>HP <strong>22 / 22</strong></span><span>施法者</span></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="reaction" aria-labelledby="reaction-title">
+    <div class="reaction__head">
+      <div class="reaction__icon">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/shield-icon.png"
+             alt="护盾术图标：青色盾形光幕" width="1254" height="1254">
+      </div>
+      <div class="reaction__heading">
+        <h2 class="reaction__title" id="reaction-title">护盾术（反应）</h2>
+        <p class="reaction__meta">反应 · 1 环法术位 2→1 · 已结算</p>
+      </div>
+    </div>
+
+    <div class="reaction__choices">
+      <button class="reaction-btn reaction-btn--chosen" type="button" aria-pressed="true" disabled>
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/check.svg" alt="">
+        <span>已选择：使用护盾术</span>
+        <span class="reaction-btn__hint">反应与 1 环法术位已消耗</span>
+      </button>
+      <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/close.svg" alt="">
+        <span>未选择：放弃</span>
+        <span class="reaction-btn__hint">本窗口已关闭</span>
+      </button>
+    </div>
+
+    <p class="data-note">以下为合成展示数据，不是 #355 的实测数值</p>
+    <dl class="ledger">
+      <div class="ledger__row ledger__row--cost"><dt>法术位</dt><dd>2 → 1</dd></div>
+      <div class="ledger__row ledger__row--cost"><dt>反应</dt><dd>可用 → 已消耗</dd></div>
+      <div class="ledger__row ledger__row--zero"><dt>飞弹伤害（3 枚）</dt><dd>0 / 0 / 0</dd></div>
+      <div class="ledger__row"><dt>你的 HP</dt><dd>18 / 18</dd></div>
+      <div class="ledger__row"><dt>护盾状态</dt><dd>生效 · 直到你的下个回合开始</dd></div>
+    </dl>
+    <p class="note">#355 提供的是结算行为依据：take 后按原骰逐枚结算、shielded 使带 magic-missile 标记的伤害为 0、资源至多扣一次。上面的法术位与 HP 数字是原型自拟的展示值，不是回归实测；Web 运行时尚未实现。</p>
+  </section>
+
+  <section class="panel" aria-labelledby="next-title">
+    <h2 class="panel__title" id="next-title">接下来</h2>
+    <p class="scene-text text">青色光幕吞下三枚光矢，像石子落进深水。灰发法师的手指停在半空，你还有动作可用。</p>
+    <div class="options">
+      <button class="option" type="button">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/spells.svg" alt="">
+        <span class="option__label">施放魔法飞弹反击</span>
+        <span class="option__cost">1 环 · 1→0</span>
+      </button>
+      <button class="option" type="button">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/search.svg" alt="">
+        <span class="option__label">逼问法师为何来观星台</span>
+      </button>
+    </div>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-take">自定义行动</label>
+      <input class="free-input__field" id="free-take" type="text"
+             placeholder="输入你要做的事" autocomplete="off">
+      <button class="free-input__send" type="button" aria-label="提交自定义行动">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <p class="note footnote">静态设计样例：选择已经落地，本页只展示「已确认」与「待核对」在文字、图标和边框上的区别。</p>
+
+  <nav class="state-nav" aria-label="状态预览">
+    <p class="state-nav__title">状态预览（逐一查看）</p>
+    <ul>
+      <li><a href="turn.html">普通回合</a></li>
+      <li><a href="shield-pending.html">护盾待决</a></li>
+      <li><a href="shield-take.html" aria-current="page">使用护盾术</a></li>
+      <li><a href="shield-pass.html">放弃护盾术</a></li>
+      <li><a href="disconnected-unverified.html">断线 · 结果待核对</a></li>
+    </ul>
+    <p class="note"><a href="../index.html">返回原型说明与容器规格</a></p>
+  </nav>
+
+</div>
+</body>
+</html>
