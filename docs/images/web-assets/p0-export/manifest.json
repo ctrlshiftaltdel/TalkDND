@@ -1,0 +1,462 @@
+{
+  "version": 1,
+  "batch": "#376 P0 asset export",
+  "generated_at": "2026-11-30",
+  "target_container": "docs/web-p0-prototype (issue #396)",
+  "visual_baseline": "docs/WEB-ASSET-STYLE.md",
+  "id_scheme": "p0.<category>.<subject>.<variant>",
+  "notes": "路径相对 docs/images/web-assets/p0-export/。source-reference 表示只读引用的归档母版，本批不复制、不重编码。source.sha256 原样取自归档 manifest.json（该清单对文本 SVG 记录的是归档时含 CRLF 的工作树内容）；本目录内文件的 sha256 是提交内容（LF）的哈希。",
+  "assets": [
+    {
+      "id": "p0.bg.observatory-banner.stage",
+      "path": "../character-hud/web/observatory-banner.webp",
+      "kind": "source-reference",
+      "format": "webp",
+      "size": "1200x600",
+      "sha256": "43c09184dca3c3850991a8b473a067a55f5221a0bfab5a5f28b4d840c659d594",
+      "notes": "舞台背景，容器高 clamp(220,58vw,300)，cover + 焦点 50% 46%",
+      "source": {
+        "path": "../character-hud/web/observatory-banner.webp",
+        "format": "webp",
+        "width": 1200,
+        "height": 600,
+        "alpha_channel": false,
+        "sha256": "43c09184dca3c3850991a8b473a067a55f5221a0bfab5a5f28b4d840c659d594"
+      }
+    },
+    {
+      "id": "p0.bg.scene-fallback.stage",
+      "path": "../character-hud/web/scene-fallback.webp",
+      "kind": "source-reference",
+      "format": "webp",
+      "size": "960x480",
+      "sha256": "1d89659045366249cca6044a0374cf2ee40d45b8ed2b5185353d0bc06c663b73",
+      "notes": "场景缺失回退，保持舞台高度",
+      "source": {
+        "path": "../character-hud/web/scene-fallback.webp",
+        "format": "webp",
+        "width": 960,
+        "height": 480,
+        "alpha_channel": false,
+        "sha256": "1d89659045366249cca6044a0374cf2ee40d45b8ed2b5185353d0bc06c663b73"
+      }
+    },
+    {
+      "id": "p0.char.adventurer.full",
+      "path": "../style/adventurer-alpha.png",
+      "kind": "source-reference",
+      "format": "png",
+      "size": "1086x1448",
+      "sha256": "3251493e7e29afda961864e05a8f6422655ccac16a0267758053f15ad29e2d8d",
+      "notes": "透明立绘母版，固定导出 512x683；本批由容器等比裁切",
+      "source": {
+        "path": "../style/adventurer-alpha.png",
+        "format": "png",
+        "width": 1086,
+        "height": 1448,
+        "alpha_channel": true,
+        "sha256": "3251493e7e29afda961864e05a8f6422655ccac16a0267758053f15ad29e2d8d"
+      }
+    },
+    {
+      "id": "p0.char.adventurer.avatar-44",
+      "path": "../style/adventurer-alpha.png",
+      "kind": "source-reference",
+      "format": "png",
+      "size": "1086x1448",
+      "sha256": "3251493e7e29afda961864e05a8f6422655ccac16a0267758053f15ad29e2d8d",
+      "notes": "44 圆头像，CSS 同源脸部裁切，无独立文件",
+      "source": {
+        "path": "../style/adventurer-alpha.png",
+        "format": "png",
+        "width": 1086,
+        "height": 1448,
+        "alpha_channel": true,
+        "sha256": "3251493e7e29afda961864e05a8f6422655ccac16a0267758053f15ad29e2d8d"
+      }
+    },
+    {
+      "id": "p0.char.goliath.avatar-128",
+      "path": "../character-hud/portraits/goliath-128.png",
+      "kind": "source-reference",
+      "format": "png",
+      "size": "128x128",
+      "sha256": "5b0cdf454697c4ad692749e3db67c8542ad28ac47dda3ab56e66ad127779f134",
+      "notes": "128 头像格式实例（脸居中）",
+      "source": {
+        "path": "../character-hud/portraits/goliath-128.png",
+        "format": "png",
+        "width": 128,
+        "height": 128,
+        "alpha_channel": true,
+        "sha256": "5b0cdf454697c4ad692749e3db67c8542ad28ac47dda3ab56e66ad127779f134"
+      }
+    },
+    {
+      "id": "p0.icon.spell.magic-missile.24",
+      "path": "icons/spell/magic-missile-24.svg",
+      "kind": "derived",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "8e3828efa5a901c8f354c894cb84873d90f30091bcec22b8eb254d441b9f12e5",
+      "notes": "魔法飞弹 24 px 简化轮廓：三枚斜向光矢",
+      "source": {
+        "path": "../encounter-p1-p3/encounter/magic-missile-icon.png",
+        "format": "png",
+        "width": 1254,
+        "height": 1254,
+        "alpha_channel": true,
+        "sha256": "4a09319cdf6d85d8f31af6e2f1928156437112247425141ab3d67b0f1c25aaf1"
+      },
+      "derivation": "矢量简化：保留三枚斜向光矢形状，删除浅青光效填充"
+    },
+    {
+      "id": "p0.icon.spell.shield.24",
+      "path": "icons/spell/shield-24.svg",
+      "kind": "derived",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "5fa4e599a89c7fbedfc50f96fdceae4ee3008f9167562cc3e9cf50dd86fd129c",
+      "notes": "护盾术 24 px 简化轮廓：盾形",
+      "source": {
+        "path": "../encounter-p1-p3/encounter/shield-icon.png",
+        "format": "png",
+        "width": 1254,
+        "height": 1254,
+        "alpha_channel": true,
+        "sha256": "aa333795c3e65184e1cc87452e21fa9bbd1fac3bee4517fd911962134a41248e"
+      },
+      "derivation": "矢量简化：保留盾形轮廓，删除光效填充"
+    },
+    {
+      "id": "p0.icon.spell.shield.detail-48",
+      "path": "../encounter-p1-p3/encounter/shield-icon.png",
+      "kind": "source-reference",
+      "format": "png",
+      "size": "1254x1254",
+      "sha256": "aa333795c3e65184e1cc87452e21fa9bbd1fac3bee4517fd911962134a41248e",
+      "notes": "细节版母版，用于 48 容器",
+      "source": {
+        "path": "../encounter-p1-p3/encounter/shield-icon.png",
+        "format": "png",
+        "width": 1254,
+        "height": 1254,
+        "alpha_channel": true,
+        "sha256": "aa333795c3e65184e1cc87452e21fa9bbd1fac3bee4517fd911962134a41248e"
+      }
+    },
+    {
+      "id": "p0.icon.state.turn-current.24",
+      "path": "../character-hud/icons/hud/turn-current.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "a34e7ad9999a67870b0d799fb29d4842fe23ac537643136315ad7e4f24685486",
+      "notes": "当前回合",
+      "source": {
+        "path": "../character-hud/icons/hud/turn-current.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": true,
+        "sha256": "0e8e60dda17f07bef146cff26d1d1925f496637a12663de6abd102ee9fc6a647"
+      }
+    },
+    {
+      "id": "p0.icon.state.reaction.24",
+      "path": "../encounter-p1-p3/icons/ui/reaction.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "f53ed2e375ede9c18bc0f0c91ed6dc9d59a528236c264a81b3db0732c5615aa2",
+      "notes": "反应",
+      "source": {
+        "path": "../encounter-p1-p3/icons/ui/reaction.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": null,
+        "sha256": "7bef6b18dd63ffcabdccbe7e8c07500d5450839e5ba27caa0d13a6b718691628"
+      }
+    },
+    {
+      "id": "p0.icon.state.hit-points.24",
+      "path": "../character-hud/icons/hud/hit-points.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "3c1f651f71c29e27f0269bd5b028019a3d268e6e83ce678db027875bf143a849",
+      "notes": "生命",
+      "source": {
+        "path": "../character-hud/icons/hud/hit-points.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": true,
+        "sha256": "2cce09d8382a1320fdf2a615b7b6b1d365ceb8094c60ef51a06ac3bc10dd7279"
+      }
+    },
+    {
+      "id": "p0.icon.state.armor-class.24",
+      "path": "../character-hud/icons/hud/armor-class.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "8492de07f1650c28e0cff47a66d410f117c7af347f636b152601860b8c051ae6",
+      "notes": "护甲等级",
+      "source": {
+        "path": "../character-hud/icons/hud/armor-class.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": true,
+        "sha256": "cba250ea5ff1362ae3a3ef5617301ed71ba67c79c9450d735792d4c259265404"
+      }
+    },
+    {
+      "id": "p0.icon.condition.blinded.24",
+      "path": "../character-hud/icons/condition/blinded.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "4e4c525510525a12cdcf5b9d61202cab1ac44c2d944f48e9d402dc1400e5dfde",
+      "notes": "目盲",
+      "source": {
+        "path": "../character-hud/icons/condition/blinded.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": true,
+        "sha256": "2907fc15e0e15247464141777d551834de13d6071f852b1fbd6e0763a241b20b"
+      }
+    },
+    {
+      "id": "p0.icon.condition.stunned.24",
+      "path": "../character-hud/icons/condition/stunned.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "0ae50ffee5696c1b6c0fd49ec6cbafc8d8b7b7b599d3871e0a3c2514b966e446",
+      "notes": "震慑",
+      "source": {
+        "path": "../character-hud/icons/condition/stunned.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": true,
+        "sha256": "41aa2d21956337719bf6983d8963bacc5779c8025a4fad24f3291880d4835f3e"
+      }
+    },
+    {
+      "id": "p0.icon.feedback.offline.24",
+      "path": "../encounter-p1-p3/icons/ui/offline.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "709f4a3aa8f2ded17e7fe6fc0f4733bc19455e0490ce707fafc3d70c297082f8",
+      "notes": "断线",
+      "source": {
+        "path": "../encounter-p1-p3/icons/ui/offline.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": null,
+        "sha256": "a4cdd1c8084df164ad1a3b06f9f4a81b9ae186c5150bc2dc076a13daa4ac1b27"
+      }
+    },
+    {
+      "id": "p0.icon.feedback.check.24",
+      "path": "../encounter-p1-p3/icons/ui/check.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "e6027b09adc72b2f92a72b5849f740dae436f7c1ed564ef685aa7d95445c9380",
+      "notes": "完成",
+      "source": {
+        "path": "../encounter-p1-p3/icons/ui/check.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": null,
+        "sha256": "d8a9687f4df549891d74d1953ff11f115c3a2c92acafed0a887f35015d809609"
+      }
+    },
+    {
+      "id": "p0.icon.feedback.result-unverified.24",
+      "path": "../character-hud/icons/feedback/result-unverified.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "43f5a0177f2107bd3caaf75af2f2c5f186122e07f9caa67505c5b180cc7bafd3",
+      "notes": "结果待核对",
+      "source": {
+        "path": "../character-hud/icons/feedback/result-unverified.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": true,
+        "sha256": "c4a37ccaacdb67e097b47c99ba0ac43032bd0f58a124277c35d51664da898467"
+      }
+    },
+    {
+      "id": "p0.icon.fallback.portrait.24",
+      "path": "../class/marks/portrait-fallback.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "3ecbb5465a553c7011793ef68d46e304eaacb4ca669ce2a24fda859cd86f0125",
+      "notes": "通用头像",
+      "source": {
+        "path": "../class/marks/portrait-fallback.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": null,
+        "sha256": "9cc308911dd8d7339d8d188a2be2f90d70d924b73a5533c479284c60455029c2"
+      }
+    },
+    {
+      "id": "p0.icon.fallback.unknown.24",
+      "path": "../creatures/silhouettes/unknown.svg",
+      "kind": "source-reference",
+      "format": "svg",
+      "size": "24x24",
+      "sha256": "18d72928a7a14f38b2ec8405b05ae7d7b4f2049b2306ff50433c57acfe51dcd1",
+      "notes": "未知类别轮廓",
+      "source": {
+        "path": "../creatures/silhouettes/unknown.svg",
+        "format": "svg",
+        "width": null,
+        "height": null,
+        "alpha_channel": null,
+        "sha256": "18d72928a7a14f38b2ec8405b05ae7d7b4f2049b2306ff50433c57acfe51dcd1"
+      }
+    },
+    {
+      "id": "p0.ui.state.normal",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "普通回合：左边框蓝灰，文字+图标"
+    },
+    {
+      "id": "p0.ui.state.pending",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "待决：左边框法术青，无预选"
+    },
+    {
+      "id": "p0.ui.state.chosen",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "已选择：左边框琥珀 + 对勾"
+    },
+    {
+      "id": "p0.ui.state.declined",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "已放弃：左边框琥珀 + 叉形"
+    },
+    {
+      "id": "p0.ui.state.unverified",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "结果待核对：左边框危险色 + 待核对图标"
+    },
+    {
+      "id": "p0.ui.fallback.art",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "缺图回退：请求前判定，尺寸不变"
+    },
+    {
+      "id": "p0.ui.visibility",
+      "path": "preview.css",
+      "kind": "style",
+      "format": "css",
+      "size": "N/A",
+      "sha256": "d32538bde0b08635a2bcdefac3c15d4e8c41bfe2dca6b5b161313013457fd412",
+      "notes": "玩家可见性：隐藏值「未公开」+ 锁形"
+    },
+    {
+      "id": "p0.preview.page",
+      "path": "preview.html",
+      "kind": "evidence",
+      "format": "html",
+      "size": "N/A",
+      "sha256": "aa11d348f772f33633aaa1acf8453fc32249175f10f212843d8f5d00910aeddc",
+      "notes": "单档预览页（四类样例 + 回退 + 可见性）"
+    },
+    {
+      "id": "p0.preview.board",
+      "path": "board.html",
+      "kind": "evidence",
+      "format": "html",
+      "size": "N/A",
+      "sha256": "e67dda9318cd795565aa3cca17d2445850cfac8c44597bb25531a05ceda73273",
+      "notes": "四列 iframe 组装，1:1 并排"
+    },
+    {
+      "id": "p0.board.4width",
+      "path": "board-4width.png",
+      "kind": "evidence",
+      "format": "png",
+      "size": "1600x2160",
+      "sha256": "444b893712317b583597da9b41f88d7959bb32dc06224887204bffb4045a7fdb",
+      "notes": "四档并排预览板，1600x2160"
+    },
+    {
+      "id": "p0.evidence.viewport.320",
+      "path": "viewport-320.png",
+      "kind": "evidence",
+      "format": "png",
+      "size": "305x2037",
+      "sha256": "ae13cd1e1bad831178a4ccfa77a4690de64c1ce0beb1a2a24ed1e56e308e5d56",
+      "notes": "320 CSS px 整页截图（宽为 clientWidth）"
+    },
+    {
+      "id": "p0.evidence.viewport.360",
+      "path": "viewport-360.png",
+      "kind": "evidence",
+      "format": "png",
+      "size": "345x1956",
+      "sha256": "5f140be565496d5e3516aa51e5efdf20ecbb750800163898c7c31a3efc614e00",
+      "notes": "360 CSS px 整页截图（宽为 clientWidth）"
+    },
+    {
+      "id": "p0.evidence.viewport.390",
+      "path": "viewport-390.png",
+      "kind": "evidence",
+      "format": "png",
+      "size": "375x1918",
+      "sha256": "22dec2aff83a62522c195bdf19b769297997f549f2f62b9e7b1c493969f3ad8c",
+      "notes": "390 CSS px 整页截图（宽为 clientWidth）"
+    },
+    {
+      "id": "p0.evidence.viewport.430",
+      "path": "viewport-430.png",
+      "kind": "evidence",
+      "format": "png",
+      "size": "415x1927",
+      "sha256": "379f116db044d2169056fb14f9b0ba89305162308f6852e2a7d734f368514d43",
+      "notes": "430 CSS px 整页截图（宽为 clientWidth）"
+    }
+  ]
+}
