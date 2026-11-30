@@ -4,6 +4,9 @@
 //! persisted encounter state and the command-line interface can be tested
 //! independently. Campaign-specific content lives in data files; the engine
 //! only understands generic rules and the content vocabulary.
+//!
+//! `service` is the print-free in-process boundary: the CLI parses and renders,
+//! the service executes.
 
 pub mod ai;
 pub mod campaign_time;
@@ -20,6 +23,7 @@ pub mod player;
 pub mod playtest;
 mod reactions;
 pub mod roll;
+pub mod service;
 pub mod sim;
 pub mod space;
 pub mod srd;

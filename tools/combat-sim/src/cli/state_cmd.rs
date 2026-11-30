@@ -1,51 +1,23 @@
+//! CLI-side state plumbing.
+//!
+//! The execution core moved to [`crate::service::state`]. What stays here is
+//! the CLI protocol: `run_state_command` renders the service outcome (lines and
+//! the pending-reaction prompt) exactly as before, and the encounter-lifecycle
+//! and party commands that still own their own text output.
+
 use super::*;
 
-pub(super) struct StateInvocation {
-    pub(super) command: serde_json::Value,
-    pub(super) continuation: Option<(PendingCommand, ReactionAnswer)>,
-    pub(super) waiting: Cell<bool>,
-}
+pub(super) use crate::service::context::same_dir;
+pub(super) use crate::service::state::{
+    encounter_lock_path, import_campaign_casting, lock_encounter, require_encounter_open,
+    require_no_pending, PendingContinuation, ReactionChoice, StateInvocation,
+};
 
-pub(super) fn encounter_lock_path(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".lock");
-    name.into()
-}
-
-pub(super) fn lock_encounter(path: &Path, replacing: bool) -> Result<fs::File> {
-    if replacing {
-        if let Some(parent) = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-        {
-            fs::create_dir_all(parent)?;
-        }
-    } else if !path.is_file() {
-        bail!("encounter state {} does not exist", path.display());
-    }
-    let lock = encounter_lock_path(path);
-    let file = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock)
-        .with_context(|| format!("failed to open encounter lock {}", lock.display()))?;
-    file.lock()
-        .with_context(|| format!("failed to acquire encounter lock {}", lock.display()))?;
-    Ok(file)
-}
-
-pub(super) fn require_no_pending(state: &EncounterState) -> Result<()> {
-    if let Some(pending) = &state.pending_command {
-        bail!(
-            "encounter is waiting for a player reaction. {}",
-            pending.window.prompt()
-        );
-    }
-    Ok(())
-}
-
+/// Run one state command and print its lines / pending prompt.
+///
+/// The CLI keeps this adapter so exit codes, stdout order and the
+/// `invocation.waiting` observation flag stay in one place; the actual flow
+/// lives in [`crate::service::state::run_state_command`].
 pub(super) fn run_state_command<F>(
     state_path: &Path,
     save: Option<&Path>,
@@ -56,180 +28,11 @@ pub(super) fn run_state_command<F>(
 where
     F: FnOnce(&mut EncounterState, &mut dyn DiceRng, &mut Vec<String>) -> Result<()>,
 {
-    let mut state = EncounterState::load(state_path)
-        .with_context(|| format!("failed to load state {}", state_path.display()))?;
-    require_encounter_open(&state)?;
-    import_campaign_casting(&mut state, state_path, save)?;
-    let (seed, nonce, choices, rolls) = if let Some((pending, answer)) = &invocation.continuation {
-        if state.pending_command.as_ref() != Some(pending) {
-            return Err(playtest::classified_error(
-                Outcome::Refused,
-                "pending reaction changed; read status and try again".to_string(),
-            ));
-        }
-        let mut choices = pending.choices.clone();
-        choices.push(AnsweredReaction {
-            window: pending.window.clone(),
-            take: matches!(answer, ReactionAnswer::Take),
-        });
-        (pending.seed, pending.nonce, choices, pending.rolls.clone())
-    } else {
-        require_no_pending(&state)?;
-        if !state.combatants.iter().any(CombatantState::is_pc) {
-            let mut lines = Vec::new();
-            action(&mut state, make_rng(seed).as_mut(), &mut lines)?;
-            state.log.extend(lines.iter().cloned());
-            persist_state_party_log(&state, state_path, save, &lines)?;
-            print_lines(&lines);
-            return Ok(());
-        }
-        (seed, rand::random(), Vec::new(), Vec::new())
-    };
-    let mut trial = state.clone();
-    trial.pending_command = None;
-    trial.refresh_schema_version();
-    let replay = ReactionReplay::new(nonce, choices.clone());
-    let mut rng = replay.dice(make_rng(seed), rolls, seed.is_some());
-    trial.reaction_replay = Some(replay);
-    let mut lines = Vec::new();
-    let result = action(&mut trial, &mut rng, &mut lines);
-    let replay = trial
-        .reaction_replay
-        .take()
-        .expect("combat command preserves replay context");
-    if let Some((window, rolls)) = replay.finish(rng)? {
-        let prompt = window.prompt();
-        state.pending_command = Some(PendingCommand {
-            command: invocation.command.clone(),
-            save: save.map(Path::to_path_buf),
-            seed,
-            nonce,
-            choices,
-            rolls,
-            window,
-        });
-        state.refresh_schema_version();
-        state.save(state_path)?;
+    let outcome =
+        crate::service::state::run_state_command(state_path, save, seed, invocation, action)?;
+    print_lines(&outcome.lines);
+    if let Some(prompt) = &outcome.waiting_prompt {
         println!("{prompt}");
-        invocation.waiting.set(true);
-        return Ok(());
-    }
-    result?;
-    let mut state = trial;
-    state.log.extend(lines.iter().cloned());
-    persist_state_party_log(&state, state_path, save, &lines)?;
-    print_lines(&lines);
-    Ok(())
-}
-
-/// Like [`run_state_command`] but does not print the log lines.
-pub(super) fn run_state_command_quiet<F>(
-    state_path: &Path,
-    save: Option<&Path>,
-    seed: Option<u64>,
-    action: F,
-) -> Result<()>
-where
-    F: FnOnce(&mut EncounterState, &mut dyn DiceRng, &mut Vec<String>) -> Result<()>,
-{
-    let mut state = EncounterState::load(state_path)
-        .with_context(|| format!("failed to load state {}", state_path.display()))?;
-    require_encounter_open(&state)?;
-    import_campaign_casting(&mut state, state_path, save)?;
-    require_no_pending(&state)?;
-    let mut lines = Vec::new();
-    let mut rng = make_rng(seed);
-    action(&mut state, rng.as_mut(), &mut lines)?;
-    state.log.extend(lines.iter().cloned());
-    persist_state_party_log(&state, state_path, save, &lines)?;
-    Ok(())
-}
-
-/// Persist one mutating combat command: `state.save` → `party.save` → log
-/// append, stopping at the first failure and reporting which stages were
-/// written. This is not a multi-file transaction.
-pub(super) fn persist_state_party_log(
-    state: &EncounterState,
-    state_path: &Path,
-    save: Option<&Path>,
-    lines: &[String],
-) -> Result<()> {
-    state.save(state_path).map_err(|err| {
-        err.context(format!(
-            "写入遭遇状态失败（{}），尚未写入 party，尚未追加日志（多文件写入不是事务）",
-            state_path.display()
-        ))
-    })?;
-    write_party_state(state).map_err(|err| {
-        err.context("已写入遭遇状态，尚未写入 party 或追加日志（多文件写入不是事务）")
-    })?;
-    crate::player::append_combat_lines(save, lines)
-        .map_err(|err| err.context("已写入遭遇状态和 party，尚未追加日志（多文件写入不是事务）"))?;
-    Ok(())
-}
-
-pub(super) fn import_campaign_casting(
-    state: &mut EncounterState,
-    path: &Path,
-    save: Option<&Path>,
-) -> Result<()> {
-    let world = save
-        .map(crate::campaign_time::WorldTime::load)
-        .transpose()?;
-    let casting = world
-        .as_ref()
-        .and_then(|world| world.clock.as_ref())
-        .map(|clock| &clock.casting);
-    let Some(ledger) = casting.filter(|ledger| ledger.handoff.is_some()) else {
-        if state.casting.is_some() {
-            bail!("this encounter's long casting handoff is no longer active");
-        }
-        return Ok(());
-    };
-    let handoff = ledger.handoff.as_ref().expect("handoff was checked");
-    let expected = crate::long_cast::Handoff::encounter_path(
-        save.expect("ledger has a save"),
-        &handoff.encounter_file,
-    )?;
-    if fs::canonicalize(path)? != fs::canonicalize(&expected)? {
-        bail!("another encounter is attached to this campaign clock");
-    }
-    if let Some(casting) = state
-        .casting
-        .as_ref()
-        .filter(|casting| casting.handoff_id == handoff.id)
-    {
-        ledger.validate_encounter(casting, state.round)?;
-        return Ok(());
-    }
-    if state.awaiting_reaction()
-        || state.round != handoff.start_round
-        || crate::long_cast::Handoff::fingerprint(&expected)? != handoff.before_digest
-    {
-        bail!("the encounter changed before accepting its long casting handoff");
-    }
-    let mut log = Vec::new();
-    engine::attach_long_casts(state, ledger.encounter_progress()?, &mut log)?;
-    state.log.extend(log);
-    Ok(())
-}
-
-pub(super) fn write_party_state(state: &EncounterState) -> Result<()> {
-    let Some(path) = state.party_state.as_deref() else {
-        return Ok(());
-    };
-    let mut party = crate::party::PartyState::load(path)?;
-    party.record(state);
-    party.save(path)
-}
-
-pub(super) fn require_encounter_open(state: &EncounterState) -> Result<()> {
-    if state
-        .registration
-        .as_ref()
-        .is_some_and(|entry| entry.is_closed())
-    {
-        bail!("this encounter is closed; create a new encounter to continue combat");
     }
     Ok(())
 }
@@ -301,27 +104,6 @@ pub(super) fn run_encounter_lifecycle(
     state.refresh_schema_version();
     state.save(path)?;
     Ok(())
-}
-
-pub(super) fn same_dir(a: &Path, b: &Path) -> bool {
-    let a = if a.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        a
-    };
-    let b = if b.as_os_str().is_empty() {
-        Path::new(".")
-    } else {
-        b
-    };
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => a == b,
-    }
-}
-
-pub(super) fn party_state_path(sources: &ContentSources) -> Option<PathBuf> {
-    manifest_state_dir(sources).map(|dir| dir.join(crate::party::FILE_NAME))
 }
 
 pub(super) fn run_party(

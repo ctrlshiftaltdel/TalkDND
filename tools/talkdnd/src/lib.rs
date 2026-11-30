@@ -44,6 +44,7 @@ pub mod reveal;
 pub mod rolls;
 pub mod save;
 pub mod secret;
+pub mod service;
 pub mod settings;
 pub mod start;
 pub mod update;
@@ -948,6 +949,30 @@ enum AdvancementCmd {
     },
 }
 
+/// Translate the CLI knowledge subcommand into a service request.
+fn knowledge_request(cmd: knowledge::Cmd) -> service::KnowledgeRequest {
+    let query = match cmd {
+        knowledge::Cmd::Search {
+            query,
+            scope,
+            limit,
+            include_hidden,
+        } => service::KnowledgeQuery::Search {
+            query: query.join(" "),
+            scope: scope.into(),
+            limit,
+            include_hidden,
+        },
+        knowledge::Cmd::Get { id, include_hidden } => {
+            service::KnowledgeQuery::Get { id, include_hidden }
+        }
+        knowledge::Cmd::Cite { id } => service::KnowledgeQuery::Cite { id },
+        knowledge::Cmd::Context { key } => service::KnowledgeQuery::Context { key },
+        knowledge::Cmd::Related { id, depth } => service::KnowledgeQuery::Related { id, depth },
+    };
+    service::KnowledgeRequest { query }
+}
+
 /// Transition gate (ADV-P1-1pre): the writer-registry row for this invocation.
 ///
 /// The registry lives in the shared `advancement-lock` crate so both CLIs use
@@ -1297,6 +1322,23 @@ fn playtest_stage(cmd: &Cmd) -> Option<combat_sim::playtest::Stage> {
 }
 
 fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()> {
+    // `start` writes user data as an adopted writer: the public service entry
+    // takes the SAVE protection itself, so it runs before this CLI preflight
+    // and the lock is never acquired twice.
+    if let Cmd::Start { no_pdf2md } = &cli.cmd {
+        let save = save::resolve_slot(root, cli.save.as_deref())?;
+        let response = service::start_with_effects(
+            root,
+            &save,
+            service::StartRequest {
+                pdf2md: !*no_pdf2md,
+            },
+            &mut start::ProcessEffects::from_env(),
+        )
+        .map_err(service_start_error)?;
+        print!("{}", response.digest);
+        return Ok(());
+    }
     // ADV-P1-1pre transition gate: a save that has adopted the advancement
     // protocol refuses every writer that has not been wired to it. This runs
     // before dispatch, so a refused command touches nothing.
@@ -1532,55 +1574,22 @@ fn hold_ordinary_save_lock(
     save_dir: &Path,
     entry: &'static str,
 ) -> Result<advancement_lock::AdvancementLock> {
-    let command = gate::writer(entry).map(|w| w.command).unwrap_or(entry);
-    let lock = advancement_lock::open(root, save_dir, &advancement_lock::OpenOptions::new())
-        .map_err(|err| save_lock_unavailable(save_dir, command, err))?;
-    lock.check_ordinary_write()
-        .map_err(|err| save_lock_unavailable(save_dir, command, err))?;
-    Ok(lock)
+    crate::service::guards::hold_ordinary_save_lock(root, save_dir, entry)
+        .map_err(service_start_error)
 }
 
-/// User-facing refusal when an adopted writer cannot take the SAVE lock.
-/// This path always runs before any target write, so the copy says nothing
-/// was written. A missing SAVE state on a protocol-enabled save is the
-/// plan's conservative temporary handling, not auto-init.
-fn save_lock_unavailable(
-    save_dir: &Path,
-    command: &str,
-    err: advancement_lock::Error,
-) -> anyhow::Error {
-    let reason = match err.kind() {
-        advancement_lock::ErrorKind::NotInitialized => {
-            "SAVE 锁文件缺失（存档已有协议文件，但这不是一次初始化）。这是接入期的保守处理，不自动初始化"
-        }
-        advancement_lock::ErrorKind::CorruptState
-            if err.detail().contains("is missing while the lock exists") =>
-        {
-            "SAVE state 缺失。这是接入期的保守处理，不自动初始化"
-        }
-        advancement_lock::ErrorKind::UnwritableState if err.detail().contains("(active)") => {
-            "SAVE state 为 active（先前操作未完成）"
-        }
-        advancement_lock::ErrorKind::UnwritableState if err.detail().contains("(in_doubt)") => {
-            "SAVE state 为 in_doubt（先前操作结果不明）"
-        }
-        advancement_lock::ErrorKind::UnwritableState => "SAVE state 不可写",
-        advancement_lock::ErrorKind::LockTimeout => "SAVE 锁被其他持有者占用",
-        advancement_lock::ErrorKind::CorruptState => "SAVE state 不可用或损坏",
-        _ => "无法取得 SAVE 锁",
-    };
-    let message = format!(
-        "存档已启用成长协议（{}）：{command} 无法取得 SAVE 锁（{reason}；{}）。已拒绝执行，未写入任何目标文件。不要把协议文件当成普通文件删改。",
-        save_dir.display(),
-        err
-    );
-    if err.kind() == advancement_lock::ErrorKind::LockTimeout {
-        combat_sim::playtest::classified_error(
+/// Convert a typed service refusal back to the CLI's anyhow error, keeping the
+/// `LockUnavailable` playtest outcome for lock timeouts.
+fn service_start_error(error: crate::service::DomainError) -> anyhow::Error {
+    match error {
+        crate::service::DomainError::SaveLockUnavailable {
+            detail,
+            lock_timeout: true,
+        } => combat_sim::playtest::classified_error(
             combat_sim::playtest::Outcome::LockUnavailable,
-            message,
-        )
-    } else {
-        anyhow::anyhow!(message)
+            detail,
+        ),
+        other => anyhow::anyhow!("{}", other.message()),
     }
 }
 
@@ -1780,13 +1789,17 @@ fn dispatch(
         }
         Cmd::Known => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            for l in known::lines(&s, false) {
+            let response = service::known(&s, service::KnownRequest { compact: false });
+            for l in response.lines {
                 println!("{l}");
             }
         }
         Cmd::Knowledge { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            knowledge::run(&root, &s, cmd)?;
+            let response = service::knowledge(&root, &s, knowledge_request(cmd))?;
+            for l in response.lines {
+                println!("{l}");
+            }
         }
         Cmd::Scene { name } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
@@ -1964,10 +1977,8 @@ fn dispatch(
                 println!("{l}");
             }
         }
-        Cmd::Start { no_pdf2md } => {
-            let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            let d = start::digest(&root, &s, &start::Options { pdf2md: !no_pdf2md })?;
-            print!("{d}");
+        Cmd::Start { .. } => {
+            unreachable!("start is handled before the CLI preflight")
         }
         Cmd::Migrate {
             dry_run,

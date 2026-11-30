@@ -8,7 +8,6 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Instant;
 
 pub fn combat_sim_path(root: &Path) -> PathBuf {
     if let Ok(p) = std::env::var("TALKDND_COMBAT_SIM") {
@@ -372,28 +371,80 @@ pub struct Options {
     pub pdf2md: bool,
 }
 
-/// Per-phase wall-clock timings for `TALKDND_TIMING=1` (stderr only).
-struct Timing {
-    on: bool,
-    start: Instant,
-    last: Instant,
+/// Side effects the digest needs from its caller.
+///
+/// [`ProcessEffects`] is the historical public behaviour used by `digest`:
+/// `TALKDND_TIMING` timings on stderr, `combat-sim content check` (with its
+/// cache) and the background pdf2md kick. [`SilentEffects`] is the quiet entry
+/// used by `service::start`: no prints, no process, no cache write.
+pub trait DigestEffects {
+    /// Result of the content check plus its one-line summary.
+    fn content_check(&mut self, root: &Path, save: &Path) -> (bool, String);
+    /// One-line pdf2md status; `enabled` is `!opts.pdf2md_only_off`.
+    fn pdf2md(&mut self, root: &Path, enabled: bool) -> String;
+    /// One timing phase.
+    fn mark(&mut self, phase: &str);
+    /// Final timing line.
+    fn total(&mut self);
 }
 
-impl Timing {
-    fn new() -> Self {
+/// Quiet defaults for library callers: no stdout/stderr, no subprocess.
+pub struct SilentEffects;
+
+impl DigestEffects for SilentEffects {
+    fn content_check(&mut self, _root: &Path, _save: &Path) -> (bool, String) {
+        (true, "skipped (library call)".into())
+    }
+
+    fn pdf2md(&mut self, _root: &Path, _enabled: bool) -> String {
+        "skipped (library call)".into()
+    }
+
+    fn mark(&mut self, _phase: &str) {}
+
+    fn total(&mut self) {}
+}
+
+/// The historical public `digest` behaviour: `TALKDND_TIMING` timings on
+/// stderr, the cached `combat-sim content check`, and the background pdf2md
+/// kick. `start::digest` uses this by default so existing external callers keep
+/// their behaviour; `service::start` opts into [`SilentEffects`] instead.
+pub struct ProcessEffects {
+    on: bool,
+    started: std::time::Instant,
+    last: std::time::Instant,
+}
+
+impl ProcessEffects {
+    /// Read `TALKDND_TIMING` once and start the wall clock.
+    pub fn from_env() -> Self {
         let on = std::env::var("TALKDND_TIMING")
-            .map(|v| !v.is_empty() && v != "0")
+            .map(|value| !value.is_empty() && value != "0")
             .unwrap_or(false);
-        let now = Instant::now();
+        let now = std::time::Instant::now();
         Self {
             on,
-            start: now,
+            started: now,
             last: now,
+        }
+    }
+}
+
+impl DigestEffects for ProcessEffects {
+    fn content_check(&mut self, root: &Path, save: &Path) -> (bool, String) {
+        content_check(root, save)
+    }
+
+    fn pdf2md(&mut self, root: &Path, enabled: bool) -> String {
+        if enabled {
+            kick_pdf2md(root)
+        } else {
+            "skipped (--no-pdf2md)".to_string()
         }
     }
 
     fn mark(&mut self, phase: &str) {
-        let now = Instant::now();
+        let now = std::time::Instant::now();
         if self.on {
             eprintln!(
                 "timing: {phase} {:.1}ms",
@@ -403,11 +454,11 @@ impl Timing {
         self.last = now;
     }
 
-    fn total(&self) {
+    fn total(&mut self) {
         if self.on {
             eprintln!(
                 "timing: total {:.1}ms",
-                self.start.elapsed().as_secs_f64() * 1000.0
+                self.started.elapsed().as_secs_f64() * 1000.0
             );
         }
     }
@@ -502,8 +553,19 @@ fn book_mds(indexes: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// Digest with the historical public behaviour (timings, content check,
+/// pdf2md). The quiet service entry is `service::start`.
 pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
-    let mut timing = Timing::new();
+    digest_with(root, save, opts, &mut ProcessEffects::from_env())
+}
+
+/// Digest while delegating timing and external tools to `effects`.
+pub fn digest_with(
+    root: &Path,
+    save: &Path,
+    opts: &Options,
+    effects: &mut dyn DigestEffects,
+) -> Result<String> {
     let slot = save
         .file_name()
         .unwrap_or_default()
@@ -520,7 +582,7 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
             "书库整理失败：{e:#}（书本文件没有删除；可运行 `talkdnd library tidy --dry-run` 查看）"
         )],
     };
-    timing.mark("library_tidy");
+    effects.mark("library_tidy");
     // Identify the player's full books from converted front matter, then load
     // only the matching full packs. Missing/ambiguous books keep SRD-only.
     let mut early_warnings = Vec::new();
@@ -533,7 +595,7 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
             false
         }
     };
-    timing.mark("library_scan");
+    effects.mark("library_scan");
     crate::library::require_full_packs(root, ruleset)?;
     if books_scanned {
         if let Err(e) = crate::library::sync_campaign_packs(root, save) {
@@ -542,22 +604,18 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
             ));
         }
     }
-    timing.mark("full_packs");
-    let (ok, check) = content_check(root, save);
-    timing.mark("content_check");
-    let pdf = if opts.pdf2md {
-        kick_pdf2md(root)
-    } else {
-        "skipped (--no-pdf2md)".into()
-    };
-    timing.mark("kick_pdf2md");
+    effects.mark("full_packs");
+    let (ok, check) = effects.content_check(root, save);
+    effects.mark("content_check");
+    let pdf = effects.pdf2md(root, opts.pdf2md);
+    effects.mark("kick_pdf2md");
     let migration = crate::migrate::ensure(save, root, false)?;
     let repoint = crate::migrate::repoint_books(save, root, false)?;
-    timing.mark("migrate");
+    effects.mark("migrate");
     let default_notes = crate::update::sync_defaults(root)?;
-    timing.mark("sync_defaults");
+    effects.mark("sync_defaults");
     let update_notes = crate::update::sync_installed_files(root)?;
-    timing.mark("sync_installed_files");
+    effects.mark("sync_installed_files");
     let log = save::latest_log(save);
     let mut warnings = early_warnings;
     let mut d = String::new();
@@ -593,7 +651,7 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
     d += &rules_source_line(root, &rs);
     let pack_digest = crate::library::pack_digest_line(root, save)?;
     d += &format!("- 完整书内容包：{pack_digest}\n");
-    timing.mark("rules_source_line");
+    effects.mark("rules_source_line");
     if !ok {
         warnings.push("content check 未通过：战斗前修好，或战斗手动结算".to_string());
     }
@@ -723,7 +781,7 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
         Ok(_) => d += "- 还没有记录：第一场战斗或 `combat-sim party show` 后生成；之前满血满资源\n",
         Err(e) => warnings.push(format!("party-state.yaml 读不了：{e}")),
     }
-    timing.mark("members/party");
+    effects.mark("members/party");
     d += "\n## 开场前再读（按需）\n\n";
     d += "- `dm-secrets.md`（只给 DM）、`canon.md`、`Characters/_party.md`（同伴声音与关系）；`NPCs/` 只放剧情 NPC\n";
     d += &adventure_lines(root, save);
@@ -790,7 +848,7 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
         }
         Err(e) => warnings.push(format!("剧本偏离度读不了：{e}")),
     }
-    timing.mark("audit");
+    effects.mark("audit");
     if !warnings.is_empty() {
         d += "\n## 警告\n\n";
         for w in &warnings {
@@ -798,8 +856,8 @@ pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
         }
     }
     atomic_write(save.join("digest.md"), d.as_bytes())?;
-    timing.mark("write");
-    timing.total();
+    effects.mark("write");
+    effects.total();
     Ok(d)
 }
 
