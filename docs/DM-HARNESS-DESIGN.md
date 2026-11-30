@@ -6,7 +6,7 @@
 
 本节盘点现有 `talkdnd` CLI 的自动化开关（#218，TASK-0111）如何解析、拒绝与留痕，供下游 DM Harness 在已批准的玩家控制边界上接线时对照。审阅对象是本分支合并最新 main 之后的代码：`talkdnd` 源码（`tools/talkdnd/src/settings.rs`、`tools/talkdnd/src/migrate.rs`、`tools/talkdnd/src/save.rs`、`tools/talkdnd/src/start.rs`、`tools/talkdnd/src/lib.rs`、`tools/talkdnd/src/main.rs`）、门注册表（`tools/advancement-lock/src/lib.rs`）、CLI 合成回归（`tools/talkdnd/tests/automation.rs`）与两份现有文档（[LetsPlay 的自动化参考](../LetsPlay/docs/automation.md)、[工具侧 AUTOMATION.md](../tools/talkdnd/docs/AUTOMATION.md)）。相对最初规划基线 `3aaf02eb`，本次合并只改动了 `migrate.rs` 里 `admission_verdict` 的可见性（`fn` → `pub(crate)`），其余被审文件未变；节内所有行号都已在交付 head 上逐条复核。
 
-证据口径：拒绝路径、优先级与隐私断言来自现有合成回归（fixture 无真实存档、秘密或书籍文本），并在本机（Windows `x86_64-pc-windows-msvc`，rustc 1.100.1）对交付 head 实跑了定向用例 `cargo test --manifest-path tools/talkdnd/Cargo.toml --test automation`；同 head CI 提供 Linux / macOS / Windows 三平台的完整 `cargo test` 结果（含 `cfg(unix)` 用例，只在 Unix 编译执行）。每个具体命令、退出码与 CI 运行链接记在 PR #359 的证据矩阵里；本节不声称未实测的退出码。
+证据口径：拒绝路径、优先级与隐私断言来自现有合成回归（fixture 无真实存档、秘密或书籍文本），并在本机（Windows `x86_64-pc-windows-msvc`，rustc 1.100.1）对交付 head 实跑了定向用例 `cargo test --manifest-path tools/talkdnd/Cargo.toml --test automation`；同 head CI 提供 Linux / macOS / Windows 三平台的完整 `cargo test` 结果，其中 `cfg(unix)` 的只读目录用例**只在 Linux 与 macOS 运行并实测通过，Windows 未运行**（Windows 上是 9 个用例而不是 10 个）。每个具体命令、退出码与 CI 运行链接记在 PR #359 的证据矩阵里；本节不声称未实测的退出码或未实测的失败终态。
 
 ### 六类固定设置与三个级别
 
@@ -63,14 +63,14 @@
 | `--reason` 为空、全空白、超长或含控制字符 | 应用错误，退出 1（非空、≤200 字符、无控制字符） | 写前拒绝 | `settings.rs:376-388`；回归 `tests/automation.rs:545-557` |
 | `reset <未知类别>` | 应用错误，退出 1（类别只能是六类之一或 `all`） | 写前拒绝 | `settings.rs:532-541`；回归 `tests/automation.rs:561-566` |
 | `set`/`reset` 值与现状相同 | 提示"未改动、未记日志"，不写设置、不记审计行 | 短路**之前**已执行 `migrate::ensure`：旧 schema 存档可能已被迁移（含备份与迁移日志行），因此"未改动"只描述该设置值 | `settings.rs:481-486`、`settings.rs:606-618`（短路点）与 `settings.rs:459`、`settings.rs:546`（ensure 在前） |
-| 写入失败（unix 目录只读） | 应用错误；失败点在 `write_meta` 的原子写（在只读目录里建不了临时文件），尚未进入日志追加 | meta 与日志逐字节不变；修复权限后同一命令成功 | `tests/automation.rs:728-775`（`cfg(unix)`，只在 Unix 执行） |
-| meta 写成后日志追加失败 | 应用错误：`log_line` 里的 `save::append` 出错并向上返回 | **meta 已持久化、不回滚**；审计行未写入 | 按代码审阅 `settings.rs:513-518`、`settings.rs:651-659`、`save.rs:226-239`、`save.rs:266-293`；无回归覆盖 |
+| 写入失败（unix 目录只读） | 应用错误；失败点在 `write_meta` 的原子写（在只读目录里建不了临时文件），尚未进入日志追加 | **仅在这个已测场景里** meta 与会话日志逐字节不变，修复权限后同一命令成功 | `tests/automation.rs:728-775`（`cfg(unix)`）；Linux 与 macOS 的 CI 作业实测通过，Windows 未运行该用例。不能推广成"任何写入失败都不改动任何文件"——见下文 `migrate::ensure` 的边界 |
+| meta 写成后日志追加失败 | 应用错误：`log_line` 里的 `save::append` 出错并向上返回 | **meta 已持久化、不回滚**；日志终态无法由错误返回判定：可能一个字节都没写、可能留下部分字节、也可能正文已写齐但缺结尾换行 | 按代码审阅 `settings.rs:513-518`、`settings.rs:651-659`、`save.rs:226-239`、`save.rs:266-293`（`append` 分三段写：分隔换行 `save.rs:278-286`、正文 `save.rs:288`、结尾换行 `save.rs:289-291`，无回滚）；无回归覆盖 |
 
 三种写盘终态必须分开读：
 
 1. **写前拒绝**（上表前八行）：校验在 `migrate::ensure` 之前完成（`settings.rs:437-456`、`settings.rs:530-544`），任何写入都未发生，所以"拒绝不落盘、不记日志"的逐字节断言（`tests/automation.rs:568-573`）成立。
-2. **已实测的 Unix 只读目录失败**：失败发生在写 meta 的原子写阶段，日志追加还没轮到，因此 meta 与日志都不变；这是"写 meta 失败"，不是"日志追加失败"。
-3. **meta 写成后日志追加失败**：`migrate::write_meta` 成功之后 `log_line` 才调 `save::append`（`settings.rs:513-518`），追加失败只让命令以错误退出，已经落盘的 `save-meta.yaml` 不会撤回，也不会回滚成旧值。此路径没有回归覆盖，结论来自代码审阅，下游不能把它当作"整份存档未动"。
+2. **已实测的 Unix 只读目录失败**：只读目录让 `write_meta` 在同目录建临时文件时就失败（`combat-sim/src/fsutil.rs:15-46`，失败时删临时文件、目标文件不动），日志追加还没轮到。覆盖范围是 **Linux 与 macOS 的 CI 作业实测通过，Windows 未运行该用例**。在这个场景里 meta 与会话日志确实逐字节不变；但"meta 写失败就不改动任何文件"只能限定于此，因为 `migrate::ensure` 在这条路径之前已运行，旧 schema 存档可能已被迁移并写了备份与迁移日志行（见上表"值与现状相同"行的同一边界）。这是"写 meta 失败"，不是"日志追加失败"。
+3. **meta 写成后日志追加失败**：`migrate::write_meta` 成功之后 `log_line` 才调 `save::append`（`settings.rs:513-518`），已经落盘的 `save-meta.yaml` 不会撤回，也不会回滚成旧值——新级别已经生效，命令却以错误退出。日志侧**终态未知**：`append` 依次写分隔换行、正文、结尾换行（`save.rs:278-291`），任一步失败都没有回滚，所以可能什么都没写、可能只写了部分字节、也可能正文写齐但缺结尾换行；下一次追加会先补分隔换行，把残行接在后面而不是删掉它。这条路径没有回归覆盖，结论来自代码审阅，错误返回不能当作"日志零写入"的保证，下游也不能把它当作"整份存档未动"。
 
 另有一条与失败无关但影响读日志的条件：`log_line` 只在 `save::latest_log` 找到最新会话日志时才追加（`settings.rs:651-659`、`save.rs:242-255`），没有会话日志时命令照常成功、只是不写审计行。
 
@@ -100,21 +100,21 @@
   3. **构造与复检**：`fill_defaults` → 改值 → `automation.check()`（`settings.rs:463-512`）。
   4. **原子写 meta**：`migrate::write_meta` 写 `save-meta.yaml`（`settings.rs:513`、`settings.rs:620`；`migrate.rs:655-662`）。
   5. **追加审计行**：`log_line` 把 `- [HH:MM] 自动化 …（旧值 → 新值）（reason）` 追加到最新 `Sessions/*.md`（`settings.rs:651-659`；底层 `save::append`，`save.rs:266-293`）。
-  第 1 段失败即"写前拒绝"；第 4 段失败即上文的 Unix 只读目录实测；第 5 段失败发生在 meta 已写成之后，不回滚 meta。
+  第 1 段失败即"写前拒绝"；第 4 段失败即上文的 Unix 只读目录实测（Linux / macOS 实测，Windows 未运行）；第 5 段失败发生在 meta 已写成之后，不回滚 meta，日志则可能是 0 字节、部分字节或正文已写但缺结尾换行——错误返回判定不了它写到哪一步。
 - **成长协议（SAVE 锁）**：门注册表把 `talkdnd:settings-automation-write` 分类为 `AdoptedWrite`，声明写目标 `save-meta.yaml, Sessions/*.md`，并写明"takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable"（`tools/advancement-lock/src/lib.rs:917-926`）。启用成长协议的存档上，`write_meta` 在未持有 SAVE 锁时拒绝并写明"未写入任何目标文件"（`migrate.rs:655-662`），日志追加同样被 SAVE 门校验（`save.rs:226-239` 的 `require_save_for_log_append`，由 `save.rs:267` 调用）。没有协议文件的存档保持既有行为，不自动初始化（`settings.rs:109`、`settings.rs:127` 的命令文档）。
 - **start 摘要**：`talkdnd start` 的 digest 用 `automation_digest` 写一行 `- 自动化：…`（`start.rs:592`），随整个 digest 落盘 `digest.md`（`start.rs:800`）。回归 `start_digest_shows_the_effective_automation_summary`（`tests/automation.rs:778-806`）断言 stdout 与 `digest.md` 都含当前场景的生效值（含来源）、覆盖计数与查看来源的提示。
 - **迁移与回滚**：自动化块随 schema 9 引入；8→9 迁移步骤把六个章程默认显式写入、保留既有局部值、整份备份到 `Saves/_backups/`、追加迁移记录与会话日志行；备份即文档化回滚（`migrate.rs:1241-1251`、`migrate.rs:1297-1304`；回归 `migration_8_to_current_backs_up_logs_and_keeps_old_saves_equivalent`，`tests/automation.rs:629-710`，其中还断言迁移前后无自动化块的行为等价）。当前代码的 `CURRENT_SCHEMA` 是 11、迁移链落在 `CHAIN_SCHEMA`=10，新档直接从 10 起步（`migrate.rs:55`、`migrate.rs:949`）。工具侧文档 `tools/talkdnd/docs/AUTOMATION.md` 的迁移叙述仍写 "`CURRENT_SCHEMA` is 9"，数字滞后于代码（机制描述未变），引用时以代码为准；改正该文件属于本节**范围外**，本任务不改它。
 
 ### 程序校验的与仍靠纪律的
 
-程序已校验（机器强制）：类别/级别枚举；`player_choice`/`reaction` 禁 `auto`（写入与加载两侧）；作用域 id 的语法与已知性；`set`/`reset` 单作用域；`--reason` 必填（参数解析层）与内容非空、≤200 字符、无控制字符（应用层）；`automation.version` 与存档 schema 门；重复键与未知字段拒绝；写前拒绝与 meta 写失败都不改动任何文件；成长协议存档的 SAVE 锁纪律。
+程序已校验（机器强制）：类别/级别枚举；`player_choice`/`reaction` 禁 `auto`（写入与加载两侧）；作用域 id 的语法与已知性；`set`/`reset` 单作用域；`--reason` 必填（参数解析层）与内容非空、≤200 字符、无控制字符（应用层）；`automation.version` 与存档 schema 门；重复键与未知字段拒绝；写前拒绝在任意平台都不落盘；Unix 只读目录这个已测场景里 meta 写失败不改动 meta 与会话日志；成长协议存档的 SAVE 锁纪律。
 
-注意"拒绝或失败不写 meta、不记日志"只对写前拒绝和 meta 写失败成立。meta 写成之后的日志追加失败会留下已更新的 `save-meta.yaml`（见「拒绝与失败关闭行为」的三种终态），下游不能把非零退出统一当作"整份存档未动"。
+注意"拒绝或失败不写 meta、不记日志"只对写前拒绝和**已测的** meta 写失败成立；即使 meta 写失败，也要先看 `migrate::ensure` 是否已经迁移旧档（那一层有自己的备份与迁移日志）。meta 写成之后的日志追加失败会留下已更新的 `save-meta.yaml`，日志侧则可能是 0 字节、部分字节或正文已写但缺结尾换行（见「拒绝与失败关闭行为」的三种终态），下游不能把非零退出统一当作"整份存档未动"或"日志未写"。
 
 仍由 DM/调用方遵守（程序不管）：`assisted` 的执行语义——先问玩家角色、接近上限先警告、NPC 照常演绎但可被打断；`manual` 等玩家开口；`near_limit` 提醒的时机与措辞；reason 内容本身不写秘密或存档正文（程序只限长度与控制字符）；自动化值只改变"何时提示、询问或代结算"，不改变规则、骰子或战斗 AI。这些边界写在 [LetsPlay 的自动化参考](../LetsPlay/docs/automation.md)（「边界」节）与工具侧 AUTOMATION.md（"The program never rolls a player's choice or spends a player's reaction for them"）：设置是给主持人的指令板，不是程序可执行的行为流。
 
 ### 下游 Harness 复用前需补的证据
 
 - **手动/辅助选择、等待、明确拒绝、结果未知**：现有工具没有 `player_choice`/`near_limit` 的"请求—应答"台账——没有记录"已询问且正在等待玩家"的状态、没有"玩家明确拒绝"的事件、没有"结果未知"的载体。combat-sim 的反应待决（`take`/`pass`）是战斗内的另一套机制，不属于 settings。Harness 若要把这些控制点类型化，每一点都需要单独取证；现有设置的存在不自动构成这些能力或权限。
-- **未实测保持未知**：本节结论只覆盖既有回归与本次实测到的路径。仍未实测的有：`show` 未知 id 与 `show` 双作用域两条 CLI 分支（只写源码预期）、meta 写成后日志追加失败的终态（只有代码审阅，无回归）、`migrate::ensure` 自身失败的终态（未取证）、没有最新会话日志时审计行缺失的组合，以及非 Unix 平台的写入失败路径（`cfg(unix)` 用例只在 Unix 执行，Windows/macOS 的同类失败未实测）。这些不能按"预期行为"计入通过。
+- **未实测保持未知**：本节结论只覆盖既有回归与本次实测到的路径。仍未实测的有：`show` 未知 id 与 `show` 双作用域两条 CLI 分支（只写源码预期）、meta 写成后日志追加失败的终态（只有代码审阅，无回归；日志可能 0 字节、部分字节或正文已写缺结尾换行）、`migrate::ensure` 自身失败的终态（未取证）、没有最新会话日志时审计行缺失的组合，以及 **Windows 上的写入失败路径**（只读目录用例是 `cfg(unix)`，只在 Linux 与 macOS 运行并实测通过，Windows 从未运行该用例）。这些不能按"预期行为"计入通过。
 - **可见性**：设置数据与审计行的未来玩家可见性（Web 投影显示什么、隐藏什么）是独立决定，本节不做。
