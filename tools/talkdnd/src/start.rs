@@ -373,11 +373,10 @@ pub struct Options {
 
 /// Side effects the digest needs from its caller.
 ///
-/// The library default ([`SilentEffects`]) never prints and never starts a
-/// process: the content check is not spawned (no cache read or write) and
-/// pdf2md is reported as skipped. The CLI adapter implements the original
-/// behaviour: `TALKDND_TIMING` timings on stderr, `combat-sim content check`
-/// (with its cache) and the background pdf2md kick.
+/// [`ProcessEffects`] is the historical public behaviour used by `digest`:
+/// `TALKDND_TIMING` timings on stderr, `combat-sim content check` (with its
+/// cache) and the background pdf2md kick. [`SilentEffects`] is the quiet entry
+/// used by `service::start`: no prints, no process, no cache write.
 pub trait DigestEffects {
     /// Result of the content check plus its one-line summary.
     fn content_check(&mut self, root: &Path, save: &Path) -> (bool, String);

@@ -1977,15 +1977,8 @@ fn dispatch(
                 println!("{l}");
             }
         }
-        Cmd::Start { no_pdf2md } => {
-            let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            let response = service::start_with_effects(
-                &root,
-                &s,
-                service::StartRequest { pdf2md: !no_pdf2md },
-                &mut start::ProcessEffects::from_env(),
-            )?;
-            print!("{}", response.digest);
+        Cmd::Start { .. } => {
+            unreachable!("start is handled before the CLI preflight")
         }
         Cmd::Migrate {
             dry_run,
