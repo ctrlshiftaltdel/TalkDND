@@ -318,7 +318,10 @@ class CliTests(PipelineCase):
             sources.make_source('acme', 'acme/app', evidence_scope=('commit',)))
         registry.save()
         with mock.patch.object(cli.collect, 'SubprocessRunner', lambda: support.FakeRunner()):
+            # Pin the scan clock so the 90-day lookback always reaches the
+            # synthetic 2026-09-01 fixtures instead of drifting past them.
             code, output = self.run_cli('scan', '--source', 'talkdnd', '--json',
+                                        '--now', NOW,
                                         '--report-dir', str(self.report_dir))
         self.assertEqual(code, 0, output)
         reloaded = sources.Registry.load(self.registry_path)
