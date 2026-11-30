@@ -248,18 +248,33 @@ pub struct KnowledgeResponse {
     pub entries: Vec<KnowledgeEntry>,
 }
 
-/// Opening digest.
+/// Opening digest with the quiet library defaults: no stdout/stderr and no
+/// subprocess, even when `TALKDND_TIMING` is set and external tools exist.
 pub fn start(
     root: &Path,
     save: &Path,
     request: StartRequest,
 ) -> Result<StartResponse, DomainError> {
-    let digest = start::digest(
+    start_with_effects(root, save, request, &mut start::SilentEffects)
+}
+
+/// Opening digest while delegating timing output and external process starts
+/// to `effects`. This is the CLI adapter's entry point: the CLI supplies the
+/// original `TALKDND_TIMING` / `combat-sim content check` / pdf2md behaviour,
+/// while library callers use [`start`].
+pub fn start_with_effects(
+    root: &Path,
+    save: &Path,
+    request: StartRequest,
+    effects: &mut dyn start::DigestEffects,
+) -> Result<StartResponse, DomainError> {
+    let digest = start::digest_with(
         root,
         save,
         &start::Options {
             pdf2md: request.pdf2md,
         },
+        effects,
     )
     .map_err(|error| DomainError::Unavailable {
         detail: format!("{error:#}"),

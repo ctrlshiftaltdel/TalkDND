@@ -949,6 +949,63 @@ enum AdvancementCmd {
     },
 }
 
+/// CLI-side `start` side effects: `TALKDND_TIMING` on stderr, the cached
+/// `combat-sim content check`, and the background pdf2md kick. Kept in the
+/// adapter so `start::digest` (and `service::start`) stay silent.
+struct CliDigestEffects {
+    on: bool,
+    started: std::time::Instant,
+    last: std::time::Instant,
+}
+
+impl CliDigestEffects {
+    fn from_env() -> Self {
+        let on = std::env::var("TALKDND_TIMING")
+            .map(|value| !value.is_empty() && value != "0")
+            .unwrap_or(false);
+        let now = std::time::Instant::now();
+        Self {
+            on,
+            started: now,
+            last: now,
+        }
+    }
+}
+
+impl start::DigestEffects for CliDigestEffects {
+    fn content_check(&mut self, root: &std::path::Path, save: &std::path::Path) -> (bool, String) {
+        start::content_check(root, save)
+    }
+
+    fn pdf2md(&mut self, root: &std::path::Path, enabled: bool) -> String {
+        if enabled {
+            start::kick_pdf2md(root)
+        } else {
+            "skipped (--no-pdf2md)".to_string()
+        }
+    }
+
+    fn mark(&mut self, phase: &str) {
+        let now = std::time::Instant::now();
+        if self.on {
+            eprintln!(
+                "timing: {phase} {:.1}ms",
+                (now - self.last).as_secs_f64() * 1000.0
+            );
+        }
+        self.last = now;
+    }
+
+    fn total(&mut self) {
+        if self.on {
+            eprintln!(
+                "timing: total {:.1}ms",
+                self.started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
 /// Translate the CLI knowledge subcommand into a service request.
 fn knowledge_request(cmd: knowledge::Cmd) -> service::KnowledgeRequest {
     let query = match cmd {
@@ -1995,7 +2052,12 @@ fn dispatch(
         }
         Cmd::Start { no_pdf2md } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            let response = service::start(&root, &s, service::StartRequest { pdf2md: !no_pdf2md })?;
+            let response = service::start_with_effects(
+                &root,
+                &s,
+                service::StartRequest { pdf2md: !no_pdf2md },
+                &mut CliDigestEffects::from_env(),
+            )?;
             print!("{}", response.digest);
         }
         Cmd::Migrate {

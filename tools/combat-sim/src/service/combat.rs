@@ -21,6 +21,7 @@ use crate::state::EncounterState;
 
 use super::context::Context;
 use super::errors::{classify_engine, DomainError};
+use super::guards;
 use super::names::canonical_name;
 use super::state::{PendingContinuation, ReactionChoice, StateInvocation, StateOutcome};
 use super::status::{status, StatusRequest, StatusResponse};
@@ -171,6 +172,56 @@ pub fn pending_kind(ctx: &Context) -> Result<Option<PendingKind>, DomainError> {
     }))
 }
 
+/// Protection for a command that writes the encounter and the save.
+fn state_write_protection(ctx: &Context) -> guards::Protection {
+    guards::Protection {
+        entry: "combat-sim:state-write",
+        targets: ctx.write_targets(),
+        clock_used: true,
+        handoff_blocks: false,
+        encounter: Some(guards::EncounterLock {
+            path: ctx.state_path(),
+            replacing: false,
+        }),
+        local_clock: ctx.local_clock(),
+        save: ctx.resolved_save(),
+    }
+}
+
+/// Protection for `roll`: same gate/SAVE scan; the encounter is locked only
+/// when `--state` was given (same condition as the CLI preflight).
+fn roll_protection(ctx: &Context) -> guards::Protection {
+    guards::Protection {
+        entry: "combat-sim:roll",
+        targets: ctx.write_targets(),
+        clock_used: false,
+        handoff_blocks: false,
+        encounter: ctx.state.as_ref().map(|_| guards::EncounterLock {
+            path: ctx.state_path(),
+            replacing: false,
+        }),
+        local_clock: ctx.local_clock(),
+        save: ctx.resolved_save(),
+    }
+}
+
+/// Acquire the protections, run the write, and keep the guards alive until the
+/// write finished. A post-lock failure keeps the "may have written" context.
+fn protected<T>(
+    protection: &guards::Protection,
+    run: impl FnOnce() -> Result<T, DomainError>,
+) -> Result<T, DomainError> {
+    let guards = guards::acquire(protection)?;
+    match run() {
+        Ok(value) => Ok(value),
+        Err(error) => Err(if guards.save_locks_held() {
+            error.with_write_context()
+        } else {
+            error
+        }),
+    }
+}
+
 impl AttackRequest {
     /// The CLI-compatible JSON stored with a newly opened reaction.
     pub fn to_command_json(&self) -> serde_json::Value {
@@ -217,7 +268,16 @@ impl CastRequest {
 }
 
 /// Roll an expression, optionally logging it into an existing encounter state.
+///
+/// Takes the same transition-gate / SAVE / encounter protections as the CLI
+/// before anything is written; the guards live until the roll is persisted.
 pub fn roll(ctx: &Context, request: &RollRequest) -> Result<RollResponse, DomainError> {
+    let protection = roll_protection(ctx);
+    protected(&protection, || roll_locked(ctx, request))
+}
+
+fn roll_locked(ctx: &Context, request: &RollRequest) -> Result<RollResponse, DomainError> {
+    let save = ctx.resolved_save();
     let path = ctx.state.as_ref().map(|_| ctx.state_path());
     let mode = RollMode::from_flags(request.adv, request.dis);
     let mut outcome = None;
@@ -227,7 +287,7 @@ pub fn roll(ctx: &Context, request: &RollRequest) -> Result<RollResponse, Domain
     if let Some(path) = state_file {
         super::state::run_state_command_quiet(
             &path,
-            ctx.save.as_deref(),
+            save.as_deref(),
             ctx.seed,
             |_state, rng, lines| {
                 outcome = Some(
@@ -269,7 +329,7 @@ pub fn roll(ctx: &Context, request: &RollRequest) -> Result<RollResponse, Domain
             .as_ref()
             .map(|outcome| outcome.text.clone())
             .unwrap_or_else(|| output_lines.join(" "));
-        crate::player::append_roll(ctx.save.as_deref(), &request.expression, &text).map_err(
+        crate::player::append_roll(save.as_deref(), &request.expression, &text).map_err(
             |error| DomainError::Storage {
                 detail: format!(
                     "{:#}",
@@ -295,17 +355,12 @@ pub fn status_project(
 }
 
 /// Resolve one attack against a persisted encounter.
+///
+/// Acquires the same protections as the CLI state-write path before touching
+/// the state, and holds them until the state/party/log writes finished.
 pub fn attack(ctx: &Context, request: AttackRequest) -> Result<CombatResponse, DomainError> {
-    run_attack(ctx, request, None)
-}
-
-/// Resolve an attack, continuing a pending reaction.
-pub(crate) fn attack_resumed(
-    ctx: &Context,
-    request: AttackRequest,
-    continuation: PendingContinuation,
-) -> Result<CombatResponse, DomainError> {
-    run_attack(ctx, request, Some(continuation))
+    let protection = state_write_protection(ctx);
+    protected(&protection, || run_attack(ctx, request, None))
 }
 
 fn run_attack(
@@ -314,6 +369,7 @@ fn run_attack(
     continuation: Option<PendingContinuation>,
 ) -> Result<CombatResponse, DomainError> {
     let path = ctx.state_path();
+    let save = ctx.resolved_save();
     let command = match &continuation {
         Some(continuation) => continuation.pending.command.clone(),
         None => request.to_command_json(),
@@ -325,7 +381,7 @@ fn run_attack(
     };
     let outcome = super::state::run_state_command(
         &path,
-        ctx.save.as_deref(),
+        save.as_deref(),
         ctx.seed,
         &invocation,
         |state, rng, lines| {
@@ -375,17 +431,11 @@ fn run_attack(
 }
 
 /// Cast an owned ability against a persisted encounter.
+///
+/// Same protections and lifetime as [`attack`].
 pub fn cast(ctx: &Context, request: CastRequest) -> Result<CombatResponse, DomainError> {
-    run_cast(ctx, request, None)
-}
-
-/// Cast an ability, continuing a pending reaction.
-pub(crate) fn cast_resumed(
-    ctx: &Context,
-    request: CastRequest,
-    continuation: PendingContinuation,
-) -> Result<CombatResponse, DomainError> {
-    run_cast(ctx, request, Some(continuation))
+    let protection = state_write_protection(ctx);
+    protected(&protection, || run_cast(ctx, request, None))
 }
 
 fn run_cast(
@@ -394,6 +444,7 @@ fn run_cast(
     continuation: Option<PendingContinuation>,
 ) -> Result<CombatResponse, DomainError> {
     let path = ctx.state_path();
+    let save = ctx.resolved_save();
     let command = match &continuation {
         Some(continuation) => continuation.pending.command.clone(),
         None => request.to_command_json(),
@@ -405,7 +456,7 @@ fn run_cast(
     };
     let outcome = super::state::run_state_command(
         &path,
-        ctx.save.as_deref(),
+        save.as_deref(),
         ctx.seed,
         &invocation,
         |state, rng, lines| {
@@ -468,7 +519,18 @@ fn pending_notice(path: &std::path::Path) -> Result<Option<PendingReaction>, Dom
 }
 
 /// Answer a pending reaction for the core loop (`Attack` / `Cast` originals).
+///
+/// Takes the state-write protections first, like the CLI reaction path did,
+/// then validates the pending window and replays the original command.
 pub fn reaction(ctx: &Context, request: &ReactionRequest) -> Result<CombatResponse, DomainError> {
+    let protection = state_write_protection(ctx);
+    protected(&protection, || reaction_locked(ctx, request))
+}
+
+fn reaction_locked(
+    ctx: &Context,
+    request: &ReactionRequest,
+) -> Result<CombatResponse, DomainError> {
     let path = ctx.require_state_path()?;
     let state = EncounterState::load(&path).map_err(|error| DomainError::StateUnavailable {
         path: path.display().to_string(),
@@ -501,8 +563,8 @@ pub fn reaction(ctx: &Context, request: &ReactionRequest) -> Result<CombatRespon
         },
     };
     match decode_original(&pending) {
-        Ok(Original::Attack(request)) => attack_resumed(ctx, request, continuation),
-        Ok(Original::Cast(request)) => cast_resumed(ctx, request, continuation),
+        Ok(Original::Attack(request)) => run_attack(ctx, request, Some(continuation)),
+        Ok(Original::Cast(request)) => run_cast(ctx, request, Some(continuation)),
         Err(name) => Err(DomainError::UnsupportedOriginal { command: name }),
     }
 }

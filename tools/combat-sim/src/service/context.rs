@@ -71,9 +71,60 @@ impl Context {
             })
     }
 
+    /// The save folder this invocation belongs to: `--save` / `TALKDND_SAVE`,
+    /// the campaign's `combat/` parent, or the encounter's local campaign
+    /// clock. Same resolution the CLI used before the service split.
+    pub fn resolved_save(&self) -> Option<PathBuf> {
+        crate::player::save_dir(
+            self.save.as_deref(),
+            self.sources.campaign_path().as_deref(),
+        )
+        .or_else(|| self.local_clock())
+    }
+
+    /// The save whose campaign clock owns this encounter, derived from the
+    /// state path (`<save>/combat/<state>.state.json`).
+    pub fn local_clock(&self) -> Option<PathBuf> {
+        let path = self.state_path();
+        path.parent()
+            .filter(|parent| parent.file_name().is_some_and(|name| name == "combat"))
+            .and_then(Path::parent)
+            .filter(|root| root.join(crate::campaign_time::FILE).is_file())
+            .map(Path::to_path_buf)
+    }
+
+    /// Every path this invocation could write, in the same order the CLI's
+    /// transition-gate / SAVE scan used (`cli::locks::write_targets`).
+    pub(crate) fn write_targets(&self) -> Vec<PathBuf> {
+        let save = self.resolved_save();
+        let mut targets: Vec<PathBuf> = Vec::new();
+        if let Some(dir) = &save {
+            targets.push(dir.clone());
+        }
+        if let Some(campaign) = self.sources.campaign_path() {
+            targets.push(campaign);
+        }
+        let resolved = self.state_path();
+        // A state file may point at a party state outside the save.
+        if let Some(party_state) = super::guards::loaded_party_state(&resolved) {
+            targets.push(party_state);
+        }
+        targets.push(super::state::encounter_lock_path(&resolved));
+        targets.push(resolved);
+        // The campaign's `state_dir` party state may belong to another save.
+        if let Some(dir) = manifest_state_dir(&self.sources) {
+            targets.push(dir.join(crate::party::FILE_NAME));
+        }
+        // `roll` and every state command append `<save>/rolls.log`.
+        if let Some(dir) = &save {
+            targets.push(dir.join("rolls.log"));
+        }
+        targets
+    }
+
     /// Load the player mask that `--player` status uses.
     pub fn player_mask(&self) -> crate::player::PlayerMask {
-        crate::player::PlayerMask::load(self.save.as_deref())
+        crate::player::PlayerMask::load(self.resolved_save().as_deref())
     }
 }
 

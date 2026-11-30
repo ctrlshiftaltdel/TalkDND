@@ -5,7 +5,8 @@
 //! responses, the visibility boundary and the explicit serialized fields.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use talkdnd::service::{self, KnowledgeQuery, KnowledgeRequest, KnownRequest, StartRequest};
 
@@ -237,4 +238,105 @@ fn unavailable_save_is_structured() {
         ),
     }
     assert!(!known.lines.is_empty());
+}
+
+/// Plant the files that would trigger the old subprocess paths: a
+/// `bin/combat-sim` the content check would execute and a pdf2md project.
+fn plant_external_tools(root: &Path) {
+    fs::create_dir_all(root.join("bin")).unwrap();
+    let bin = root.join("bin").join(if cfg!(windows) {
+        "combat-sim.exe"
+    } else {
+        "combat-sim"
+    });
+    fs::write(bin, "fake combat-sim\n").unwrap();
+    fs::create_dir_all(root.join("tools/pdf2md")).unwrap();
+    fs::write(root.join("tools/pdf2md/pyproject.toml"), "synthetic\n").unwrap();
+}
+
+/// `service::start` must stay quiet: no timing on stderr, no content-check
+/// cache write and no pdf2md spawn, even with `TALKDND_TIMING=1` and the
+/// external tools present. The child process re-enters this test so the
+/// library call's streams can be captured.
+#[test]
+fn library_start_is_quiet_with_timing_and_external_tools() {
+    if std::env::var("TALKDND_LIBRARY_START_CHILD").is_ok() {
+        let root = PathBuf::from(std::env::var("TALKDND_TEST_ROOT").expect("child root"));
+        let save = PathBuf::from(std::env::var("TALKDND_TEST_SAVE").expect("child save"));
+        let response = service::start(&root, &save, StartRequest { pdf2md: true })
+            .expect("library start succeeds");
+        assert!(
+            response.digest.contains("skipped (library call)"),
+            "{}",
+            response.digest
+        );
+        return;
+    }
+
+    let scratch = Scratch::new("quiet-start");
+    plant_external_tools(&scratch.root);
+    let output = Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "library_start_is_quiet_with_timing_and_external_tools",
+            "--nocapture",
+        ])
+        .env("TALKDND_LIBRARY_START_CHILD", "1")
+        .env("TALKDND_TIMING", "1")
+        .env("TALKDND_TEST_ROOT", &scratch.root)
+        .env("TALKDND_TEST_SAVE", &scratch.save)
+        .output()
+        .expect("run child library call");
+    assert!(output.status.success(), "{output:?}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!text.contains("timing:"), "library printed timing: {text}");
+    assert!(
+        !text.contains("接档摘要"),
+        "library printed the digest: {text}"
+    );
+    assert!(
+        !scratch.save.join(".cache/content-check.json").exists(),
+        "library start ran the content check"
+    );
+    assert!(
+        !scratch.root.join("tools/pdf2md/.run.log").exists(),
+        "library start kicked pdf2md"
+    );
+    assert!(
+        scratch.save.join("digest.md").is_file(),
+        "digest not written"
+    );
+}
+
+/// The CLI keeps the original diagnostics: `TALKDND_TIMING=1` still prints
+/// timing lines to stderr and the digest still reports the content check.
+#[test]
+fn cli_start_keeps_its_timing_diagnostics() {
+    let scratch = Scratch::new("cli-timing");
+    let output = Command::new(env!("CARGO_BIN_EXE_talkdnd"))
+        .arg("--root")
+        .arg(&scratch.root)
+        .args(["start", "--no-pdf2md"])
+        .env("TALKDND_TIMING", "1")
+        .output()
+        .expect("run talkdnd start");
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stdout.contains("接档摘要"), "{stdout}");
+    assert!(stdout.contains("content check："), "{stdout}");
+    assert!(
+        !stdout.contains("timing:"),
+        "timing belongs on stderr: {stdout}"
+    );
+    assert!(stderr.contains("timing: total"), "{stderr}");
 }

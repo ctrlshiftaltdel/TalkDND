@@ -46,6 +46,19 @@ pub enum DomainError {
     /// A stored pending command names an operation this service entry point
     /// does not cover; the CLI keeps its own continuation path for those.
     UnsupportedOriginal { command: String },
+    /// The shared transition gate refused a writer that has not adopted the
+    /// advancement protocol. Nothing was written.
+    GateRefused { detail: String },
+    /// A protocol-enabled save could not be protected with the SAVE lock
+    /// (missing / active / in_doubt state, a held lock, or an unusable one).
+    /// Nothing was written.
+    SaveLockUnavailable { detail: String, lock_timeout: bool },
+    /// The campaign clock lock is held elsewhere, or the encounter and the
+    /// clock belong to different saves.
+    ClockConflict { detail: String },
+    /// The per-encounter lock could not be acquired, or the state file is
+    /// missing; nothing was written.
+    EncounterLock { detail: String },
 }
 
 impl DomainError {
@@ -63,6 +76,10 @@ impl DomainError {
             Self::Storage { .. } => "storage",
             Self::Engine { .. } => "engine",
             Self::UnsupportedOriginal { .. } => "unsupported_original",
+            Self::GateRefused { .. } => "gate_refused",
+            Self::SaveLockUnavailable { .. } => "save_lock_unavailable",
+            Self::ClockConflict { .. } => "clock_conflict",
+            Self::EncounterLock { .. } => "encounter_lock",
         }
     }
 
@@ -88,6 +105,61 @@ impl DomainError {
             Self::UnsupportedOriginal { command } => {
                 format!("pending reaction names unsupported command `{command}`")
             }
+            Self::GateRefused { detail }
+            | Self::SaveLockUnavailable { detail, .. }
+            | Self::ClockConflict { detail }
+            | Self::EncounterLock { detail } => detail.clone(),
+        }
+    }
+}
+
+impl DomainError {
+    /// Add the CLI's "a later stage may have written" context to a failure
+    /// that happened while SAVE locks were held.
+    pub(crate) fn with_write_context(self) -> Self {
+        const CONTEXT: &str =
+            "SAVE 锁已取得后命令失败，目标文件可能已被写入（本命令的多步写入不是事务）";
+        let add = |detail: String| format!("{CONTEXT}: {detail}");
+        match self {
+            Self::InvalidRequest { detail } => Self::InvalidRequest {
+                detail: add(detail),
+            },
+            Self::MissingContent { detail } => Self::MissingContent {
+                detail: add(detail),
+            },
+            Self::StateUnavailable { path, detail } => Self::StateUnavailable {
+                path,
+                detail: add(detail),
+            },
+            Self::StaleReaction { detail } => Self::StaleReaction {
+                detail: add(detail),
+            },
+            Self::Storage { detail } => Self::Storage {
+                detail: add(detail),
+            },
+            Self::Engine { detail } => Self::Engine {
+                detail: add(detail),
+            },
+            Self::GateRefused { detail } => Self::GateRefused {
+                detail: add(detail),
+            },
+            Self::SaveLockUnavailable {
+                detail,
+                lock_timeout,
+            } => Self::SaveLockUnavailable {
+                detail: add(detail),
+                lock_timeout,
+            },
+            Self::ClockConflict { detail } => Self::ClockConflict {
+                detail: add(detail),
+            },
+            Self::EncounterLock { detail } => Self::EncounterLock {
+                detail: add(detail),
+            },
+            Self::NoPendingReaction => Self::Engine {
+                detail: add("no player reaction is pending".to_string()),
+            },
+            other => other,
         }
     }
 }

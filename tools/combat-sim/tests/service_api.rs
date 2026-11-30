@@ -14,8 +14,10 @@
 //! No stdout/stderr side effects exist in the service layer, so anything these
 //! tests observe is the returned `Response` value.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use combat_sim::content::ContentSources;
@@ -717,5 +719,313 @@ fn library_and_cli_agree_on_the_same_synthetic_encounter() {
             .filter(|line| line.contains("takes") && line.contains("damage"))
             .count(),
         "both paths settle damage exactly once"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Protected saves (advancement protocol adopted)
+// ---------------------------------------------------------------------------
+
+const SLOT: &str = "2030-01-02-01";
+
+/// One synthetic play root whose save has adopted the advancement protocol.
+struct Protected {
+    root: PathBuf,
+    save: PathBuf,
+    campaign: PathBuf,
+    state: PathBuf,
+}
+
+impl Protected {
+    /// Build the save, the encounter state and the protocol files.
+    fn new(label: &str, initialize: bool) -> Self {
+        let scratch = Scratch::new(label);
+        let root = scratch.dir.clone();
+        fs::write(root.join("AGENTS.md"), "x").unwrap();
+        let library = root.join("library");
+        copy_tree(&fixture("library"), &library);
+        let save = root.join("Saves").join(SLOT);
+        let combat = save.join("combat");
+        fs::create_dir_all(&combat).unwrap();
+        let campaign = combat.join("campaign.yaml");
+        fs::write(
+            &campaign,
+            format!(
+                "name: Protected Fixture\nlibrary:\n  - \"{}\"\nstate_dir: \"{}\"\nparty: [striker-a, warden-b]\n",
+                yaml_path(&library),
+                yaml_path(&combat)
+            ),
+        )
+        .unwrap();
+        let registry = ContentSources {
+            campaign: Some(campaign.clone()),
+            ..ContentSources::default()
+        }
+        .load()
+        .expect("protected fixture content loads");
+        let mut state = EncounterState::from_encounter(
+            registry,
+            &NewEncounter {
+                encounter: "test-fight".to_string(),
+                party: vec!["striker-a".to_string(), "warden-b".to_string()],
+                party_zone: None,
+                adds: Vec::new(),
+            },
+        )
+        .expect("protected encounter builds");
+        let brute = state.find_index("Brute A").expect("Brute A");
+        let warden = state.find_index("Warden B").expect("Warden B");
+        state.round = 1;
+        state.initiative = vec![brute, warden];
+        state.turn = 0;
+        let state_path = combat.join("e.state.json");
+        state.save(&state_path).expect("save protected state");
+        if initialize {
+            match advancement_lock::save_lock::init(
+                &root,
+                &save,
+                &advancement_lock::save_lock::InitOptions::new(),
+            ) {
+                Ok(_) => {}
+                Err(error)
+                    if error.kind()
+                        == advancement_lock::save_lock::ErrorKind::StatePublishedNotDurable => {}
+                Err(error) => panic!("init protocol: {error}"),
+            }
+        }
+        // Keep the scratch directory alive for the test duration.
+        std::mem::forget(scratch);
+        Self {
+            root,
+            save,
+            campaign,
+            state: state_path,
+        }
+    }
+
+    fn ctx(&self, seed: Option<u64>) -> Context {
+        Context {
+            sources: ContentSources {
+                campaign: Some(self.campaign.clone()),
+                ..ContentSources::default()
+            },
+            state: Some(self.state.clone()),
+            save: Some(self.save.clone()),
+            seed,
+            player: false,
+        }
+    }
+
+    fn cli(&self, args: &[&str]) -> std::process::Output {
+        Command::new(env!("CARGO_BIN_EXE_combat-sim"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .arg("--state")
+            .arg(&self.state)
+            .arg("--save")
+            .arg(&self.save)
+            .arg("--campaign")
+            .arg(&self.campaign)
+            .args(args)
+            .output()
+            .expect("run combat-sim")
+    }
+
+    fn snapshot(&self) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+        snapshot(&self.save)
+    }
+}
+
+impl Drop for Protected {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn yaml_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))
+            .map(|entry| entry.unwrap())
+            .collect();
+        entries.sort_by_key(|entry| entry.path());
+        for entry in entries {
+            let path = entry.path();
+            let rel = path.strip_prefix(base).unwrap().to_path_buf();
+            if entry.file_type().unwrap().is_dir() {
+                out.insert(rel, None);
+                walk(base, &path, out);
+            } else {
+                out.insert(rel, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// A protocol-enabled save with a missing SAVE state must refuse a library
+/// write before touching any byte, and the CLI must refuse identically.
+#[test]
+fn protected_save_refuses_library_and_cli_and_leaves_bytes_untouched() {
+    let protected = Protected::new("protected-refuse", true);
+    // Simulate the conservative "state missing" preimage: protocol files are
+    // present, the SAVE state is not.
+    fs::remove_file(advancement_lock::save_lock::state_path(&protected.save))
+        .expect("remove SAVE state");
+    let before = protected.snapshot();
+
+    let ctx = protected.ctx(Some(find_hit_seed()));
+    let error = service::attack(&ctx, attack_request()).expect_err("missing SAVE state refuses");
+    assert_eq!(error.kind(), "save_lock_unavailable", "{error:?}");
+    assert!(error.message().contains("已启用成长协议"), "{error}");
+    assert!(error.message().contains("未写入任何目标文件"), "{error}");
+    assert_eq!(
+        protected.snapshot(),
+        before,
+        "library refusal wrote nothing"
+    );
+
+    let output = protected.cli(&[
+        "attack",
+        "Brute A",
+        "Warden B",
+        "club",
+        "--seed",
+        &find_hit_seed().to_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("已启用成长协议"), "{stderr}");
+    assert!(stderr.contains("未写入任何目标文件"), "{stderr}");
+    assert_eq!(protected.snapshot(), before, "CLI refusal wrote nothing");
+
+    // A stateless roll that would append rolls.log is refused the same way.
+    let roll_ctx = Context {
+        sources: ContentSources {
+            campaign: Some(protected.campaign.clone()),
+            ..ContentSources::default()
+        },
+        save: Some(protected.save.clone()),
+        ..Context::default()
+    };
+    let error = service::roll(
+        &roll_ctx,
+        &RollRequest {
+            expression: "1d20".to_string(),
+            adv: false,
+            dis: false,
+            dc: None,
+            crit: false,
+        },
+    )
+    .expect_err("protected save refuses the roll log append");
+    assert_eq!(error.kind(), "save_lock_unavailable", "{error:?}");
+    assert_eq!(protected.snapshot(), before, "refused roll wrote nothing");
+}
+
+/// With an intact SAVE state the public library write paths hold the lock
+/// themselves: attack pauses, pass settles once, and no CLI preflight runs
+/// twice (a double lock would block on the per-encounter lock).
+#[test]
+fn protected_save_library_write_holds_the_lock_and_cli_matches() {
+    let library_side = Protected::new("protected-library", true);
+    let cli_side = Protected::new("protected-cli", true);
+    let seed = find_hit_seed();
+
+    let opened = service::attack(&library_side.ctx(Some(seed)), attack_request())
+        .expect("library attack acquires the protections");
+    assert!(opened.waiting(), "{opened:?}");
+    let notice = opened.pending_reaction.expect("pending notice");
+    assert_eq!(notice.reaction, "Warding Reaction");
+
+    // The stateless-with-save roll also writes blocks while the lock is held.
+    let roll_ctx = Context {
+        sources: ContentSources {
+            campaign: Some(library_side.campaign.clone()),
+            ..ContentSources::default()
+        },
+        save: Some(library_side.save.clone()),
+        seed: Some(7),
+        ..Context::default()
+    };
+    service::roll(
+        &roll_ctx,
+        &RollRequest {
+            expression: "1d20+1".to_string(),
+            adv: false,
+            dis: false,
+            dc: None,
+            crit: false,
+        },
+    )
+    .expect("protected roll appends while holding the SAVE lock");
+    assert!(library_side.save.join("rolls.log").is_file());
+
+    let taken = service::reaction(
+        &library_side.ctx(Some(seed.wrapping_add(99))),
+        &ReactionRequest {
+            id: notice.id.clone(),
+            take: false,
+        },
+    )
+    .expect("library pass re-acquires the protections");
+    assert!(!taken.waiting());
+    let library_state = EncounterState::load(&library_side.state).expect("state");
+    let warden = library_state.find_index("Warden B").unwrap();
+    let library_hp = library_state.combatants[warden].hp;
+    assert!(library_hp < 20, "pass settles one hit: {library_hp}");
+
+    // The CLI goes through the same service path; if the CLI also locked, it
+    // would block on the encounter lock instead of completing.
+    let cli_attack = cli_side.cli(&[
+        "attack",
+        "Brute A",
+        "Warden B",
+        "club",
+        "--seed",
+        &seed.to_string(),
+    ]);
+    assert!(cli_attack.status.success(), "{cli_attack:?}");
+    let status = cli_side.cli(&["status", "--json"]);
+    assert!(status.status.success(), "{status:?}");
+    let status: Value = serde_json::from_slice(&status.stdout).expect("status json");
+    let id = status["pending_reaction"]["id"]
+        .as_str()
+        .expect("pending id")
+        .to_string();
+    let answered = cli_side.cli(&["reaction", &id, "pass", "--seed", "999"]);
+    assert!(answered.status.success(), "{answered:?}");
+    let cli_state = EncounterState::load(&cli_side.state).expect("state");
+    let warden = cli_state.find_index("Warden B").unwrap();
+    assert_eq!(
+        cli_state.combatants[warden].hp, library_hp,
+        "same seed settles the same damage through both callers"
+    );
+    assert_eq!(
+        cli_state
+            .log
+            .iter()
+            .filter(|line| line.contains("takes") && line.contains("damage"))
+            .count(),
+        1,
+        "the protected CLI path settles damage exactly once"
     );
 }
