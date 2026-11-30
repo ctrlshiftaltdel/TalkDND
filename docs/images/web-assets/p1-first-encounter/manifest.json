@@ -6,7 +6,7 @@
   "visual_baseline": "docs/WEB-ASSET-STYLE.md",
   "id_scheme": "p1.<category>.<subject>.<variant>",
   "paths": "relative to docs/images/web-assets/p1-first-encounter/",
-  "text_hash_note": "sha256 for index.html and preview.css is computed over the committed LF content. A Windows checkout with core.autocrlf=true may hold CRLF in the working tree, so rebuilding this manifest there would produce different text hashes; binary assets are unaffected.",
+  "hash_basis": "Every sha256 and bytes value is computed over the Git blob content at this commit (git cat-file blob HEAD:<path>), not the Windows working tree. With core.autocrlf=true the working tree holds CRLF for text files (HTML, CSS, SVG), so a raw-file sha256 or byte count differs for those; PNG/WebP are unaffected. Reproduce with git show HEAD:<path> | sha256sum (or git cat-file -s for bytes).",
   "license": "TalkDND original synthetic artwork. The owner approved publishing the public sample archive on 2026-11-29 (#386, #391) under the Mountain Observatory visual baseline decision in docs/PROJECT-CHARTER.md. These references and derivatives reuse that decision; no third-party or copyrighted book art is included.",
   "assets": [
     {
@@ -404,8 +404,8 @@
         "sha256": "4a09319cdf6d85d8f31af6e2f1928156437112247425141ab3d67b0f1c25aaf1"
       },
       "format": "svg",
-      "bytes": 303,
-      "sha256": "de0a4ff55a536453a38bcfa394dfb86c2fa2c5be69b1a824ac8dd8c68c2a1faa",
+      "bytes": 299,
+      "sha256": "8e3828efa5a901c8f354c894cb84873d90f30091bcec22b8eb254d441b9f12e5",
       "size": "24x24",
       "viewBox": "0 0 24 24",
       "alpha_channel": true
@@ -428,8 +428,8 @@
         "sha256": "aa333795c3e65184e1cc87452e21fa9bbd1fac3bee4517fd911962134a41248e"
       },
       "format": "svg",
-      "bytes": 289,
-      "sha256": "ee460c586b79e68d67108d53291e22a3ffc8d78ece7347b558244fb3f1ff9409",
+      "bytes": 285,
+      "sha256": "5fa4e599a89c7fbedfc50f96fdceae4ee3008f9167562cc3e9cf50dd86fd129c",
       "size": "24x24",
       "viewBox": "0 0 24 24",
       "alpha_channel": true
@@ -477,8 +477,8 @@
         "sha256": "9cc308911dd8d7339d8d188a2be2f90d70d924b73a5533c479284c60455029c2"
       },
       "format": "svg",
-      "bytes": 281,
-      "sha256": "3ecbb5465a553c7011793ef68d46e304eaacb4ca669ce2a24fda859cd86f0125",
+      "bytes": 280,
+      "sha256": "9cc308911dd8d7339d8d188a2be2f90d70d924b73a5533c479284c60455029c2",
       "size": "24x24",
       "viewBox": "0 0 24 24",
       "alpha_channel": true
@@ -525,8 +525,8 @@
         "sha256": "66de67de63b6c0441418abde3a58c1bf2690f1420c9f34ee85d8c5e2c9de12bb"
       },
       "format": "svg",
-      "bytes": 328,
-      "sha256": "33ccf6c86581fef9232eeeefddda1dac26ef81778f0a89bca6c1866c0b7362cc",
+      "bytes": 324,
+      "sha256": "66de67de63b6c0441418abde3a58c1bf2690f1420c9f34ee85d8c5e2c9de12bb",
       "size": "24x24",
       "viewBox": "0 0 24 24",
       "alpha_channel": true

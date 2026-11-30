@@ -47,7 +47,7 @@
 - **交叉校验**：`magic-missile-256.png` 与 `magic-missile-64.png` 的 SHA-256 与归档 `items-spells/icons/png/spell-magic-missile-256.png` / `-64.png` 完全一致，说明本批的重采样参数与既有导出批次一致。`shield-256/64` 是首次导出。
 - 派生方式：8 张 PNG 用 Windows System.Drawing（`HighQualityBicubic`、`SourceCopy`、`TileFlipXY`、96 dpi）从 1254² 源图重采样；480×270 缩略图的源是 WebP，本机 GDI+ 无法解码，改用 Chromium 画布 `drawImage`（`imageSmoothingQuality=high`）一次性转换。两者都是一次性本机转换，转换脚本不入库。
 
-完整哈希、来源母版、派生参数与每项用途见 [manifest.json](manifest.json)。`index.html` 与 `preview.css` 的 `sha256` 按提交内容（LF）计算；Windows 上 `core.autocrlf=true` 的检出会把工作树换成 CRLF，重建清单时这两项哈希会不同，位图不受影响。
+完整哈希、来源母版、派生参数与每项用途见 [manifest.json](manifest.json)。**校验口径**：全部 26 条 `sha256` / `bytes` 都按 Git blob 的原始字节（`git cat-file blob HEAD:<path>` / `git cat-file -s HEAD:<path>`）计算，不是 Windows 工作树字节；顶层 `hash_basis` 记录同一口径。`core.autocrlf=true` 的检出会把文本文件（HTML、CSS、SVG）换成 CRLF，直接对工作树跑 `sha256sum` 或看文件字节数会与清单不同；PNG/WebP 不受影响。
 
 ## 清单字段
 
@@ -64,7 +64,29 @@
 | `license` | 公开归档授权依据 |
 | `visibility` | 玩家可见性；敌方头像标注「识别后才可见」 |
 | `fallback` | 缺图时使用的已登记回退 ID |
-| `size` / `bytes` / `sha256` / `alpha_channel` | 文件自身的尺寸、字节数、哈希与透明通道；派生 PNG 另记 `transparent_px` / `partial_px` |
+| `size` / `bytes` / `sha256` / `alpha_channel` | 文件自身的尺寸、**Git blob 字节数**、blob SHA-256 与透明通道；派生 PNG 另记 `transparent_px` / `partial_px` |
+
+## 哈希与字节的校验口径
+
+本批 26 条记录全部按**提交后的 Git blob 原始字节**核对，而不是 Windows 工作树文件：
+
+```bash
+git cat-file -s HEAD:<path>
+git cat-file blob HEAD:<path> | sha256sum
+```
+
+`core.autocrlf=true` 的检出会把文本文件（`index.html`、`preview.css`、SVG）转换为 CRLF。工作树中的这些文件因此比 blob 多出换行字节，`sha256sum <path>` 的结果也不同；PNG/WebP 是二进制，工作树与 blob 完全一致。不要用 `Get-FileHash` 或直接 `sha256sum` 核对文本记录。
+
+26/26 条核对结果（2026-11-30，`git cat-file`）：0 条记录不符；9 个被多条记录共享的 `source` 路径全部一致，且 `source.sha256` 等于该文件的 blob 哈希。修正的四条文本 SVG：
+
+| 稳定 ID | 路径 | blob 字节 | blob SHA-256 |
+| --- | --- | --- | --- |
+| `p1.spell.magic-missile.icon-24` | `../p0-export/icons/spell/magic-missile-24.svg` | 299 | `8e3828efa5a901c8f354c894cb84873d90f30091bcec22b8eb254d441b9f12e5` |
+| `p1.spell.shield.icon-24` | `../p0-export/icons/spell/shield-24.svg` | 285 | `5fa4e599a89c7fbedfc50f96fdceae4ee3008f9167562cc3e9cf50dd86fd129c` |
+| `p1.fallback.portrait` | `../class/marks/portrait-fallback.svg` | 280 | `9cc308911dd8d7339d8d188a2be2f90d70d924b73a5533c479284c60455029c2` |
+| `p1.fallback.spell` | `../encounter-p1-p3/icons/ui/spells.svg` | 324 | `66de67de63b6c0441418abde3a58c1bf2690f1420c9f34ee85d8c5e2c9de12bb` |
+
+前三条的 blob 哈希与 #376 的 `p0-export/manifest.json` 对同一文件的记录一致；`spells.svg` 不在该清单内，按同一 blob 方法核对。工作树 CRLF 版本分别是 303 / 289 / 281 / 328 字节，不能用来核对清单。
 
 ## 预览：六个状态与两项回退
 
@@ -91,10 +113,17 @@ uv run --no-project python -m http.server 8141
 
 打开 `http://127.0.0.1:8141/docs/images/web-assets/p1-first-encounter/index.html`，把视口宽度设为 320 / 360 / 390 / 430 CSS px。
 
-派生文件哈希复核（已在本机执行，退出码 0）：
+位图派生哈希复核（二进制，工作树与 blob 一致；已在本机执行，退出码 0）：
 
 ```bash
 sha256sum docs/images/web-assets/p1-first-encounter/derived/*/*.png
+```
+
+文本文件（HTML、CSS、SVG）按 blob 校验，例如：
+
+```bash
+git cat-file -s HEAD:docs/images/web-assets/p1-first-encounter/index.html
+git cat-file blob HEAD:docs/images/web-assets/p1-first-encounter/index.html | sha256sum
 ```
 
 **四档实测（2026-11-30，浏览器模拟）**：
