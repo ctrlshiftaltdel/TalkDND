@@ -50,22 +50,15 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            tools/combat-sim
-            tools/talkdnd-dev
-            tools/talkdnd
 
       - name: Build release
-        run: |
-          cargo build --release --manifest-path tools/combat-sim/Cargo.toml --target ${{ matrix.target }}
-          cargo build --release --manifest-path tools/talkdnd/Cargo.toml --target ${{ matrix.target }}
+        run: cargo build --release --package combat-sim --package talkdnd --target ${{ matrix.target }}
 
       - name: Upload combat-sim
         uses: actions/upload-artifact@v7
         with:
           name: combat-sim-${{ matrix.target }}
-          path: tools/combat-sim/target/${{ matrix.target }}/release/combat-sim${{ matrix.ext }}
+          path: target/${{ matrix.target }}/release/combat-sim${{ matrix.ext }}
           if-no-files-found: error
           retention-days: 30
 
@@ -73,6 +66,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: talkdnd-${{ matrix.target }}
-          path: tools/talkdnd/target/${{ matrix.target }}/release/talkdnd${{ matrix.ext }}
+          path: target/${{ matrix.target }}/release/talkdnd${{ matrix.ext }}
           if-no-files-found: error
           retention-days: 30

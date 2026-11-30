@@ -50,13 +50,11 @@ jobs:
 
       - name: Test
         run: |
-          cargo test --manifest-path tools/combat-sim/Cargo.toml --target ${{ matrix.target }}
-          cargo test --manifest-path tools/talkdnd/Cargo.toml --target ${{ matrix.target }}
+          cargo test --package combat-sim --target ${{ matrix.target }}
+          cargo test --package talkdnd --target ${{ matrix.target }}
 
       - name: Build release
-        run: |
-          cargo build --release --manifest-path tools/combat-sim/Cargo.toml --target ${{ matrix.target }}
-          cargo build --release --manifest-path tools/talkdnd/Cargo.toml --target ${{ matrix.target }}
+        run: cargo build --release --package combat-sim --package talkdnd --target ${{ matrix.target }}
 
       - name: Package LetsPlay bundle
         shell: bash
@@ -79,7 +77,7 @@ jobs:
               ;;
           esac
           for tool in combat-sim talkdnd; do
-            if [ ! -f "tools/${tool}/target/${TARGET}/release/${tool}${EXT}" ]; then
+            if [ ! -f "target/${TARGET}/release/${tool}${EXT}" ]; then
               echo "release binary ${tool} not found" >&2
               exit 1
             fi
@@ -91,7 +89,7 @@ jobs:
           git archive --format=tar HEAD LetsPlay | tar -xf - -C dist/stage
           cp NOTICE LICENSE dist/stage/LetsPlay/
           for tool in combat-sim talkdnd; do
-            cp "tools/${tool}/target/${TARGET}/release/${tool}${EXT}" "dist/stage/LetsPlay/bin/${tool}${EXT}"
+            cp "target/${TARGET}/release/${tool}${EXT}" "dist/stage/LetsPlay/bin/${tool}${EXT}"
             chmod 755 "dist/stage/LetsPlay/bin/${tool}${EXT}"
           done
           # Shipped-file manifest: lets `talkdnd start` clean files this
@@ -300,7 +298,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Generate release notes
-        run: cargo run --quiet --manifest-path tools/talkdnd-dev/Cargo.toml -- release-notes "${{ github.ref_name }}" > notes.md
+        run: cargo run --quiet --package talkdnd-dev -- release-notes "${{ github.ref_name }}" > notes.md
 
       - name: Download packages
         uses: actions/download-artifact@v8
@@ -321,7 +319,7 @@ jobs:
             echo "no local full packs in this workspace; skipping (CI never builds or downloads full packs)"
             exit 0
           fi
-          cargo run --quiet --manifest-path tools/combat-sim/Cargo.toml -- \
+          cargo run --quiet --package combat-sim -- \
             content pack release --packs target/full-packs --out dist/full-packs
           name="talkdnd-full-packs-${GITHUB_REF_NAME}"
           tar -czf "release-assets/${name}.tar.gz" -C dist/full-packs .
