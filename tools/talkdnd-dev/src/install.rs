@@ -104,10 +104,10 @@ pub fn install_plan_for(tool: &str, host_windows: bool, chmod: bool) -> InstallP
             "cargo".to_string(),
             "build".to_string(),
             "--release".to_string(),
-            "--manifest-path".to_string(),
-            format!("tools/{tool}/Cargo.toml"),
+            "--package".to_string(),
+            tool.to_string(),
         ],
-        source_rel: format!("tools/{tool}/target/release/{binary_name}"),
+        source_rel: format!("target/release/{binary_name}"),
         install_rel: format!("LetsPlay/bin/{binary_name}"),
         chmod,
     }
@@ -149,32 +149,24 @@ mod tests {
     #[test]
     fn plan_copies_the_host_release_binary_into_letsplay() {
         let unix = install_plan(false, true);
-        assert_eq!(
-            unix.source_rel,
-            "tools/combat-sim/target/release/combat-sim"
-        );
+        assert_eq!(unix.source_rel, "target/release/combat-sim");
         assert_eq!(unix.install_rel, "LetsPlay/bin/combat-sim");
         assert!(unix.chmod);
         assert_eq!(
             dry_run_text(&unix),
             "\
-cargo build --release --manifest-path tools/combat-sim/Cargo.toml
-cp tools/combat-sim/target/release/combat-sim LetsPlay/bin/combat-sim
+cargo build --release --package combat-sim
+cp target/release/combat-sim LetsPlay/bin/combat-sim
 chmod u+x LetsPlay/bin/combat-sim
 "
         );
 
         let windows = install_plan(true, false);
         assert_eq!(windows.install_rel, "LetsPlay/bin/combat-sim.exe");
-        assert_eq!(
-            windows.source_rel,
-            "tools/combat-sim/target/release/combat-sim.exe"
-        );
+        assert_eq!(windows.source_rel, "target/release/combat-sim.exe");
         assert!(!windows.chmod);
         let text = dry_run_text(&windows);
-        assert!(text.contains(
-            "cp tools/combat-sim/target/release/combat-sim.exe LetsPlay/bin/combat-sim.exe\n"
-        ));
+        assert!(text.contains("cp target/release/combat-sim.exe LetsPlay/bin/combat-sim.exe\n"));
         assert!(!text.contains("chmod"));
         assert!(!text.contains('\r'));
     }
@@ -188,9 +180,8 @@ mod talkdnd_tests {
     fn talkdnd_plan() {
         let p = install_plan_for("talkdnd", true, false);
         assert_eq!(p.install_rel, "LetsPlay/bin/talkdnd.exe");
-        assert_eq!(p.source_rel, "tools/talkdnd/target/release/talkdnd.exe");
-        assert!(p
-            .build_args
-            .contains(&"tools/talkdnd/Cargo.toml".to_string()));
+        assert_eq!(p.source_rel, "target/release/talkdnd.exe");
+        assert!(p.build_args.contains(&"talkdnd".to_string()));
+        assert!(!p.build_args.contains(&"--manifest-path".to_string()));
     }
 }

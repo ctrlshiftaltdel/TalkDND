@@ -13,7 +13,7 @@
 `tools/combat-sim/src` 没改时，在仓库根目录拉取 `main` 上最近一次成功构建（需要已登录的 [GitHub CLI](https://cli.github.com/)）：
 
 ```bash
-cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- fetch-binary
+cargo run --package talkdnd-dev -- fetch-binary
 ```
 
 它解压 `combat-sim-<target>` 与 `talkdnd-<target>` 两个制品，分别装到 `LetsPlay/bin/combat-sim` 与 `LetsPlay/bin/talkdnd`。`--dry-run` 只打印 `gh run list` / `gh run download`。`--target` 可以是 `x86_64-unknown-linux-gnu`、`x86_64-pc-windows-msvc` 或 `aarch64-apple-darwin`。制品大约保留 30 天。
@@ -21,10 +21,10 @@ cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- fetch-binary
 `src` 改了才在本机做 release 构建并复制过去：
 
 ```bash
-cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- install-local
+cargo run --package talkdnd-dev -- install-local
 ```
 
-这条命令分别 release 构建 `tools/combat-sim` 与 `tools/talkdnd` 两个 manifest，再把两个 release 二进制（Windows 加 `.exe`）复制到 `LetsPlay/bin/`，并在 Linux / macOS 上加上可执行位。`--dry-run` 只打印命令。装好的文件不要提交。
+这条命令在根 Workspace 分别 release 构建 `combat-sim` 与 `talkdnd`（`cargo build --release --package ...`），二进制落在根 `target/release/`，再把两个文件（Windows 加 `.exe`）复制到 `LetsPlay/bin/`，并在 Linux / macOS 上加上可执行位。`--dry-run` 只打印命令。装好的文件不要提交。
 
 源码平时只读：改某个 `tools/combat-sim/src` 文件之前 `chmod u+w`，验证之后 `chmod a-w`。
 
@@ -40,24 +40,18 @@ Windows 是 `LetsPlay\bin\combat-sim.exe roll 1d20+5`。macOS 第一次运行若
 
 ## 开发检查
 
-```bash
-# Rust：格式、lint、测试（三个 crate）
-cargo fmt --manifest-path tools/combat-sim/Cargo.toml --check
-cargo fmt --manifest-path tools/talkdnd/Cargo.toml --check
-cargo fmt --manifest-path tools/talkdnd-dev/Cargo.toml --check
-cargo clippy --manifest-path tools/combat-sim/Cargo.toml --all-targets -- -D warnings
-cargo clippy --manifest-path tools/talkdnd/Cargo.toml --all-targets -- -D warnings
-cargo clippy --manifest-path tools/talkdnd-dev/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path tools/combat-sim/Cargo.toml
-cargo test --manifest-path tools/talkdnd/Cargo.toml
-cargo test --manifest-path tools/talkdnd-dev/Cargo.toml
-# 只跑一个测试：--test <集成测试文件> 后跟名称过滤
-cargo test --manifest-path tools/combat-sim/Cargo.toml --test engine natural_one_always_misses
+四个 Rust crate 由根 `Cargo.toml` 组成一个 Workspace，共用一份 `Cargo.lock`、`[workspace.package]` 版本 / edition / license 和 release profile。构建产物统一在根 `target/`（不入库）。
 
-# 依赖许可与安全公告（根 deny.toml；需 cargo-deny）
-cargo deny --manifest-path tools/combat-sim/Cargo.toml check
-cargo deny --manifest-path tools/talkdnd/Cargo.toml check
-cargo deny --manifest-path tools/talkdnd-dev/Cargo.toml check
+```bash
+# Rust：格式、lint、测试（整个 Workspace，四个 crate）
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+# 只跑一个测试：--package <crate> --test <集成测试文件> 后跟名称过滤
+cargo test --package combat-sim --test engine natural_one_always_misses
+
+# 依赖许可与安全公告（根 deny.toml；需 cargo-deny；覆盖四个 crate）
+cargo deny check
 
 # AgentOrch 3.0.0 套件（Format 1.7）
 uv run --no-project python scripts/validate_kit.py --project-ready
@@ -65,8 +59,8 @@ uv run --no-project python -m unittest discover -s tests
 uv run --no-project python -m compileall -q scripts tests
 
 # 版权与游玩根目录
-cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- check-leaks
-cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- check-letsplay
+cargo run --package talkdnd-dev -- check-leaks
+cargo run --package talkdnd-dev -- check-letsplay
 
 # pdf2md（Python 例外，经 uv）
 uv sync --locked --project LetsPlay/tools/pdf2md

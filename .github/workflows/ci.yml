@@ -27,31 +27,12 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            tools/combat-sim
-            tools/talkdnd-dev
-            tools/talkdnd
-            tools/advancement-lock
 
       - name: Check formatting
-        run: |
-          cargo fmt --manifest-path tools/combat-sim/Cargo.toml --check
-          cargo fmt --manifest-path tools/talkdnd-dev/Cargo.toml --check
-          cargo fmt --manifest-path tools/talkdnd/Cargo.toml --check
-          cargo fmt --manifest-path tools/advancement-lock/Cargo.toml --check
+        run: cargo fmt --all --check
 
-      - name: Clippy combat-sim
-        run: cargo clippy --manifest-path tools/combat-sim/Cargo.toml --all-targets -- -D warnings
-
-      - name: Clippy talkdnd-dev
-        run: cargo clippy --manifest-path tools/talkdnd-dev/Cargo.toml --all-targets -- -D warnings
-
-      - name: Clippy talkdnd
-        run: cargo clippy --manifest-path tools/talkdnd/Cargo.toml --all-targets -- -D warnings
-
-      - name: Clippy advancement-lock
-        run: cargo clippy --manifest-path tools/advancement-lock/Cargo.toml --all-targets -- -D warnings
+      - name: Clippy workspace
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
     name: test (${{ matrix.os }})
@@ -69,24 +50,9 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            tools/combat-sim
-            tools/talkdnd-dev
-            tools/talkdnd
-            tools/advancement-lock
 
-      - name: Test combat-sim
-        run: cargo test --manifest-path tools/combat-sim/Cargo.toml
-
-      - name: Test talkdnd-dev
-        run: cargo test --manifest-path tools/talkdnd-dev/Cargo.toml
-
-      - name: Test talkdnd
-        run: cargo test --manifest-path tools/talkdnd/Cargo.toml
-
-      - name: Test advancement-lock
-        run: cargo test --manifest-path tools/advancement-lock/Cargo.toml
+      - name: Test workspace
+        run: cargo test --workspace
 
   deps:
     runs-on: ubuntu-latest
@@ -99,31 +65,13 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            tools/combat-sim
-            tools/talkdnd-dev
-            tools/talkdnd
 
-      - name: cargo deny combat-sim
+      # One root check covers all four workspace members, including
+      # advancement-lock that had no separate deny step before.
+      - name: cargo deny workspace
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
-          manifest-path: tools/combat-sim/Cargo.toml
           # The action defaults to --all-features, which would override deny.toml.
-          arguments: ""
-          command: check
-
-      - name: cargo deny talkdnd-dev
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          manifest-path: tools/talkdnd-dev/Cargo.toml
-          arguments: ""
-          command: check
-
-      - name: cargo deny talkdnd
-        uses: EmbarkStudios/cargo-deny-action@v2
-        with:
-          manifest-path: tools/talkdnd/Cargo.toml
           arguments: ""
           command: check
 
@@ -138,19 +86,14 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            tools/combat-sim
-            tools/talkdnd-dev
-            tools/talkdnd
 
       - name: Build combat-sim
-        run: cargo build --manifest-path tools/combat-sim/Cargo.toml
+        run: cargo build --package combat-sim
 
       - name: Content check shipped rules
         run: |
           set -euo pipefail
-          bin=tools/combat-sim/target/debug/combat-sim
+          bin=target/debug/combat-sim
           # Manifests point only at LetsPlay/Rules/combat (no adventures, no saves).
           # The tool exits non-zero for errors. Warnings are allowed.
           "$bin" --campaign tools/combat-sim/tests/fixtures/rulesets/real-2014.yaml content check
@@ -167,11 +110,6 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            tools/combat-sim
-            tools/talkdnd-dev
-            tools/talkdnd
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
@@ -186,10 +124,10 @@ jobs:
         run: uv run --no-project python -m compileall -q scripts tests
 
       - name: Check tracked files for leaks
-        run: cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- check-leaks
+        run: cargo run --package talkdnd-dev -- check-leaks
 
       - name: Check LetsPlay stays self-contained
-        run: cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- check-letsplay
+        run: cargo run --package talkdnd-dev -- check-letsplay
 
   pdf2md:
     name: pdf2md (${{ matrix.os }})
