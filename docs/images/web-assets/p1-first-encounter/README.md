@@ -47,7 +47,7 @@
 - **交叉校验**：`magic-missile-256.png` 与 `magic-missile-64.png` 的 SHA-256 与归档 `items-spells/icons/png/spell-magic-missile-256.png` / `-64.png` 完全一致，说明本批的重采样参数与既有导出批次一致。`shield-256/64` 是首次导出。
 - 派生方式：8 张 PNG 用 Windows System.Drawing（`HighQualityBicubic`、`SourceCopy`、`TileFlipXY`、96 dpi）从 1254² 源图重采样；480×270 缩略图的源是 WebP，本机 GDI+ 无法解码，改用 Chromium 画布 `drawImage`（`imageSmoothingQuality=high`）一次性转换。两者都是一次性本机转换，转换脚本不入库。
 
-完整哈希、来源母版、派生参数与每项用途见 [manifest.json](manifest.json)。
+完整哈希、来源母版、派生参数与每项用途见 [manifest.json](manifest.json)。`index.html` 与 `preview.css` 的 `sha256` 按提交内容（LF）计算；Windows 上 `core.autocrlf=true` 的检出会把工作树换成 CRLF，重建清单时这两项哈希会不同，位图不受影响。
 
 ## 清单字段
 

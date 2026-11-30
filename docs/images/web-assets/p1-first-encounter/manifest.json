@@ -6,6 +6,7 @@
   "visual_baseline": "docs/WEB-ASSET-STYLE.md",
   "id_scheme": "p1.<category>.<subject>.<variant>",
   "paths": "relative to docs/images/web-assets/p1-first-encounter/",
+  "text_hash_note": "sha256 for index.html and preview.css is computed over the committed LF content. A Windows checkout with core.autocrlf=true may hold CRLF in the working tree, so rebuilding this manifest there would produce different text hashes; binary assets are unaffected.",
   "license": "TalkDND original synthetic artwork. The owner approved publishing the public sample archive on 2026-11-29 (#386, #391) under the Mountain Observatory visual baseline decision in docs/PROJECT-CHARTER.md. These references and derivatives reuse that decision; no third-party or copyrighted book art is included.",
   "assets": [
     {
