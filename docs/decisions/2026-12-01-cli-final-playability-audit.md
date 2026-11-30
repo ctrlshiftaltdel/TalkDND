@@ -47,7 +47,7 @@
 | 建卡校验的失败关闭 | 实测通过 | 2024 背景加值 `int=2 con=1` 被拒（`background acolyte cannot raise con (allowed: int, wis, cha)`）；`validate` 报 1 error 后 `sheet`/`confirm` 均拒绝写入（退出 1） |
 | 四规则集选择 | 实测通过 | `options --ruleset 5e-srd / 5.5e-srd` 各自返回本版 SRD 物种/职业/背景清单；`new --ruleset 5e-full --scope 0` 可建档，但 `start` 退出 1 并逐本列出缺失的 2014 PHB/DMG/MM（失败关闭，不静默退回 SRD）；`library packs` 六本 FULL 全部“未解锁（缺少书）” |
 | 旧规则集值迁移 | 实测通过 | `new --ruleset 2014` 建档后 `start` 摘要显示规则集 **5e SRD（2014）**，`save-meta.yaml` 为 `schema: 10`，无旧值残留 |
-| 建卡后的法术准备 | 人工裁定（提示不足） | 2024 法师 `set spells` 后 `spells` 显示 `已准备（0/4）`，需再执行 `char <名> prepare <法术>` 与 `char <名> spells sync`；未同步时战斗中 `cast` 报 `has no ability matching \`magic-missile\``。流程有提示但分散在三处 |
+| 建卡后的法术准备 | 人工裁定（提示不足） | 2024 法师 `set spells` 后 `spells` 显示 `已准备（0/4）`，需再执行 `char <名> prepare <法术>` 与 `char <名> spells sync`；未同步时战斗中 `cast` 报 `has no ability matching magic-missile`。流程有提示但分散在三处 |
 
 ### 2.2 探索、场景与世界时间
 
@@ -249,13 +249,13 @@
 | 1 | `cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- fetch-binary` | 2 | `gh run download failed`（制品域名网络失败），改走本地构建 |
 | 2 | `cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- install-local` | 0 | release 构建并安装 `LetsPlay/bin/{talkdnd,combat-sim}.exe` |
 | 3 | `git archive HEAD LetsPlay \| tar -x -C <PLAY> --strip-components=1` | 0 | 仅跟踪文件的干净游玩目录（118 文件） |
-| 4 | `<PLAY>/bin/talkdnd.exe start`（空目录） | 1 | `error: no saves yet; start one with \`talkdnd new\`` |
+| 4 | `<PLAY>/bin/talkdnd.exe start`（空目录） | 1 | `error: no saves yet; start one with talkdnd new` |
 | 5 | `... new --ruleset 5e-srd --scope 0` | 0 | 创建 `Saves/2026-12-01-01` |
 | 6 | `... chargen set/species/class/level/fighting-style/background/array/assign/asi/skills/languages/tools/class-equipment/equipment/spells/name/traits/...` | 0（逐条） | 2014 Fighter 建卡；`validate` 0 error / 1 warning；`sheet`、`confirm` 均 0 |
 | 7 | `... new --ruleset 5.5e-srd --scope 0` 及 2024 Wizard 建卡序列 | 0 | 创建 `2026-12-01-02`；`validate` 0 error / 4 warning；`sheet`、`confirm` 0 |
 | 8 | `... start`（2014 档） | 0 | 摘要 + `content check：0 error(s), 315 warning(s)` |
 | 9 | `... --save 2026-12-01-02 start --no-pdf2md` | 0 | 2024 档摘要；`content check：0 error(s), 347 warning(s)` |
-| 10 | `bin/combat-sim.exe content check --campaign Saves/<档>/combat/campaign.yaml` | 0 | 两版均 0 error；告警含 `has a \`spell\` tag but no \`spell\` metadata` |
+| 10 | `bin/combat-sim.exe content check --campaign Saves/<档>/combat/campaign.yaml` | 0 | 两版均 0 error；告警含 `has a spell tag but no spell metadata` |
 | 11 | `combat-sim quick/init/status/attack/move/grapple/shove/damage/condition/deathsave/rest` | 0（合法时） | 2014 战斗全流程；`no Attack action attacks left` 退出 1 属预期预算 |
 | 12 | 2024 `grapple` 种子 91–96 | 0 | `PASS`→受条件、`FAIL`→无事（反向） |
 | 13 | 2024 `shove` 种子 95 | 0 | `PASS`→prone（反向） |
