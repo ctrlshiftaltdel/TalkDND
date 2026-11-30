@@ -1,0 +1,153 @@
+/* P1 「法师的飞弹」素材预览（#377）
+ *
+ * 容器与状态语义直接复用 #396 原型的 prototype.css，本文件只补素材消费位、
+ * 回退块和本节排版差异。预览页没有脚本、没有网络请求。
+ *
+ * 视觉基准：docs/WEB-ASSET-STYLE.md「山间观星台」。
+ * 素材：docs/images/web-assets/ 公开归档（只读引用）与本目录 derived/（派生）。
+ */
+
+@import url("../../../web-p0-prototype/assets/prototype.css");
+
+/* 预览页模拟移动端覆盖式滚动条：不改变布局宽度；横向溢出仍用 scrollWidth 实测，
+ * 不使用 overflow-x: hidden 掩盖。 */
+html {
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* ---------- 本页局部排版 ---------- */
+.panel--intro {
+  border-color: rgba(114, 220, 235, 0.45);
+}
+
+/* 状态区块里的组件已经处在面板内边距里，不再叠加左右外边距 */
+.panel .state-line,
+.panel .reaction,
+.panel .alert-card,
+.panel .panel {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.asset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.asset-cell {
+  flex: 1 1 calc(50% - 5px);
+  min-width: 0;
+  margin: 0;
+  padding: 10px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  text-align: center;
+}
+
+.asset-cell img {
+  width: 48px;
+  height: 48px;
+  margin: 0 auto 6px;
+  object-fit: contain;
+}
+
+.asset-cell figcaption {
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.asset-cell code {
+  color: var(--text);
+  font-size: 11px;
+}
+
+/* 未识别单位：安全外观带中性虚线，不借用敌方实线色 */
+.hud__card--unknown img {
+  outline: 1px dashed var(--slate);
+  outline-offset: 1px;
+}
+
+.hud__card--unknown {
+  background: var(--indigo-800);
+}
+
+/* 场景缺图回退：保持 16:9 裁切与舞台比例 */
+.fallback-scene {
+  position: relative;
+  margin-top: 10px;
+  border: 1px dashed var(--slate);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--indigo-800);
+}
+
+.fallback-scene img {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+}
+
+.fallback-scene__caption {
+  padding: 8px 10px;
+  background: var(--surface-raised);
+}
+
+.fallback-scene__caption span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fallback-scene__caption p {
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 连回退图都没有时的纯文字兜底：无 img，不会产生破图 */
+.text-fallback {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+
+.text-fallback img {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.text-fallback p {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.text-fallback strong {
+  color: var(--text);
+}
+
+/* 长中文、无空格串允许断行，避免 320 CSS px 下行动区横溢 */
+.asset-cell figcaption,
+.fallback-scene__caption,
+.text-fallback p,
+.data-note {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
