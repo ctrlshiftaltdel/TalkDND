@@ -1,59 +1,9 @@
 use super::*;
 
-pub(super) fn read_manifest(
-    sources: &ContentSources,
-) -> Option<crate::content::schema::CampaignManifest> {
-    let path = sources.campaign_path()?;
-    let text = std::fs::read_to_string(&path).ok()?;
-    let value: serde_json::Value = if path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-    {
-        serde_json::from_str(&text).ok()?
-    } else {
-        let value: serde_norway::Value = serde_norway::from_str(&text).ok()?;
-        serde_json::to_value(value).ok()?
-    };
-    serde_json::from_value(value).ok()
-}
-
-pub(super) fn manifest_state_dir(sources: &ContentSources) -> Option<PathBuf> {
-    let path = sources.campaign_path()?;
-    let text = std::fs::read_to_string(&path).ok()?;
-    let value: serde_json::Value = if path
-        .extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))
-    {
-        serde_json::from_str(&text).ok()?
-    } else {
-        let value: serde_norway::Value = serde_norway::from_str(&text).ok()?;
-        serde_json::to_value(value).ok()?
-    };
-    let manifest: crate::content::schema::CampaignManifest = serde_json::from_value(value).ok()?;
-    let base = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    manifest.state_dir.map(|dir| {
-        if dir.is_absolute() {
-            dir
-        } else {
-            base.join(dir)
-        }
-    })
-}
-
-pub(super) fn state_path(sources: &ContentSources, requested: Option<&Path>) -> PathBuf {
-    let state_dir = requested
-        .filter(|path| {
-            let text = path.to_string_lossy();
-            !text.contains('/') && !text.contains('\\')
-        })
-        .and_then(|_| manifest_state_dir(sources));
-    resolve_state_path(requested, state_dir.as_deref())
-}
+// Manifest / state-path helpers live in the service context module.
+pub(super) use crate::service::context::{
+    manifest_state_dir, party_state_path, read_manifest, state_path,
+};
 
 pub(super) fn load_content(sources: &ContentSources) -> Result<content::ContentRegistry> {
     sources.load().context("failed to load content")

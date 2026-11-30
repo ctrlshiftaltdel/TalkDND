@@ -16,20 +16,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::Ai;
 use crate::content::loader::Ruleset;
-use crate::content::schema::{Light, Obscurement};
 use crate::content::{self, ContentSources, ItemKind, ShownItem};
-use crate::dice::{self, DiceRng, RollMode};
+use crate::dice::{DiceRng, RollMode};
 use crate::engine::{
-    self, AddConditionOptions, AttackOptions, FallOptions, GrappleOptions, ReadyOptions, RestKind,
-    ShoveMode, ShoveOptions, UnarmedOptions, UseOptions,
+    self, AddConditionOptions, FallOptions, GrappleOptions, ReadyOptions, RestKind, ShoveMode,
+    ShoveOptions, UseOptions,
 };
 use crate::playtest::{self, Outcome, Stage};
-use crate::reactions::{AnsweredReaction, PendingCommand, ReactionNotice, ReactionReplay};
 use crate::sim::{self, SimulationConfig};
 use crate::space::FallAbility;
 use crate::state::{
-    resolve_state_path, AddSpec, CombatantState, EncounterState, LookupError, NewEncounter,
-    ReadyResponse, ReadyState, ReadyTrigger,
+    resolve_state_path, AddSpec, EncounterState, NewEncounter, ReadyResponse, ReadyTrigger,
 };
 
 // The shared transition gate and control-file names (ADV-P1-1pre). `combat-sim`

@@ -41,6 +41,19 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
         observation.save.clone_from(&save);
         observation.answer = matches!(command, Command::Reaction { .. });
     }
+    // Core play-loop commands go through the service layer, which acquires the
+    // transition gate / SAVE / campaign-clock / encounter protections itself.
+    // They return here so the CLI preflight below never takes a second lock.
+    let service_ctx = crate::service::Context {
+        sources: sources.clone(),
+        state: state.clone(),
+        save: save.clone(),
+        seed,
+        player,
+    };
+    if run_service_command(&service_ctx, &command, json, observation)? {
+        return Ok(());
+    }
     check_transition_gate(&command, save.as_deref(), state.as_deref(), &sources)?;
     let save_locks = if gate::class_of(entry) == gate::Class::AdoptedWrite {
         hold_adopted_save_locks(&command, save.as_deref(), state.as_deref(), &sources, entry)?
@@ -140,7 +153,16 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             {
                 bail!("pending reaction does not contain an encounter command");
             }
-            (original, Some((pending, answer)))
+            (
+                original,
+                Some(PendingContinuation {
+                    pending,
+                    answer: match answer {
+                        ReactionAnswer::Take => ReactionChoice::Take,
+                        ReactionAnswer::Pass => ReactionChoice::Pass,
+                    },
+                }),
+            )
         }
         command => (command, None),
     };
@@ -248,79 +270,11 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 },
             )
         }
-        Command::Status { hide_dc } => print_status(
-            &state_path(&sources, state.as_deref()),
-            json,
-            player,
-            hide_dc,
-            &mask,
-        ),
-        Command::Attack {
-            attacker,
-            target,
-            attack,
-            adv,
-            dis,
-            multi,
-            no_reactions,
-            nonlethal,
-            unarmed,
-            offhand,
-            one,
-            force,
-        } => {
-            let path = state_path(&sources, state.as_deref());
-            run_state_command(
-                &path,
-                save.as_deref(),
-                seed,
-                &invocation,
-                |state, rng, lines| {
-                    let attacker = canonical_name(state, &attacker)?;
-                    check_action_turn(state, &attacker, force, lines)?;
-                    let target = canonical_name(state, &target)?;
-                    if unarmed {
-                        let options = UnarmedOptions {
-                            advantage: adv,
-                            disadvantage: dis,
-                            no_reactions,
-                            nonlethal,
-                            one,
-                        };
-                        return engine::attack_unarmed(
-                            state, &attacker, &target, &options, rng, lines,
-                        );
-                    }
-                    let attack = attack.ok_or_else(|| {
-                        anyhow!("attack requires an attack id/name unless --unarmed is used")
-                    })?;
-                    if offhand {
-                        let options = AttackOptions {
-                            advantage: adv,
-                            disadvantage: dis,
-                            multi: false,
-                            no_reactions,
-                            nonlethal,
-                        };
-                        return engine::attack_offhand_with_options(
-                            state, &attacker, &target, &attack, &options, rng, lines,
-                        );
-                    }
-                    let options = AttackOptions {
-                        advantage: adv,
-                        disadvantage: dis,
-                        multi,
-                        no_reactions,
-                        nonlethal,
-                    };
-                    if one {
-                        return engine::attack_one(
-                            state, &attacker, &target, &attack, &options, rng, lines,
-                        );
-                    }
-                    engine::attack(state, &attacker, &target, &attack, &options, rng, lines)
-                },
-            )
+        Command::Status { .. } => {
+            unreachable!("status is handled by the service layer before the CLI preflight")
+        }
+        Command::Attack { .. } => {
+            unreachable!("attack is handled by the service layer before the CLI preflight")
         }
         Command::Grapple {
             attacker,
@@ -477,113 +431,11 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 },
             )
         }
-        Command::Roll {
-            expression,
-            adv,
-            dis,
-            dc,
-            crit,
-        } => {
-            // Stateless unless --state names an existing file (then it is logged there too).
-            let path = state
-                .as_deref()
-                .map(|_| state_path(&sources, state.as_deref()));
-            let mode = RollMode::from_flags(adv, dis);
-            let mut outcome = None;
-            let mut output_lines = Vec::new();
-            let state_file = path.filter(|p| p.exists());
-            let rolled_in_state = state_file.is_some();
-            if let Some(path) = state_file {
-                run_state_command_quiet(&path, save.as_deref(), seed, |_state, rng, lines| {
-                    outcome = Some(engine::roll_expression(
-                        &expression,
-                        mode,
-                        dc,
-                        crit,
-                        rng,
-                        lines,
-                    )?);
-                    output_lines = lines.clone();
-                    Ok(())
-                })?;
-            } else {
-                let mut rng = make_rng(seed);
-                outcome = Some(engine::roll_expression(
-                    &expression,
-                    mode,
-                    dc,
-                    crit,
-                    rng.as_mut(),
-                    &mut output_lines,
-                )?);
-            }
-            if json {
-                if let Some(outcome) = &outcome {
-                    println!("{}", serde_json::to_string_pretty(outcome)?);
-                }
-            } else {
-                print_lines(&output_lines);
-            }
-            let text = outcome
-                .as_ref()
-                .map(|o| o.text.clone())
-                .unwrap_or_else(|| output_lines.join(" "));
-            if !rolled_in_state {
-                crate::player::append_roll(save.as_deref(), &expression, &text).map_err(|err| {
-                    err.context(
-                        "尚未写入遭遇状态或 party，追加 rolls.log 失败（多文件写入不是事务）",
-                    )
-                })?;
-            }
-            Ok(())
+        Command::Roll { .. } => {
+            unreachable!("roll is handled by the service layer before the CLI preflight")
         }
-        Command::Cast {
-            who,
-            ability,
-            targets,
-            option,
-            slot,
-            material,
-            ignore_components,
-            confirm_manual,
-            adv,
-            dis,
-            no_reactions,
-            nonlethal,
-            force,
-        } => {
-            let path = state_path(&sources, state.as_deref());
-            run_state_command(
-                &path,
-                save.as_deref(),
-                seed,
-                &invocation,
-                |state, rng, lines| {
-                    let who = canonical_name(state, &who)?;
-                    check_turn(state, &who, &ability, force, lines)?;
-                    let options = UseOptions {
-                        targets,
-                        option,
-                        slot_level: slot,
-                        material,
-                        ignore_components,
-                        advantage: adv,
-                        disadvantage: dis,
-                        no_reactions,
-                        nonlethal,
-                    };
-                    state.nonlethal_request = nonlethal;
-                    engine::use_ability_with_manual_confirmation(
-                        state,
-                        &who,
-                        &ability,
-                        &options,
-                        confirm_manual,
-                        rng,
-                        lines,
-                    )
-                },
-            )
+        Command::Cast { .. } => {
+            unreachable!("cast is handled by the service layer before the CLI preflight")
         }
         Command::Use {
             who,
@@ -1087,6 +939,178 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
     observation.waiting = observation.enabled && invocation.waiting.get();
     drop(save_locks);
     result
+}
+
+/// Route the migrated core commands through the service layer.
+///
+/// Returns `Ok(true)` when the command was handled. The service takes the
+/// same gate/SAVE/clock/encounter protections the CLI preflight used, so the
+/// CLI must not take them again.
+fn run_service_command(
+    ctx: &crate::service::Context,
+    command: &Command,
+    json: bool,
+    observation: &mut ReactionObservation,
+) -> Result<bool> {
+    match command {
+        Command::Status { hide_dc } => {
+            print_status(ctx, json, *hide_dc)?;
+            Ok(true)
+        }
+        Command::Roll {
+            expression,
+            adv,
+            dis,
+            dc,
+            crit,
+        } => {
+            let response = crate::service::roll(
+                ctx,
+                &crate::service::RollRequest {
+                    expression: expression.clone(),
+                    adv: *adv,
+                    dis: *dis,
+                    dc: *dc,
+                    crit: *crit,
+                },
+            )
+            .map_err(service_error)?;
+            if json {
+                if let Some(outcome) = &response.outcome {
+                    println!("{}", serde_json::to_string_pretty(outcome)?);
+                }
+            } else {
+                print_lines(&response.lines);
+            }
+            Ok(true)
+        }
+        Command::Attack {
+            attacker,
+            target,
+            attack,
+            adv,
+            dis,
+            multi,
+            no_reactions,
+            nonlethal,
+            unarmed,
+            offhand,
+            one,
+            force,
+        } => {
+            let request = crate::service::AttackRequest {
+                attacker: attacker.clone(),
+                target: target.clone(),
+                attack: attack.clone(),
+                adv: *adv,
+                dis: *dis,
+                multi: *multi,
+                no_reactions: *no_reactions,
+                nonlethal: *nonlethal,
+                unarmed: *unarmed,
+                offhand: *offhand,
+                one: *one,
+                force: *force,
+            };
+            let response = crate::service::attack(ctx, request).map_err(service_error)?;
+            render_combat(&response, observation);
+            Ok(true)
+        }
+        Command::Cast {
+            who,
+            ability,
+            targets,
+            option,
+            slot,
+            material,
+            ignore_components,
+            confirm_manual,
+            adv,
+            dis,
+            no_reactions,
+            nonlethal,
+            force,
+        } => {
+            let request = crate::service::CastRequest {
+                who: who.clone(),
+                ability: ability.clone(),
+                targets: targets.clone(),
+                option: *option,
+                slot: *slot,
+                material: material.clone(),
+                ignore_components: *ignore_components,
+                confirm_manual: *confirm_manual,
+                adv: *adv,
+                dis: *dis,
+                no_reactions: *no_reactions,
+                nonlethal: *nonlethal,
+                force: *force,
+            };
+            let response = crate::service::cast(ctx, request).map_err(service_error)?;
+            render_combat(&response, observation);
+            Ok(true)
+        }
+        Command::Reaction { id, answer } => {
+            // Only Attack/Cast originals are covered by the typed service; any
+            // other original keeps the CLI's own continuation path below.
+            match crate::service::pending_kind(ctx) {
+                Ok(Some(
+                    crate::service::PendingKind::Attack | crate::service::PendingKind::Cast,
+                )) => {
+                    let take = matches!(answer, ReactionAnswer::Take);
+                    let response = crate::service::reaction(
+                        ctx,
+                        &crate::service::ReactionRequest {
+                            id: id.clone(),
+                            take,
+                        },
+                    )
+                    .map_err(reaction_service_error)?;
+                    render_combat(&response, observation);
+                    Ok(true)
+                }
+                _ => Ok(false),
+            }
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Print a service combat response; the guards were already dropped after the
+/// write finished, so only rendering remains.
+fn render_combat(response: &crate::service::CombatResponse, observation: &mut ReactionObservation) {
+    print_lines(&response.lines);
+    if let Some(prompt) = &response.pending_prompt {
+        println!("{prompt}");
+    }
+    observation.waiting = observation.enabled && response.waiting();
+}
+
+/// Keep the CLI's exit-code / playtest classification for service refusals.
+fn service_error(error: crate::service::DomainError) -> anyhow::Error {
+    use crate::service::DomainError as E;
+    match &error {
+        E::SaveLockUnavailable {
+            detail,
+            lock_timeout: true,
+        } => playtest::classified_error(Outcome::LockUnavailable, detail.clone()),
+        _ => anyhow!(error.message()),
+    }
+}
+
+/// Reaction refusals keep the `Refused` playtest outcome they had before.
+fn reaction_service_error(error: crate::service::DomainError) -> anyhow::Error {
+    use crate::service::DomainError as E;
+    match &error {
+        E::SaveLockUnavailable {
+            detail,
+            lock_timeout: true,
+        } => playtest::classified_error(Outcome::LockUnavailable, detail.clone()),
+        E::NoPendingReaction | E::StaleReaction { .. } | E::InvalidRequest { .. } => {
+            playtest::classified_error(Outcome::Refused, error.message())
+        }
+        _ => anyhow!(error.message()),
+    }
 }
 
 // ---------------------------------------------------------------------------

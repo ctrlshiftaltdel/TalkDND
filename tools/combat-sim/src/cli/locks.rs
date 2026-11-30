@@ -181,6 +181,9 @@ pub(super) fn check_transition_gate(
 /// an ordinary (non-commit) writer. Failure is fail-closed: nothing has been
 /// written yet. A `--out` (or other target) outside any save is allowed
 /// without a SAVE lock.
+///
+/// The acquisition itself lives in the service guards module, the one
+/// implementation the public write paths and this CLI preflight share.
 pub(super) fn hold_adopted_save_locks(
     command: &Command,
     save: Option<&Path>,
@@ -188,103 +191,75 @@ pub(super) fn hold_adopted_save_locks(
     sources: &ContentSources,
     entry: &'static str,
 ) -> Result<Vec<gate::AdvancementLock>> {
-    let mut dirs = Vec::new();
-    for target in write_targets(command, save, state, sources) {
-        match gate::enclosing_protocol_dir(&target) {
-            Ok(Some(dir)) => dirs.push(dir),
-            Ok(None) => {}
-            Err(err) => return Err(err.into()),
-        }
-    }
-    let mut unique = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for dir in dirs {
-        let key = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-        if seen.insert(key) {
-            unique.push(dir);
-        }
-    }
-    unique.sort();
-    let mut locks = Vec::with_capacity(unique.len());
-    for dir in unique {
-        locks.push(hold_ordinary_save_lock(&dir, entry)?);
-    }
-    Ok(locks)
+    let targets = write_targets(command, save, state, sources);
+    crate::service::guards::hold_save_locks(&targets, entry).map_err(save_lock_anyhow)
 }
 
-pub(super) fn hold_ordinary_save_lock(
-    save_dir: &Path,
-    entry: &'static str,
-) -> Result<gate::AdvancementLock> {
-    let command = gate::writer(entry).map(|w| w.command).unwrap_or(entry);
-    let save_dir = gate::absolute_path(save_dir);
-    let Some(root) = gate::play_root_for_save(&save_dir) else {
-        return Err(save_lock_unavailable_text(
-            &save_dir,
-            command,
-            "无法确定该存档所属的 play folder（需要 .talkdnd-root 或 AGENTS.md + Saves/）。这是接入期的保守处理，不自动初始化",
-        ));
-    };
-    let lock = gate::open(&root, &save_dir, &gate::OpenOptions::new())
-        .map_err(|err| save_lock_unavailable(&save_dir, command, err))?;
-    lock.check_ordinary_write()
-        .map_err(|err| save_lock_unavailable(&save_dir, command, err))?;
-    Ok(lock)
-}
-
-/// User-facing refusal when an adopted writer cannot take the SAVE lock.
-/// This path always runs before any target write, so the copy says nothing
-/// was written. A missing SAVE state on a protocol-enabled save is the
-/// plan's conservative temporary handling, not auto-init.
-pub(super) fn save_lock_unavailable(
-    save_dir: &Path,
-    command: &str,
-    err: gate::Error,
-) -> anyhow::Error {
-    let reason = match err.kind() {
-        gate::ErrorKind::NotInitialized => {
-            "SAVE 锁文件缺失（存档已有协议文件，但这不是一次初始化）。这是接入期的保守处理，不自动初始化"
-        }
-        gate::ErrorKind::CorruptState
-            if err.detail().contains("is missing while the lock exists") =>
-        {
-            "SAVE state 缺失。这是接入期的保守处理，不自动初始化"
-        }
-        gate::ErrorKind::UnwritableState if err.detail().contains("(active)") => {
-            "SAVE state 为 active（先前操作未完成）"
-        }
-        gate::ErrorKind::UnwritableState if err.detail().contains("(in_doubt)") => {
-            "SAVE state 为 in_doubt（先前操作结果不明）"
-        }
-        gate::ErrorKind::UnwritableState => "SAVE state 不可写",
-        gate::ErrorKind::LockTimeout => "SAVE 锁被其他持有者占用",
-        gate::ErrorKind::CorruptState => "SAVE state 不可用或损坏",
-        _ => "无法取得 SAVE 锁",
-    };
-    let error = save_lock_unavailable_text(save_dir, command, &format!("{reason}；{err}"));
-    if err.kind() == gate::ErrorKind::LockTimeout {
-        playtest::classified_error(Outcome::LockUnavailable, error.to_string())
-    } else {
-        error
+/// Convert a typed protection refusal back to the CLI's anyhow error, keeping
+/// the `LockUnavailable` playtest outcome for lock timeouts.
+pub(super) fn save_lock_anyhow(error: crate::service::DomainError) -> anyhow::Error {
+    match error {
+        crate::service::DomainError::SaveLockUnavailable {
+            detail,
+            lock_timeout: true,
+        } => playtest::classified_error(Outcome::LockUnavailable, detail),
+        other => anyhow!("{}", other.message()),
     }
 }
 
-pub(super) fn save_lock_unavailable_text(
-    save_dir: &Path,
-    command: &str,
-    reason: &str,
-) -> anyhow::Error {
-    anyhow!(
-        "存档已启用成长协议（{}）：{command} 无法取得 SAVE 锁（{reason}）。已拒绝执行，未写入任何目标文件。不要把协议文件当成普通文件删改。",
-        save_dir.display()
-    )
-}
+pub(super) use crate::service::guards::loaded_party_state;
 
-/// The `party_state` recorded in an existing state file, if any.
-///
-/// Read-only: the gate runs before dispatch and never writes. A missing or
-/// unreadable state file has no party state to protect; the command reports its
-/// own error before writing anything.
-pub(super) fn loaded_party_state(state_path: &Path) -> Option<PathBuf> {
-    EncounterState::load(state_path).ok()?.party_state
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The service write paths and the CLI preflight must protect the same
+    /// locations: one target list, one gate entry per command.
+    #[test]
+    fn service_targets_and_entries_match_the_cli_preflight() {
+        let sources = ContentSources::default();
+        let state = Some(PathBuf::from("combat/arena.state.json"));
+        let save = Some(PathBuf::from("Saves/2030-01-01-01"));
+        let ctx = crate::service::Context {
+            sources: sources.clone(),
+            state: state.clone(),
+            save: save.clone(),
+            ..Default::default()
+        };
+
+        let attack = Command::Attack {
+            attacker: "A".into(),
+            target: "B".into(),
+            attack: Some("club".into()),
+            adv: false,
+            dis: false,
+            multi: false,
+            no_reactions: false,
+            nonlethal: false,
+            unarmed: false,
+            offhand: false,
+            one: false,
+            force: false,
+        };
+        assert_eq!(gate_entry(&attack), "combat-sim:state-write");
+        assert_eq!(
+            ctx.write_targets(),
+            write_targets(&attack, save.as_deref(), state.as_deref(), &sources),
+            "attack targets"
+        );
+
+        let roll = Command::Roll {
+            expression: "1d20".into(),
+            adv: false,
+            dis: false,
+            dc: None,
+            crit: false,
+        };
+        assert_eq!(gate_entry(&roll), "combat-sim:roll");
+        assert_eq!(
+            ctx.write_targets(),
+            write_targets(&roll, save.as_deref(), state.as_deref(), &sources),
+            "roll targets"
+        );
+    }
 }
