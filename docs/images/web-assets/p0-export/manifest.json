@@ -427,36 +427,36 @@
       "path": "viewport-320.png",
       "kind": "evidence",
       "format": "png",
-      "size": "305x2037",
-      "sha256": "ae13cd1e1bad831178a4ccfa77a4690de64c1ce0beb1a2a24ed1e56e308e5d56",
-      "notes": "320 CSS px 整页截图（宽为 clientWidth）"
+      "size": "320x2006",
+      "sha256": "edbe9acbdab3cf43295688551ccc7c06c482bf5876f60e0a3600778a1a21e535",
+      "notes": "320 CSS px 整页截图（同宽 iframe，无滚动条；视口截图，非 fullPage）"
     },
     {
       "id": "p0.evidence.viewport.360",
       "path": "viewport-360.png",
       "kind": "evidence",
       "format": "png",
-      "size": "345x1956",
-      "sha256": "5f140be565496d5e3516aa51e5efdf20ecbb750800163898c7c31a3efc614e00",
-      "notes": "360 CSS px 整页截图（宽为 clientWidth）"
+      "size": "360x1939",
+      "sha256": "c977d387bfa5e0b9617e1f6132358ccf737b2e41de66408ae2406de6fd7afec2",
+      "notes": "360 CSS px 整页截图（同宽 iframe，无滚动条；视口截图，非 fullPage）"
     },
     {
       "id": "p0.evidence.viewport.390",
       "path": "viewport-390.png",
       "kind": "evidence",
       "format": "png",
-      "size": "375x1918",
-      "sha256": "22dec2aff83a62522c195bdf19b769297997f549f2f62b9e7b1c493969f3ad8c",
-      "notes": "390 CSS px 整页截图（宽为 clientWidth）"
+      "size": "390x1906",
+      "sha256": "b09adfe5f1b3ecac6b2574a0ba54fa99246794bc7047a91aa715057e87187a55",
+      "notes": "390 CSS px 整页截图（同宽 iframe，无滚动条；视口截图，非 fullPage）"
     },
     {
       "id": "p0.evidence.viewport.430",
       "path": "viewport-430.png",
       "kind": "evidence",
       "format": "png",
-      "size": "415x1927",
-      "sha256": "379f116db044d2169056fb14f9b0ba89305162308f6852e2a7d734f368514d43",
-      "notes": "430 CSS px 整页截图（宽为 clientWidth）"
+      "size": "430x1929",
+      "sha256": "58ec8755138bb82df17b24d1cb34aaacc0a925458c8e490115e5575153e5db6b",
+      "notes": "430 CSS px 整页截图（同宽 iframe，无滚动条；视口截图，非 fullPage）"
     }
   ]
 }

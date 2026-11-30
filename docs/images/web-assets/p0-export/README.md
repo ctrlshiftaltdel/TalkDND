@@ -11,10 +11,10 @@
 | [board-4width.png](board-4width.png) | **四档预览板**：320 / 360 / 390 / 430 CSS px 四列 1:1 并排，1600×2160 |
 | [preview.html](preview.html) · [preview.css](preview.css) | 板内单档页面：背景裁切、透明人物、24 px 图标、组件状态、缺图回退、玩家可见性 |
 | [board.html](board.html) | 用四个固定宽度 iframe 组装预览板；iframe 高 2040 |
-| [viewport-320.png](viewport-320.png) | 320 档整页截图，305×2037（扣 15 px 滚动条） |
-| [viewport-360.png](viewport-360.png) | 360 档整页截图，345×1956 |
-| [viewport-390.png](viewport-390.png) | 390 档整页截图，375×1918 |
-| [viewport-430.png](viewport-430.png) | 430 档整页截图，415×1927 |
+| [viewport-320.png](viewport-320.png) | 320 档整页截图，320×2006 |
+| [viewport-360.png](viewport-360.png) | 360 档整页截图，360×1939 |
+| [viewport-390.png](viewport-390.png) | 390 档整页截图，390×1906 |
+| [viewport-430.png](viewport-430.png) | 430 档整页截图，430×1929 |
 | [icons/spell/magic-missile-24.svg](icons/spell/magic-missile-24.svg) | 派生：魔法飞弹 24 px 简化轮廓（三枚斜向光矢） |
 | [icons/spell/shield-24.svg](icons/spell/shield-24.svg) | 派生：护盾术 24 px 简化轮廓（盾形） |
 | [manifest.json](manifest.json) | 稳定 ID → 路径、格式、尺寸、源母版与 SHA-256 |
@@ -24,30 +24,33 @@
 必须在仓库根目录启动静态服务，页面里的素材是 `../…` 相对路径：
 
 ```bash
-uv run --no-project python -m http.server 8139
+uv run --no-project python -m http.server 8140
 ```
 
-- 单档：`http://127.0.0.1:8139/docs/images/web-assets/p0-export/preview.html`，把视口宽度设为 320 / 360 / 390 / 430 CSS px。
-- 预览板：`http://127.0.0.1:8139/docs/images/web-assets/p0-export/board.html`，视口 1600×2160。
+- 单档：`http://127.0.0.1:8140/docs/images/web-assets/p0-export/preview.html`，把视口宽度设为 320 / 360 / 390 / 430 CSS px。
+- 预览板：`http://127.0.0.1:8140/docs/images/web-assets/p0-export/board.html`，视口 1600×2160。
 - 页面无脚本、无 `fetch`、无服务端路径；图标是 SVG，背景与立绘是相对路径的归档文件。
+
+**整页截图的采集方式**：用同宽 iframe（无滚动条）承载 `preview.html`，把 iframe 高度设为内容高度，再以「视口截图」保存。不要用浏览器的 `fullPage` 截图：本机 Chromium 在页面高于视口时会把首屏重复拼成图块（2026-11-30 的四张旧图就是这样损坏的，已在本分支替换）。
 
 ## 四档实测（2026-11-30，浏览器模拟）
 
 环境：Windows 11 10.0.26100 x64、Git Bash、ZCode 内置浏览器（Chromium 内核，视口经 `setViewportSize` 设定）。**这是浏览器模拟，不是真机**：没有实体手机、移动 Safari/Chrome、软键盘或真实触控采样。
 
-| 视口宽 | clientWidth | scrollWidth | 横向溢出 | 破图 | 小命中区（<44） | 页高 | 舞台高 | 图标 | 头像 |
+| 视口宽 | clientWidth | scrollWidth | 横向溢出 | 破图 | 小命中区（<44） | 页高（截图高） | 舞台 | 图标 | 头像 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 320 | 305 | 305 | 无 | 0 | 0 | 2037 | 263×220 | 24×24 | 44×44 |
-| 360 | 345 | 345 | 无 | 0 | 0 | 1956 | 303×220 | 24×24 | 44×44 |
-| 390 | 375 | 375 | 无 | 0 | 0 | 1918 | 333×226.2 | 24×24 | 44×44 |
-| 430 | 415 | 415 | 无 | 0 | 0 | 1927 | 373×249.4 | 24×24 | 44×44 |
+| 320 | 320 | 320 | 无 | 0 | 0 | 2004（2006） | 278×220 | 24×24 | 44×44 |
+| 360 | 360 | 360 | 无 | 0 | 0 | 1937（1939） | 318×220 | 24×24 | 44×44 |
+| 390 | 390 | 390 | 无 | 0 | 0 | 1903（1906） | 348×226.2 | 24×24 | 44×44 |
+| 430 | 430 | 430 | 无 | 0 | 0 | 1927（1929） | 388×249.4 | 24×24 | 44×44 |
 
 - 破图判定：`img.naturalWidth === 0` 计数；小命中区判定：`a[href]`、`button`、`input` 的 `getBoundingClientRect()` 任一边 < 44 计数。
 - 舞台宽 = clientWidth − 卡片外边距 20 − 内边距 20 − 边框 2；高按原型 token `clamp(220px, 58vw, 300px)`。
 - 预览板本身：`clientWidth 1600 = scrollWidth 1600`，无横向溢出；四个 iframe 内容高 2004 / 1937 / 1903 / 1927，均在 2040 内完整显示。
-- 320 档按钮高 60.5（最小高 56，文字换成两行），390/430 档 56；状态行 47–63，是文字换行差异，不截断。
+- 320 档按钮高 60.5（最小高 56，文字换成两行），360/390/430 档 56；状态行均 45，缩放行 80.8。
+- 页高是 `body` 高度；截图比它多 2 px，用来避免 iframe 出现滚动条。
 
-截图宽是 `clientWidth`（浏览器可见滚动条占 15 px），因此 320 档截图 305 宽；预览板用无滚动条的 iframe，列宽就是 320 / 360 / 390 / 430。
+截图宽 = 视口宽 = clientWidth（iframe 无滚动条）；预览板与单档截图同宽，可直接对照。
 
 ## 24 CSS px 图标结论
 
