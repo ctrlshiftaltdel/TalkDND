@@ -1,0 +1,45 @@
+# Shared Cargo Workspace for the TalkDND tool crates.
+#
+# One lock file and one release profile for `tools/advancement-lock`,
+# `tools/combat-sim`, `tools/talkdnd` and `tools/talkdnd-dev`. Build output
+# lives in the root `target/` directory (gitignored), including the two player
+# binaries copied into `LetsPlay/bin/` by `talkdnd-dev install-local`.
+#
+# `tools/talkdnd-dev` stays std-only: it inherits package metadata from this
+# workspace but declares no dependency of its own.
+
+[workspace]
+resolver = "2"
+members = [
+    "tools/advancement-lock",
+    "tools/combat-sim",
+    "tools/talkdnd",
+    "tools/talkdnd-dev",
+]
+
+[workspace.package]
+version = "1.8.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+advancement-lock = { path = "tools/advancement-lock" }
+combat-sim = { path = "tools/combat-sim" }
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["webp", "png", "jpeg"] }
+libc = "0.2"
+rand = "0.9"
+rayon = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_norway = "0.9"
+sha2 = "0.10"
+
+# The two player binaries keep the existing fat-LTO release profile. Cargo
+# only reads profiles from the workspace root, so they live here.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
