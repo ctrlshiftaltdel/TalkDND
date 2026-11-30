@@ -949,63 +949,6 @@ enum AdvancementCmd {
     },
 }
 
-/// CLI-side `start` side effects: `TALKDND_TIMING` on stderr, the cached
-/// `combat-sim content check`, and the background pdf2md kick. Kept in the
-/// adapter so `start::digest` (and `service::start`) stay silent.
-struct CliDigestEffects {
-    on: bool,
-    started: std::time::Instant,
-    last: std::time::Instant,
-}
-
-impl CliDigestEffects {
-    fn from_env() -> Self {
-        let on = std::env::var("TALKDND_TIMING")
-            .map(|value| !value.is_empty() && value != "0")
-            .unwrap_or(false);
-        let now = std::time::Instant::now();
-        Self {
-            on,
-            started: now,
-            last: now,
-        }
-    }
-}
-
-impl start::DigestEffects for CliDigestEffects {
-    fn content_check(&mut self, root: &std::path::Path, save: &std::path::Path) -> (bool, String) {
-        start::content_check(root, save)
-    }
-
-    fn pdf2md(&mut self, root: &std::path::Path, enabled: bool) -> String {
-        if enabled {
-            start::kick_pdf2md(root)
-        } else {
-            "skipped (--no-pdf2md)".to_string()
-        }
-    }
-
-    fn mark(&mut self, phase: &str) {
-        let now = std::time::Instant::now();
-        if self.on {
-            eprintln!(
-                "timing: {phase} {:.1}ms",
-                (now - self.last).as_secs_f64() * 1000.0
-            );
-        }
-        self.last = now;
-    }
-
-    fn total(&mut self) {
-        if self.on {
-            eprintln!(
-                "timing: total {:.1}ms",
-                self.started.elapsed().as_secs_f64() * 1000.0
-            );
-        }
-    }
-}
-
 /// Translate the CLI knowledge subcommand into a service request.
 fn knowledge_request(cmd: knowledge::Cmd) -> service::KnowledgeRequest {
     let query = match cmd {
@@ -1379,6 +1322,23 @@ fn playtest_stage(cmd: &Cmd) -> Option<combat_sim::playtest::Stage> {
 }
 
 fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()> {
+    // `start` writes user data as an adopted writer: the public service entry
+    // takes the SAVE protection itself, so it runs before this CLI preflight
+    // and the lock is never acquired twice.
+    if let Cmd::Start { no_pdf2md } = &cli.cmd {
+        let save = save::resolve_slot(root, cli.save.as_deref())?;
+        let response = service::start_with_effects(
+            root,
+            &save,
+            service::StartRequest {
+                pdf2md: !*no_pdf2md,
+            },
+            &mut start::ProcessEffects::from_env(),
+        )
+        .map_err(service_start_error)?;
+        print!("{}", response.digest);
+        return Ok(());
+    }
     // ADV-P1-1pre transition gate: a save that has adopted the advancement
     // protocol refuses every writer that has not been wired to it. This runs
     // before dispatch, so a refused command touches nothing.
@@ -1614,55 +1574,22 @@ fn hold_ordinary_save_lock(
     save_dir: &Path,
     entry: &'static str,
 ) -> Result<advancement_lock::AdvancementLock> {
-    let command = gate::writer(entry).map(|w| w.command).unwrap_or(entry);
-    let lock = advancement_lock::open(root, save_dir, &advancement_lock::OpenOptions::new())
-        .map_err(|err| save_lock_unavailable(save_dir, command, err))?;
-    lock.check_ordinary_write()
-        .map_err(|err| save_lock_unavailable(save_dir, command, err))?;
-    Ok(lock)
+    crate::service::guards::hold_ordinary_save_lock(root, save_dir, entry)
+        .map_err(service_start_error)
 }
 
-/// User-facing refusal when an adopted writer cannot take the SAVE lock.
-/// This path always runs before any target write, so the copy says nothing
-/// was written. A missing SAVE state on a protocol-enabled save is the
-/// plan's conservative temporary handling, not auto-init.
-fn save_lock_unavailable(
-    save_dir: &Path,
-    command: &str,
-    err: advancement_lock::Error,
-) -> anyhow::Error {
-    let reason = match err.kind() {
-        advancement_lock::ErrorKind::NotInitialized => {
-            "SAVE 锁文件缺失（存档已有协议文件，但这不是一次初始化）。这是接入期的保守处理，不自动初始化"
-        }
-        advancement_lock::ErrorKind::CorruptState
-            if err.detail().contains("is missing while the lock exists") =>
-        {
-            "SAVE state 缺失。这是接入期的保守处理，不自动初始化"
-        }
-        advancement_lock::ErrorKind::UnwritableState if err.detail().contains("(active)") => {
-            "SAVE state 为 active（先前操作未完成）"
-        }
-        advancement_lock::ErrorKind::UnwritableState if err.detail().contains("(in_doubt)") => {
-            "SAVE state 为 in_doubt（先前操作结果不明）"
-        }
-        advancement_lock::ErrorKind::UnwritableState => "SAVE state 不可写",
-        advancement_lock::ErrorKind::LockTimeout => "SAVE 锁被其他持有者占用",
-        advancement_lock::ErrorKind::CorruptState => "SAVE state 不可用或损坏",
-        _ => "无法取得 SAVE 锁",
-    };
-    let message = format!(
-        "存档已启用成长协议（{}）：{command} 无法取得 SAVE 锁（{reason}；{}）。已拒绝执行，未写入任何目标文件。不要把协议文件当成普通文件删改。",
-        save_dir.display(),
-        err
-    );
-    if err.kind() == advancement_lock::ErrorKind::LockTimeout {
-        combat_sim::playtest::classified_error(
+/// Convert a typed service refusal back to the CLI's anyhow error, keeping the
+/// `LockUnavailable` playtest outcome for lock timeouts.
+fn service_start_error(error: crate::service::DomainError) -> anyhow::Error {
+    match error {
+        crate::service::DomainError::SaveLockUnavailable {
+            detail,
+            lock_timeout: true,
+        } => combat_sim::playtest::classified_error(
             combat_sim::playtest::Outcome::LockUnavailable,
-            message,
-        )
-    } else {
-        anyhow::anyhow!(message)
+            detail,
+        ),
+        other => anyhow::anyhow!("{}", other.message()),
     }
 }
 
@@ -2056,7 +1983,7 @@ fn dispatch(
                 &root,
                 &s,
                 service::StartRequest { pdf2md: !no_pdf2md },
-                &mut CliDigestEffects::from_env(),
+                &mut start::ProcessEffects::from_env(),
             )?;
             print!("{}", response.digest);
         }

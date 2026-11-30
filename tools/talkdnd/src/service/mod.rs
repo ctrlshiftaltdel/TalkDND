@@ -21,6 +21,8 @@ use serde::Serialize;
 
 use crate::{knowledge, known, start};
 
+pub(crate) mod guards;
+
 /// A structured service-layer rejection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DomainError {
@@ -34,6 +36,12 @@ pub enum DomainError {
     Unavailable { detail: String },
     /// Any other domain refusal, message preserved.
     Refused { detail: String },
+    /// The shared transition gate refused the writer. Nothing was written.
+    GateRefused { detail: String },
+    /// A protocol-enabled save could not be protected with the SAVE lock
+    /// (missing / active / in_doubt state, a held lock, or an unusable one).
+    /// Nothing was written.
+    SaveLockUnavailable { detail: String, lock_timeout: bool },
 }
 
 impl DomainError {
@@ -45,6 +53,8 @@ impl DomainError {
             Self::Hidden { .. } => "hidden",
             Self::Unavailable { .. } => "unavailable",
             Self::Refused { .. } => "refused",
+            Self::GateRefused { .. } => "gate_refused",
+            Self::SaveLockUnavailable { .. } => "save_lock_unavailable",
         }
     }
 
@@ -56,6 +66,36 @@ impl DomainError {
             | Self::Refused { detail }
             | Self::NotFound { detail, .. }
             | Self::Hidden { detail, .. } => detail.clone(),
+            Self::GateRefused { detail } | Self::SaveLockUnavailable { detail, .. } => {
+                detail.clone()
+            }
+        }
+    }
+
+    /// Add the CLI's "a later stage may have written" context to a failure
+    /// that happened while the SAVE lock was held.
+    pub(crate) fn with_write_context(self) -> Self {
+        const CONTEXT: &str =
+            "SAVE 锁已取得后命令失败，目标文件可能已被写入（本命令的多步写入不是事务）";
+        let add = |detail: String| format!("{CONTEXT}: {detail}");
+        match self {
+            Self::Unavailable { detail } => Self::Unavailable {
+                detail: add(detail),
+            },
+            Self::Refused { detail } => Self::Refused {
+                detail: add(detail),
+            },
+            Self::GateRefused { detail } => Self::GateRefused {
+                detail: add(detail),
+            },
+            Self::SaveLockUnavailable {
+                detail,
+                lock_timeout,
+            } => Self::SaveLockUnavailable {
+                detail: add(detail),
+                lock_timeout,
+            },
+            other => other,
         }
     }
 }
@@ -248,8 +288,11 @@ pub struct KnowledgeResponse {
     pub entries: Vec<KnowledgeEntry>,
 }
 
-/// Opening digest with the quiet library defaults: no stdout/stderr and no
-/// subprocess, even when `TALKDND_TIMING` is set and external tools exist.
+/// Opening digest with the quiet library defaults (no stdout/stderr, no
+/// subprocess, even when `TALKDND_TIMING` is set and external tools exist) and
+/// the same SAVE protection as the CLI: a protocol-enabled save must yield the
+/// SAVE lock, or [`DomainError::SaveLockUnavailable`] is returned before any
+/// target is written.
 pub fn start(
     root: &Path,
     save: &Path,
@@ -262,24 +305,38 @@ pub fn start(
 /// to `effects`. This is the CLI adapter's entry point: the CLI supplies the
 /// original `TALKDND_TIMING` / `combat-sim content check` / pdf2md behaviour,
 /// while library callers use [`start`].
+///
+/// The SAVE protection is acquired here, before the digest touches anything;
+/// the CLI routes `start` here before its own preflight so no lock is taken
+/// twice.
 pub fn start_with_effects(
     root: &Path,
     save: &Path,
     request: StartRequest,
     effects: &mut dyn start::DigestEffects,
 ) -> Result<StartResponse, DomainError> {
-    let digest = start::digest_with(
+    let guards = guards::acquire_start(root, save)?;
+    let result = start::digest_with(
         root,
         save,
         &start::Options {
             pdf2md: request.pdf2md,
         },
         effects,
-    )
-    .map_err(|error| DomainError::Unavailable {
-        detail: format!("{error:#}"),
-    })?;
-    Ok(StartResponse { digest })
+    );
+    match result {
+        Ok(digest) => Ok(StartResponse { digest }),
+        Err(error) => {
+            let error = DomainError::Unavailable {
+                detail: format!("{error:#}"),
+            };
+            Err(if guards.holds_save_lock() {
+                error.with_write_context()
+            } else {
+                error
+            })
+        }
+    }
 }
 
 /// Current party knowledge view.

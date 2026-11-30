@@ -406,6 +406,65 @@ impl DigestEffects for SilentEffects {
     fn total(&mut self) {}
 }
 
+/// The historical public `digest` behaviour: `TALKDND_TIMING` timings on
+/// stderr, the cached `combat-sim content check`, and the background pdf2md
+/// kick. `start::digest` uses this by default so existing external callers keep
+/// their behaviour; `service::start` opts into [`SilentEffects`] instead.
+pub struct ProcessEffects {
+    on: bool,
+    started: std::time::Instant,
+    last: std::time::Instant,
+}
+
+impl ProcessEffects {
+    /// Read `TALKDND_TIMING` once and start the wall clock.
+    pub fn from_env() -> Self {
+        let on = std::env::var("TALKDND_TIMING")
+            .map(|value| !value.is_empty() && value != "0")
+            .unwrap_or(false);
+        let now = std::time::Instant::now();
+        Self {
+            on,
+            started: now,
+            last: now,
+        }
+    }
+}
+
+impl DigestEffects for ProcessEffects {
+    fn content_check(&mut self, root: &Path, save: &Path) -> (bool, String) {
+        content_check(root, save)
+    }
+
+    fn pdf2md(&mut self, root: &Path, enabled: bool) -> String {
+        if enabled {
+            kick_pdf2md(root)
+        } else {
+            "skipped (--no-pdf2md)".to_string()
+        }
+    }
+
+    fn mark(&mut self, phase: &str) {
+        let now = std::time::Instant::now();
+        if self.on {
+            eprintln!(
+                "timing: {phase} {:.1}ms",
+                (now - self.last).as_secs_f64() * 1000.0
+            );
+        }
+        self.last = now;
+    }
+
+    fn total(&mut self) {
+        if self.on {
+            eprintln!(
+                "timing: total {:.1}ms",
+                self.started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    }
+}
+
 /// Adventure slug from the save's chargen, else from the campaign manifest.
 pub(crate) fn adventure_slug(save: &Path) -> Option<String> {
     if let Ok(c) = chargen::load(save) {
@@ -495,9 +554,10 @@ fn book_mds(indexes: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// Digest with the quiet library defaults: no prints, no subprocess.
+/// Digest with the historical public behaviour (timings, content check,
+/// pdf2md). The quiet service entry is `service::start`.
 pub fn digest(root: &Path, save: &Path, opts: &Options) -> Result<String> {
-    digest_with(root, save, opts, &mut SilentEffects)
+    digest_with(root, save, opts, &mut ProcessEffects::from_env())
 }
 
 /// Digest while delegating timing and external tools to `effects`.

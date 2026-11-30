@@ -6,13 +6,15 @@
 //!
 //! # Boundaries
 //!
-//! The service layer never prints, never calls `std::process::exit` and never
-//! acquires the SAVE lock or the transition gate. The CLI adapter performs that
-//! preflight first (see `crate::cli::locks`) and then calls these entry points,
-//! so the existing exit codes, refusal messages and SAVE-lock boundary stay in
-//! one place. In-process callers that *write* (`attack`, `cast`, `reaction`,
-//! `roll` with a persisted state) must provide the same preflight; read-only
-//! calls (`status`, `roll` without a state) need none.
+//! The service layer never prints to stdout/stderr and never calls
+//! `std::process::exit`. The public write entry points (`attack`, `cast`,
+//! `reaction`, and `roll` when it persists) acquire the transition gate, SAVE
+//! lock, campaign-clock lock and encounter lock themselves through
+//! `service::guards`, before the first target write; read-only calls
+//! (`status`, `roll` without a state) take none. The CLI routes those commands
+//! here before its own preflight, so the lock order, refusal messages and exit
+//! codes stay in one place without taking a lock twice. Multi-file transaction
+//! authority is not decided here (see #372).
 
 use std::path::{Path, PathBuf};
 

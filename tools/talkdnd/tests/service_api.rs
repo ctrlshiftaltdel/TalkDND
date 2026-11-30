@@ -4,11 +4,13 @@
 //! call `talkdnd::service` directly (no subprocess) and check the typed
 //! responses, the visibility boundary and the explicit serialized fields.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use talkdnd::service::{self, KnowledgeQuery, KnowledgeRequest, KnownRequest, StartRequest};
+use talkdnd::start;
 
 struct Scratch {
     root: PathBuf,
@@ -339,4 +341,164 @@ fn cli_start_keeps_its_timing_diagnostics() {
         "timing belongs on stderr: {stdout}"
     );
     assert!(stderr.contains("timing: total"), "{stderr}");
+}
+
+// ---------------------------------------------------------------------------
+// SAVE protection for the public start entry (round 3)
+// ---------------------------------------------------------------------------
+
+fn init_protocol(root: &Path, save: &Path) {
+    match advancement_lock::save_lock::init(
+        root,
+        save,
+        &advancement_lock::save_lock::InitOptions::new(),
+    ) {
+        Ok(_) => {}
+        Err(error)
+            if error.kind() == advancement_lock::save_lock::ErrorKind::StatePublishedNotDurable => {
+        }
+        Err(error) => panic!("init protocol: {error}"),
+    }
+    assert!(
+        save.join(advancement_lock::save_lock::LOCK_FILE).is_file()
+            && save.join(advancement_lock::save_lock::STATE_FILE).is_file(),
+        "init must create both protocol files"
+    );
+}
+
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
+    fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .unwrap_or_else(|error| panic!("read {}: {error}", dir.display()))
+            .map(|entry| entry.unwrap())
+            .collect();
+        entries.sort_by_key(|entry| entry.path());
+        for entry in entries {
+            let path = entry.path();
+            let rel = path.strip_prefix(base).unwrap().to_path_buf();
+            if entry.file_type().unwrap().is_dir() {
+                out.insert(rel, None);
+                walk(base, &path, out);
+            } else {
+                out.insert(rel, Some(fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+fn cli_start(root: &Path, no_pdf2md: bool) -> std::process::Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_talkdnd"));
+    command.arg("--root").arg(root).arg("start");
+    if no_pdf2md {
+        command.arg("--no-pdf2md");
+    }
+    command.output().expect("run talkdnd start")
+}
+
+/// A protocol-enabled save with a missing SAVE state must refuse the public
+/// service start before writing, byte-identically to the CLI.
+#[test]
+fn public_service_start_refuses_protected_save_without_save_state() {
+    let scratch = Scratch::new("protected-start");
+    init_protocol(&scratch.root, &scratch.save);
+    fs::remove_file(advancement_lock::save_lock::state_path(&scratch.save))
+        .expect("remove SAVE state");
+    let before = snapshot(&scratch.save);
+
+    let error = service::start(&scratch.root, &scratch.save, StartRequest { pdf2md: false })
+        .expect_err("missing SAVE state must refuse the public start");
+    assert_eq!(error.kind(), "save_lock_unavailable", "{error:?}");
+    assert!(error.message().contains("已启用成长协议"), "{error}");
+    assert!(error.message().contains("未写入任何目标文件"), "{error}");
+    assert_eq!(
+        snapshot(&scratch.save),
+        before,
+        "library start wrote after a refusal"
+    );
+    assert!(!scratch.save.join("digest.md").exists());
+    assert!(!scratch.save.join(".cache").exists());
+
+    let output = cli_start(&scratch.root, true);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("已启用成长协议"), "{stderr}");
+    assert!(stderr.contains("未写入任何目标文件"), "{stderr}");
+    assert_eq!(
+        snapshot(&scratch.save),
+        before,
+        "CLI start wrote after a refusal"
+    );
+}
+
+/// With the protocol intact the public start acquires the SAVE lock itself, and
+/// the CLI (routed through the same entry) still prints the digest.
+#[test]
+fn public_service_start_acquires_the_lock_and_cli_still_matches() {
+    let scratch = Scratch::new("protected-start-ok");
+    init_protocol(&scratch.root, &scratch.save);
+
+    let response = service::start(&scratch.root, &scratch.save, StartRequest { pdf2md: false })
+        .expect("library start acquires the SAVE lock");
+    assert!(response.digest.contains("接档摘要"), "{}", response.digest);
+    assert_eq!(
+        fs::read_to_string(scratch.save.join("digest.md")).expect("digest.md"),
+        response.digest
+    );
+
+    let output = cli_start(&scratch.root, true);
+    assert!(
+        output.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("接档摘要"), "{stdout}");
+}
+
+/// The historical public `start::digest` keeps its process effects: timing on
+/// stderr, the cached content check and the pdf2md kick. `service::start`
+/// stays quiet (covered above).
+#[test]
+fn public_digest_restores_content_check_pdf_and_timing() {
+    if std::env::var("TALKDND_PUBLIC_DIGEST_CHILD").is_ok() {
+        let root = PathBuf::from(std::env::var("TALKDND_TEST_ROOT").expect("child root"));
+        let save = PathBuf::from(std::env::var("TALKDND_TEST_SAVE").expect("child save"));
+        let digest = start::digest(&root, &save, &start::Options { pdf2md: true })
+            .expect("public digest succeeds");
+        assert!(digest.contains("content check："), "{digest}");
+        return;
+    }
+
+    let scratch = Scratch::new("public-digest");
+    plant_external_tools(&scratch.root);
+    let output = Command::new(std::env::current_exe().expect("test binary"))
+        .args([
+            "--exact",
+            "public_digest_restores_content_check_pdf_and_timing",
+            "--nocapture",
+        ])
+        .env("TALKDND_PUBLIC_DIGEST_CHILD", "1")
+        .env("TALKDND_TIMING", "1")
+        .env("TALKDND_TEST_ROOT", &scratch.root)
+        .env("TALKDND_TEST_SAVE", &scratch.save)
+        .output()
+        .expect("run child public digest");
+    assert!(output.status.success(), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("timing:"),
+        "public digest lost its timing output: {stderr}"
+    );
+    assert!(
+        scratch.save.join(".cache/content-check.json").exists(),
+        "public digest skipped the content check"
+    );
+    assert!(
+        scratch.root.join("tools/pdf2md/.run.log").exists(),
+        "public digest skipped the pdf2md kick"
+    );
 }
