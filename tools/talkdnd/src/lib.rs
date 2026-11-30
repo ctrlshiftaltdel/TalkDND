@@ -44,6 +44,7 @@ pub mod reveal;
 pub mod rolls;
 pub mod save;
 pub mod secret;
+pub mod service;
 pub mod settings;
 pub mod start;
 pub mod update;
@@ -948,6 +949,30 @@ enum AdvancementCmd {
     },
 }
 
+/// Translate the CLI knowledge subcommand into a service request.
+fn knowledge_request(cmd: knowledge::Cmd) -> service::KnowledgeRequest {
+    let query = match cmd {
+        knowledge::Cmd::Search {
+            query,
+            scope,
+            limit,
+            include_hidden,
+        } => service::KnowledgeQuery::Search {
+            query: query.join(" "),
+            scope: scope.into(),
+            limit,
+            include_hidden,
+        },
+        knowledge::Cmd::Get { id, include_hidden } => {
+            service::KnowledgeQuery::Get { id, include_hidden }
+        }
+        knowledge::Cmd::Cite { id } => service::KnowledgeQuery::Cite { id },
+        knowledge::Cmd::Context { key } => service::KnowledgeQuery::Context { key },
+        knowledge::Cmd::Related { id, depth } => service::KnowledgeQuery::Related { id, depth },
+    };
+    service::KnowledgeRequest { query }
+}
+
 /// Transition gate (ADV-P1-1pre): the writer-registry row for this invocation.
 ///
 /// The registry lives in the shared `advancement-lock` crate so both CLIs use
@@ -1780,13 +1805,17 @@ fn dispatch(
         }
         Cmd::Known => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            for l in known::lines(&s, false) {
+            let response = service::known(&s, service::KnownRequest { compact: false });
+            for l in response.lines {
                 println!("{l}");
             }
         }
         Cmd::Knowledge { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            knowledge::run(&root, &s, cmd)?;
+            let response = service::knowledge(&root, &s, knowledge_request(cmd))?;
+            for l in response.lines {
+                println!("{l}");
+            }
         }
         Cmd::Scene { name } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
@@ -1966,8 +1995,8 @@ fn dispatch(
         }
         Cmd::Start { no_pdf2md } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            let d = start::digest(&root, &s, &start::Options { pdf2md: !no_pdf2md })?;
-            print!("{d}");
+            let response = service::start(&root, &s, service::StartRequest { pdf2md: !no_pdf2md })?;
+            print!("{}", response.digest);
         }
         Cmd::Migrate {
             dry_run,

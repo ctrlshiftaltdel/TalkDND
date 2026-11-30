@@ -103,6 +103,13 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             require_no_pending(&existing)?;
         }
     }
+    let service_ctx = crate::service::Context {
+        sources: sources.clone(),
+        state: state.clone(),
+        save: save.clone(),
+        seed,
+        player,
+    };
     let (command, invocation) = match command {
         Command::Reaction { id, answer } => {
             let current = EncounterState::load(&path)?;
@@ -140,7 +147,16 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             {
                 bail!("pending reaction does not contain an encounter command");
             }
-            (original, Some((pending, answer)))
+            (
+                original,
+                Some(PendingContinuation {
+                    pending,
+                    answer: match answer {
+                        ReactionAnswer::Take => ReactionChoice::Take,
+                        ReactionAnswer::Pass => ReactionChoice::Pass,
+                    },
+                }),
+            )
         }
         command => (command, None),
     };
@@ -248,13 +264,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 },
             )
         }
-        Command::Status { hide_dc } => print_status(
-            &state_path(&sources, state.as_deref()),
-            json,
-            player,
-            hide_dc,
-            &mask,
-        ),
+        Command::Status { hide_dc } => print_status(&service_ctx, json, hide_dc),
         Command::Attack {
             attacker,
             target,
@@ -269,58 +279,28 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             one,
             force,
         } => {
-            let path = state_path(&sources, state.as_deref());
-            run_state_command(
-                &path,
-                save.as_deref(),
-                seed,
-                &invocation,
-                |state, rng, lines| {
-                    let attacker = canonical_name(state, &attacker)?;
-                    check_action_turn(state, &attacker, force, lines)?;
-                    let target = canonical_name(state, &target)?;
-                    if unarmed {
-                        let options = UnarmedOptions {
-                            advantage: adv,
-                            disadvantage: dis,
-                            no_reactions,
-                            nonlethal,
-                            one,
-                        };
-                        return engine::attack_unarmed(
-                            state, &attacker, &target, &options, rng, lines,
-                        );
-                    }
-                    let attack = attack.ok_or_else(|| {
-                        anyhow!("attack requires an attack id/name unless --unarmed is used")
-                    })?;
-                    if offhand {
-                        let options = AttackOptions {
-                            advantage: adv,
-                            disadvantage: dis,
-                            multi: false,
-                            no_reactions,
-                            nonlethal,
-                        };
-                        return engine::attack_offhand_with_options(
-                            state, &attacker, &target, &attack, &options, rng, lines,
-                        );
-                    }
-                    let options = AttackOptions {
-                        advantage: adv,
-                        disadvantage: dis,
-                        multi,
-                        no_reactions,
-                        nonlethal,
-                    };
-                    if one {
-                        return engine::attack_one(
-                            state, &attacker, &target, &attack, &options, rng, lines,
-                        );
-                    }
-                    engine::attack(state, &attacker, &target, &attack, &options, rng, lines)
-                },
-            )
+            let request = crate::service::AttackRequest {
+                attacker,
+                target,
+                attack,
+                adv,
+                dis,
+                multi,
+                no_reactions,
+                nonlethal,
+                unarmed,
+                offhand,
+                one,
+                force,
+            };
+            let response = match invocation.continuation.clone() {
+                Some(continuation) => {
+                    crate::service::combat::attack_resumed(&service_ctx, request, continuation)?
+                }
+                None => crate::service::attack(&service_ctx, request)?,
+            };
+            render_combat(&response, &invocation);
+            Ok(())
         }
         Command::Grapple {
             attacker,
@@ -484,56 +464,22 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             dc,
             crit,
         } => {
-            // Stateless unless --state names an existing file (then it is logged there too).
-            let path = state
-                .as_deref()
-                .map(|_| state_path(&sources, state.as_deref()));
-            let mode = RollMode::from_flags(adv, dis);
-            let mut outcome = None;
-            let mut output_lines = Vec::new();
-            let state_file = path.filter(|p| p.exists());
-            let rolled_in_state = state_file.is_some();
-            if let Some(path) = state_file {
-                run_state_command_quiet(&path, save.as_deref(), seed, |_state, rng, lines| {
-                    outcome = Some(engine::roll_expression(
-                        &expression,
-                        mode,
-                        dc,
-                        crit,
-                        rng,
-                        lines,
-                    )?);
-                    output_lines = lines.clone();
-                    Ok(())
-                })?;
-            } else {
-                let mut rng = make_rng(seed);
-                outcome = Some(engine::roll_expression(
-                    &expression,
-                    mode,
+            let response = crate::service::roll(
+                &service_ctx,
+                &crate::service::RollRequest {
+                    expression,
+                    adv,
+                    dis,
                     dc,
                     crit,
-                    rng.as_mut(),
-                    &mut output_lines,
-                )?);
-            }
+                },
+            )?;
             if json {
-                if let Some(outcome) = &outcome {
+                if let Some(outcome) = &response.outcome {
                     println!("{}", serde_json::to_string_pretty(outcome)?);
                 }
             } else {
-                print_lines(&output_lines);
-            }
-            let text = outcome
-                .as_ref()
-                .map(|o| o.text.clone())
-                .unwrap_or_else(|| output_lines.join(" "));
-            if !rolled_in_state {
-                crate::player::append_roll(save.as_deref(), &expression, &text).map_err(|err| {
-                    err.context(
-                        "尚未写入遭遇状态或 party，追加 rolls.log 失败（多文件写入不是事务）",
-                    )
-                })?;
+                print_lines(&response.lines);
             }
             Ok(())
         }
@@ -552,38 +498,29 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             nonlethal,
             force,
         } => {
-            let path = state_path(&sources, state.as_deref());
-            run_state_command(
-                &path,
-                save.as_deref(),
-                seed,
-                &invocation,
-                |state, rng, lines| {
-                    let who = canonical_name(state, &who)?;
-                    check_turn(state, &who, &ability, force, lines)?;
-                    let options = UseOptions {
-                        targets,
-                        option,
-                        slot_level: slot,
-                        material,
-                        ignore_components,
-                        advantage: adv,
-                        disadvantage: dis,
-                        no_reactions,
-                        nonlethal,
-                    };
-                    state.nonlethal_request = nonlethal;
-                    engine::use_ability_with_manual_confirmation(
-                        state,
-                        &who,
-                        &ability,
-                        &options,
-                        confirm_manual,
-                        rng,
-                        lines,
-                    )
-                },
-            )
+            let request = crate::service::CastRequest {
+                who,
+                ability,
+                targets,
+                option,
+                slot,
+                material,
+                ignore_components,
+                confirm_manual,
+                adv,
+                dis,
+                no_reactions,
+                nonlethal,
+                force,
+            };
+            let response = match invocation.continuation.clone() {
+                Some(continuation) => {
+                    crate::service::combat::cast_resumed(&service_ctx, request, continuation)?
+                }
+                None => crate::service::cast(&service_ctx, request)?,
+            };
+            render_combat(&response, &invocation);
+            Ok(())
         }
         Command::Use {
             who,
@@ -1087,6 +1024,15 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
     observation.waiting = observation.enabled && invocation.waiting.get();
     drop(save_locks);
     result
+}
+
+/// Render a service combat response exactly like the state adapter did.
+fn render_combat(response: &crate::service::CombatResponse, invocation: &StateInvocation) {
+    print_lines(&response.lines);
+    if let Some(prompt) = &response.pending_prompt {
+        println!("{prompt}");
+    }
+    invocation.waiting.set(response.waiting());
 }
 
 // ---------------------------------------------------------------------------
