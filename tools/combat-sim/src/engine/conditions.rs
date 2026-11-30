@@ -1,0 +1,458 @@
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Conditions
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_condition_internal(
+    state: &mut EncounterState,
+    target: usize,
+    condition_id: &str,
+    source: Option<usize>,
+    linked: Option<String>,
+    duration: Option<Duration>,
+    until_subject: Option<String>,
+    save_ends: Option<(AbilityName, i32, SaveEndsAt)>,
+    ends_on: Vec<EndsOn>,
+    created_by: Option<String>,
+    concentration: bool,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(def) = state.content.conditions.get(condition_id) else {
+        bail!("unknown condition `{condition_id}`");
+    };
+    let target_name = state.combatants[target].name.clone();
+    if state.combatants[target].is_immune_to_condition(condition_id) {
+        log.log(format_args!("{target_name} is immune to {condition_id}"));
+        return Ok(());
+    }
+    let def = def.clone();
+    let source_name = source.map(|index| state.combatants[index].name.clone());
+    let duration = duration.or_else(|| def.duration_default.clone());
+    let active_duration = duration.as_ref().map(|duration| {
+        if let Some(until) = duration.until {
+            let subject = until_subject.clone().unwrap_or_else(|| match until {
+                DurationUntil::EndOfTargetNextTurn => target_name.clone(),
+                DurationUntil::EndOfSourceNextTurn | DurationUntil::StartOfSourceNextTurn => {
+                    source_name.clone().unwrap_or_else(|| target_name.clone())
+                }
+            });
+            let end_round = next_named_turn_round(state, &subject);
+            ActiveDuration::Until {
+                until,
+                subject,
+                end_round,
+            }
+        } else {
+            active_duration(duration, &target_name, state.round)
+        }
+    });
+    let mut ends = ends_on;
+    ends.extend(def.ends_on.iter().copied());
+    ends.sort_by_key(|event| format!("{event:?}"));
+    ends.dedup();
+    let mut detail = String::new();
+    if let Some(source) = &source_name {
+        detail.push_str(&format!("; source: {source}"));
+    }
+    if let Some(linked) = &linked {
+        detail.push_str(&format!("; linked: {linked}"));
+    }
+    if let Some(behavior) = condition_behavior(state, condition_id) {
+        if behavior.cannot_target_source {
+            detail.push_str("; cannot attack or damage the source");
+        }
+        if behavior.cannot_move_closer_to_source {
+            detail.push_str("; cannot willingly move closer to the source");
+        }
+        if behavior.ends_when_source_dies {
+            detail.push_str("; ends when the source dies");
+        }
+        if behavior.hidden {
+            detail.push_str("; hidden from sight");
+        }
+    }
+    let active = ActiveCondition {
+        condition: condition_id.to_string(),
+        source: source_name,
+        linked,
+        duration: active_duration,
+        save_ends: save_ends.map(|(ability, dc, at)| ActiveSaveEnds { ability, dc, at }),
+        ends_on: ends,
+        created_by,
+        concentration,
+        applied_round: state.round,
+        notes: None,
+    };
+    if let Some(existing) = state.combatants[target]
+        .conditions
+        .iter_mut()
+        .find(|existing| existing.condition.eq_ignore_ascii_case(condition_id))
+    {
+        *existing = active;
+        log.log(format_args!(
+            "{target_name}'s {condition_id} is refreshed{detail}"
+        ));
+    } else {
+        state.combatants[target].conditions.push(active);
+        log.log(format_args!("{target_name} is now {condition_id}{detail}"));
+    }
+    let incapacitated = has_flag(state, target, ConditionFlag::Incapacitated);
+    if incapacitated {
+        clear_ready_if_any(state, target, "incapacitated", log);
+    }
+    if incapacitated && state.concentration.contains_key(&target_name) {
+        break_concentration(state, target, log);
+    }
+    maybe_fall_after_condition(state, target, rng, log)?;
+    Ok(())
+}
+
+pub(super) fn next_named_turn_round(state: &EncounterState, subject: &str) -> u32 {
+    if state.round == 0 || state.initiative.is_empty() {
+        return state.round.saturating_add(1);
+    }
+    let Some(index) = state
+        .combatants
+        .iter()
+        .position(|combatant| combatant.name.eq_ignore_ascii_case(subject))
+    else {
+        return state.round.saturating_add(1);
+    };
+    let Some(position) = state.initiative.iter().position(|entry| *entry == index) else {
+        return state.round.saturating_add(1);
+    };
+    if position > state.turn {
+        state.round
+    } else {
+        state.round.saturating_add(1)
+    }
+}
+
+pub(super) fn remove_condition_from(
+    state: &mut EncounterState,
+    target: usize,
+    condition_id: &str,
+    reason: &str,
+    log: &mut dyn LogSink,
+) {
+    let name = state.combatants[target].name.clone();
+    let before = state.combatants[target].conditions.len();
+    let was_exhaustion = condition_id.eq_ignore_ascii_case(exhaustion_condition_id(state));
+    state.combatants[target]
+        .conditions
+        .retain(|condition| !condition.condition.eq_ignore_ascii_case(condition_id));
+    if state.combatants[target].conditions.len() != before {
+        log.log(format_args!(
+            "{name} is no longer {condition_id} ({reason})"
+        ));
+        if was_exhaustion {
+            let previous = state.combatants[target].exhaustion_level;
+            state.combatants[target].exhaustion_level = 0;
+            log.log(format_args!(
+                "{name}'s exhaustion ends (level {previous} -> 0)"
+            ));
+        }
+        let concentration_condition = state.content.rules.concentration_condition.clone();
+        if concentration_condition
+            .as_deref()
+            .is_some_and(|condition| condition.eq_ignore_ascii_case(condition_id))
+        {
+            break_concentration(state, target, log);
+        }
+    }
+}
+
+pub(super) fn exhaustion_effect_summary(state: &EncounterState, level: u32) -> String {
+    let Some(rules) = state.content.rules.exhaustion.as_ref() else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    if let Some(from) = rules.check_disadvantage_from {
+        if level >= from {
+            parts.push("ability-check disadvantage".to_string());
+        }
+    }
+    if let Some(from) = rules.speed_halved_from {
+        if level >= from {
+            parts.push("Speed halved".to_string());
+        }
+    }
+    if let Some(from) = rules.attack_save_disadvantage_from {
+        if level >= from {
+            parts.push("attack/save disadvantage".to_string());
+        }
+    }
+    if let Some(from) = rules.hp_max_halved_from {
+        if level >= from {
+            parts.push("HP maximum halved".to_string());
+        }
+    }
+    if let Some(from) = rules.speed_zero_from {
+        if level >= from {
+            parts.push("Speed 0".to_string());
+        }
+    }
+    if let Some(penalty) = rules.d20_penalty_per_level {
+        parts.push(format!(
+            "{} to d20 tests",
+            signed(-(penalty.max(0).saturating_mul(level as i32)))
+        ));
+    }
+    if let Some(penalty) = rules.speed_penalty_per_level {
+        parts.push(format!(
+            "{} ft Speed",
+            signed(-(penalty.max(0).saturating_mul(level as i32)))
+        ));
+    }
+    parts.join(", ")
+}
+
+/// Set or clear the additive exhaustion level. The marker condition is kept in
+/// sync so existing modifier/status paths see it.
+pub(super) fn set_exhaustion_level(
+    state: &mut EncounterState,
+    index: usize,
+    level: u32,
+    reason: &str,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let rules = state.content.rules.exhaustion.clone().unwrap_or_default();
+    let max = rules.max_level();
+    if level > max {
+        bail!("exhaustion level {level} is outside 0..={max} for this ruleset");
+    }
+    let condition_id = rules.condition_id().to_string();
+    let name = state.combatants[index].name.clone();
+    let previous = state.combatants[index].exhaustion_level;
+    if level == 0 {
+        state.combatants[index].exhaustion_level = 0;
+        let before = state.combatants[index].conditions.len();
+        state.combatants[index]
+            .conditions
+            .retain(|condition| !condition.condition.eq_ignore_ascii_case(&condition_id));
+        if state.combatants[index].conditions.len() != before {
+            log.log(format_args!(
+                "{name} is no longer {condition_id} (level {previous} -> 0; {reason})"
+            ));
+        }
+        return Ok(());
+    }
+    if !state.combatants[index].has_condition(&state.content, &condition_id) {
+        let mut rng = seeded_rng(0);
+        apply_condition_internal(
+            state,
+            index,
+            &condition_id,
+            None,
+            None,
+            Some(Duration {
+                rounds: None,
+                until: None,
+                minutes: None,
+                permanent: Some(true),
+                ends_on: Vec::new(),
+            }),
+            None,
+            None,
+            Vec::new(),
+            None,
+            false,
+            &mut rng,
+            log,
+        )?;
+    }
+    let rules = state.content.rules.exhaustion.clone().unwrap_or_default();
+    let already_dead = state.combatants[index].is_dead();
+    state.combatants[index].exhaustion_level = level;
+    if level >= rules.death_level() {
+        state.combatants[index].hp = 0;
+        state.combatants[index].dead = true;
+        if state.combatants[index].makes_death_saves() {
+            state.combatants[index].death_saves.dead = true;
+        }
+        if !already_dead {
+            log.log(format_args!("{name} dies from exhaustion (level {level})"));
+            on_death(state, index, log);
+        }
+        return Ok(());
+    }
+    let max_hp = effective_max_hp(state, index);
+    if state.combatants[index].hp > max_hp {
+        state.combatants[index].hp = max_hp;
+        log.log(format_args!(
+            "{name}'s current HP is capped at the effective maximum {max_hp}"
+        ));
+    }
+    let summary = exhaustion_effect_summary(state, level);
+    if summary.is_empty() {
+        log.log(format_args!("{name}'s exhaustion is now level {level}"));
+    } else {
+        log.log(format_args!(
+            "{name}'s exhaustion is now level {level} ({summary})"
+        ));
+    }
+    Ok(())
+}
+
+/// CLI `condition add`.
+pub fn add_condition(
+    state: &mut EncounterState,
+    who: &str,
+    condition_id: &str,
+    options: &AddConditionOptions,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = state
+        .find_index(who)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    let source_sensitive = condition_behavior(state, condition_id).is_some_and(|behavior| {
+        behavior.cannot_target_source
+            || behavior.cannot_move_closer_to_source
+            || behavior.ends_when_source_dies
+    });
+    if source_sensitive {
+        for (label, name) in [
+            ("source", options.source.as_deref()),
+            ("linked", options.linked.as_deref()),
+        ] {
+            if let Some(name) = name {
+                state.find_index(name).map_err(|_| {
+                    anyhow!(
+                        "unknown or ambiguous {label} `{name}` for `{condition_id}`; it must name exactly one existing combatant"
+                    )
+                })?;
+            }
+        }
+    }
+    let exhaustion_id = exhaustion_condition_id(state).to_string();
+    if condition_id.eq_ignore_ascii_case(&exhaustion_id) {
+        if let Some(level) = options.level {
+            if level == 0 {
+                bail!("exhaustion level must be between 1 and the ruleset maximum");
+            }
+            set_exhaustion_level(state, target, level, "set by command", log)?;
+            return Ok(());
+        }
+        // No --level keeps the legacy manual-marker behavior: add/refresh the
+        // condition without changing the exhaustion level.
+    } else if options.level.is_some() {
+        bail!("`level` only applies to exhaustion, not `{condition_id}`");
+    }
+    if options.rounds.is_none()
+        && options.minutes.is_none()
+        && options.until.is_none()
+        && !options.permanent
+        && state.content.conditions.get(condition_id).is_none()
+    {
+        bail!("unknown condition `{condition_id}`");
+    }
+    let until_subject = if options.until.is_some() {
+        options
+            .until_subject
+            .as_deref()
+            .map(|name| {
+                state
+                    .find_index(name)
+                    .map(|index| state.combatants[index].name.clone())
+                    .map_err(|error| anyhow!(error.to_string()))
+            })
+            .transpose()?
+    } else {
+        None
+    };
+    let duration = if let Some(rounds) = options.rounds {
+        Some(Duration {
+            rounds: Some(rounds),
+            until: None,
+            minutes: None,
+            permanent: None,
+            ends_on: Vec::new(),
+        })
+    } else if let Some(minutes) = options.minutes {
+        Some(Duration {
+            rounds: None,
+            until: None,
+            minutes: Some(minutes),
+            permanent: None,
+            ends_on: Vec::new(),
+        })
+    } else if let Some(until) = options.until {
+        Some(Duration {
+            rounds: None,
+            until: Some(until),
+            minutes: None,
+            permanent: None,
+            ends_on: Vec::new(),
+        })
+    } else if options.permanent {
+        Some(Duration {
+            rounds: None,
+            until: None,
+            minutes: None,
+            permanent: Some(true),
+            ends_on: Vec::new(),
+        })
+    } else {
+        None
+    };
+    let source = options
+        .source
+        .as_deref()
+        .map(|name| {
+            state
+                .find_index(name)
+                .map_err(|error| anyhow!(error.to_string()))
+        })
+        .transpose()?;
+    let linked = options
+        .linked
+        .as_deref()
+        .map(|name| {
+            state
+                .find_index(name)
+                .map(|index| state.combatants[index].name.clone())
+                .map_err(|error| anyhow!(error.to_string()))
+        })
+        .transpose()?;
+    let save_ends = options
+        .save_ends
+        .map(|(ability, dc)| (ability, dc, SaveEndsAt::EndOfTurn));
+    apply_condition_internal(
+        state,
+        target,
+        condition_id,
+        source,
+        linked,
+        duration,
+        until_subject,
+        save_ends,
+        Vec::new(),
+        None,
+        false,
+        rng,
+        log,
+    )
+}
+
+/// CLI `condition remove`.
+pub fn remove_condition(
+    state: &mut EncounterState,
+    who: &str,
+    condition_id: &str,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = state
+        .find_index(who)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    if condition_id.eq_ignore_ascii_case(exhaustion_condition_id(state))
+        && state.combatants[target].exhaustion_level > 0
+    {
+        return set_exhaustion_level(state, target, 0, "removed by command", log);
+    }
+    remove_condition_from(state, target, condition_id, "removed by command", log);
+    Ok(())
+}

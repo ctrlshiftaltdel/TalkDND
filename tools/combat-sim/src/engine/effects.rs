@@ -1,0 +1,984 @@
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Effects
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub(super) struct EffectContext {
+    pub(super) actor: usize,
+    pub(super) target: Option<usize>,
+    pub(super) source: Option<EffectSource>,
+    pub(super) attack: Option<AttackProfile>,
+    pub(super) option: Option<usize>,
+    pub(super) crit: bool,
+    pub(super) damage_dealt: i32,
+    pub(super) damage_scale: f64,
+    pub(super) has_advantage: bool,
+    pub(super) has_disadvantage: bool,
+}
+
+pub(super) fn apply_effects(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effects: &[Effect],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    for effect in effects {
+        apply_effect(state, context, effect, rng, log)?;
+    }
+    Ok(())
+}
+
+pub(super) fn apply_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &Effect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    match effect {
+        Effect::Attack(effect) => {
+            let Some(target) = context.target else {
+                bail!("attack effect needs a target");
+            };
+            let source = context.source.clone().unwrap_or(EffectSource {
+                id: "attack".to_string(),
+                name: "attack".to_string(),
+                tags: Vec::new(),
+                slot_level: None,
+                concentration: false,
+                params: BTreeMap::new(),
+                duration: None,
+                range: None,
+                modifiers: Vec::new(),
+            });
+            let profile = AttackProfile::from_effect(effect, &source, source.range);
+            let options = AttackOptions {
+                advantage: context.has_advantage,
+                disadvantage: context.has_disadvantage,
+                multi: false,
+                no_reactions: false,
+                nonlethal: state.nonlethal_request,
+            };
+            resolve_attack(
+                state,
+                context.actor,
+                target,
+                &profile,
+                Some(&source),
+                &options,
+                rng,
+                log,
+                true,
+                false,
+            )
+        }
+        Effect::Save(effect) => apply_save_effect(state, context, effect, rng, log),
+        Effect::Damage(effect) => apply_damage_effect(state, context, effect, rng, log),
+        Effect::Heal(effect) => apply_heal_effect(state, context, effect, rng, log),
+        Effect::ApplyCondition(effect) => {
+            let target = match effect.to {
+                TargetRef::SelfTarget => context.actor,
+                TargetRef::Target => context
+                    .target
+                    .ok_or_else(|| anyhow!("apply_condition needs a target"))?,
+            };
+            let linked = if effect.link {
+                Some(state.combatants[context.actor].name.clone())
+            } else {
+                None
+            };
+            let save_ends = effect
+                .save_ends
+                .as_ref()
+                .map(|save_ends| {
+                    let attack_mod = context
+                        .attack
+                        .as_ref()
+                        .map(|attack| attack.attack_modifier(&state.combatants[context.actor]));
+                    let expr_context = source_context(
+                        state,
+                        context.actor,
+                        context.source.as_ref(),
+                        attack_mod,
+                        context.source.as_ref().and_then(|source| source.slot_level),
+                    );
+                    let (_, dc) = evaluate_value(&expr_context, &save_ends.dc)?;
+                    Ok::<_, anyhow::Error>((save_ends.ability, dc.modifier, save_ends.at))
+                })
+                .transpose()?;
+            let duration = effect.duration.clone().or_else(|| {
+                context
+                    .source
+                    .as_ref()
+                    .and_then(|source| source.duration.clone())
+            });
+            let mut ends_on = effect.ends_on.clone();
+            if let Some(duration) = &duration {
+                ends_on.extend(duration.ends_on.iter().copied());
+            }
+            apply_condition_internal(
+                state,
+                target,
+                &effect.condition,
+                Some(context.actor),
+                linked,
+                duration,
+                None,
+                save_ends,
+                ends_on,
+                context.source.as_ref().map(|source| source.id.clone()),
+                context
+                    .source
+                    .as_ref()
+                    .is_some_and(|source| source.concentration),
+                rng,
+                log,
+            )
+        }
+        Effect::RemoveCondition(effect) => {
+            let target = match effect.from {
+                TargetRef::SelfTarget => context.actor,
+                TargetRef::Target => context
+                    .target
+                    .ok_or_else(|| anyhow!("remove_condition needs a target"))?,
+            };
+            remove_condition_from(state, target, &effect.condition, "removed by effect", log);
+            Ok(())
+        }
+        Effect::ForcedMove(effect) => apply_forced_move(state, context, effect, rng, log),
+        Effect::Use(reference) => {
+            let resolved = state.combatants[context.actor]
+                .find_owned_ability(&state.content, reference)
+                .or_else(|_| {
+                    state.combatants[context.actor]
+                        .find_attack(reference)
+                        .map(|attack| ResolvedAbility {
+                            ability: AttackProfile::from_attack(attack).into_ability(),
+                            params: BTreeMap::new(),
+                        })
+                })?;
+            if let Some(target) = context.target {
+                if state.combatants[context.actor]
+                    .find_attack(reference)
+                    .is_ok()
+                {
+                    let attack = state.combatants[context.actor].find_attack(reference)?;
+                    let profile = AttackProfile::from_attack(attack);
+                    return resolve_attack(
+                        state,
+                        context.actor,
+                        target,
+                        &profile,
+                        None,
+                        &AttackOptions::default(),
+                        rng,
+                        log,
+                        true,
+                        false,
+                    );
+                }
+            }
+            let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
+            let targets: Vec<usize> = context.target.into_iter().collect();
+            let zone_center = context.target.map(|target| AreaCenter {
+                position: state.combatants[target].position(),
+                creature: Some(target),
+            });
+            use_resolved_ability(
+                state,
+                context.actor,
+                &resolved,
+                &source,
+                &targets,
+                zone_center.as_ref(),
+                &AttackOptions::default(),
+                context.option,
+                &CastParams {
+                    slot_level: context.source.as_ref().and_then(|source| source.slot_level),
+                    ..CastParams::default()
+                },
+                AbilitySettlement {
+                    action_spent: true,
+                    ..AbilitySettlement::default()
+                },
+                rng,
+                log,
+            )
+        }
+        Effect::Activate(effect) => {
+            activate(state, &effect.creature, rng, log)?;
+            Ok(())
+        }
+        Effect::Check(effect) => apply_check_effect(state, context, effect, rng, log),
+        Effect::BasicAction(action) => apply_basic_action(state, context, *action, log),
+        Effect::Choice(options) => {
+            if options.is_empty() {
+                return Ok(());
+            }
+            let index = match context.option {
+                Some(option) if option >= 1 && option <= options.len() => option - 1,
+                Some(option) => {
+                    bail!(
+                        "choice option {option} is out of range; choose 1-{}",
+                        options.len()
+                    )
+                }
+                None if options.len() == 1 => 0,
+                None => {
+                    let listing = options
+                        .iter()
+                        .enumerate()
+                        .map(|(index, option)| {
+                            let first_note = option.iter().find_map(|effect| match effect {
+                                Effect::Note(text) => Some(text.clone()),
+                                _ => None,
+                            });
+                            format!(
+                                "{}: {}",
+                                index + 1,
+                                first_note.unwrap_or_else(|| "effect".to_string())
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    bail!(
+                        "this ability requires --option N (1-{}): {listing}",
+                        options.len()
+                    )
+                }
+            };
+            apply_effects(state, context, &options[index], rng, log)
+        }
+        Effect::Note(text) => {
+            log.log(format_args!("MANUAL: {text}"));
+            Ok(())
+        }
+        Effect::ToggleTrigger(effect) => {
+            toggle_scene_trigger(state, effect, log);
+            Ok(())
+        }
+    }
+}
+
+impl AttackProfile {
+    fn into_ability(self) -> Ability {
+        Ability {
+            id: self.id,
+            name: Some(self.name),
+            tags: self.tags,
+            activation: Activation::Action,
+            cost: None,
+            slot_level: None,
+            range: self.range.map(|range| range[0]),
+            target: None,
+            area: None,
+            concentration: false,
+            duration: None,
+            effects: vec![Effect::Attack(AttackEffect {
+                to_hit: self.to_hit,
+                kind: self.kind,
+                damage: self.damage,
+                on_hit: self.on_hit,
+                on_miss: self.on_miss,
+                properties: self.properties,
+                mastery: self.mastery,
+            })],
+            triggers: Vec::new(),
+            extra_attacks: None,
+            modifiers: Vec::new(),
+            ai: None,
+            manual: None,
+            source: None,
+            todo: Vec::new(),
+            notes: None,
+            description: None,
+            spell: None,
+        }
+    }
+}
+
+pub(super) fn apply_save_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &SaveEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(target) = context.target else {
+        bail!("save effect needs a target");
+    };
+    let attack_mod = context
+        .attack
+        .as_ref()
+        .map(|attack| attack.attack_modifier(&state.combatants[context.actor]));
+    let expr_context = source_context(
+        state,
+        context.actor,
+        context.source.as_ref(),
+        attack_mod,
+        context.source.as_ref().and_then(|source| source.slot_level),
+    );
+    let (_, dc) = evaluate_value(&expr_context, &effect.dc)?;
+    let dc = dc.modifier;
+    let (mode, mut bonuses, adv_sources, dis_sources, auto_fail) =
+        save_modifiers(state, target, effect.ability, &expr_context, rng)?;
+    if effect.ability == AbilityName::Dex && !effect.ignore_cover && target != context.actor {
+        let cover = cover_between(state, context.actor, target);
+        if let Some(bonus) = cover_bonus(cover, &state.content.rules) {
+            if bonus != 0 {
+                bonuses.push(flat_bonus_term(bonus, cover_label(cover)));
+            }
+        }
+    }
+    if auto_fail {
+        log.log(format_args!(
+            "{} automatically fails the {} save (DC {dc})",
+            state.combatants[target].name,
+            effect.ability.as_str().to_uppercase()
+        ));
+        let fail_context = EffectContext {
+            damage_scale: context.damage_scale,
+            ..context.clone()
+        };
+        apply_effects(state, &fail_context, &effect.on_fail, rng, log)?;
+        return Ok(());
+    }
+    let base = state.combatants[target].save_bonus(effect.ability);
+    let result = roll_d20(
+        state,
+        target,
+        base,
+        mode,
+        bonuses,
+        adv_sources,
+        dis_sources,
+        rng,
+    );
+    let success = result.total >= dc;
+    let name = state.combatants[target].name.clone();
+    log.log(format_args!(
+        "{name} {} save: {} vs DC {dc} {}",
+        effect.ability.as_str().to_uppercase(),
+        result.text(),
+        if success { "PASS" } else { "FAIL" }
+    ));
+    if success {
+        if effect.half {
+            let mut half_context = context.clone();
+            half_context.damage_scale = 0.5;
+            for effect in &effect.on_fail {
+                if matches!(effect, Effect::Damage(_)) {
+                    apply_effect(state, &half_context, effect, rng, log)?;
+                }
+            }
+        }
+        apply_effects(state, context, &effect.on_success, rng, log)?;
+    } else {
+        apply_effects(state, context, &effect.on_fail, rng, log)?;
+    }
+    Ok(())
+}
+
+pub(super) fn save_modifiers(
+    state: &mut EncounterState,
+    target: usize,
+    ability: AbilityName,
+    _expr_context: &ExprContext,
+    rng: &mut dyn DiceRng,
+) -> Result<(RollMode, Vec<BonusTerm>, Vec<String>, Vec<String>, bool)> {
+    let combatant = &state.combatants[target];
+    let context = PredicateContext {
+        self_idx: target,
+        actor: target,
+        target: Some(target),
+        attacker: None,
+        linked: None,
+        source: None,
+        attack: AttackFacts::default(),
+        has_advantage: false,
+        has_disadvantage: false,
+        damage_dealt: 0,
+        slot_level: None,
+        current_attack_total: None,
+        current_ac: None,
+        ability: Some(ability),
+        damage_type: None,
+        source_tags: Vec::new(),
+    };
+    let mut has_advantage = false;
+    let mut has_disadvantage = false;
+    let mut advantages = Vec::new();
+    let mut disadvantages = Vec::new();
+    let mut bonuses = Vec::new();
+    let mut auto_fail = false;
+    let collected_modifiers =
+        collect_modifiers(state, target, ModifierApplies::Save, &context, None);
+    for collected in &collected_modifiers {
+        match collected.modifier.effect {
+            ModifierEffect::Advantage => {
+                advantages.push(collected.label.clone());
+                has_advantage = true;
+            }
+            ModifierEffect::Disadvantage => {
+                disadvantages.push(collected.label.clone());
+                has_disadvantage = true;
+            }
+            ModifierEffect::AutoFail => auto_fail = true,
+            ModifierEffect::Bonus => {
+                let expr_context = score_context(combatant);
+                let value = collected
+                    .modifier
+                    .value
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("save bonus has no value"))?;
+                let (_, expression) = evaluate_value(&expr_context, value)?;
+                bonuses.push(BonusTerm {
+                    label: collected.label.clone(),
+                    record: expression.roll(rng),
+                });
+            }
+            _ => {}
+        }
+    }
+    finish_collected_modifiers(
+        state,
+        target,
+        ModifierApplies::Save,
+        &context,
+        None,
+        &mut Vec::new(),
+    );
+    let mode = RollMode::from_flags(has_advantage, has_disadvantage);
+    Ok((mode, bonuses, advantages, disadvantages, auto_fail))
+}
+
+pub(super) fn apply_damage_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &DamageEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(target) = context.target else {
+        bail!("damage effect needs a target");
+    };
+    let expr_context = source_context(
+        state,
+        context.actor,
+        context.source.as_ref(),
+        context
+            .attack
+            .as_ref()
+            .map(|attack| attack.attack_modifier(&state.combatants[context.actor])),
+        context.source.as_ref().and_then(|source| source.slot_level),
+    );
+    let crit = context.crit && effect.crit != CritMode::Never;
+    let mut damage_type = effect.damage_type.as_str().to_string();
+    if damage_type.eq_ignore_ascii_case("weapon") {
+        damage_type = context
+            .attack
+            .as_ref()
+            .and_then(|attack| attack.damage.first())
+            .map(|part| part.damage_type.as_str().to_string())
+            .unwrap_or_else(|| "untyped".to_string());
+    }
+    let mut rolls = Vec::new();
+    for _ in 0..effect.repeat.max(1) {
+        if log.enabled() {
+            let (_, record) = roll_value(&expr_context, &effect.dice, crit, rng)?;
+            let damage = ((record.total as f64) * context.damage_scale).floor() as i32;
+            let text = if (context.damage_scale - 1.0).abs() > f64::EPSILON {
+                format!("{} x{}", record.text, context.damage_scale)
+            } else {
+                record.text.clone()
+            };
+            let mut text = text;
+            if let Some(source) = &context.source {
+                text.push_str(&format!(" [{}]", source.name));
+            }
+            rolls.push((
+                RollRecord {
+                    total: damage,
+                    text,
+                    ..record
+                }
+                .clone(),
+                damage_type.clone(),
+            ));
+        } else {
+            let expression = evaluate_dice(&expr_context, &effect.dice)?;
+            let rolled = if crit {
+                expression.roll_doubled_total(rng)
+            } else {
+                expression.roll_total(rng)
+            };
+            let damage = ((rolled as f64) * context.damage_scale).floor() as i32;
+            rolls.push((
+                RollRecord {
+                    formula: String::new(),
+                    dice: Vec::new(),
+                    modifier: expression.modifier,
+                    total: damage,
+                    text: String::new(),
+                },
+                damage_type.clone(),
+            ));
+        }
+    }
+    if context.source.is_some() || has_modifier_sources(state, context.actor) {
+        if let Some(bonus) = damage_roll_bonus(
+            state,
+            context.actor,
+            context.source.as_ref(),
+            Some(&damage_type),
+            rng,
+        )? {
+            if let Some((record, _)) = rolls.first_mut() {
+                record.total += bonus.record.total;
+                if log.enabled() {
+                    record.text.push_str(&format!(" +{}", bonus.record.total));
+                }
+            }
+        }
+    }
+    let tags = context
+        .source
+        .as_ref()
+        .map(|source| source.tags.clone())
+        .unwrap_or_default();
+    let dealt = apply_damage_rolls(state, target, context.actor, rolls, &tags, crit, rng, log)?;
+    if dealt > 0 {
+        fire_ends_on(state, context.actor, EndsOn::DealsDamage, log);
+    }
+    Ok(())
+}
+
+pub(super) fn apply_heal_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::HealEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(target) = context.target else {
+        bail!("heal effect needs a target");
+    };
+    let expr_context = source_context(
+        state,
+        context.actor,
+        context.source.as_ref(),
+        None,
+        context.source.as_ref().and_then(|source| source.slot_level),
+    );
+    let (_, record) = roll_value(&expr_context, &effect.dice, false, rng)?;
+    let mut amount = record.total;
+    let mut terms = Vec::new();
+    let healing_context = PredicateContext {
+        self_idx: context.actor,
+        actor: context.actor,
+        target: Some(target),
+        attacker: None,
+        linked: None,
+        source: None,
+        attack: AttackFacts::default(),
+        has_advantage: false,
+        has_disadvantage: false,
+        damage_dealt: 0,
+        slot_level: context.source.as_ref().and_then(|source| source.slot_level),
+        current_attack_total: None,
+        current_ac: None,
+        ability: None,
+        damage_type: None,
+        source_tags: context
+            .source
+            .as_ref()
+            .map(|source| source.tags.clone())
+            .unwrap_or_default(),
+    };
+    for collected in collect_modifiers(
+        state,
+        context.actor,
+        ModifierApplies::HealingDone,
+        &healing_context,
+        context.source.as_ref(),
+    ) {
+        if collected.modifier.effect == ModifierEffect::Bonus {
+            if let Some(value) = &collected.modifier.value {
+                let (_, expression) = evaluate_value(&expr_context, value)?;
+                let extra = expression.roll(rng).total;
+                amount += extra;
+                terms.push(format!("+{extra}[{}]", collected.label));
+            }
+        }
+    }
+    let received_context = PredicateContext {
+        self_idx: target,
+        ..healing_context.clone()
+    };
+    for collected in collect_modifiers(
+        state,
+        target,
+        ModifierApplies::HealingReceived,
+        &received_context,
+        None,
+    ) {
+        if collected.modifier.effect == ModifierEffect::Bonus {
+            if let Some(value) = &collected.modifier.value {
+                let (_, expression) = evaluate_value(&expr_context, value)?;
+                let extra = expression.roll(rng).total;
+                amount += extra;
+                terms.push(format!("+{extra}[{}]", collected.label));
+            }
+        }
+    }
+    let name = state.combatants[target].name.clone();
+    let before = state.combatants[target].hp;
+    let max_hp = effective_max_hp(state, target);
+    state.combatants[target].hp = (before + amount).min(max_hp);
+    let healed = state.combatants[target].hp - before;
+    log.log(format_args!(
+        "{name} regains {healed} HP ({} {})",
+        record.text,
+        terms.join(" ")
+    ));
+    if before == 0 && state.combatants[target].hp > 0 && !state.combatants[target].is_dead() {
+        revive_from_zero(state, target, log);
+    }
+    Ok(())
+}
+
+pub(super) fn revive_from_zero(state: &mut EncounterState, target: usize, log: &mut dyn LogSink) {
+    state.combatants[target].knocked_out = false;
+    let dying = state
+        .content
+        .rules
+        .dying_conditions
+        .clone()
+        .unwrap_or_default();
+    let name = state.combatants[target].name.clone();
+    for condition in dying {
+        let before = state.combatants[target].conditions.len();
+        state.combatants[target]
+            .conditions
+            .retain(|active| !active.condition.eq_ignore_ascii_case(&condition));
+        if state.combatants[target].conditions.len() != before {
+            log.log(format_args!("{name} is no longer {condition}"));
+        }
+    }
+    state.combatants[target].death_saves = DeathSaves::default();
+}
+
+pub(super) fn apply_forced_move(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &ForcedMoveEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(target) = context.target else {
+        bail!("forced_move needs a target");
+    };
+    if !check_size_limit(state.combatants[target].creature.size(), effect.max_size) {
+        return Ok(());
+    }
+    if spatial_forced_move(state, target, context.actor, effect, rng, log)? {
+        return Ok(());
+    }
+    let Some(space) = state.space() else {
+        return Ok(());
+    };
+    let source = state.combatants[context.actor].position();
+    let start = state.combatants[target].position();
+    let max_distance = effect.distance.max(0);
+    let steps: Vec<Position> = match space.mode() {
+        SceneMode::Zones => {
+            let mut candidates = Vec::new();
+            for step in space.neighbours(&start) {
+                if step.locked || step.edge_distance > max_distance {
+                    continue;
+                }
+                let Some(distance) = space.distance(&source, &step.position) else {
+                    continue;
+                };
+                candidates.push((step.position, distance));
+            }
+            let chosen = match effect.direction {
+                Direction::Away => candidates.into_iter().max_by_key(|(_, distance)| *distance),
+                Direction::Toward => candidates.into_iter().min_by_key(|(_, distance)| *distance),
+            };
+            chosen
+                .map(|(position, _)| vec![position])
+                .unwrap_or_default()
+        }
+        SceneMode::Grid => {
+            let (Some((tx, ty)), Some((sx, sy))) = (start.cell_coords(), source.cell_coords())
+            else {
+                return Ok(());
+            };
+            let (dx, dy) = match effect.direction {
+                Direction::Away => ((tx - sx).signum(), (ty - sy).signum()),
+                Direction::Toward => ((sx - tx).signum(), (sy - ty).signum()),
+            };
+            if dx == 0 && dy == 0 {
+                return Ok(());
+            }
+            let occupied: Vec<(i32, i32)> = state
+                .combatants
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != target)
+                .filter_map(|(_, combatant)| combatant.cell())
+                .map(|cell| (cell[0], cell[1]))
+                .collect();
+            let cell_size = space
+                .distance(&start, &Position::cell(tx + 1, ty))
+                .unwrap_or(5);
+            let max_steps = max_distance / cell_size.max(1);
+            let mut positions = Vec::new();
+            let (mut x, mut y) = (tx, ty);
+            for _ in 0..max_steps {
+                let (nx, ny) = (x + dx, y + dy);
+                let next = Position::cell(nx, ny);
+                if !space.contains(&next) {
+                    break;
+                }
+                let adjacent = space
+                    .neighbours(&Position::cell(x, y))
+                    .iter()
+                    .any(|step| step.position == next);
+                if !adjacent || occupied.contains(&(nx, ny)) {
+                    break;
+                }
+                positions.push(next);
+                x = nx;
+                y = ny;
+            }
+            positions
+        }
+    };
+    drop(space);
+    for position in steps {
+        let before = state.combatants[target].position();
+        let display = state
+            .space()
+            .and_then(|space| space.zone_of(&position))
+            .unwrap_or_else(|| OPEN_ZONE.to_string());
+        match &position {
+            Position::Cell { x, y } => state.combatants[target].set_cell(*x, *y, display.clone()),
+            Position::Zone { zone } => state.combatants[target].set_zone(zone.clone()),
+        }
+        let name = state.combatants[target].name.clone();
+        log.log(format_args!("{name} is moved to {display}"));
+        fire_enter_triggers(state, target, &position, rng, log)?;
+        run_enter_reach_triggers(state, target, &before, rng, log);
+    }
+    Ok(())
+}
+
+pub(super) fn apply_check_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &CheckEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let who = match effect.who {
+        CheckWho::Actor => context.actor,
+        CheckWho::Target => context
+            .target
+            .ok_or_else(|| anyhow!("check effect needs a target"))?,
+    };
+    let (label, base) = if let Some(skill) = &effect.skill {
+        (skill.clone(), state.combatants[who].skill_bonus(skill))
+    } else if let Some(ability) = effect.ability {
+        (
+            ability.as_str().to_string(),
+            state.combatants[who].creature.ability_modifier(ability),
+        )
+    } else {
+        bail!("check effect needs `skill` or `ability`");
+    };
+    let expr_context = score_context(&state.combatants[context.actor]);
+    let (_, dc) = evaluate_value(&expr_context, &effect.dc)?;
+    let dc = dc.modifier;
+    let (mode, advantages, disadvantages) = check_modifiers(state, who, effect.ability, &label);
+    let result = roll_d20(
+        state,
+        who,
+        base,
+        mode,
+        Vec::new(),
+        advantages,
+        disadvantages,
+        rng,
+    );
+    let success = result.total >= dc;
+    let name = state.combatants[who].name.clone();
+    log.log(format_args!(
+        "{name} {label} check: {} vs DC {dc} {}",
+        result.text(),
+        if success { "PASS" } else { "FAIL" }
+    ));
+    if success {
+        apply_effects(state, context, &effect.on_success, rng, log)
+    } else {
+        apply_effects(state, context, &effect.on_fail, rng, log)
+    }
+}
+
+pub(super) fn check_modifiers(
+    state: &mut EncounterState,
+    who: usize,
+    ability: Option<AbilityName>,
+    skill: &str,
+) -> (RollMode, Vec<String>, Vec<String>) {
+    let context = PredicateContext {
+        self_idx: who,
+        actor: who,
+        target: None,
+        attacker: None,
+        linked: None,
+        source: None,
+        attack: AttackFacts::default(),
+        has_advantage: false,
+        has_disadvantage: false,
+        damage_dealt: 0,
+        slot_level: None,
+        current_attack_total: None,
+        current_ac: None,
+        ability: ability.or_else(|| ability_from_text(skill)),
+        damage_type: None,
+        source_tags: Vec::new(),
+    };
+    let mut has_advantage = false;
+    let mut has_disadvantage = false;
+    let mut advantages = Vec::new();
+    let mut disadvantages = Vec::new();
+    for collected in collect_modifiers(state, who, ModifierApplies::Check, &context, None) {
+        match collected.modifier.effect {
+            ModifierEffect::Advantage => {
+                advantages.push(collected.label.clone());
+                has_advantage = true;
+            }
+            ModifierEffect::Disadvantage => {
+                disadvantages.push(collected.label.clone());
+                has_disadvantage = true;
+            }
+            _ => {}
+        }
+    }
+    finish_collected_modifiers(
+        state,
+        who,
+        ModifierApplies::Check,
+        &context,
+        None,
+        &mut Vec::new(),
+    );
+    (
+        RollMode::from_flags(has_advantage, has_disadvantage),
+        advantages,
+        disadvantages,
+    )
+}
+
+pub(super) fn apply_basic_action(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    action: BasicAction,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let actor = context.actor;
+    let name = state.combatants[actor].name.clone();
+    let key = match action {
+        BasicAction::Dash => "dash",
+        BasicAction::Disengage => "disengage",
+        BasicAction::Dodge => "dodge",
+        BasicAction::Hide => "hide",
+        BasicAction::Help => "help",
+    };
+    log.log(format_args!("{name} takes the {key} action"));
+    if action == BasicAction::Dash {
+        let speed = effective_speed(state, actor);
+        state.combatants[actor].speed_left += speed;
+        return Ok(());
+    }
+    let condition_id = state
+        .content
+        .rules
+        .basic_actions
+        .as_ref()
+        .and_then(|actions| actions.get(key))
+        .cloned();
+    if let Some(condition_id) = condition_id {
+        let target = if action == BasicAction::Help {
+            context.target.unwrap_or(actor)
+        } else {
+            actor
+        };
+        let duration = state
+            .content
+            .conditions
+            .get(&condition_id)
+            .and_then(|def| def.duration_default.clone())
+            .or_else(|| {
+                Some(Duration {
+                    rounds: None,
+                    until: Some(DurationUntil::StartOfSourceNextTurn),
+                    minutes: None,
+                    permanent: None,
+                    ends_on: Vec::new(),
+                })
+            });
+        apply_condition_internal(
+            state,
+            target,
+            &condition_id,
+            Some(actor),
+            None,
+            duration,
+            None,
+            None,
+            Vec::new(),
+            None,
+            false,
+            &mut seeded_rng(0),
+            log,
+        )?;
+    } else {
+        log.log(format_args!("MANUAL: resolve the {key} action"));
+    }
+    Ok(())
+}
+
+pub(super) fn toggle_scene_trigger(
+    state: &mut EncounterState,
+    effect: &ToggleTriggerEffect,
+    log: &mut dyn LogSink,
+) {
+    let key = state
+        .scene
+        .as_ref()
+        .and_then(|scene| {
+            scene
+                .triggers
+                .iter()
+                .enumerate()
+                .find(|(_, trigger)| trigger.id.as_deref() == Some(effect.trigger.as_str()))
+                .map(|(index, trigger)| EncounterState::trigger_key(index, trigger))
+        })
+        .unwrap_or_else(|| effect.trigger.clone());
+    state.set_trigger_enabled(&key, effect.enabled);
+    log.log(format_args!(
+        "Scene trigger {} is now {}",
+        effect.trigger,
+        if effect.enabled {
+            "enabled"
+        } else {
+            "disabled"
+        }
+    ));
+}
