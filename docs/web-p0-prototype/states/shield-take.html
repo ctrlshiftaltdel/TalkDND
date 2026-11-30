@@ -83,6 +83,7 @@
       </button>
     </div>
 
+    <p class="data-note">以下为合成展示数据，不是 #355 的实测数值</p>
     <dl class="ledger">
       <div class="ledger__row ledger__row--cost"><dt>法术位</dt><dd>2 → 1</dd></div>
       <div class="ledger__row ledger__row--cost"><dt>反应</dt><dd>可用 → 已消耗</dd></div>
@@ -90,7 +91,7 @@
       <div class="ledger__row"><dt>你的 HP</dt><dd>18 / 18</dd></div>
       <div class="ledger__row"><dt>护盾状态</dt><dd>生效 · 直到你的下个回合开始</dd></div>
     </dl>
-    <p class="note">数值取自 #355 的 CLI 合成回归（take 后逐枚结算、免疫 magic-missile 标记伤害、资源至多扣一次）。Web 运行时尚未实现，此处只作设计对照。</p>
+    <p class="note">#355 提供的是结算行为依据：take 后按原骰逐枚结算、shielded 使带 magic-missile 标记的伤害为 0、资源至多扣一次。上面的法术位与 HP 数字是原型自拟的展示值，不是回归实测；Web 运行时尚未实现。</p>
   </section>
 
   <section class="panel" aria-labelledby="next-title">

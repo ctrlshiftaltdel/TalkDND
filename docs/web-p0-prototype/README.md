@@ -14,11 +14,18 @@
 | [index.html](index.html) | —— | 状态索引、容器尺寸、素材来源、缺图回退、长中文样例 |
 | [states/turn.html](states/turn.html) | 普通回合 | 无待决反应；建议行动 + 自由输入可用 |
 | [states/shield-pending.html](states/shield-pending.html) | 护盾待决 | 两个选项都未选中、无预选、不自动选择；自由输入暂停但保留位置 |
-| [states/shield-take.html](states/shield-take.html) | 明确使用 | 已选择并结算：法术位 2→1、反应消耗、飞弹伤害 0 |
-| [states/shield-pass.html](states/shield-pass.html) | 明确放弃 | 已选择并结算：资源保留、3 枚飞弹合计 12 点 |
+| [states/shield-take.html](states/shield-take.html) | 明确使用 | 已选择并结算：法术位 2→1、反应消耗、飞弹伤害 0（展示数据，非实测） |
+| [states/shield-pass.html](states/shield-pass.html) | 明确放弃 | 已选择并结算：资源保留、3 枚飞弹合计 12 点（展示数据，非实测） |
 | [states/disconnected-unverified.html](states/disconnected-unverified.html) | 断线 · 结果待核对 | 无自动选择、无盲重试；文字明确「不是已结算，也不是失败」 |
 
-打开方式：在本机浏览器直接打开 `docs/web-p0-prototype/index.html`（相对链接到归档素材，不需要服务器），或在本目录运行 `uv run --no-project python -m http.server 8137` 后访问 `http://127.0.0.1:8137/docs/web-p0-prototype/index.html`。所有页面之间用底部「状态预览」互相跳转，可逐一查看。
+打开方式（两种都已实测，环境见「四档视口实测证据」）：
+
+1. **直接打开**：用本机浏览器打开 `docs/web-p0-prototype/index.html`（`file://`）。页面没有脚本、`fetch`、模块导入或服务端路径，素材全部是相对链接，因此不需要服务器。
+2. **本地静态服务（必须在仓库根目录启动）**：在仓库根目录运行 `uv run --no-project python -m http.server 8137`，访问 `http://127.0.0.1:8137/docs/web-p0-prototype/index.html`。
+
+> 不要把 `docs/web-p0-prototype/` 当作服务根。页面里的素材是 `../../images/web-assets/...`，以本目录为根启动后这些请求会落到服务根之外；实测 `http://127.0.0.1:8138/index.html` 的 10 张图全部 404（CSS 仍生效，页面看似正常但无图）。本目录依赖仓库根作为服务根。
+
+所有页面之间用底部「状态预览」互相跳转，可逐一查看。
 
 ## 素材引用
 
@@ -54,13 +61,24 @@
 
 缺图回退：素材缺失时使用同尺寸容器 `.art-fallback`（虚线框 + 图标 + 文字），不请求任何文件、不改变布局。说明页给出头像缺失与场景缺失两个示例。页面图片全部带 `alt`，头像另有 `width`/`height` 防止布局抖动。
 
+## 数值口径
+
+结果页台账把两层信息分开，不能混读：
+
+| 层级 | 内容 | 来源 |
+| --- | --- | --- |
+| 行为依据 | Shield 窗口在任何伤害骰之前逐个去重目标提出；take 消耗反应与 1 环法术位并施加 `shielded`（带 magic-missile 标记的伤害为 0）；pass 只对放弃者按重放骰结算；资源与伤害至多一次；飞弹待决的骰前缀为空 | #355 的 CLI 合成回归（已 VERIFIED） |
+| 展示数据 | 冒险者 18 / 18 HP、法术位 2、灰发法师 22 HP；pass 后 18 → 6、飞弹 3 / 4 / 5 = 12 | 本原型自拟，只用于排版与状态对照；**不是实测，也不承诺运行时数值** |
+
+#355 回归里的角色常量（Hero AC 14 / 40 HP、Bystander 20 → 15–18、Source 法术位 2）没有搬进原型，避免把测试夹具当成产品数值。两个结果页在台账上方标了「以下为合成展示数据，不是 #355 的实测数值」，页尾再说明 #355 提供的是行为依据。
+
 ## 从 #355 / #358 继承的限制
 
 原型必须与已验收的基线一致，不能顺手做出基线不支持的能力：
 
 - **#355 · 待决窗口**：Shield 的 `on_targeted_spell` 窗口在任何飞弹伤害骰掷出之前逐个去重目标提出，待决期间状态写命令被拒，确认后才按原 seed/nonce 重放并逐枚结算。原型据此在待决页暂停自由输入并保留位置。
 - **#355 · 原骰语义**：飞弹场景的待决骰前缀为空，伤害骰在确认后的重放中掷出；原型在待决页写「已冻结的骰前缀：无」，不暗示伤害已预掷。
-- **#355 · 至多一次**：take / pass 的资源与伤害只结算一次；两个结果页的台账数字只作设计对照，并注明取自 CLI 合成回归、Web 运行时未实现。
+- **#355 · 至多一次**：take / pass 的资源与伤害只结算一次——这是 #355 提供的行为依据。两个结果页的台账数字（法术位 2→1、HP 18→6、飞弹 3/4/5）是原型自拟的合成展示数据，不是 #355 的实测值，见「数值口径」。
 - **#355 · 结果判定**：现有 CLI 没有请求级回执与命令标识，`status`/`log` 只能回答「权威状态现在是 X」。因此断线页用「结果待核对」并列出两种可能，不给成功/失败断言、不提供盲重试。
 - **#355 · 可见性**：`--player` 名称遮罩不是 Web 权限边界；原型只展示玩家可见字段（如不展示敌方法术位），可见性过滤本身仍待 #351 定义。
 - **#358 · 禁止 auto**：`player_choice` 与 `reaction` 在写入与加载两侧都被拒绝设为 `auto`；原型因此固定「无预选、无自动选择」，两个选项都 `aria-pressed="false"`。
@@ -77,7 +95,13 @@
 
 ## 四档视口实测证据
 
-环境：Windows 11（10.0.26100）x64、Git Bash、ZCode 内置浏览器（In-app Browser，Chromium 内核，视口经 Playwright `setViewportSize` 设定）、本地 `python -m http.server 8137` 静态服务。**这是浏览器模拟，不是真机。**
+环境：Windows 11（10.0.26100）x64、Git Bash、ZCode 内置浏览器（In-app Browser，Chromium 内核，视口经 Playwright `setViewportSize` 设定）、仓库根目录的 `uv run --no-project python -m http.server 8137`。**这是浏览器模拟，不是真机。**
+
+打开方式分别验证：
+
+- **静态服务**：内置浏览器访问 `http://127.0.0.1:8137/docs/web-p0-prototype/index.html`，四档测量与截图都在这条路径上完成。
+- **直接打开**：内置浏览器禁止 `file:` 导航（`Blocked URL`），改用系统安装的 Google Chrome 无头模式渲染 `file:///…/docs/web-p0-prototype/index.html`，CSS 与素材正常加载，见 [evidence/direct-open-file-wide.png](evidence/direct-open-file-wide.png)。该截图是 1024 CSS px 宽窗口的桌面取景，**不用作 390 档度量**；它只证明 `file://` 下相对素材可用。无头 Chrome 在 Windows 上不接受小于约 440 CSS px 的窗口，所以没有用它做窄屏测量。
+- **服务根反例**：以 `docs/web-p0-prototype/` 为根启动 `python -m http.server 8138` 后访问 `/index.html`，实测 10 张图全部 `naturalWidth = 0`（404），CSS 正常；因此 README 只保留仓库根启动这一种服务方式。
 
 每个状态、每个宽度都用页面内 JavaScript 读取 `document.documentElement.clientWidth / scrollWidth`、逐元素 `getBoundingClientRect()` 与 `img.naturalWidth`，结果如下（2026-11-30，head 见 PR）：
 
@@ -106,7 +130,8 @@
 | [evidence/shield-take-390.png](evidence/shield-take-390.png) | 390×1900 | 使用护盾术 |
 | [evidence/shield-pass-390.png](evidence/shield-pass-390.png) | 390×1900 | 放弃护盾术 |
 | [evidence/disconnected-unverified-390.png](evidence/disconnected-unverified-390.png) | 390×1900 | 断线 · 结果待核对 |
-| [evidence/index-390.png](evidence/index-390.png) | 390×1900 | 说明页首屏（整页高 3777，截图只覆盖前 1900） |
+| [evidence/index-390.png](evidence/index-390.png) | 390×1900 | 说明页首屏（整页高 3844，截图只覆盖前 1900） |
+| [evidence/direct-open-file-wide.png](evidence/direct-open-file-wide.png) | 1024×2200 | `file://` 直接打开（系统 Chrome 无头，桌面取景，非窄屏度量） |
 
 真机证据：**未执行**。本次没有任何实体手机、移动 Safari/Chrome 或真实触控采样；软键盘弹出、地址栏收放、`dvh` 实际值、触摸精度都未验证。按 #396 要求，模拟与真机分开记账——上表与截图只代表桌面浏览器模拟。
 
