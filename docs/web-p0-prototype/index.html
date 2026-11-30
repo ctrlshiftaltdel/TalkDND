@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TalkDND Web P0 · 手机竖屏原型说明</title>
+<link rel="stylesheet" href="assets/prototype.css">
+</head>
+<body>
+<div class="screen">
+
+  <header class="app-bar">
+    <div class="app-bar__brand">
+      <img src="../images/web-assets/brand/brand/brand-mark-light.svg" alt="" width="24" height="24">
+      <span>TalkDND · Web P0 原型</span>
+    </div>
+    <span class="pill">静态设计样例</span>
+  </header>
+
+  <div class="stage">
+    <img class="stage__art" src="../images/web-assets/character-hud/web/observatory-banner.webp"
+         alt="山间观星台：暮色中的石砌拱门、远山与一盏灯" width="1200" height="600">
+    <div class="stage__veil"></div>
+    <div class="stage__caption">
+      <p class="stage__place">#396 · 手机竖屏首场景</p>
+      <h1 class="stage__title">法师的飞弹</h1>
+      <p class="stage__sub">合成 SRD 场景 · 五个可逐一查看的状态</p>
+    </div>
+  </div>
+
+  <section class="doc" aria-labelledby="states-title">
+    <h2 id="states-title">状态索引</h2>
+    <p>同一合成场景的五个状态，各自是独立静态页面，可直接单独打开核对。</p>
+    <ul class="state-list">
+      <li>
+        <a href="states/turn.html">
+          <strong>1 · 普通回合</strong>
+          <span>没有待决反应；建议行动 + 自由输入可用。</span>
+        </a>
+      </li>
+      <li>
+        <a href="states/shield-pending.html">
+          <strong>2 · 护盾待决</strong>
+          <span>两个选项都未选中，页面不预选、不自动选择；自由输入暂停但保留位置。</span>
+        </a>
+      </li>
+      <li>
+        <a href="states/shield-take.html">
+          <strong>3 · 明确使用护盾术</strong>
+          <span>已选择并结算：法术位 2→1、反应消耗、飞弹伤害为 0（展示数据，非实测）。</span>
+        </a>
+      </li>
+      <li>
+        <a href="states/shield-pass.html">
+          <strong>4 · 明确放弃</strong>
+          <span>已选择并结算：资源保留、3 枚飞弹合计 12 点伤害（展示数据，非实测）。</span>
+        </a>
+      </li>
+      <li>
+        <a href="states/disconnected-unverified.html">
+          <strong>5 · 断线 · 结果待核对</strong>
+          <span>无自动选择、无盲重试；文字明确「不是已结算，也不是失败」。</span>
+        </a>
+      </li>
+    </ul>
+  </section>
+
+  <section class="doc" aria-labelledby="container-title">
+    <h2 id="container-title">容器尺寸与裁切</h2>
+    <p>全部尺寸是 CSS px；宽度随视口收缩，上限 430。高度公式写在 <code>assets/prototype.css</code> 的 token 里，#376 可按同一组容器核对导出。</p>
+    <table class="rule-table">
+      <thead>
+        <tr><th>容器（类名）</th><th>尺寸</th><th>裁切与回退</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>场景舞台<br><code>.stage</code></td><td>宽 = 视口宽（≤430），高 clamp(220px, 58vw, 300px)</td><td>1200×600 横幅 cover，焦点 50% 46%</td></tr>
+        <tr><td>品牌标<br><code>.app-bar__brand img</code></td><td>24×24</td><td>SVG viewBox 0 0 64 64</td></tr>
+        <tr><td>队伍头像<br><code>.hud__card img</code></td><td>44×44 圆形</td><td>1254² 源图 cover，圆形裁切</td></tr>
+        <tr><td>法术图标<br><code>.reaction__icon img</code></td><td>容器 56×56，图 48×48</td><td>1254² 源图 contain，留 4px 安全边</td></tr>
+        <tr><td>状态图标<br><code>.state-line img</code></td><td>22×22</td><td>SVG 24 viewBox，currentColor</td></tr>
+        <tr><td>行动选项<br><code>.option</code></td><td>最小高 44</td><td>文字换行，不截断</td></tr>
+        <tr><td>反应按钮<br><code>.reaction-btn</code></td><td>双列，最小高 56</td><td>未选虚线 / 已选实线青边</td></tr>
+        <tr><td>输入与发送<br><code>.free-input</code></td><td>两者最小 44×44</td><td>禁用时保留占位与位置</td></tr>
+        <tr><td>状态导航<br><code>.state-nav a</code></td><td>最小高 44</td><td>两列，末项整行</td></tr>
+      </tbody>
+    </table>
+    <p class="note">反应面板、头像与图标都放在固定容器里，图片只做 cover / contain；任何缺失都落到同尺寸的文字容器，不改变布局。</p>
+  </section>
+
+  <section class="doc" aria-labelledby="asset-title">
+    <h2 id="asset-title">素材来源（已归档公开样张）</h2>
+    <p>全部来自 #386 / #391 的归档目录 <code>docs/images/web-assets/</code>，无新增素材、无版权文本。</p>
+    <div class="gallery">
+      <figure>
+        <img src="../images/web-assets/character-hud/web/observatory-banner.webp"
+             alt="观星台场景横幅" width="1200" height="600" loading="lazy">
+        <figcaption>观星台横幅 1200×600 · 场景舞台</figcaption>
+      </figure>
+      <figure>
+        <img src="../images/web-assets/character-hud/web/observatory-portrait.webp"
+             alt="观星台竖屏主视觉" width="1080" height="1920" loading="lazy">
+        <figcaption>竖屏主视觉 1080×1920 · 备用</figcaption>
+      </figure>
+      <figure>
+        <img src="../images/web-assets/encounter-p1-p3/encounter/player-avatar.png"
+             alt="冒险者头像" width="1254" height="1254" loading="lazy">
+        <figcaption>玩家头像 1254² · 圆形 44</figcaption>
+      </figure>
+      <figure>
+        <img src="../images/web-assets/encounter-p1-p3/encounter/enemy-mage-avatar.png"
+             alt="灰发法师头像" width="1254" height="1254" loading="lazy">
+        <figcaption>敌方法师头像 1254² · 圆形 44</figcaption>
+      </figure>
+      <figure>
+        <img src="../images/web-assets/encounter-p1-p3/encounter/shield-icon.png"
+             alt="护盾术图标" width="1254" height="1254" loading="lazy">
+        <figcaption>护盾术图标 1254² · 48 显示</figcaption>
+      </figure>
+      <figure>
+        <img src="../images/web-assets/encounter-p1-p3/encounter/magic-missile-icon.png"
+             alt="魔法飞弹图标" width="1254" height="1254" loading="lazy">
+        <figcaption>魔法飞弹图标 1254² · 尚未落位</figcaption>
+      </figure>
+    </div>
+    <p class="note">魔法飞弹细节图标已归档，但 24 CSS px 的简化轮廓版尚未单独导出；本原型在该尺寸用通用法术轮廓 SVG，缺的简化版记为 #376 待补项。</p>
+  </section>
+
+  <section class="doc" aria-labelledby="fallback-title">
+    <h2 id="fallback-title">缺图回退</h2>
+    <p>素材缺失时用同尺寸容器 + 图标 + 文字代替，不请求任何文件，也不改变布局。</p>
+    <div class="gallery">
+      <figure>
+        <div class="art-fallback">
+          <img src="../images/web-assets/character-hud/icons/feedback/empty.svg" alt="">
+          <span>无头像 · 灰发法师<br>（施法者）</span>
+        </div>
+        <figcaption>头像缺失回退：文字给出身份与角色</figcaption>
+      </figure>
+      <figure>
+        <div class="art-fallback">
+          <img src="../images/web-assets/character-hud/icons/feedback/empty.svg" alt="">
+          <span>场景图缺失<br>山间观星台</span>
+        </div>
+        <figcaption>场景缺失回退：保留地点名与状态行</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="doc" aria-labelledby="longtext-title">
+    <h2 id="longtext-title">长中文与最窄视口</h2>
+    <p>下面这段是无空格的连续中文，用来检查 320 CSS px 下的断行与横向溢出：</p>
+    <p class="text" lang="zh-Hans">灰发法师在观星台拱门下举起手杖，三枚魔法飞弹的青色星辉沿着潮湿石阶逐级亮起，护盾术的淡青盾形光幕尚未成形，你可以选择在第一枚飞弹结算之前消耗一个一环法术位与一次反应来抵消全部带魔法飞弹标记的伤害，也可以放弃护盾术保留资源承担三枚飞弹合计十二点伤害。</p>
+    <p class="note">允许任意断行（overflow-wrap: anywhere），不设 nowrap 的正文元素。</p>
+  </section>
+
+  <section class="doc" aria-labelledby="limits-title">
+    <h2 id="limits-title">继承的限制与范围</h2>
+    <ul>
+      <li>来自 #355：待决窗口没有请求级回执与命令标识；状态查询只能给出「权威状态现在是 X」，所以断线页用「结果待核对」而不是「成功 / 失败」。</li>
+      <li>来自 #355：`--player` 名称遮罩不是 Web 权限边界，本原型不展示敌方资源等未定可见性字段。</li>
+      <li>来自 #358：`player_choice` 与 `reaction` 禁止 `auto`，程序在写入与加载两侧强制；原型据此固定「无预选、无自动选择」。</li>
+      <li>来自 #358：现有工具没有「已询问 / 等待中 / 明确拒绝 / 结果未知」的请求—应答台账，原型只呈现状态文字，不声称这些控制点已实现。</li>
+      <li>数值口径：结果页的 HP、法术位与飞弹点数都是原型自拟的展示数据，#355 只提供行为依据，不是这些数字的实测来源（见 README「数值口径」）。</li>
+      <li>范围外：框架、服务、认证、真实网络恢复、建议数量与视觉终稿都留在 #351 的对应任务。</li>
+    </ul>
+  </section>
+
+  <section class="doc" aria-labelledby="history-title">
+    <h2 id="history-title">历史布局</h2>
+    <p>旧版 390 px 预览只作历史记录，不再是目标容器。</p>
+    <p><a class="btn btn--quiet" href="../images/web-assets/encounter-p1-p3/mobile-preview-390.png">查看已废弃的旧布局（390 px）</a></p>
+  </section>
+
+  <p class="note footnote"><a class="btn btn--quiet" href="README.md">完整验收入口与证据：README.md</a></p>
+
+</div>
+</body>
+</html>
