@@ -1,7 +1,7 @@
 # RFC：Web 事务与事件权威（#372）
 
 > **状态：已决定（2026-11-30）。** 项目所有者选定方案 A（SQLite WAL 为唯一事务权威），并授权 Master 定案 D-04、D-05、D-06、D-08。本版按该决定回写 RFC、活章程与 PLAN；决定原文与逐项映射见第 6 节。
-> 日期：2026-11-30（决定回写版）。初稿基线：`main` @ `6374ebb1d54a1d574ac4334e8c0675cdae402635`；回写基线：`main` @ `3bec95803f9da20937b0163ac93dc7e6063278af`。文中的 `file:line` 绑定该基线；后续重构（#403、#405）可能移动代码位置，复核时以声明基线为准（例如当前主分支的“not a multi-file transaction”注释已移到 `tools/combat-sim/src/service/state.rs`）。
+> 日期：2026-11-30（决定回写版）。初稿基线：`main` @ `6374ebb1d54a1d574ac4334e8c0675cdae402635`；回写基线：`main` @ `3bec95803f9da20937b0163ac93dc7e6063278af`。文中的 `file:line` 以初稿基线为起点、按回写基线复核：#403 的模块拆分把 CLI 拆成 `cli/*`，原先位于 `cli.rs:2950-2971` 的三阶段注释在回写基线位于 `tools/combat-sim/src/cli/state_cmd.rs:150`，当前主分支（#405 之后）位于 `tools/combat-sim/src/service/state.rs:218`。复核时按对应基线核对。
 > 关联：[#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351)（AC-3 / AC-4、Storage 节）、[#372](https://github.com/ctrlshiftaltdel/TalkDND/issues/372)、[#330](https://github.com/ctrlshiftaltdel/TalkDND/issues/330)、[#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333)、[#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334)、[#355](https://github.com/ctrlshiftaltdel/TalkDND/issues/355)、[#368](https://github.com/ctrlshiftaltdel/TalkDND/issues/368)。
 > 本版只改三份文档：本文件、`docs/PROJECT-CHARTER.md` 与 `docs/PLAN.md`。`LetsPlay/`、`tools/`、`Cargo.toml` / `Cargo.lock`、运行存档与测试配置均未改动。SQLite 运行时、故障注入与恢复演练不属本轮取证，留给实现任务（见 7.3、第 8 节）。
 
@@ -31,7 +31,7 @@
 
 三点判断，供拍板时抓住重点：
 
-1. **现状不是事务，而且第三阶段连 fsync 都没有。** 遭遇状态、队伍状态、掷骰日志分三次写；代码自己报告“写到哪一段”，但没有机器可判定的完成记录（`tools/combat-sim/src/cli.rs:2950-2971`；`tools/combat-sim/src/player.rs:254-269`）。
+1. **现状不是事务，而且第三阶段连 fsync 都没有。** 遭遇状态、队伍状态、掷骰日志分三次写；代码自己报告“写到哪一段”，但没有机器可判定的完成记录（`tools/combat-sim/src/cli/state_cmd.rs:150`，回写基线；初稿基线为 `tools/combat-sim/src/cli.rs:2950-2971`；`tools/combat-sim/src/player.rs:254-269`）。
 2. **方案 A 消除窗口一，并把窗口二降到一次主键查询。** 方案 B 能把两个窗口做到“可判定”，但保留 `in_doubt` 终态，并要求每个写命令都付一次日志 + 摘要 + 恢复判定的成本。
 3. **代价位置不同。** A 付一次性迁移、手改语义和新依赖；B 付持续协议成本，并且不会改变 Windows/macOS 现状（除非另做带证据的平台工程）。
 
@@ -58,7 +58,7 @@
 | 事实 | 依据 | 分级 |
 | --- | --- | --- |
 | 存档是 `Saves/<slot>/` 下的多文件树（YAML/Markdown/JSON），每个事实只有一个写入者 | [campaign-continuity.md](../../LetsPlay/docs/campaign-continuity.md) §1 权威矩阵；[layout.md](../../LetsPlay/docs/layout.md) 项目结构 | 源码事实 |
-| 战斗命令写三处：遭遇状态 `combat/*.state.json` → 队伍 `combat/party-state.yaml` → 掷骰日志 `rolls.log`；逐步停并报告已写阶段，明确“不是多文件事务” | `tools/combat-sim/src/cli.rs:2950-2971` | 源码事实 |
+| 战斗命令写三处：遭遇状态 `combat/*.state.json` → 队伍 `combat/party-state.yaml` → 掷骰日志 `rolls.log`；逐步停并报告已写阶段，明确“不是多文件事务” | `tools/combat-sim/src/cli/state_cmd.rs:150`（回写基线；初稿基线 `cli.rs:2950-2971`） | 源码事实 |
 | 每次文件写入是“临时文件 → 写 → flush → `sync_all` → rename → 尝试父目录 sync”；非 Unix 不执行目录 sync | `tools/combat-sim/src/fsutil.rs:15-47` | 源码事实 |
 | 遭遇状态写完才刷新 integrity 基线，两步之间可崩溃，结果是状态已新、基线仍旧 | `tools/combat-sim/src/state.rs:1738-1755` | 源码事实 |
 | `rolls.log` 追加只做 `write_all`，没有 flush/sync；且只收带骰记法的行 | `tools/combat-sim/src/player.rs:231-269` | 源码事实 |
@@ -276,7 +276,7 @@
 
 | 结论 | 分级 | 说明 |
 | --- | --- | --- |
-| 现状三阶段非事务、第三阶段无 fsync | 源码事实 | `cli.rs:2950-2971`、`player.rs:254-269` |
+| 现状三阶段非事务、第三阶段无 fsync | 源码事实 | `cli/state_cmd.rs:150`、`player.rs:254-269` |
 | B 扩展可判定两个窗口 | 推演 | 未做故障注入；需要日志持久与确定性序列化 |
 | A 消除窗口一、窗口二降为主键查询 | 推演 | 未运行 SQLite；依据 SQLite 事务语义 |
 | SQLite WAL 在 Windows/macOS 本地盘可用 | 未测 | 官方支持声明，本仓库无崩溃/断电实测 |
