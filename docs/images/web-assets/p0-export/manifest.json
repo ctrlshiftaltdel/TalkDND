@@ -5,7 +5,7 @@
   "target_container": "docs/web-p0-prototype (issue #396)",
   "visual_baseline": "docs/WEB-ASSET-STYLE.md",
   "id_scheme": "p0.<category>.<subject>.<variant>",
-  "notes": "路径相对 docs/images/web-assets/p0-export/。source-reference 表示只读引用的归档母版，本批不复制、不重编码。",
+  "notes": "路径相对 docs/images/web-assets/p0-export/。source-reference 表示只读引用的归档母版，本批不复制、不重编码。source.sha256 原样取自归档 manifest.json（该清单对文本 SVG 记录的是归档时含 CRLF 的工作树内容）；本目录内文件的 sha256 是提交内容（LF）的哈希。",
   "assets": [
     {
       "id": "p0.bg.observatory-banner.stage",
