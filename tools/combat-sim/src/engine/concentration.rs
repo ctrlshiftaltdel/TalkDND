@@ -1,0 +1,390 @@
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Concentration
+// ---------------------------------------------------------------------------
+
+pub(super) fn begin_concentration(
+    state: &mut EncounterState,
+    actor: usize,
+    ability: &Ability,
+    log: &mut dyn LogSink,
+) {
+    let name = state.combatants[actor].name.clone();
+    clear_ready_lost_to_concentration(state, actor, ability, log);
+    if state.concentration.contains_key(&name) {
+        break_concentration(state, actor, log);
+    }
+    state.concentration.insert(
+        name.clone(),
+        crate::state::ConcentrationState {
+            ability: Some(ability.id.clone()),
+            round: state.round,
+        },
+    );
+    if let Some(condition_id) = state.content.rules.concentration_condition.clone() {
+        let mut rng = seeded_rng(0);
+        let _ = apply_condition_internal(
+            state,
+            actor,
+            &condition_id,
+            Some(actor),
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+            Some(ability.id.clone()),
+            true,
+            &mut rng,
+            log,
+        );
+    }
+    log.log(format_args!(
+        "{name} is concentrating on {}",
+        ability.display_name()
+    ));
+}
+
+/// A new concentration replaces a held readied spell's concentration. The
+/// readied spell is lost (its slot/resource is not refunded), so the ready is
+/// cleared instead of leaving an unusable response behind.
+pub(super) fn clear_ready_lost_to_concentration(
+    state: &mut EncounterState,
+    actor: usize,
+    ability: &Ability,
+    log: &mut dyn LogSink,
+) {
+    let Some(ready_ability) = state.combatants[actor]
+        .ready
+        .as_ref()
+        .and_then(|ready| match &ready.response {
+            ReadyResponse::Ability { ability, .. } => Some(ability.clone()),
+            _ => None,
+        })
+    else {
+        return;
+    };
+    let Ok(resolved) = state.combatants[actor].find_owned_ability(&state.content, &ready_ability)
+    else {
+        return;
+    };
+    if !resolved.ability.concentration {
+        return;
+    }
+    let reason = format!(
+        "a new concentration ({}) replaced the readied spell",
+        ability.id
+    );
+    clear_ready_if_any(state, actor, &reason, log);
+}
+
+/// A creature that dies stops concentrating and loses the conditions that came
+/// from other creatures' concentration spells (e.g. a bless it was under), so
+/// `status` no longer lists them.
+pub(super) fn on_death(state: &mut EncounterState, target: usize, log: &mut dyn LogSink) {
+    let name = state.combatants[target].name.clone();
+    clear_ready_if_any(state, target, "dead", log);
+    // End the dead creature's own concentration (and its conditions on others).
+    break_concentration(state, target, log);
+    // Drop conditions the dead creature got from other creatures' concentration.
+    let mut kept = Vec::new();
+    for condition in state.combatants[target].conditions.drain(..) {
+        if condition.concentration && condition.source.as_deref() != Some(name.as_str()) {
+            log.log(format_args!(
+                "{} is no longer {}",
+                name, condition.condition
+            ));
+        } else {
+            kept.push(condition);
+        }
+    }
+    state.combatants[target].conditions = kept;
+
+    // Conditions whose data says they end when their recorded source dies.
+    for holder in 0..state.combatants.len() {
+        let ended: Vec<String> = state.combatants[holder]
+            .conditions
+            .iter()
+            .filter(|condition| {
+                condition
+                    .source
+                    .as_deref()
+                    .or(condition.linked.as_deref())
+                    .is_some_and(|source| source.eq_ignore_ascii_case(&name))
+                    && condition_behavior(state, &condition.condition)
+                        .is_some_and(|behavior| behavior.ends_when_source_dies)
+            })
+            .map(|condition| condition.condition.clone())
+            .collect();
+        if ended.is_empty() {
+            continue;
+        }
+        let holder_name = state.combatants[holder].name.clone();
+        state.combatants[holder].conditions.retain(|condition| {
+            !ended
+                .iter()
+                .any(|id| condition.condition.eq_ignore_ascii_case(id))
+        });
+        for condition in ended {
+            log.log(format_args!(
+                "{holder_name} is no longer {condition} (source died)"
+            ));
+        }
+    }
+}
+
+pub(super) fn casting_actor(state: &EncounterState, caster_id: &str) -> Result<usize> {
+    let mut matches =
+        state.combatants.iter().enumerate().filter(|(_, actor)| {
+            actor.side.as_str() == "party" && actor.creature_id() == caster_id
+        });
+    match (matches.next(), matches.next()) {
+        (Some((actor, _)), None) => Ok(actor),
+        _ => bail!("the encounter does not have a unique party member with ID `{caster_id}`"),
+    }
+}
+
+/// Imports the campaign's active casts into a trial encounter. The same
+/// concentration and action paths handle damage, other spells and missed turns.
+pub fn attach_long_casts(
+    state: &mut EncounterState,
+    casting: crate::long_cast::EncounterCasting,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    use crate::long_cast::{CastRecipe, CONCENTRATION_PREFIX};
+    let mut prepared = Vec::new();
+    for (id, cast) in &casting.casts {
+        let recipe = &cast.progress.recipe;
+        let actor = casting_actor(state, &recipe.caster_id)?;
+        ensure_can_act(state, actor)?;
+        let resolved =
+            state.combatants[actor].find_owned_ability(&state.content, &recipe.spell_id)?;
+        let mut ability = resolved.ability;
+        let current = CastRecipe::from_ability(
+            &recipe.caster_id,
+            &state.content.ruleset,
+            &ability,
+            recipe.material.clone(),
+        )?;
+        if &current != recipe {
+            bail!("the encounter's spell, edition or cost differs from the campaign casting");
+        }
+        ability.id = format!("{CONCENTRATION_PREFIX}{id}");
+        prepared.push((actor, ability));
+    }
+    for index in 0..state.combatants.len() {
+        let name = &state.combatants[index].name;
+        if state
+            .concentration
+            .get(name)
+            .and_then(|focus| focus.ability.as_deref())
+            .is_some_and(|ability| ability.starts_with(CONCENTRATION_PREFIX))
+        {
+            break_concentration(state, index, log);
+        }
+    }
+    state.casting = Some(casting);
+    for (actor, ability) in prepared {
+        begin_concentration(state, actor, &ability, log);
+    }
+    state.refresh_schema_version();
+    Ok(())
+}
+
+pub(super) fn active_long_cast(
+    state: &EncounterState,
+    id: &str,
+) -> Result<(usize, crate::long_cast::EncounterCast)> {
+    use crate::long_cast::{CastStatus, CONCENTRATION_PREFIX};
+    let cast = state
+        .casting
+        .as_ref()
+        .and_then(|casting| casting.casts.get(id))
+        .with_context(|| format!("no attached long casting with ID `{id}`"))?;
+    if cast.progress.status != CastStatus::Casting {
+        bail!("this long casting is no longer active");
+    }
+    let actor = casting_actor(state, &cast.progress.recipe.caster_id)?;
+    let marker = format!("{CONCENTRATION_PREFIX}{id}");
+    let focus = state.concentration.get(&state.combatants[actor].name);
+    if focus.and_then(|focus| focus.ability.as_deref()) != Some(marker.as_str()) {
+        bail!("the caster no longer has concentration for this casting");
+    }
+    Ok((actor, cast.clone()))
+}
+
+pub fn continue_long_cast(
+    state: &mut EncounterState,
+    id: &str,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let (actor, mut cast) = active_long_cast(state, id)?;
+    ensure_can_act(state, actor)?;
+    if state.current_index() != Some(actor) {
+        bail!("long casting continues during the caster's turn");
+    }
+    cast.spend_turn(state.round)?;
+    let spell = state.combatants[actor]
+        .find_owned_ability(&state.content, &cast.progress.recipe.spell_id)?;
+    let marker = check_spell_turn(state, actor, &spell.ability, None)?;
+    spend_action(state, actor, Activation::Action, log)?;
+    record_spell_turn(state, actor, marker);
+    log.log(format_args!(
+        "{} continues `{id}` ({} of {} seconds)",
+        state.combatants[actor].name,
+        cast.progress.elapsed_seconds,
+        cast.progress.recipe.required_seconds,
+    ));
+    state
+        .casting
+        .as_mut()
+        .expect("cast is attached")
+        .casts
+        .insert(id.into(), cast);
+    Ok(())
+}
+
+pub fn finish_long_cast(
+    state: &mut EncounterState,
+    id: &str,
+    confirm_manual: bool,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let (actor, mut cast) = active_long_cast(state, id)?;
+    ensure_can_act(state, actor)?;
+    if state.current_index() != Some(actor) || !cast.progress.ready_to_complete() {
+        bail!("finish the long casting on the caster's turn once its full duration has elapsed");
+    }
+    if !confirm_manual {
+        bail!("confirm the long spell's manual effects with --confirm-manual");
+    }
+    let recipe = &cast.progress.recipe;
+    let resolved = state.combatants[actor].find_owned_ability(&state.content, &recipe.spell_id)?;
+    let marker = check_spell_turn(state, actor, &resolved.ability, recipe.cost.as_ref())?;
+    if let Some(cost) = &recipe.cost {
+        if !spend_cost(state, actor, cost, log)? {
+            bail!("the spell's resource is no longer available");
+        }
+    }
+    record_spell_turn(state, actor, marker);
+    cast.progress.status = crate::long_cast::CastStatus::Completed;
+    state
+        .casting
+        .as_mut()
+        .expect("cast is attached")
+        .casts
+        .insert(id.into(), cast);
+    if resolved.ability.concentration {
+        begin_concentration(state, actor, &resolved.ability, log);
+    } else {
+        break_concentration(state, actor, log);
+    }
+    log.log(format_args!(
+        "MANUAL CONFIRMED: completed long casting `{id}`"
+    ));
+    Ok(())
+}
+
+pub(crate) fn interrupt_long_cast(
+    state: &mut EncounterState,
+    id: &str,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let (actor, _) = active_long_cast(state, id)?;
+    break_concentration(state, actor, log);
+    Ok(())
+}
+
+pub(super) fn break_concentration(state: &mut EncounterState, actor: usize, log: &mut dyn LogSink) {
+    let name = state.combatants[actor].name.clone();
+    let Some(previous) = state.concentration.remove(&name) else {
+        return;
+    };
+    if let Some(id) = previous
+        .ability
+        .as_deref()
+        .and_then(|id| id.strip_prefix(crate::long_cast::CONCENTRATION_PREFIX))
+    {
+        if let Some(cast) = state
+            .casting
+            .as_mut()
+            .and_then(|casting| casting.casts.get_mut(id))
+        {
+            if cast.progress.status == crate::long_cast::CastStatus::Casting {
+                cast.progress.status = crate::long_cast::CastStatus::Interrupted;
+                log.log(format_args!(
+                    "{name}'s long casting is interrupted without spending its slot"
+                ));
+            }
+        }
+    }
+    log.log(format_args!("{name}'s concentration ends"));
+    for combatant in &mut state.combatants {
+        let mut kept = Vec::new();
+        for condition in combatant.conditions.drain(..) {
+            if condition.concentration && condition.source.as_deref() == Some(name.as_str()) {
+                log.log(format_args!(
+                    "{} is no longer {}",
+                    combatant.name, condition.condition
+                ));
+            } else {
+                kept.push(condition);
+            }
+        }
+        combatant.conditions = kept;
+    }
+    if let Some(condition_id) = state.content.rules.concentration_condition.clone() {
+        state.combatants[actor]
+            .conditions
+            .retain(|condition| !condition.condition.eq_ignore_ascii_case(&condition_id));
+    }
+}
+
+pub(super) fn concentration_damage_check(
+    state: &mut EncounterState,
+    target: usize,
+    damage: i32,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let name = state.combatants[target].name.clone();
+    if !state.concentration.contains_key(&name) || damage <= 0 {
+        return Ok(());
+    }
+    let dc = 10.max(damage / 2);
+    let (mode, bonuses, advantages, disadvantages, auto_fail) = save_modifiers(
+        state,
+        target,
+        AbilityName::Con,
+        &score_context(&state.combatants[target]),
+        rng,
+    )?;
+    if auto_fail {
+        log.log(format_args!(
+            "{name} automatically fails the concentration save (DC {dc})"
+        ));
+        break_concentration(state, target, log);
+        return Ok(());
+    }
+    let bonus = state.combatants[target].save_bonus(AbilityName::Con);
+    let result = roll_d20(
+        state,
+        target,
+        bonus,
+        mode,
+        bonuses,
+        advantages,
+        disadvantages,
+        rng,
+    );
+    log.log(format_args!(
+        "{name} concentration save: {} vs DC {dc} {}",
+        result.text(),
+        if result.total >= dc { "PASS" } else { "FAIL" }
+    ));
+    if result.total < dc {
+        break_concentration(state, target, log);
+    }
+    Ok(())
+}

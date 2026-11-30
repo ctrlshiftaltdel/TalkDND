@@ -1,0 +1,873 @@
+use super::*;
+
+// ---------------------------------------------------------------------------
+// Ability use
+// ---------------------------------------------------------------------------
+
+#[allow(clippy::too_many_arguments)]
+/// The slot level implied by a spell-slot-N cost resource name.
+pub(super) fn cost_slot_level(resource: &str) -> Option<i32> {
+    resource.strip_prefix("spell-slot-")?.parse().ok()
+}
+
+/// The ring level implied by an arcanum-N cost resource name.
+pub(super) fn cost_arcanum_level(resource: &str) -> Option<i32> {
+    resource.strip_prefix("arcanum-")?.parse().ok()
+}
+
+/// Returns the current turn's marker to write after the cast is paid.
+pub(super) fn check_spell_turn(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+    cost: Option<&AbilityCost>,
+) -> Result<Option<&'static str>> {
+    let has_tag = |name: &str| {
+        ability
+            .tags
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case(name))
+    };
+    if state.current_index().is_none()
+        || (ability.spell.is_none() && !has_tag("spell") && !uses_spell_slot(cost))
+    {
+        return Ok(None);
+    }
+    let used = &state.combatants[actor].once_used;
+    let edition = state.content.ruleset.as_str();
+    if edition == "2024" {
+        return check_slot_spell_turn(state, actor, cost);
+    }
+    if edition != "2014" {
+        return Ok(None);
+    }
+    let bonus = ability
+        .spell
+        .as_ref()
+        .map_or(ability.activation == Activation::Bonus, |spell| {
+            spell.casting_time.unit == CastingUnit::BonusAction
+        });
+    let action_cantrip = ability.spell.as_ref().map_or(
+        ability.activation == Activation::Action
+            && (ability.slot_level == Some(0) || has_tag("cantrip")),
+        |spell| {
+            spell.level == 0
+                && spell.casting_time.unit == CastingUnit::Action
+                && spell.casting_time.amount.unwrap_or(1) == 1
+        },
+    );
+    if action_cantrip {
+        return Ok(None);
+    }
+    if used.contains_key(TURN_BONUS_SPELL) || (bonus && used.contains_key(TURN_OTHER_SPELL)) {
+        bail!(
+            "2014 allows only a one-action cantrip alongside a bonus-action spell on the same turn"
+        );
+    }
+    Ok(Some(if bonus {
+        TURN_BONUS_SPELL
+    } else {
+        TURN_OTHER_SPELL
+    }))
+}
+
+pub(super) fn check_slot_spell_turn(
+    state: &EncounterState,
+    actor: usize,
+    cost: Option<&AbilityCost>,
+) -> Result<Option<&'static str>> {
+    if !uses_spell_slot(cost) || state.content.ruleset != "2024" || state.current_index().is_none()
+    {
+        return Ok(None);
+    }
+    if state.combatants[actor]
+        .once_used
+        .contains_key(TURN_SLOT_SPELL)
+    {
+        bail!("2024 allows expending only one spell slot to cast a spell on the same turn");
+    }
+    Ok(Some(TURN_SLOT_SPELL))
+}
+
+pub(super) fn uses_spell_slot(cost: Option<&AbilityCost>) -> bool {
+    cost.is_some_and(|cost| {
+        cost.amount > 0 && cost_slot_level(&cost.resource).is_some_and(|level| level > 0)
+    })
+}
+
+pub(super) fn record_spell_turn(state: &mut EncounterState, actor: usize, marker: Option<&str>) {
+    if let Some(marker) = marker {
+        state.combatants[actor].once_used.insert(marker.into(), 1);
+    }
+}
+
+/// The settlement computed for one spell cast before any state mutation.
+///
+/// Built only for abilities that carry spell metadata; everything here is
+/// decided up front so a rejected cast leaves no partial state behind.
+#[derive(Debug, Default)]
+pub(super) struct SpellCastPlan {
+    /// Resource actually charged (may be overridden by an explicit slot).
+    pub(super) cost: Option<AbilityCost>,
+    /// Effective slot level for the slot-level context and SlotLevelMin.
+    pub(super) slot_level: Option<i32>,
+    /// Replacement dice for the main damage/heal effect (upcast or cantrip
+    /// scaling), if the data provides one.
+    pub(super) main_dice: Option<String>,
+    /// Component declaration lines logged after the cast is committed.
+    pub(super) notes: Vec<String>,
+    pub(super) manual_followup: bool,
+}
+
+pub(super) fn check_manual_spell_cast(
+    ability: &Ability,
+    plan_has_manual_followup: bool,
+    confirmation: Option<bool>,
+) -> Result<bool> {
+    let Some(confirmed) = confirmation else {
+        // Library callers and already-pending commands use their original behavior.
+        return Ok(false);
+    };
+    let spell = ability.spell.is_some()
+        || ability
+            .tags
+            .iter()
+            .any(|tag| tag.eq_ignore_ascii_case("spell"));
+    let notes_only = !ability.effects.is_empty()
+        && ability
+            .effects
+            .iter()
+            .all(|effect| matches!(effect, Effect::Note(_)));
+    let requires_confirmation =
+        plan_has_manual_followup || (spell && (ability.manual.is_some() || notes_only));
+    if requires_confirmation && !confirmed {
+        bail!(
+            "`{}` needs manual settlement. Confirm with --confirm-manual before spending actions or resources",
+            ability.display_name()
+        );
+    }
+    Ok(requires_confirmation)
+}
+
+/// Validates one spell cast against its spell metadata and computes the
+/// effective cost, slot context and main-dice replacement (v1.6 T4).
+///
+/// Runs before any state mutation. Fails closed on: long casting times
+/// (D-11), slots on cantrips/pact casters/Mystic Arcanum, slots below the
+/// base ring, missing upcast table entries (D-6), and costly or consumed
+/// materials declared without a material declaration (D-3/D-4).
+pub(super) fn plan_spell_cast(
+    state: &EncounterState,
+    actor: usize,
+    resolved: &ResolvedAbility,
+    cast: &CastParams,
+    log: &mut dyn LogSink,
+) -> Result<SpellCastPlan> {
+    let ability = &resolved.ability;
+    let spell = ability
+        .spell
+        .as_ref()
+        .expect("plan_spell_cast is only called for spell abilities");
+    let base_level = i32::from(spell.level);
+
+    // Minute/hour casting uses the campaign handoff and its own action path.
+    let unit_name = match spell.casting_time.unit {
+        crate::content::schema::CastingUnit::Minute => Some("minute"),
+        crate::content::schema::CastingUnit::Hour => Some("hour"),
+        _ => None,
+    };
+    if let Some(unit_name) = unit_name {
+        let amount = spell
+            .casting_time
+            .amount
+            .map(|amount| format!("{amount} "))
+            .unwrap_or_default();
+        bail!(
+            "`{}` has a casting time of {amount}{unit_name}s and cannot be completed within a \
+             combat round; use talkdnd time casting for a long spell",
+            ability.display_name()
+        );
+    }
+
+    // Classify the resolved cost resource: a spell-slot-N resource that
+    // differs from the base ring is a pact-slot override written by spells
+    // sync (T3); arcanum-N is Mystic Arcanum.
+    let cost_slot = ability
+        .cost
+        .as_ref()
+        .and_then(|cost| cost_slot_level(&cost.resource));
+    let cost_arcanum = ability
+        .cost
+        .as_ref()
+        .and_then(|cost| cost_arcanum_level(&cost.resource));
+    let pact_level = cost_slot.filter(|level| *level != base_level);
+    let mut plan = SpellCastPlan::default();
+
+    if let Some(requested) = cast.slot_level {
+        if let Some(ring) = cost_arcanum {
+            bail!(
+                "`{}` is a Mystic Arcanum spell and consumes arcanum-{ring}; \
+                 --slot is not accepted",
+                ability.display_name()
+            );
+        }
+        if let Some(pact) = pact_level {
+            bail!(
+                "`{}` is cast with pact magic slots and can only be cast at slot level \
+                 {pact}; --slot is not accepted",
+                ability.display_name()
+            );
+        }
+        if base_level == 0 {
+            bail!(
+                "`{}` is a cantrip and cannot be cast with a spell slot",
+                ability.display_name()
+            );
+        }
+        if requested < base_level {
+            bail!(
+                "--slot {requested} is below the base level {base_level} of `{}`",
+                ability.display_name()
+            );
+        }
+        if requested > 9 {
+            bail!("--slot {requested} exceeds the highest spell slot level (9)",);
+        }
+        // An explicit slot request overrides the cost resource name (AC-1).
+        let amount = ability.cost.as_ref().map(|cost| cost.amount).unwrap_or(1);
+        plan.cost = Some(AbilityCost {
+            resource: format!("spell-slot-{requested}"),
+            amount,
+        });
+        plan.slot_level = Some(requested);
+    } else {
+        // Pact casters cast at their pact ring; arcanum at its own ring;
+        // everyone else at the base ring.
+        plan.slot_level = pact_level.or(cost_arcanum).or(ability.slot_level);
+        plan.cost = ability.cost.clone();
+    }
+
+    // Main-dice replacement (D-6). Arcanum never adds dice; cantrips grow
+    // with character level; everything else looks up the upcast table.
+    if base_level == 0 {
+        if let Some(scaling) = &spell.cantrip_scaling {
+            let level = state.combatants[actor].creature.level;
+            if let Some(dice) = level.and_then(|level| {
+                scaling
+                    .dice_by_character_level
+                    .iter()
+                    .rev()
+                    .find(|(key, _)| i32::from(**key) <= level)
+                    .map(|(_, dice)| dice.clone())
+            }) {
+                plan.main_dice = Some(dice);
+            }
+        }
+    } else if cost_arcanum.is_none() {
+        if let Some(slot) = plan.slot_level {
+            let entry = u8::try_from(slot).ok().and_then(|level| {
+                spell
+                    .upcast
+                    .as_ref()
+                    .and_then(|spec| spec.dice_by_level.get(&level))
+            });
+            match entry {
+                Some(dice) => plan.main_dice = Some(dice.clone()),
+                None if slot > base_level => match &spell.upcast {
+                    Some(_) => bail!(
+                        "`{}` has no upcast entry for slot level {slot}; \
+                         refusing to guess (add it to spell.upcast.dice_by_level)",
+                        ability.display_name()
+                    ),
+                    // Allowed, but the cast only produces base effects.
+                    None => {
+                        plan.manual_followup = true;
+                        log.log(format_args!(
+                            "UPCAST NOT MODELED: `{}` has no upcast table; casting at slot \
+                             level {slot} produces base effects",
+                            ability.display_name()
+                        ));
+                    }
+                },
+                None => {}
+            }
+        }
+    }
+
+    // Component declarations (D-3/D-4): only costly or consumed materials
+    // demand a non-empty declaration; ignore-components is the DM override.
+    let declared = cast
+        .material
+        .as_deref()
+        .map(|text| !text.trim().is_empty())
+        .unwrap_or(false);
+    if declared {
+        plan.notes.push(format!(
+            "MATERIAL DECLARED: {}",
+            cast.material.as_deref().unwrap_or_default().trim()
+        ));
+    }
+    if let Some(material) = &spell.components.material {
+        if material.cost_gp.is_some() || material.consumed {
+            if cast.ignore_components {
+                plan.notes.push(format!(
+                    "COMPONENTS IGNORED: `{}` cast without a declared material component \
+                     (DM override)",
+                    ability.display_name()
+                ));
+            } else if !declared {
+                let mut why = String::new();
+                if let Some(cost) = material.cost_gp {
+                    why.push_str(&format!("costs {cost} gp"));
+                }
+                if material.consumed {
+                    if why.is_empty() {
+                        why.push_str("is consumed");
+                    } else {
+                        why.push_str(" and is consumed");
+                    }
+                }
+                bail!(
+                    "`{}` needs a material component that {} (`{}`); declare it with a \
+                     non-empty --material, or a DM may pass --ignore-components",
+                    ability.display_name(),
+                    why,
+                    material.text
+                );
+            }
+            if material.consumed {
+                plan.notes
+                    .push(format!("MATERIAL CONSUMED: {}", material.text));
+            }
+        }
+    }
+
+    // Validate the replacement dice now so a bad expression cannot fail
+    // after the slot was already spent. The dice must also land on a main
+    // damage/heal effect; otherwise the replacement in use_resolved_ability
+    // would fail after the action and slot were already spent, so fail
+    // closed here before any state mutation.
+    if let Some(dice) = &plan.main_dice {
+        evaluate_for_actor(
+            state,
+            actor,
+            &ExprValue::Text(dice.clone()),
+            &resolved.params,
+            None,
+            plan.slot_level,
+        )
+        .with_context(|| {
+            format!(
+                "`{}` upcast dice `{dice}` do not evaluate",
+                ability.display_name()
+            )
+        })?;
+        if replace_main_dice(&ability.effects, dice).is_none() {
+            bail!(
+                "`{}` has no main damage or heal effect to scale with `{dice}`",
+                ability.display_name()
+            );
+        }
+    }
+    Ok(plan)
+}
+
+/// Replaces the main damage/heal dice of the first matching effect
+/// (attack damage, first save-on-fail damage, or heal). Returns None when
+/// the effect list has no main damage/heal to scale; the caller fails closed.
+pub(super) fn replace_main_dice(effects: &[Effect], dice: &str) -> Option<Vec<Effect>> {
+    for (index, effect) in effects.iter().enumerate() {
+        match effect {
+            Effect::Attack(attack) => {
+                if attack.damage.is_empty() {
+                    return None;
+                }
+                let mut patched = effects.to_vec();
+                let mut attack = attack.clone();
+                attack.damage[0].dice = ExprValue::Text(dice.to_string());
+                patched[index] = Effect::Attack(attack);
+                return Some(patched);
+            }
+            Effect::Save(save) => {
+                let position = save
+                    .on_fail
+                    .iter()
+                    .position(|effect| matches!(effect, Effect::Damage(_)))?;
+                let mut patched = effects.to_vec();
+                let mut save = save.clone();
+                if let Effect::Damage(damage) = &mut save.on_fail[position] {
+                    damage.dice = ExprValue::Text(dice.to_string());
+                }
+                patched[index] = Effect::Save(save);
+                return Some(patched);
+            }
+            Effect::Heal(heal) => {
+                let mut patched = effects.to_vec();
+                let mut heal = heal.clone();
+                heal.dice = ExprValue::Text(dice.to_string());
+                patched[index] = Effect::Heal(heal);
+                return Some(patched);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(super) fn use_resolved_ability(
+    state: &mut EncounterState,
+    actor: usize,
+    resolved: &ResolvedAbility,
+    source: &EffectSource,
+    targets: &[usize],
+    zone_center: Option<&AreaCenter>,
+    options: &AttackOptions,
+    option: Option<usize>,
+    cast: &CastParams,
+    settlement: AbilitySettlement,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let ability = &resolved.ability;
+    ensure_can_act(state, actor)?;
+    let target_spec = ability.target.clone().unwrap_or_default();
+    let split_damage = ability.split_damage().map_err(anyhow::Error::msg)?;
+    let mut effective_targets: Vec<usize> = targets.to_vec();
+    match target_spec.target_type {
+        TargetType::Zone => {
+            let center = zone_center.cloned().unwrap_or_else(|| {
+                if let Some(target) = targets.first().copied() {
+                    AreaCenter {
+                        position: state.combatants[target].position(),
+                        creature: Some(target),
+                    }
+                } else {
+                    AreaCenter {
+                        position: state.combatants[actor].position(),
+                        creature: Some(actor),
+                    }
+                }
+            });
+            let center_position = center.position.clone();
+            if let (Some(range), Some(space)) = (ability.range, state.space()) {
+                if range > 0 {
+                    let spatial_distance = if spatial_query_enabled(state) {
+                        match center.creature {
+                            Some(target) => spatial_body_distance(state, actor, target),
+                            None => spatial_distance_to_position(state, actor, &center_position),
+                        }
+                    } else {
+                        None
+                    };
+                    let distance = spatial_distance.unwrap_or_else(|| {
+                        space
+                            .distance(&state.combatants[actor].position(), &center_position)
+                            .unwrap_or(i32::MAX)
+                    });
+                    if distance > range {
+                        bail!(
+                            "area centre is out of range for {} ({distance} ft; range {range})",
+                            ability.display_name()
+                        );
+                    }
+                }
+            }
+            effective_targets = area_targets(
+                state,
+                &center_position,
+                center.creature,
+                ability.area.as_ref(),
+            )?;
+        }
+        TargetType::SelfTarget => {
+            if !targets.is_empty() && targets.iter().any(|target| *target != actor) {
+                bail!("`{}` targets self", ability.display_name());
+            }
+        }
+        TargetType::Creature => {
+            if targets.is_empty() {
+                bail!("`{}` needs a target", ability.display_name());
+            }
+            let max = target_spec.count.unwrap_or(1).max(1) as usize;
+            if targets.len() > max {
+                bail!(
+                    "`{}` targets at most {max} creature(s)",
+                    ability.display_name()
+                );
+            }
+            if let Some(damage) = split_damage {
+                if targets.len() > 1 && targets.len() != damage.repeat as usize {
+                    bail!(
+                        "`{}` needs one target or one target entry per damage repeat ({} entries)",
+                        ability.display_name(),
+                        damage.repeat
+                    );
+                }
+            }
+            for target in targets {
+                if !target_matches_side(state, actor, *target, target_spec.side) {
+                    bail!(
+                        "`{}` cannot target `{}` (target side restriction)",
+                        ability.display_name(),
+                        state.combatants[*target].name
+                    );
+                }
+                if *target != actor {
+                    if let (Some(range), Some(space)) = (ability.range, state.space()) {
+                        let spatial_distance = if spatial_query_enabled(state) {
+                            spatial_body_distance(state, actor, *target)
+                        } else {
+                            None
+                        };
+                        let distance = spatial_distance.unwrap_or_else(|| {
+                            space
+                                .distance(
+                                    &state.combatants[actor].position(),
+                                    &state.combatants[*target].position(),
+                                )
+                                .unwrap_or(i32::MAX)
+                        });
+                        if distance > range {
+                            bail!(
+                                "`{}` is out of range for {} ({distance} ft; range {range})",
+                                state.combatants[*target].name,
+                                ability.display_name()
+                            );
+                        }
+                    }
+                }
+                if !ability_ignores_cover(ability) {
+                    ensure_cover_allows(state, actor, *target)?;
+                }
+                ensure_targetable(state, *target)?;
+            }
+        }
+    }
+    // Spell settlement (v1.6 T4): validate slot/material/casting-time rules
+    // for abilities that carry spell metadata and compute the effective cost
+    // before any state mutation. Abilities without spell metadata and prepaid
+    // casts (Ready) behave exactly as before.
+    let plan = if ability.spell.is_some() && !settlement.cost_paid {
+        Some(plan_spell_cast(state, actor, resolved, cast, log)?)
+    } else {
+        None
+    };
+    let manual_confirmed = check_manual_spell_cast(
+        ability,
+        plan.as_ref().is_some_and(|plan| plan.manual_followup),
+        cast.manual_confirmation,
+    )?;
+    let effective_cost = plan
+        .as_ref()
+        .and_then(|plan| plan.cost.clone())
+        .or_else(|| ability.cost.clone());
+    let cast_marker = if settlement.cost_paid {
+        None
+    } else {
+        check_spell_turn(state, actor, ability, effective_cost.as_ref())?
+    };
+    if let Some(cost) = &effective_cost {
+        if !settlement.cost_paid && !can_afford(state, actor, cost) {
+            bail!(
+                "`{}` cannot afford {} {}",
+                state.combatants[actor].name,
+                cost.amount,
+                cost.resource
+            );
+        }
+    }
+    if !settlement.action_spent {
+        spend_action(state, actor, ability.activation, log)?;
+    }
+    if let Some(cost) = &effective_cost {
+        if !settlement.cost_paid {
+            let _ = spend_cost(state, actor, cost, log)?;
+        }
+    }
+    record_spell_turn(state, actor, cast_marker);
+    if manual_confirmed {
+        log.log(format_args!("MANUAL CONFIRMED: {}", ability.display_name()));
+    }
+    if ability.concentration && !settlement.concentration_started {
+        begin_concentration(state, actor, ability, log);
+    }
+    if let Some(manual) = &ability.manual {
+        log.log(format_args!("MANUAL: {manual}"));
+    }
+    let slot_level = plan
+        .as_ref()
+        .and_then(|plan| plan.slot_level)
+        .or(cast.slot_level)
+        .or(ability.slot_level);
+    let mut effect_source = source.clone();
+    if let Some(slot_level) = slot_level {
+        effect_source.slot_level = Some(slot_level);
+    }
+    let source_is_spell = effect_source
+        .tags
+        .iter()
+        .any(|tag| tag.eq_ignore_ascii_case("spell"));
+    let context_base = EffectContext {
+        actor,
+        target: None,
+        source: Some(effect_source),
+        attack: None,
+        option,
+        crit: false,
+        damage_dealt: 0,
+        damage_scale: 1.0,
+        has_advantage: options.advantage,
+        has_disadvantage: options.disadvantage,
+    };
+    log.log(format_args!(
+        "{} uses {}",
+        state.combatants[actor].name,
+        ability.display_name()
+    ));
+    for note in plan.iter().flat_map(|plan| plan.notes.iter()) {
+        log.log(format_args!("{note}"));
+    }
+    // Upcast/cantrip scaling replaces the main damage/heal dice only; the
+    // effect list itself never changes shape (v1.6 invariant).
+    let effects: std::borrow::Cow<[Effect]> =
+        match plan.as_ref().and_then(|plan| plan.main_dice.as_deref()) {
+            Some(dice) => match replace_main_dice(&ability.effects, dice) {
+                Some(patched) => std::borrow::Cow::Owned(patched),
+                None => bail!(
+                    "`{}` has no main damage or heal effect to scale with `{dice}`",
+                    ability.display_name()
+                ),
+            },
+            None => std::borrow::Cow::Borrowed(&ability.effects),
+        };
+    if source_is_spell && !options.no_reactions && target_spec.target_type == TargetType::Creature {
+        let source = context_base.source.as_ref().expect("spell has a source");
+        let mut offered = BTreeSet::new();
+        for &target in &effective_targets {
+            if offered.insert(target) {
+                try_defensive_reaction(
+                    state,
+                    target,
+                    DefensiveReactionEvent::TargetedSpell {
+                        caster: actor,
+                        source,
+                    },
+                    rng,
+                    log,
+                )?;
+            }
+        }
+    }
+    match target_spec.target_type {
+        TargetType::SelfTarget => {
+            let context = EffectContext {
+                target: Some(actor),
+                ..context_base
+            };
+            apply_effects(state, &context, &effects, rng, log)?;
+        }
+        TargetType::Creature if split_damage.is_some() && effective_targets.len() > 1 => {
+            let [Effect::Damage(damage)] = effects.as_ref() else {
+                unreachable!("split damage validated before spell settlement");
+            };
+            let mut resolved_targets = BTreeSet::new();
+            for &target in &effective_targets {
+                if !resolved_targets.insert(target) {
+                    continue;
+                }
+                let mut damage = damage.clone();
+                damage.repeat = effective_targets.iter().filter(|&&id| id == target).count() as u32;
+                let context = EffectContext {
+                    target: Some(target),
+                    ..context_base.clone()
+                };
+                apply_damage_effect(state, &context, &damage, rng, log)?;
+            }
+        }
+        TargetType::Creature | TargetType::Zone => {
+            for target in &effective_targets {
+                let context = EffectContext {
+                    target: Some(*target),
+                    ..context_base.clone()
+                };
+                apply_effects(state, &context, &effects, rng, log)?;
+            }
+        }
+    }
+    if source_is_spell {
+        fire_ends_on(state, actor, EndsOn::OwnSpell, log);
+    }
+    run_ready_triggers(state, ReadyTrigger::Ability, actor, rng, log);
+    Ok(())
+}
+
+pub(super) fn ability_ignores_cover(ability: &Ability) -> bool {
+    ability.effects.iter().any(|effect| {
+        matches!(
+            effect,
+            Effect::Save(save) if save.ignore_cover
+        )
+    })
+}
+
+pub(super) fn target_matches_side(
+    state: &EncounterState,
+    actor: usize,
+    target: usize,
+    side: Option<TargetSide>,
+) -> bool {
+    match side {
+        None | Some(TargetSide::Any) => true,
+        Some(TargetSide::Enemy) => hostile_to(state, actor, target),
+        Some(TargetSide::Ally) => state.combatants[actor].side == state.combatants[target].side,
+    }
+}
+
+/// Every non-dormant, living creature inside an area.
+pub(super) fn area_targets(
+    state: &EncounterState,
+    center: &Position,
+    center_creature: Option<usize>,
+    area_spec: Option<&crate::content::schema::AreaSpec>,
+) -> Result<Vec<usize>> {
+    let radius = area_spec.map(|spec| spec.radius).unwrap_or(0);
+    if spatial_query_enabled(state)
+        && radius > 0
+        && state
+            .space()
+            .is_some_and(|space| space.mode() == SceneMode::Grid)
+    {
+        if let Some(origin_pose) = spatial_pose_for_position(state, center, center_creature) {
+            let profile = state.effective_spatial_profile();
+            let spec = AreaSpecV1 {
+                shape: area_spec
+                    .and_then(|spec| spec.shape)
+                    .unwrap_or(AreaShape::Sphere),
+                size_ft: radius,
+                width_ft: area_spec.and_then(|spec| spec.width_ft),
+            };
+            let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+                .map_err(|error| anyhow!("area shape {:?}: {error}", spec.shape))?;
+            let origin = SpatialBody::new("area-origin", origin_pose, Size::Medium);
+            let blockers = spatial_blockers(state, &profile);
+            return Ok(state
+                .combatants
+                .iter()
+                .enumerate()
+                .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
+                .filter(|(index, _)| {
+                    spatial_body_for(state, *index).is_some_and(|target| {
+                        crate::space::area_intersection(&area, &origin, &target, &blockers)
+                            .intersects
+                    })
+                })
+                .map(|(index, _)| index)
+                .collect());
+        }
+    }
+    let Some(space) = state.space() else {
+        return Ok(Vec::new());
+    };
+    let owned;
+    let positions: &[Position] = match space.area_slice(center, radius) {
+        Some(positions) => positions,
+        None => {
+            owned = space.area_positions(center, radius);
+            &owned
+        }
+    };
+    Ok(state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
+        .filter(|(_, combatant)| positions.contains(&combatant.position()))
+        .map(|(index, _)| index)
+        .collect())
+}
+
+/// CLI `cast`/`use` for an owned ability.
+pub fn use_ability(
+    state: &mut EncounterState,
+    actor_name: &str,
+    ability_name: &str,
+    options: &UseOptions,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    use_ability_with_manual_confirmation(state, actor_name, ability_name, options, None, rng, log)
+}
+
+pub(crate) fn use_ability_with_manual_confirmation(
+    state: &mut EncounterState,
+    actor_name: &str,
+    ability_name: &str,
+    options: &UseOptions,
+    manual_confirmation: Option<bool>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let actor = state
+        .find_index(actor_name)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    ensure_can_act(state, actor)?;
+    let resolved = state.combatants[actor].find_owned_ability(&state.content, ability_name)?;
+    let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
+    let target_type = resolved
+        .ability
+        .target
+        .clone()
+        .unwrap_or_default()
+        .target_type;
+    let mut targets = Vec::new();
+    let mut zone_center: Option<AreaCenter> = None;
+    if target_type == TargetType::Zone {
+        zone_center = options
+            .targets
+            .first()
+            .map(|name| resolve_area_center(state, name))
+            .transpose()?;
+    } else {
+        for name in &options.targets {
+            let index = state
+                .find_index(name)
+                .map_err(|error| anyhow!(error.to_string()))?;
+            targets.push(index);
+        }
+    }
+    let damaging = effects_have_damage(&resolved.ability.effects);
+    for target in &targets {
+        ensure_not_charmed_target(state, actor, *target, damaging)?;
+    }
+    let attack_options = AttackOptions {
+        advantage: options.advantage,
+        disadvantage: options.disadvantage,
+        multi: false,
+        no_reactions: options.no_reactions,
+        nonlethal: options.nonlethal,
+    };
+    use_resolved_ability(
+        state,
+        actor,
+        &resolved,
+        &source,
+        &targets,
+        zone_center.as_ref(),
+        &attack_options,
+        options.option,
+        &CastParams {
+            slot_level: options.slot_level,
+            material: options.material.clone(),
+            ignore_components: options.ignore_components,
+            manual_confirmation,
+        },
+        AbilitySettlement {
+            action_spent: false,
+            ..AbilitySettlement::default()
+        },
+        rng,
+        log,
+    )?;
+    log_outcome(state, log);
+    Ok(())
+}
