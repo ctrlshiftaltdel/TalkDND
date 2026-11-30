@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>断线 · 结果待核对 · TalkDND Web P0 原型</title>
+<link rel="stylesheet" href="../assets/prototype.css">
+</head>
+<body>
+<div class="screen">
+
+  <header class="app-bar">
+    <div class="app-bar__brand">
+      <img src="../../images/web-assets/brand/brand/brand-mark-light.svg" alt="" width="24" height="24">
+      <span>TalkDND</span>
+    </div>
+    <span class="pill pill--alert">
+      <img src="../../images/web-assets/encounter-p1-p3/icons/ui/offline.svg" alt="">
+      连接已断开
+    </span>
+  </header>
+
+  <div class="stage">
+    <img class="stage__art" src="../../images/web-assets/character-hud/web/observatory-banner.webp"
+         alt="山间观星台：暮色中的石砌拱门、远山与一盏灯" width="1200" height="600">
+    <div class="stage__veil"></div>
+    <div class="stage__caption">
+      <p class="stage__place">地点 · 山间观星台</p>
+      <h1 class="stage__title">法师的飞弹</h1>
+      <p class="stage__sub">合成场景 · 沿用 #355 的 CLI 基线</p>
+    </div>
+  </div>
+
+  <div class="state-line state-line--alert">
+    <img src="../../images/web-assets/character-hud/icons/feedback/result-unverified.svg" alt="">
+    <div>
+      <span class="state-line__label">结果待核对 · 不是「已结算」，也不是「失败」</span>
+      <p>护盾选择发出后连接中断，没有收到结果。本页不知道这次选择是否已经提交，因此不会替你选择，也不会自动重试。</p>
+    </div>
+  </div>
+
+  <section class="alert-card" aria-labelledby="unverified-title">
+    <div class="alert-card__head">
+      <img src="../../images/web-assets/character-hud/icons/feedback/result-unverified.svg" alt="">
+      <h2 class="alert-card__title" id="unverified-title">两种可能，当前无法区分</h2>
+    </div>
+    <ul>
+      <li>可能一：选择已提交并结算——护盾生效，或放弃后照常受击。</li>
+      <li>可能二：选择没有到达，服务端仍停在护盾待决。</li>
+      <li>现有 CLI 没有请求级回执与命令标识（#355 §4.2），所以状态查询只能告诉你「权威状态现在是 X」，不能证明「你刚才那次选择的结果是 Y」。</li>
+    </ul>
+  </section>
+
+  <section class="panel" aria-labelledby="last-title">
+    <h2 class="panel__title" id="last-title">最后已确认状态（断线前）</h2>
+    <dl class="ledger">
+      <div class="ledger__row"><dt>回合</dt><dd>第 2 回合 · 你的行动</dd></div>
+      <div class="ledger__row"><dt>反应状态</dt><dd>护盾待决 · 未选择</dd></div>
+      <div class="ledger__row"><dt>你的 HP</dt><dd>18 / 18</dd></div>
+      <div class="ledger__row"><dt>法术位</dt><dd>2</dd></div>
+    </dl>
+    <p class="note">这只是断线前的快照，不能代表断线后发生了什么。</p>
+  </section>
+
+  <section class="reaction" aria-labelledby="reaction-title">
+    <div class="reaction__head">
+      <div class="reaction__icon">
+        <img src="../../images/web-assets/encounter-p1-p3/encounter/shield-icon.png"
+             alt="护盾术图标：青色盾形光幕" width="1254" height="1254">
+      </div>
+      <div class="reaction__heading">
+        <h2 class="reaction__title" id="reaction-title">护盾术（反应）</h2>
+        <p class="reaction__meta">待决状态未知 · 不提供盲重试</p>
+      </div>
+    </div>
+
+    <p class="reaction__prompt">断开期间两个选项都未选中，也不会自动选择。核对权威状态前不要重复提交（#355 禁止盲重试）。</p>
+
+    <div class="reaction__choices">
+      <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+        <img src="../../images/web-assets/encounter-p1-p3/icons/rules/shield.svg" alt="">
+        <span>使用护盾术</span>
+        <span class="reaction-btn__hint">状态未知，暂停</span>
+      </button>
+      <button class="reaction-btn reaction-btn--disabled" type="button" aria-pressed="false" disabled>
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/close.svg" alt="">
+        <span>放弃</span>
+        <span class="reaction-btn__hint">状态未知，暂停</span>
+      </button>
+    </div>
+
+    <div class="actions">
+      <a class="btn btn--primary" href="disconnected-unverified.html">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/offline.svg" alt="">
+        重新连接并核对状态
+      </a>
+      <a class="btn btn--quiet" href="shield-pending.html">
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/log.svg" alt="">
+        查看最后已确认的待决状态
+      </a>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="locked-title">
+    <h2 class="panel__title" id="locked-title">自由输入位置保留</h2>
+    <p class="note">位置保留，但在结果核对完成前暂停提交；核对后恢复正常输入，不需要刷新页面。</p>
+    <div class="free-input">
+      <label class="visually-hidden" for="free-offline">自定义行动</label>
+      <input class="free-input__field" id="free-offline" type="text"
+             placeholder="结果核对完成前暂停提交" autocomplete="off" disabled>
+      <button class="free-input__send" type="button" aria-label="提交自定义行动" disabled>
+        <img src="../../images/web-assets/encounter-p1-p3/icons/ui/send.svg" alt="">
+      </button>
+    </div>
+  </section>
+
+  <p class="note footnote">静态设计样例：重连、状态核对与自动恢复都属于 #351 的运行时任务，本页只固定「断线时无自动选择、状态文字可区分」的呈现。</p>
+
+  <nav class="state-nav" aria-label="状态预览">
+    <p class="state-nav__title">状态预览（逐一查看）</p>
+    <ul>
+      <li><a href="turn.html">普通回合</a></li>
+      <li><a href="shield-pending.html">护盾待决</a></li>
+      <li><a href="shield-take.html">使用护盾术</a></li>
+      <li><a href="shield-pass.html">放弃护盾术</a></li>
+      <li><a href="disconnected-unverified.html" aria-current="page">断线 · 结果待核对</a></li>
+    </ul>
+    <p class="note"><a href="../index.html">返回原型说明与容器规格</a></p>
+  </nav>
+
+</div>
+</body>
+</html>
