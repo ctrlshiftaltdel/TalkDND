@@ -7,7 +7,7 @@
 `talkdnd time` 给存档加一个**可选**的游戏内时钟与预定事件表，数据存在 `Saves/<slot>/world-time.yaml`。v1 只保存 `elapsed_days`；首次按分钟或秒推进（或首次登记长施法）后升级为 v2，保存整秒时钟 `clock.elapsed_seconds`，`elapsed_days` 由整秒换算。
 
 - **默认关闭**：没有 `world-time.yaml` 或 `enabled: false` 时，功能就是关的；写命令一律退出码 1，文件不会被创建或改动。
-- **只按显式命令推进**：只有 `time set` / `time advance` 改时间。叙述、场景切换、战斗、休息结算、`start` 都不推进，也绝不写 `world-time.yaml`。
+- **只按显式命令推进**：探索中的世界时钟只由 `time set` / `time advance` 改。叙述、场景切换、普通战斗、休息结算、`start` 都不直接推进，也绝不写 `world-time.yaml`。唯一例外是长施法的遭遇接管：接管期间时间由遭遇按轮（每轮 6 秒）记录，DM 显式执行 `time casting leave` 交还探索时一次性合并回世界时钟（沿用 `docs/campaign-continuity.md` §4.5，不是新行为）。
 - **不做历法算术**：日期和时段是自由文本标签（如 `1 Hammer`、`黄昏`），程序不推断月长、闰年或标签先后。v1 只累计 `elapsed_days`（`--hours` 按 h/24 折算）；v2 以整秒为准，`elapsed_days` 只是 `elapsed_seconds ÷ 86400` 的显示值。
 - **到期只按标签相等**：事件的 `due` 与当前 `date` 相同且状态是 `pending`，就算「今天到期」；`done` / `skipped` 后不再提示。事件不自动改数值或剧情。
 - `talkdnd check`（不带参数）会以 `cross-ref:` 警告提示 `status: pending` 且 `due` 等于当前 `date` 的事件；世界时间未启用但存在这类事件时也如实提示（注明「世界时间未启用」）。只提示，不改任何数据；详见 `table-integrity.md` 第 4 节。
@@ -33,9 +33,10 @@
 
 ## 边界与错误
 
+- 退出码统一约定：0 成功；1 拒绝（状态或数值不允许，存档不改动）；2 命令行用法错误（参数形态不对）。
 - 未启用时 `set` / `advance` / `event add` / `event done` / `event skip` 一律退出码 1，且不创建、不改动 `world-time.yaml`。
-- `advance` 不给任何单位，或四个单位合计为 0（如 `--days 0 --hours 0 --minutes 0 --seconds 0`），退出码 1 且不改动存档；负值与非整数是命令行用法错误（退出码 2）；单个值超出 32 位整数范围退出码 1，同样不改动存档。
-- `elapsed_days` 写入按 9 位小数四舍五入；显示最多 3 位小数并去尾零（24 次 `--hours 1` 显示 `1`）。v2 的 `time show` 还显示整秒 `已过秒数`。
+- `advance` 不给任何单位，或四个单位合计为 0（如 `--days 0 --hours 0 --minutes 0 --seconds 0`），退出码 1；单个值超出 32 位整数范围退出码 1；负值、非整数或未知参数是用法错误，退出码 2。以上拒绝与用法错误都不改动存档。
+- v1 的 `elapsed_days` 每次写入按 9 位小数四舍五入（24 次 `--hours 1` 显示 `1`）；v2 以 `clock.elapsed_seconds` 整秒为准，`elapsed_days` 是秒数 ÷ 86400 的派生值，不再单独舍入。两者显示都最多 3 位小数并去尾零，`time show` 在 v2 另显示整秒 `已过秒数`。
 - `world-time.yaml` 非法 YAML、`version` 高于 2，或 v2 的 `elapsed_days` 与 `clock.elapsed_seconds` 不一致时，命令退出码 1 并点名文件与版本；v1 与 v2 都受支持。
 - 程序写入会自动更新校验清单；手改会被 `talkdnd check` 报告为「changed outside the tools」，按桌规处理（见 `docs/table-integrity.md`）。
 
@@ -47,4 +48,4 @@
 
 ## 推进纪律
 
-开团时由 DM 决定何时 `time advance`：长休、赶路、过夜这类「时间过去了」的时刻才推进；场景内推进（一场战斗、一段对话）不推进。事件到期只是提示——按剧情处置，处置结果（改数值、触发遭遇、改场景）由 DM 显式操作，程序不自动做任何事。
+开团时由 DM 决定何时 `time advance`：长休、赶路、过夜这类「时间过去了」的时刻才推进；场景内推进（一场普通的战斗、一段对话）不推进；长施法的遭遇接管是例外，交还时合并，见上一条与 `docs/campaign-continuity.md` §4.5。事件到期只是提示——按剧情处置，处置结果（改数值、触发遭遇、改场景）由 DM 显式操作，程序不自动做任何事。

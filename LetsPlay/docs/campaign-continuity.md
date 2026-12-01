@@ -233,7 +233,7 @@ talkdnd check（不带参数）保持「只读审计」定位，不成为第二�
 - integrity：存在时纳入。
 - 文件缺失视为未启用。损坏或高于 v2 的数据会报错。启用后可按天、小时、分钟或秒推进。
 - 首次按分钟或秒推进，或首次登记长施法时，旧天数四舍五入成整秒并随该操作一起保存；v1 下只给 `--days` / `--hours` 时仍按天数累加（`--hours` 按 h/24 折算），不产生整秒时钟。关闭功能保留内容，有活动施法时先完成或中止。
-- 探索按明确的时间推进命令计时。遭遇接管后按六秒一轮计算，离场时合并一次。叙述和休息结算本身不会推进时钟。
+- 探索按明确的时间推进命令计时。遭遇接管后按六秒一轮计算，DM 显式执行 `time casting leave` 交还探索时一次性合并回世界时钟。叙述、普通战斗与休息结算本身不会推进时钟。
 
 ### 4.6 index/structured.json（P07）
 
@@ -325,11 +325,12 @@ talkdnd check（不带参数）保持「只读审计」定位，不成为第二�
 | time show | | enabled/calendar/date/phase/elapsed_days/事件计数（事件计数为玩家可见数，不含 dm_only）；启用且 v2 时另显示 elapsed_seconds | 0 |
 | time enable / time disable | | 开关状态 + 日志行 | 0 |
 | time set | --date D [--phase P] | 新标签；未启用拒绝 | 0 / 1 |
-| time advance | --days N / --hours N / --minutes N / --seconds N（可组合，至少一个，合计 >0，非负整数） | v1 只给天/小时：新 elapsed_days；首次给分钟或秒：转 v2 并按整秒推进；v2：新 elapsed_seconds；纯加法 | 0 / 1 |
+| time advance | --days N / --hours N / --minutes N / --seconds N（可组合，至少一个，合计 >0，非负整数） | v1 只给天/小时：新 elapsed_days；首次给分钟或秒：转 v2 并按整秒推进；v2：新 elapsed_seconds；纯加法 | 0 / 1 / 2 |
 | time event add | --due 标签 --title T [--dm-only] [--note N] | 新事件 id | 0 / 1 |
 | time event list [--all] | | 默认玩家视图（只列非 dm_only）；--all 为 DM 视图（全部事件，dm_only 行首标 [DM]）；due 等于当前 date 且 pending 的标「今天到期」 | 0 |
 | time event done <id> / time event skip <id> | | 状态变更 + 日志行 | 0 / 1 |
 
+- time 系列退出码：0 成功；1 拒绝（未启用、无单位或合计为 0、单值超 32 位、数据损坏等，存档不改动）；2 命令行用法错误（负值、非整数、未知参数）。`time advance` 因此是 0 / 1 / 2。
 - 未启用时写命令一律退出码 1（show/event list/enable 可用）。
 - start 仅在启用时显示时间与玩家可见的到期事件（dm_only 事件不出现），摘要只给已过天数、不给秒数；事件不自动改数值或剧情。
 - 事件 notes 可文本引用 P04 实体 id；不做外键校验。
