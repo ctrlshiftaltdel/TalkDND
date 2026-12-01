@@ -251,6 +251,12 @@ fn hidden_endpoint(entities: &Ledger, id: &str) -> bool {
     entities.entities.iter().any(|e| e.id == id && e.dm_only)
 }
 
+/// Refusal for a `dm_only` entity in a default (player) view. It deliberately
+/// does not echo the entity id, name or aliases: the caller supplied the
+/// lookup key, and everything else about the entity is DM-only.
+const HIDDEN_ENTITY_REFUSAL: &str =
+    "该实体不在玩家视图输出；DM 视图用 `entity list --all` 或 `relation list --all`";
+
 /// `relation add`: one relation between two existing entities. Re-adding the
 /// same (type, from, to) while it has not ended returns the existing id.
 #[allow(clippy::too_many_arguments)]
@@ -360,7 +366,7 @@ pub fn list(
         Some(k) => {
             let e = entity::resolve(&entities, k)?;
             if e.dm_only {
-                bail!("{} 是 DM-only 实体；不在玩家视图输出", e.id);
+                bail!(HIDDEN_ENTITY_REFUSAL);
             }
             Some(e.id.clone())
         }
@@ -452,22 +458,19 @@ pub fn end(save: &Path, id: &str, at: Option<&str>, note: Option<&str>) -> Resul
     Ok(line)
 }
 
-/// `relation show`: every field of one relation. A row the player view hides
-/// (dm_only, or either endpoint dm_only) is refused with the same wording so
-/// the refusal does not reveal which part is hidden.
+/// `relation show`: every field of one relation. A hidden row (dm_only, or
+/// either endpoint dm_only) and an unknown id get the same refusal, so the
+/// caller cannot tell "exists but hidden" from "does not exist"; the refusal
+/// never names the hidden entity, its alias or a note.
 pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
     let ledger = load(save)?;
     let entities = entity::load(save)?;
     let rid =
         canonical_id(id).ok_or_else(|| anyhow::anyhow!("关系 id `{id}` 不合法（形如 R-001）"))?;
-    let r = ledger
-        .relations
-        .iter()
-        .find(|r| r.id == rid)
-        .ok_or_else(|| anyhow::anyhow!("没有关系 `{rid}`；`relation list --all` 看全部"))?;
-    if !player_visible(r, &entities) {
-        bail!("{} 不在玩家视图输出（`relation list --all` 可见）", r.id);
-    }
+    let r = match ledger.relations.iter().find(|r| r.id == rid) {
+        Some(r) if player_visible(r, &entities) => r,
+        _ => bail!("关系 `{rid}` 不可见或不存在；DM 视图用 `relation list --all`"),
+    };
     Ok(vec![
         line(r, &entities),
         format!("- 自：{}", r.since_session),
@@ -506,7 +509,7 @@ pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     let entities = entity::load(save)?;
     let e: &Entity = entity::resolve(&entities, key)?;
     if e.dm_only {
-        bail!("{} 是 DM-only 实体；不在玩家视图输出", e.id);
+        bail!(HIDDEN_ENTITY_REFUSAL);
     }
     if e.status == "retired" {
         bail!(

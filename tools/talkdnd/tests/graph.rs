@@ -347,7 +347,7 @@ fn hidden_endpoints_stay_out_of_the_player_view() {
     assert!(graph::show(&save, "R-001").is_ok());
     for id in ["R-002", "R-003", "R-004"] {
         let err = graph::show(&save, id).unwrap_err().to_string();
-        assert!(err.contains("不在玩家视图输出"), "{err}");
+        assert!(err.contains("不可见或不存在"), "{err}");
         for hidden in ["密探", "暗影", "暗桩", "暗潮"] {
             assert!(!err.contains(hidden), "{hidden} leaked into {err}");
         }
@@ -388,5 +388,46 @@ fn missing_endpoints_keep_the_existing_fallback() {
     let ledger = entity::load(&save).unwrap();
     let audit = graph::audit_references(&graph::load(&save).unwrap(), &ledger);
     assert!(audit.iter().any(|l| l.contains("E-099")), "{audit:?}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// A hidden relation and an unknown id get the same refusal, and the default
+/// `list` / `context` refusals for a `dm_only` entity echo neither its id nor
+/// its name or aliases. The public row and the explicit DM views keep working.
+#[test]
+fn hidden_rows_and_hidden_entities_share_refusals() {
+    let (_root, save) = fixture("refusals");
+    two_entities(&save);
+    entity::add(&save, "npc", "密探", &["暗影".to_string()], None, true).unwrap();
+    add(&save, "knows", "E-001", "密探", None, false).unwrap();
+    add(&save, "ally", "E-001", "E-002", None, false).unwrap();
+
+    let hidden = graph::show(&save, "R-001").unwrap_err().to_string();
+    let missing = graph::show(&save, "R-999").unwrap_err().to_string();
+    assert_eq!(
+        hidden.replace("R-001", "R-XXX"),
+        missing.replace("R-999", "R-XXX"),
+        "hidden and unknown relations must not be distinguishable: {hidden} / {missing}"
+    );
+    for leak in ["E-003", "密探", "暗影"] {
+        assert!(!hidden.contains(leak), "{leak} leaked into {hidden}");
+        assert!(!missing.contains(leak), "{leak} leaked into {missing}");
+    }
+
+    // One refusal for a dm_only entity in both default views, without identity.
+    let list_err = graph::list(&save, Some("暗影"), None, false)
+        .unwrap_err()
+        .to_string();
+    let ctx_err = graph::context(&save, "密探").unwrap_err().to_string();
+    assert_eq!(list_err, ctx_err, "{list_err} / {ctx_err}");
+    for leak in ["E-003", "密探", "暗影"] {
+        assert!(!list_err.contains(leak), "{leak} leaked into {list_err}");
+    }
+
+    // The public row and the explicit DM views are untouched.
+    assert!(graph::show(&save, "R-002").is_ok());
+    assert_eq!(graph::list(&save, None, None, false).unwrap().len(), 1);
+    let all = graph::list(&save, None, None, true).unwrap().join("\n");
+    assert!(all.contains("R-001") && all.contains("密探"), "{all}");
     let _ = fs::remove_dir_all(&_root);
 }
