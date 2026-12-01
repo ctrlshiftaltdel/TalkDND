@@ -2,7 +2,7 @@
 
 > 任务：[#428](https://github.com/ctrlshiftaltdel/TalkDND/issues/428)（CLI 最终版 · 实测三层自动化优先级与玩家决定权）。
 > 本报告是**实测取证材料**：不实现代码、不改规则数据、不改默认值、不改存档 schema、不建立新的产品承诺。任务状态只在 Issue 载体。
-> 设计目标权威：[`docs/PLAN.md`](../PLAN.md)（自动化原则）。缺口来源：[#407 可玩性审计](2026-12-01-cli-final-playability-audit.md) §3.5「A10 自动化/决定权：覆盖优先级仅展示，未做三层实测」。
+> 设计目标权威：[`docs/PLAN.md`](../PLAN.md)（自动化原则）。缺口来源：[#406 可玩性审计](2026-12-01-cli-final-playability-audit.md) §3.5「A10 自动化/决定权：覆盖优先级仅展示，未做三层实测」。
 > 契约与命令口径：[`LetsPlay/docs/automation.md`](../../LetsPlay/docs/automation.md)、[`LetsPlay/AGENTS.md`](../../LetsPlay/AGENTS.md) §「骰子显示与自动化」。规则来源只用公开 SRD 5.1（2014，CC-BY-4.0），不引用、不复制任何非 SRD 书页正文。
 
 ## 0. 结论摘要
@@ -11,7 +11,7 @@
 - **未覆盖类别按层继承。** 只改 `npc` 时不写场景/遭遇的 `combat`、`resolution` 仍从存档默认取值（实测存档默认 `combat=assisted`、`resolution=auto` 被逐项继承）。
 - **切换场景/遭遇不串用。** 切到未写入覆盖的另一个场景（`hall-of-mirrors`）或另一个遭遇（`bandit-raid`）时，`npc` 回到存档默认 `manual`，不会残留 crypt/ambush 的值。
 - **清除覆盖按层逐次回退。** 依次 `reset` 遭遇层 → 场景层 → 存档层，生效值按 `auto`（遭遇）→ `assisted`（场景）→ `manual`（存档）→ `assisted`（章程默认）逐层回落，每一步 `show` 的来源同步变化。
-- **玩家选择与玩家反应永远不能设为 `auto`。** 在存档、场景、遭遇三层分别尝试 `player_choice auto` / `reaction auto`，全部以退出码 `1` 拒绝，提示「玩家选择/反应绝不能自动代做…存档未改动」。
+- **玩家选择与玩家反应永远不能设为 `auto`。** 两类玩家决定权（`player_choice`、`reaction`）共做**三个实测组合**：`player_choice` 在存档默认、`reaction` 在场景 `crypt-entry`、`player_choice` 在遭遇 `goblin-ambush`，全部以退出码 `1` 拒绝，提示「玩家选择/反应绝不能自动代做…存档未改动」。
 - **拒绝不改变生效配置。** 三次拒绝前后，`show` 输出一致；`save-meta.yaml` 前后 `diff` 为空（`DIFF_RC=0`）。被拒尝试也**不写**会话日志。
 - **成功的设置/清除写会话审计，且跨进程重启后仍生效。** 每个成功 `set` / `reset` 在最新会话日志追加一行（`旧值 → 新值（reason）`，含层级与时间）；被拒尝试无日志行。在新的 CLI 进程里再次 `show`，生效值与来源完全不变。
 - **`start` 摘要的「自动化」行只到场景层。** 摘要显示「当前场景下的生效值 + 覆盖数量」，会带上 `（场景 crypt-entry）` 这类来源后缀，但**不显示遭遇层**——这与 `LetsPlay/docs/automation.md`「开局摘要」契约一致（摘要写「当前场景下的生效值」），不是缺陷；遭遇层要用 `settings automation show --encounter <id>` 查看。
@@ -101,15 +101,15 @@
 
 证明 `player_choice` / `reaction` 可设为 `assisted` / `manual`，被拒的只是 `auto`。
 
-### 3.2 三层拒绝 `auto`
+### 3.2 两类玩家决定权 · 三个实测组合拒绝 `auto`
 
-| 层 | 命令（`--reason` 略） | 退出码 | 错误输出 |
-| --- | --- | --- | --- |
-| 存档默认 | `talkdnd settings automation set player_choice auto` | **1** | `player_choice 不能设为 auto：玩家选择/反应绝不能自动代做（可用 assisted 或 manual）；存档未改动` |
-| 场景 `crypt-entry` | `talkdnd settings automation set reaction auto --scene crypt-entry` | **1** | `reaction 不能设为 auto：…；存档未改动` |
-| 遭遇 `goblin-ambush` | `talkdnd settings automation set player_choice auto --encounter goblin-ambush` | **1** | `player_choice 不能设为 auto：…；存档未改动` |
+| 组合 | 类别 | 作用域 | 命令（`--reason` 略） | 退出码 | 错误输出 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | `player_choice` | 存档默认 | `talkdnd settings automation set player_choice auto` | **1** | `player_choice 不能设为 auto：玩家选择/反应绝不能自动代做（可用 assisted 或 manual）；存档未改动` |
+| 2 | `reaction` | 场景 `crypt-entry` | `talkdnd settings automation set reaction auto --scene crypt-entry` | **1** | `reaction 不能设为 auto：…；存档未改动` |
+| 3 | `player_choice` | 遭遇 `goblin-ambush` | `talkdnd settings automation set player_choice auto --encounter goblin-ambush` | **1** | `player_choice 不能设为 auto：…；存档未改动` |
 
-拒绝发生在写盘之前（`settings.rs:448` 的 `player_owned && level == Auto` 短路），因此三层都不会落盘。
+拒绝发生在写盘之前（`settings.rs` 的 `player_owned && level == Auto` 短路），因此三个组合都不会落盘。
 
 ### 3.3 拒绝后生效配置不变
 
@@ -128,7 +128,7 @@
 - [21:17] 自动化 reaction（场景 crypt-entry）：未覆盖 → manual（players call their own reactions in this scene）
 ```
 
-每条含层级、旧值→新值、`--reason` 与时间。**三条被拒的 `auto` 尝试在日志中没有对应行**——拒绝不产生审计记录，与「存档未改动」一致。
+每条含层级、旧值→新值、`--reason` 与时间。**上面三个被拒组合（两类玩家决定权）在日志中没有对应行**——拒绝不产生审计记录，与「存档未改动」一致。
 
 ### 3.5 重启持久化与 `start` 摘要
 
@@ -139,7 +139,7 @@
 - 自动化：结算 auto、战斗流程 assisted、NPC 对话 assisted、玩家选择 manual、玩家反应 manual（场景 crypt-entry）、接近上限 assisted；覆盖：场景 1、遭遇 0
 ```
 
-该行**只到场景层**（当前场景生效值 + 来源后缀 + 覆盖数量），不含遭遇层，与 `LetsPlay/docs/automation.md`「开局摘要」契约（「显示当前场景下的生效值、覆盖数量」）一致。遭遇层必须用 `settings automation show --encounter <id>`。摘要其余部分 `content check: 0 error(s)`、`存档校验：OK`。
+该行**只到场景层**（当前场景生效值 + 来源后缀 + 覆盖数量），不含遭遇层，与 `LetsPlay/docs/automation.md`「开局摘要」契约（「显示当前场景下的生效值、覆盖数量」）一致。遭遇层必须用 `settings automation show --encounter <id>`。摘要其余部分 `content check: 0 error(s), 315 warning(s)`、`存档校验：OK`。
 
 ### 3.6 CLI 实测 vs DM 人工行为（分列）
 
@@ -163,7 +163,7 @@
 - **并发与崩溃**：单存档、单进程顺序执行；未测并发写、进程被杀、锁竞争。
 - **会话日志**：审计写入 `session-00-setup` 日志；多场次/日志轮转下的归属未测。
 - **平台**：只在 Linux（Debian 13）实测；Windows/macOS 未测。
-- **`content check` 告警**：`0 error(s), 315 warning(s)` 与本任务无关（SRD-only 书目缺完整书内容包），不影响自动化开关。
+- **`content check` 告警**：本次实跑计数为 `0 error(s), 315 warning(s)`；未提供当次运行的告警分类证据，故不归因、不解释告警来源。
 
 ## 5. 逐条 AC 证据矩阵（4.1）
 
@@ -174,7 +174,7 @@
 | AC | 结论 | 关键证据 |
 | --- | --- | --- |
 | AC-1 | 通过 | `show --encounter`/`--scene` 三层生效值与来源；继承、切换隔离、三次逐层 `reset` 回退 |
-| AC-2 | 通过 | 三层 `auto` 拒绝（rc=1）、`save-meta` diff 空、会话审计有成功行无拒绝行、重启后一致、`start` 摘要契约一致 |
+| AC-2 | 通过 | 两类 / 三个组合 `auto` 拒绝（rc=1）、`save-meta` diff 空、会话审计有成功行无拒绝行、重启后一致、`start` 摘要契约一致 |
 | AC-3 | 通过（提交后由 PR head CI 补 G4） | 仅新增本文件；本地合并前检查与同 head CI |
 
 ## 6. 风险、回滚与后续
