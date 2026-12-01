@@ -506,7 +506,11 @@ pub fn grapple(
             ability,
             dc,
             formula,
-        } => resolve_action_save(state, target, *ability, *dc, formula, rng, log)?,
+        } => {
+            // resolve_action_save reports whether the *defender's* save
+            // succeeded (PASS); the grapple lands only when that save fails.
+            !resolve_action_save(state, target, *ability, *dc, formula, rng, log)?
+        }
     };
     let dc = match &defense {
         ActionDefense::Save { dc, .. } => Some(*dc),
@@ -621,7 +625,11 @@ pub fn shove(
             ability,
             dc,
             formula,
-        } => resolve_action_save(state, target, *ability, *dc, formula, rng, log)?,
+        } => {
+            // resolve_action_save reports whether the *defender's* save
+            // succeeded (PASS); the shove lands only when that save fails.
+            !resolve_action_save(state, target, *ability, *dc, formula, rng, log)?
+        }
     };
 
     let attacker_label = state.combatants[attacker].name.clone();
