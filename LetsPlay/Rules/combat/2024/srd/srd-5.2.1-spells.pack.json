@@ -7,7 +7,7 @@
     "license": "CC-BY-4.0",
     "distribution": "srd",
     "schema_version": 1,
-    "content_hash": "fnv1a64:4504a2226609102f:418220",
+    "content_hash": "fnv1a64:964989f34eb3e22b:418751",
     "created_at": null,
     "description": "SRD 5.2.1 spells from github.com/5e-bits/5e-database."
   },
@@ -5769,7 +5769,27 @@
         "source": "SRD 5.2.1 Counterspell",
         "todo": [],
         "notes": null,
-        "description": null
+        "description": null,
+        "spell": {
+          "level": 3,
+          "school": "abjuration",
+          "casting_time": {
+            "amount": 1,
+            "unit": "reaction"
+          },
+          "components": {
+            "verbal": false,
+            "somatic": true
+          },
+          "ritual": false,
+          "range_text": "60 feet",
+          "duration_text": "Instantaneous",
+          "classes": [
+            "sorcerer",
+            "warlock",
+            "wizard"
+          ]
+        }
       },
       {
         "id": "create-food-and-water",
@@ -6588,7 +6608,32 @@
         "source": "SRD 5.2.1 Dispel Magic",
         "todo": [],
         "notes": null,
-        "description": null
+        "description": null,
+        "spell": {
+          "level": 3,
+          "school": "abjuration",
+          "casting_time": {
+            "amount": 1,
+            "unit": "action"
+          },
+          "components": {
+            "verbal": true,
+            "somatic": true
+          },
+          "ritual": false,
+          "range_text": "120 feet",
+          "duration_text": "Instantaneous",
+          "classes": [
+            "bard",
+            "cleric",
+            "druid",
+            "paladin",
+            "ranger",
+            "sorcerer",
+            "warlock",
+            "wizard"
+          ]
+        }
       },
       {
         "id": "dissonant-whispers",

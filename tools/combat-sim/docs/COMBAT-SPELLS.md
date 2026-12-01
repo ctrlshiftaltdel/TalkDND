@@ -2,7 +2,8 @@
 
 > 状态：T1 已实现——`Ability` 的可选 `spell` 元数据块、SRD 导入填充与 `content check` 规则。
 > T4（TASK-0126）已实现施法结算，见本文 §7：`cast`/`use` 的 `--slot` 扣槽与升环骰表、戏法成长、契约槽/Mystic Arcanum、材料声明与分钟/小时拒绝。
-> T5（TASK-0127）已补数据与文档：手写 `spells.yaml` 的 17（2014）/18（2024）个法术带完整 `spell` 元数据与结构化效果，玩家/DM 文档见 `LetsPlay/docs/spellcasting.md`；tracked SRD pack 仍未重新生成（见 §3）。
+> T5（TASK-0127）已补数据与文档：手写 `spells.yaml` 的 17（2014）/18（2024）个法术带完整 `spell` 元数据与结构化效果，玩家/DM 文档见 `LetsPlay/docs/spellcasting.md`；tracked SRD pack 整体仍未重新生成（见 §3）。
+> TASK-0170（#335）在两版随包 SRD 包里各补了 Counterspell、Dispel Magic 两个样本的 `spell` 元数据（见 §3.1），不接入自动反制/解除结算。
 > 设计权威是 `docs/SPELLCASTING.md` §2 与 §5（本文是其操作说明，不另立规则）。
 
 ## 1. 模型：`Ability` + 可选 `spell` 块
@@ -74,7 +75,26 @@ spell:
 
 缺失字段保持默认/省略，导入不 panic。`import_spells` 的输出形状不变（仍是 pack 的 `abilities`；旧字段与 `manual` 不变），条目 id、排序、去重与覆盖顺序都不变。带 `spell` 的 pack 重新生成后 `content_hash` 会变化——这是预期的，不要为保持 hash 而省略字段。
 
-**tracked pack 仍未重新生成**：仓库里的 `LetsPlay/Rules/combat/<edition>/srd/srd-*.pack.json` 至今没有 `spell` 块（T5 未重新生成 tracked pack；`content check` 对它们的 `spell` tag 给 legacy warning，不阻止运行）。手写 `spells.yaml` 覆盖层自 T5（TASK-0127）起为全部 17（2014）/18（2024）个法术补齐 `spell` 元数据：数值对照 SRD 文本与 5e-database JSON，职业表反向取自 `tools/talkdnd/data/classes-<edition>.yaml`（D-2 唯一来源）。升环若不是主伤害/治疗骰表（多发魔矢、多目标、2014 睡眠 HP 池）或主效果未结构化（moonbeam、spirit guardians 的持续区域），刻意**不写** `upcast` 块——只有文本没有骰表的 `upcast` 块会让高环 `cast` 失败关闭；这些升环留在 manual（`UPCAST NOT MODELED`）。
+**tracked pack 仍未整体重新生成**：仓库里的 `LetsPlay/Rules/combat/<edition>/srd/srd-*.pack.json` 里，除 TASK-0170（#335）补的两条样本（见 §3.1）外没有 `spell` 块；`content check` 对其余带 `spell` tag 的条目仍给 legacy warning，不阻止运行。手写 `spells.yaml` 覆盖层自 T5（TASK-0127）起为全部 17（2014）/18（2024）个法术补齐 `spell` 元数据：数值对照 SRD 文本与 5e-database JSON，职业表反向取自 `tools/talkdnd/data/classes-<edition>.yaml`（D-2 唯一来源）。升环若不是主伤害/治疗骰表（多发魔矢、多目标、2014 睡眠 HP 池）或主效果未结构化（moonbeam、spirit guardians 的持续区域），刻意**不写** `upcast` 块——只有文本没有骰表的 `upcast` 块会让高环 `cast` 失败关闭；这些升环留在 manual（`UPCAST NOT MODELED`）。
+
+### 3.1 Counterspell / Dispel Magic 随包样本（TASK-0170 / #335）
+
+两版 spells pack 里只有这两个 id 带 `spell` 块（2014：`srd-5.1-spells` 2/319；2024：`srd-5.2.1-spells` 2/339），其余条目、id、排序与其他字段不变。取值逐版对照公开 SRD：5.1 的法术条目与其职业法术表、5.2.1 条目的内联职业行；职业 id 与 `classes-<edition>.yaml` 一致（2014 Dispel Magic 7 个职业，2024 多一个 Ranger；Counterspell 两版都是 Sorcerer/Warlock/Wizard）。
+
+| 字段 | 2014 Counterspell | 2024 Counterspell | 2014 Dispel Magic | 2024 Dispel Magic |
+|---|---|---|---|---|
+| `casting_time` | 1 reaction | 1 reaction | 1 action | 1 action |
+| `components` | S | S | V, S | V, S |
+| `range_text` | 60 feet | 60 feet | 120 feet | 120 feet |
+| `duration_text` | Instantaneous | Instantaneous | Instantaneous | Instantaneous |
+
+两条约定：
+
+- **不写 `upcast`**：两个法术的升环条款（2014 两版都有、2024 Dispel Magic 有、2024 Counterspell 无）不是主伤害/治疗骰表，写上只有 `text` 的 `upcast` 会让高环 `cast` 按 D-6 失败关闭；文本已经在 `manual` 里。
+- **机器结算覆盖为 0**：四个样本的 `effects` 仍是单条 note、`ai.role: none`，`cast` 走既有人工确认，反制/解除的结果由 DM 裁定，本次不新增任何自动化。
+- **`cast --slot N` 因元数据存在而分版**：2024 这两条现在走元数据路径，`cast ... --slot 4` 会扣第 4 环并记录 `UPCAST NOT MODELED`（没有骰表，效果仍是 manual）；2014 层因为手写 YAML 覆盖仍走旧路径（`--slot 4` 依旧扣 `spell-slot-3`，与本次改动前一致）。基础环施法两版都扣 `spell-slot-3` 并要求 `--confirm-manual`。
+
+**2014 运行时仍是手写覆盖层**：`2014/srd/srd-spells.yaml` 在 pack 之后加载并按 id 覆盖，所以 2014 层解析到的是旧 YAML 条目（无 `spell` 块、保持 legacy warning）；2024 没有这层覆盖，pack 的元数据直接可见。这是既有的分层优先级，本次不改变；`content show <id> --campaign <2014 manifest>` 的 `source` 会显示 `srd-spells.yaml`，pack-only 库（`--lib` 指向 pack 目录）才显示 pack 元数据。
 
 ## 4. `content check` 规则
 
@@ -99,7 +119,7 @@ tag 是旧兼容层，不承担语义，所以不一致只给 warning；字段�
 - **旧 pack / 旧 YAML**：无 `spell` 字段 → `None`，加载、校验、执行与 v1.5 完全一致。
 - **旧二进制读新 pack**：`deny_unknown_fields` 拒绝——失败关闭，发布说明需写明 pack 与二进制同版本。
 - **`content show` / `content list`**：`show` 直接输出 ability JSON，带 `spell` 的条目会包含该块；`spell: None` 时不出现。
-- **T4 结算（TASK-0126）**：带 `spell` 块的能力在 `cast`/`use` 时按 §7 结算；无 `spell` 块的能力行为逐字节不变，tracked pack（尚无 `spell` 块）在 T5 重新生成前完全走旧路径。
+- **T4 结算（TASK-0126）**：带 `spell` 块的能力在 `cast`/`use` 时按 §7 结算；无 `spell` 块的能力行为逐字节不变。tracked pack 里除 TASK-0170 的两个样本（§3.1）外仍无 `spell` 块，在整体重新生成前继续走旧路径。
 
 ## 6. 测试位置
 

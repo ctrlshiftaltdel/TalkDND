@@ -646,8 +646,9 @@ fn every_handwritten_spell_carries_the_srd_metadata() {
 
 #[test]
 fn metadata_set_is_exactly_the_handwritten_spells() {
-    // The tracked SRD packs carry no `spell` blocks (never regenerated);
-    // the handwritten files are the only source of metadata.
+    // 2014: the two TASK-0170 pack samples are shadowed by the legacy
+    // `srd-spells.yaml` overlay, so the runtime layer still carries metadata
+    // only on the handwritten entries.
     let y2014 = load(RULES_2014);
     let mut with_meta: Vec<&str> = y2014
         .abilities
@@ -665,6 +666,9 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
     expected.sort();
     assert_eq!(with_meta, expected, "2014 metadata set");
 
+    // 2024: the handwritten entries plus the two TASK-0170 pack samples
+    // (Counterspell, Dispel Magic). Nothing else gained a `spell` block, and
+    // the two extras must come from the tracked pack, not from `spells.yaml`.
     let y2024 = load(RULES_2024);
     let mut with_meta: Vec<&str> = y2024
         .abilities
@@ -679,8 +683,19 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
         .collect();
     with_meta.sort();
     let mut expected: Vec<&str> = EXPECTED_2024.iter().map(|e| e.id).collect();
+    expected.extend(["counterspell", "dispel-magic"]);
     expected.sort();
     assert_eq!(with_meta, expected, "2024 metadata set");
+    for id in ["counterspell", "dispel-magic"] {
+        let source = y2024
+            .source_of(combat_sim::content::ItemKind::Ability, id)
+            .unwrap_or_else(|| panic!("{id} source"));
+        assert!(
+            source.path.ends_with("srd-5.2.1-spells.pack.json"),
+            "{id} sample comes from the tracked pack: {}",
+            source.path.display()
+        );
+    }
 }
 
 fn assert_table(
