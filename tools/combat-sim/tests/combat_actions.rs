@@ -486,30 +486,77 @@ fn grapple_rejects_immune_large_and_out_of_reach_before_spending_the_action() {
 }
 
 #[test]
-fn grapple_2024_uses_a_strength_or_dexterity_save_with_the_unarmed_dc() {
+fn grapple_2024_save_success_leaves_the_target_free_and_spends_the_action() {
+    // Unarmed-strike DC 13; Target's STR save is +4, so 9 is an exact pass and
+    // 12 clears the DC. A successful save means no grapple is applied.
+    for roll in [9, 12] {
+        let mut state = state("2024", "zones-fight", &["grappler"]);
+        let mut log = Vec::new();
+        engine::grapple(
+            &mut state,
+            "Grappler",
+            "Target",
+            &GrappleOptions::default(),
+            &mut ScriptedRng::new(&[roll]),
+            &mut log,
+        )
+        .unwrap();
+
+        assert!(
+            !has_condition(&state, "Target", "grappled"),
+            "roll {roll}: {log:?}"
+        );
+        assert!(
+            state.combatants[index(&state, "Grappler")].action_used,
+            "roll {roll}"
+        );
+        assert_eq!(attack_slot_count(&state, "Grappler"), 1, "roll {roll}");
+        assert!(
+            log.iter().any(|line| line.contains("DC 13")
+                && line.contains("save")
+                && line.contains("PASS")),
+            "roll {roll}: {log:?}"
+        );
+        assert!(
+            log.iter().any(|line| line.contains("fails to grapple")),
+            "roll {roll}: {log:?}"
+        );
+    }
+}
+
+#[test]
+fn grapple_2024_failed_save_applies_the_grappled_condition() {
     let mut state = state("2024", "zones-fight", &["grappler"]);
-    let mut rng = ScriptedRng::new(&[12]);
     let mut log = Vec::new();
     engine::grapple(
         &mut state,
         "Grappler",
         "Target",
         &GrappleOptions::default(),
-        &mut rng,
+        &mut ScriptedRng::new(&[2]),
         &mut log,
     )
     .unwrap();
 
     assert!(has_condition(&state, "Target", "grappled"));
+    assert!(state.combatants[index(&state, "Grappler")].action_used);
+    assert_eq!(attack_slot_count(&state, "Grappler"), 1);
     assert!(
         log.iter()
-            .any(|line| line.contains("DC 13") && line.contains("save")),
+            .any(|line| line.contains("DC 13") && line.contains("save") && line.contains("FAIL")),
         "{log:?}"
     );
 
     // 2024 grappled creatures have disadvantage when attacking anyone except
     // the grappler, and the condition records who that grappler is.
     let target = index(&state, "Target");
+    let active = state.combatants[target]
+        .conditions
+        .iter()
+        .find(|active| active.condition == "grappled")
+        .expect("grappled condition");
+    assert_eq!(active.source.as_deref(), Some("Grappler"));
+    assert_eq!(active.linked.as_deref(), Some("Grappler"));
     state.combatants[target].action_used = false;
     let mut rng = ScriptedRng::new(&[15, 10, 4]);
     let mut log = Vec::new();
@@ -528,24 +575,6 @@ fn grapple_2024_uses_a_strength_or_dexterity_save_with_the_unarmed_dc() {
             .any(|line| line.contains("dis:") && line.contains("grappled")),
         "{log:?}"
     );
-}
-
-#[test]
-fn grapple_2024_failed_save_leaves_the_target_free() {
-    let mut state = state("2024", "zones-fight", &["grappler"]);
-    let mut log = Vec::new();
-    engine::grapple(
-        &mut state,
-        "Grappler",
-        "Target",
-        &GrappleOptions::default(),
-        &mut ScriptedRng::new(&[2]),
-        &mut log,
-    )
-    .unwrap();
-    assert!(!has_condition(&state, "Target", "grappled"));
-    assert!(state.combatants[index(&state, "Grappler")].action_used);
-    assert!(log.iter().any(|line| line.contains("FAIL")), "{log:?}");
 }
 
 // ---------------------------------------------------------------------------
@@ -587,6 +616,154 @@ fn shove_2014_can_knock_prone_or_push_five_feet() {
     .unwrap();
     assert_eq!(pushed.combatants[index(&pushed, "Target")].zone, "gamma");
     assert!(log.iter().any(|line| line.contains("gamma")), "{log:?}");
+}
+
+#[test]
+fn shove_2024_knockdown_save_success_leaves_the_target_standing() {
+    // DC 13 against Target's +4 STR save: 9 is an exact pass, 12 clears it.
+    for roll in [9, 12] {
+        let mut state = state("2024", "zones-fight", &["grappler"]);
+        let mut log = Vec::new();
+        engine::shove(
+            &mut state,
+            "Grappler",
+            "Target",
+            &ShoveOptions {
+                mode: ShoveMode::KnockDown,
+                ..ShoveOptions::default()
+            },
+            &mut ScriptedRng::new(&[roll]),
+            &mut log,
+        )
+        .unwrap();
+
+        assert!(
+            !has_condition(&state, "Target", "prone"),
+            "roll {roll}: {log:?}"
+        );
+        assert!(
+            state.combatants[index(&state, "Grappler")].action_used,
+            "roll {roll}"
+        );
+        assert_eq!(attack_slot_count(&state, "Grappler"), 1, "roll {roll}");
+        assert!(
+            log.iter().any(|line| line.contains("DC 13")
+                && line.contains("save")
+                && line.contains("PASS")),
+            "roll {roll}: {log:?}"
+        );
+        assert!(
+            log.iter().any(|line| line.contains("fails to shove")),
+            "roll {roll}: {log:?}"
+        );
+    }
+}
+
+#[test]
+fn shove_2024_failed_knockdown_save_knocks_the_target_prone() {
+    let mut state = state("2024", "zones-fight", &["grappler"]);
+    let mut log = Vec::new();
+    engine::shove(
+        &mut state,
+        "Grappler",
+        "Target",
+        &ShoveOptions {
+            mode: ShoveMode::KnockDown,
+            ..ShoveOptions::default()
+        },
+        &mut ScriptedRng::new(&[2]),
+        &mut log,
+    )
+    .unwrap();
+
+    assert!(has_condition(&state, "Target", "prone"));
+    assert!(state.combatants[index(&state, "Grappler")].action_used);
+    assert_eq!(attack_slot_count(&state, "Grappler"), 1);
+    assert!(
+        log.iter()
+            .any(|line| line.contains("DC 13") && line.contains("save") && line.contains("FAIL")),
+        "{log:?}"
+    );
+    assert!(
+        log.iter().any(|line| line.contains("shoves Target down")),
+        "{log:?}"
+    );
+    let target = index(&state, "Target");
+    let active = state.combatants[target]
+        .conditions
+        .iter()
+        .find(|active| active.condition == "prone")
+        .expect("prone condition");
+    assert_eq!(active.source.as_deref(), Some("Grappler"));
+}
+
+#[test]
+fn shove_2024_push_save_success_keeps_the_target_in_place() {
+    // DC 13 against Target's +4 STR save: 9 is an exact pass, 12 clears it.
+    for roll in [9, 12] {
+        let mut state = state("2024", "zones-fight", &["grappler"]);
+        let mut log = Vec::new();
+        engine::shove(
+            &mut state,
+            "Grappler",
+            "Target",
+            &ShoveOptions {
+                mode: ShoveMode::Away,
+                ..ShoveOptions::default()
+            },
+            &mut ScriptedRng::new(&[roll]),
+            &mut log,
+        )
+        .unwrap();
+
+        assert_eq!(
+            state.combatants[index(&state, "Target")].zone,
+            "beta",
+            "roll {roll}"
+        );
+        assert!(
+            state.combatants[index(&state, "Grappler")].action_used,
+            "roll {roll}"
+        );
+        assert_eq!(attack_slot_count(&state, "Grappler"), 1, "roll {roll}");
+        assert!(
+            log.iter().any(|line| line.contains("DC 13")
+                && line.contains("save")
+                && line.contains("PASS")),
+            "roll {roll}: {log:?}"
+        );
+        assert!(
+            log.iter().any(|line| line.contains("fails to shove")),
+            "roll {roll}: {log:?}"
+        );
+    }
+}
+
+#[test]
+fn shove_2024_failed_push_save_moves_the_target_away() {
+    let mut state = state("2024", "zones-fight", &["grappler"]);
+    let mut log = Vec::new();
+    engine::shove(
+        &mut state,
+        "Grappler",
+        "Target",
+        &ShoveOptions {
+            mode: ShoveMode::Away,
+            ..ShoveOptions::default()
+        },
+        &mut ScriptedRng::new(&[2]),
+        &mut log,
+    )
+    .unwrap();
+
+    assert_eq!(state.combatants[index(&state, "Target")].zone, "gamma");
+    assert!(state.combatants[index(&state, "Grappler")].action_used);
+    assert_eq!(attack_slot_count(&state, "Grappler"), 1);
+    assert!(
+        log.iter()
+            .any(|line| line.contains("pushes Target 5 ft away")),
+        "{log:?}"
+    );
 }
 
 #[test]
