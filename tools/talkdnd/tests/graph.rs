@@ -277,3 +277,116 @@ fn end_and_add_write_session_log_lines() {
     assert!(text.contains("破裂"), "{text}");
     let _ = fs::remove_dir_all(&_root);
 }
+
+/// The default player view shows a relation only when the row and both
+/// endpoint entities are public. Hidden entities (name, alias, note) and the
+/// hidden rows themselves never reach `list` / `show` / `context`, and the
+/// context count only counts visible rows; `--all` keeps the DM view.
+#[test]
+fn hidden_endpoints_stay_out_of_the_player_view() {
+    let (_root, save) = fixture("hidden-ends");
+    two_entities(&save);
+    entity::add(&save, "npc", "密探", &["暗影".to_string()], None, true).unwrap();
+    entity::add(&save, "faction", "暗潮", &[], None, true).unwrap();
+
+    // R-001 public → public; R-002 public → hidden; R-003 hidden → public;
+    // R-004 dm_only row between two public entities.
+    add(&save, "ally", "E-001", "E-002", None, false).unwrap();
+    graph::add(
+        &save,
+        "knows",
+        "E-001",
+        "密探",
+        None,
+        Some("manual"),
+        Some("暗桩"),
+        false,
+    )
+    .unwrap();
+    add(&save, "enemy", "E-002", "暗潮", None, false).unwrap();
+    add(&save, "seeks", "E-001", "E-002", None, true).unwrap();
+
+    let listed = graph::list(&save, None, None, false).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let now = listed.join("\n");
+    assert!(now.contains("R-001"), "{now}");
+    for hidden in ["R-002", "R-003", "R-004", "密探", "暗影", "暗桩", "暗潮"] {
+        assert!(!now.contains(hidden), "{hidden} leaked into {now}");
+    }
+
+    // Explicit entity filter and historical session filter use the same rule.
+    assert_eq!(
+        graph::list(&save, Some("Mira"), None, false).unwrap().len(),
+        1
+    );
+    assert_eq!(
+        graph::list(&save, Some("Mira"), Some("2030-01-02-session-01.md"), false)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        graph::list(&save, Some("贤者商会"), None, false)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // The DM view keeps every row, including hidden endpoints and markers.
+    let all = graph::list(&save, None, None, true).unwrap();
+    assert_eq!(all.len(), 4, "{all:?}");
+    let all = all.join("\n");
+    for id in ["R-001", "R-002", "R-003", "R-004"] {
+        assert!(all.contains(id), "{id} missing from {all}");
+    }
+    assert!(all.contains("密探") && all.contains("暗潮"), "{all}");
+    assert!(all.contains("[DM-only]"), "{all}");
+
+    // show refuses both the dm_only row and the rows with a hidden endpoint,
+    // without naming the hidden entity, its alias or its note.
+    assert!(graph::show(&save, "R-001").is_ok());
+    for id in ["R-002", "R-003", "R-004"] {
+        let err = graph::show(&save, id).unwrap_err().to_string();
+        assert!(err.contains("不在玩家视图输出"), "{err}");
+        for hidden in ["密探", "暗影", "暗桩", "暗潮"] {
+            assert!(!err.contains(hidden), "{hidden} leaked into {err}");
+        }
+    }
+
+    // context counts only the visible row, whichever side is hidden.
+    let ctx = graph::context(&save, "Mira").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+    assert!(ctx.contains("R-001"), "{ctx}");
+    for hidden in ["R-002", "R-004", "密探", "暗影", "暗桩"] {
+        assert!(!ctx.contains(hidden), "{hidden} leaked into {ctx}");
+    }
+    let ctx = graph::context(&save, "贤者商会").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+    assert!(!ctx.contains("R-003") && !ctx.contains("暗潮"), "{ctx}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// Older saves and hand-edited ledgers can point at an entity that is not in
+/// the ledger. That is not a hidden entity: the existing `（?）` fallback and
+/// the reference audit keep working, and no migration is performed.
+#[test]
+fn missing_endpoints_keep_the_existing_fallback() {
+    let (_root, save) = fixture("missing-end");
+    two_entities(&save);
+    fs::write(
+        save.join("relations.yaml"),
+        "version: 1\nrelations:\n  - id: R-001\n    type: ally\n    from: E-001\n    to: E-099\n    since_session: 2030-01-02-session-01.md\n",
+    )
+    .unwrap();
+
+    let listed = graph::list(&save, None, None, false).unwrap().join("\n");
+    assert!(listed.contains("E-099（?）"), "{listed}");
+    assert!(graph::show(&save, "R-001").is_ok());
+    let ctx = graph::context(&save, "E-001").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+
+    let ledger = entity::load(&save).unwrap();
+    let audit = graph::audit_references(&graph::load(&save).unwrap(), &ledger);
+    assert!(audit.iter().any(|l| l.contains("E-099")), "{audit:?}");
+    let _ = fs::remove_dir_all(&_root);
+}

@@ -6,7 +6,8 @@
 //! (`until_session` is empty or `S < until_session`), compared as file-name
 //! strings. Ending a relation writes `until_session` and keeps the row —
 //! corrections are `end` plus a note, never deletions. Default outputs are
-//! the player view: `dm_only` relations are hidden and `--all` is the DM view.
+//! the player view: a relation is shown only when the row and both endpoint
+//! entities are public, and `--all` is the DM view.
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -238,6 +239,18 @@ pub fn active_at(r: &Relation, session: &str) -> bool {
 
 // ----------------------------------------------------------------- commands
 
+/// One visibility rule for every default (player) relation output: the row
+/// itself must be public and so must both endpoint entities. An endpoint id
+/// that is not in the entity ledger (older saves, hand-edited files) is not
+/// hidden — `entity::display` keeps its existing `（?）` fallback.
+fn player_visible(r: &Relation, entities: &Ledger) -> bool {
+    !r.dm_only && !hidden_endpoint(entities, &r.from) && !hidden_endpoint(entities, &r.to)
+}
+
+fn hidden_endpoint(entities: &Ledger, id: &str) -> bool {
+    entities.entities.iter().any(|e| e.id == id && e.dm_only)
+}
+
 /// `relation add`: one relation between two existing entities. Re-adding the
 /// same (type, from, to) while it has not ended returns the existing id.
 #[allow(clippy::too_many_arguments)]
@@ -334,8 +347,8 @@ fn line(r: &Relation, entities: &Ledger) -> String {
 }
 
 /// `relation list`: default is the player view — relations in force in the
-/// current session (or at `--at`), without dm_only rows. `--all` is the DM
-/// view including ended and dm_only relations.
+/// current session (or at `--at`) whose row and endpoints are all public.
+/// `--all` is the DM view including ended, dm_only and hidden-endpoint rows.
 pub fn list(
     save: &Path,
     entity_key: Option<&str>,
@@ -371,7 +384,7 @@ pub fn list(
                 continue;
             }
         }
-        if !all && r.dm_only {
+        if !all && !player_visible(r, &entities) {
             continue;
         }
         out.push(line(r, &entities));
@@ -439,8 +452,9 @@ pub fn end(save: &Path, id: &str, at: Option<&str>, note: Option<&str>) -> Resul
     Ok(line)
 }
 
-/// `relation show`: every field of one relation; dm_only rows are refused so
-/// they cannot reach the player view.
+/// `relation show`: every field of one relation. A row the player view hides
+/// (dm_only, or either endpoint dm_only) is refused with the same wording so
+/// the refusal does not reveal which part is hidden.
 pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
     let ledger = load(save)?;
     let entities = entity::load(save)?;
@@ -451,11 +465,8 @@ pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
         .iter()
         .find(|r| r.id == rid)
         .ok_or_else(|| anyhow::anyhow!("没有关系 `{rid}`；`relation list --all` 看全部"))?;
-    if r.dm_only {
-        bail!(
-            "{} 是 DM-only 关系；不在玩家视图输出（`relation list --all` 可见）",
-            r.id
-        );
+    if !player_visible(r, &entities) {
+        bail!("{} 不在玩家视图输出（`relation list --all` 可见）", r.id);
     }
     Ok(vec![
         line(r, &entities),
@@ -489,7 +500,8 @@ pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
 
 /// `relation context`: entity summary plus the relations in force in the
 /// current session (player-filtered). Retired and dm_only entities are
-/// refused: they never appear in a context view.
+/// refused, and a relation is counted only when both endpoints are public:
+/// they never appear in a context view.
 pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     let entities = entity::load(save)?;
     let e: &Entity = entity::resolve(&entities, key)?;
@@ -509,7 +521,7 @@ pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     let active: Vec<&Relation> = ledger
         .relations
         .iter()
-        .filter(|r| !r.dm_only && (r.from == e.id || r.to == e.id))
+        .filter(|r| player_visible(r, &entities) && (r.from == e.id || r.to == e.id))
         .filter(|r| active_at(r, &session))
         .collect();
     let mut out = vec![
