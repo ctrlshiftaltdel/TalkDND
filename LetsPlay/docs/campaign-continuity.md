@@ -137,7 +137,7 @@ talkdnd check（不带参数）保持「只读审计」定位，不成为第二�
   | files | map | 相对路径 → sha256:<hex>；覆盖下列数据副本的每个文件 |
 
 - 数据副本覆盖范围（冻结，来自任务包）：progress.yaml、reveals.yaml、save-meta.yaml、original.yaml、identified.yaml、canon.md、house-rules.md（存在时）、Characters/、NPCs/、sheets/、combat/。不含 Sessions/、checkpoints/、dm-secrets.md、dm-plan.md、secret-terms.yaml、rolls.log、digest.md、chargen.json、handouts/、npc-drafts/、integrity.yaml。
-- 使用精确计时时，v2 检查点也保存 world-time.yaml，使施法进度和 combat/party-state.yaml 的扣费凭据一起恢复。遭遇接管计时期间暂停快照和恢复。存档已有长施法记录时，只接受含精确时钟的检查点。
+- 使用精确计时时，v2 检查点也保存 world-time.yaml，使施法进度和 combat/party-state.yaml 的扣费凭据一起恢复。v1 检查点不含 world-time.yaml，因此不含世界时钟；恢复 v1 检查点不会改动时钟。只有含 world-time.yaml 的 v2 检查点，才在 DM 显式执行 `checkpoint restore <id> --yes` 时把整秒时钟恢复到快照值（不带 `--yes` 的恢复退出码 1，不改动存档）。遭遇接管计时期间暂停快照和恢复。存档已有长施法记录时，只接受含精确时钟的检查点。
 - 回退语义（冻结）：检查点回退机械状态与已揭示/已识别知识——覆盖范围内的文件恢复到快照时状态；identified.yaml 文件小且必须与 reveals.yaml 保持一致，故纳入覆盖范围（其 integrity 按第 1.1 节维持不纳入，P00b 不改变）。检查点不回退 append-only 日志（Sessions/、rolls.log）、DM 工作文件（dm-secrets.md、dm-plan.md、secret-terms.yaml、digest.md、chargen.json、npc-drafts/）、派生文件（digest.md、checkpoints/ 自身）或二进制资料图导出（handouts/）。
 - 写入命令：talkdnd checkpoint snapshot [--reason R] [--json]；读取命令：checkpoint list、checkpoint show <id>、snapshot diff。
 - 可见性：检查点是 DM 本地恢复数据，不是玩家视图——清单与数据副本只供 DM 与恢复流程使用；对玩家只暴露第 6 节过滤后的 snapshot diff 输出。
@@ -232,7 +232,7 @@ talkdnd check（不带参数）保持「只读审计」定位，不成为第二�
 - 世界时间、事件及施法由 time 命令维护。交接期间，战斗动作更新遭遇里的进度。流程见 [施法](spellcasting.md#跨探索与战斗的长施法)。
 - integrity：存在时纳入。
 - 文件缺失视为未启用。损坏或高于 v2 的数据会报错。启用后可按天、小时、分钟或秒推进。
-- 首次按分钟或秒推进，或首次登记长施法时，旧天数四舍五入成整秒并随该操作一起保存。关闭功能保留内容，有活动施法时先完成或中止。
+- 首次按分钟或秒推进，或首次登记长施法时，旧天数四舍五入成整秒并随该操作一起保存；v1 下只给 `--days` / `--hours` 时仍按天数累加（`--hours` 按 h/24 折算），不产生整秒时钟。关闭功能保留内容，有活动施法时先完成或中止。
 - 探索按明确的时间推进命令计时。遭遇接管后按六秒一轮计算，离场时合并一次。叙述和休息结算本身不会推进时钟。
 
 ### 4.6 index/structured.json（P07）
@@ -322,16 +322,16 @@ talkdnd check（不带参数）保持「只读审计」定位，不成为第二�
 
 | 命令 | 参数 | 输出 | 退出码 |
 |---|---|---|---|
-| time show | | enabled/calendar/date/phase/elapsed_days/事件计数（事件计数为玩家可见数，不含 dm_only） | 0 |
+| time show | | enabled/calendar/date/phase/elapsed_days/事件计数（事件计数为玩家可见数，不含 dm_only）；v2 另显示 elapsed_seconds | 0 |
 | time enable / time disable | | 开关状态 + 日志行 | 0 |
 | time set | --date D [--phase P] | 新标签；未启用拒绝 | 0 / 1 |
-| time advance | --days N 或 --hours N（至少一个） | 新 elapsed_days；纯加法 | 0 / 1 |
+| time advance | --days N / --hours N / --minutes N / --seconds N（可组合，至少一个，合计 >0，非负整数） | v1 只给天/小时：新 elapsed_days；首次给分钟或秒：转 v2 并按整秒推进；v2：新 elapsed_seconds；纯加法 | 0 / 1 |
 | time event add | --due 标签 --title T [--dm-only] [--note N] | 新事件 id | 0 / 1 |
 | time event list [--all] | | 默认玩家视图（只列非 dm_only）；--all 为 DM 视图（全部事件，dm_only 行首标 [DM]）；due 等于当前 date 且 pending 的标「今天到期」 | 0 |
 | time event done <id> / time event skip <id> | | 状态变更 + 日志行 | 0 / 1 |
 
 - 未启用时写命令一律退出码 1（show/event list/enable 可用）。
-- start 仅在启用时显示时间与玩家可见的到期事件（dm_only 事件不出现）；事件不自动改数值或剧情。
+- start 仅在启用时显示时间与玩家可见的到期事件（dm_only 事件不出现），摘要只给已过天数、不给秒数；事件不自动改数值或剧情。
 - 事件 notes 可文本引用 P04 实体 id；不做外键校验。
 
 ### 5.5 P07 — adventure index（TASK-0060）
