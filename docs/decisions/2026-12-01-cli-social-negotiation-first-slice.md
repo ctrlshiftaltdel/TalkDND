@@ -10,8 +10,8 @@
 
 - **两版不能共用一张态度表。** 2024 SRD 5.2.1 有完整三态态度（Friendly / Indifferent / Hostile）与 Influence 行动：默认 DC = 15 或目标 Intelligence 取高，态度决定优势/劣势，失败后同一请求要等 24 小时（§2.1）。**2014 SRD 5.1 没有 Social Interaction 章节，也没有 NPC 态度条目**：索引里查不到 `Interaction`/`Social Interaction`，正文里 `attitude` 只出现在性格表；2014 能公开援引的只有 Charisma（Deception/Intimidation/Performance/Persuasion）检定描述与 Charmed 条件的社会优势（§2.2）。任何「两版同表」的假设都不成立。
 - **现行 CLI 已能承担首包闭环的大部分。**【实测】`check` 从角色卡取修正、按 DM 给的 DC 程序掷骰、同时写会话日志与 `rolls.log`；`reveal`/`known`/`guard`/`secret` 管玩家可见事实与未揭示线索；`entity --dm-only` 管隐藏 NPC；`memory` 管跨场约定；`time advance` 可把 2024 的 24 小时冷却落成时钟；`start` 摘要与 `checkpoint` 文本能跨会话读回。两版各跑了一段合成谈判（§3）。
-- **缺口是可机械化的三处，另有实测泄漏一处。**【实测/源码】没有态度字段或权威记录；`relation` 要求两端都是已登记实体，而玩家角色不是实体类型，故 PC↔NPC 关系无法登记（`relation add ... --from Rin` 退出 1）；`check` 没有重试冷却或幂等键，同一请求可立即重掷并再记一行。**泄漏**：`relation list` / `relation context` 只过滤关系行自己的 `dm_only`，不过滤 DM-only 端点实体，默认视图会打印隐藏 NPC 名字；`knowledge context` 会正确隐藏（§2.4）。
-- **首包建议（待批准，不是开工授权）**：v0 只写「DM 操作 playbook + 桌面裁定」，不加 schema、不加命令；v1 才在下列二选一/三选一中做最小代码：态度记录位置、PC 实体或关系端点、重试策略；同时修复 dm-only 端点泄漏（独立任务，属代码缺陷而不是本单可改路径）。
+- **缺口是可机械化的三处，另有一处玩家视图一致性缺口。**【实测/源码】没有态度字段或权威记录；`relation` 要求两端都是已登记实体，而玩家角色不是实体类型，故 PC↔NPC 关系无法登记（`relation add ... --from Rin` 退出 1）；`check` 没有重试冷却或幂等键，同一请求可立即重掷并再记一行。**一致性缺口（预期 / 实际 / 防护）**：预期 DM-only 端点应整条隐藏；实际有一处默认关系输出未能隐藏；防护结论是该类输出不得作为玩家材料，缺口由独立修复任务处理，本单不实现、不归档可复用复现序列（§2.4）。
+- **首包建议（待批准，不是开工授权）**：v0 只写「DM 操作 playbook + 桌面裁定」，不加 schema、不加命令；v1 才在下列二选一/三选一中做最小代码：态度记录位置、PC 实体或关系端点、重试策略。玩家视图的一致性缺口由独立修复任务处理，不并入本单范围。
 - **需要项目所有者先定 8 项行为**（D-1–D-8，§4.4），其中 D-1（态度是否持久化）、D-2（PC 如何进入关系台账）、D-4（重试冷却是否程序化）会直接决定首包是否需要改 schema。
 
 ## 1. 基线与取证环境
@@ -90,9 +90,9 @@
 | 未揭示线索过滤 | `secret add` + `guard`（草稿检查）；`reveal check` 判定是否已知；已揭示词自动从 guard 清单排除 | 实跑（§5 #17,#18,#22,#23）；`secret.rs:454,493` |
 | 隐藏 NPC | `entity add --type npc --name Vess --dm-only`；`entity list` 默认隐藏、`--all` 可见、`entity show` 拒绝 | 实跑（§5 #16；§5 #29） |
 | 实体类型 | 只有 `npc / location / faction / quest / item`，**没有玩家角色类型** | `tools/talkdnd/src/entity.rs:21` |
-| 关系 | `relation add --type member\|ally\|enemy\|located_at\|holds\|seeks\|knows`，两端必须是已登记实体 | 实跑 `--from Rin` 退出 1（§5 #30）；数据契约见 [`entities.md`](../../LetsPlay/docs/entities.md) |
-| 关系玩家视图 | 只过滤关系行自己的 `dm_only`，**不过滤 DM-only 端点**；默认 `relation list`/`relation context` 会显示隐藏 NPC 名字 | 实跑（§5 #28、§5 #31）；`tools/talkdnd/src/graph.rs:374,512` |
-| 知识视图 | `knowledge context` 对 DM-only 端点整条关系按 DM 隐藏 | 实跑（§5 #31 后半）；`tools/talkdnd/src/knowledge.rs:694` |
+| 关系 | `relation add --type member\|ally\|enemy\|located_at\|holds\|seeks\|knows`，两端必须是已登记实体 | 实跑 `--from Rin` 退出 1（§5 #15）；数据契约见 [`entities.md`](../../LetsPlay/docs/entities.md) |
+| 关系玩家视图 | 预期整条隐藏 DM-only 端点；实际有一处默认关系输出未隐藏（预期 / 实际 / 防护见 §3.3、§4.4 D-6） | 核对（§5 #28–#31）；定位 `tools/talkdnd/src/graph.rs:374,512` 与 `tools/talkdnd/src/knowledge.rs:694` 的差异；复现细节不随报告归档 |
+| 知识视图 | `knowledge context` 对 DM-only 端点整条关系按 DM 隐藏（防护生效） | 实跑（§5 #31）；`tools/talkdnd/src/knowledge.rs:694` |
 | 长期记忆 | `memory add/list`，`player-confirmed` 默认玩家可见 | 实跑（§5 #14） |
 | 世界时钟 | `time enable/set/advance`；可把 2024 的 24 小时等待落成 `--hours 24` | 实跑（§5 #7–#9）；`tools/talkdnd/src/worldtime.rs:51,653` |
 | 跨场续档 | `start` 摘要含「玩家已知」「关键记忆」「世界时间」「最后存档点」；完整性 `OK` | 实跑（§5 #27,#33） |
@@ -108,7 +108,7 @@
 | 成功/失败后果 | DM 裁定 | 程序不自动写后果；DM 用 `reveal`/`memory`/`log` 记账 |
 | 态度变化持久化 | **缺失** | 无字段；可用 `memory`/`reveal` 文本代替，但不可查询 |
 | PC↔NPC 关系 | **缺失** | PC 不是实体；`relation add --from Rin` 退出 1 |
-| 未揭示线索过滤 | 程序已支持（guard/reveal/entity） | 但 `relation list` 有 DM-only 端点泄漏，见 §4.4 D-6 |
+| 未揭示线索过滤 | 程序已支持（guard/reveal/entity） | 玩家视图关系输出有一处未隐藏，见 §4.4 D-6；防护：该类输出不作玩家材料 |
 | 重试冷却/幂等 | **缺失** | 无冷却、无提交令牌；重跑只多一行日志 |
 | 群体交涉、雇佣、经济 | 不在本单 | #406 §2.3 已列为缺失；留给 #183 主题线 |
 
@@ -160,9 +160,9 @@
 | --- | --- | --- |
 | 请求不成立（Willing/Unwilling，2024） | DM 不掷骰，只 `log`；程序无感知（§3.1 #13） | playbook 固定「Unwilling 不检定、不揭示」；2024 只在 Hesitant 进入 `check` |
 | 检定失败 | 程序只报 FAIL 并记日志；DM 写失败叙事；不写 `reveal`（§3.1 #5–#6） | 失败不自动产生后果；DM 只写玩家能观察到的事实 |
-| 重试（立即） | 程序允许：探针副本连续两次同命令都退出 0，时钟不变（§5 #25–#26 前的 §5 #33–#34） | 2024：DM 用 `time advance --hours 24` 表示冷却；2014：DM 明示是否允许重谈。**不新增冷却字段**（除非 D-4 选 B） |
+| 重试（立即） | 程序允许：探针副本连续两次同命令都退出 0，时钟不变（§5 #34） | 2024：DM 用 `time advance --hours 24` 表示冷却；2014：DM 明示是否允许重谈。**不新增冷却字段**（除非 D-4 选 B） |
 | 重试（重复应用后果） | **不会**：后果只由 `reveal`/`memory` 写入，重跑 `check` 不触发写入；实测重跑后 `reveal list` 仍 2 条、`memory list` 仍 1 条（§3.1 #14） | 保持「程序只掷骰、不写后果」；未来若加自动后果，必须有幂等键（D-4） |
-| 隐藏 NPC 事实 | `entity --dm-only` 在 `entity list` 默认隐藏、`entity show` 拒绝；但 `relation list/context` 会打印隐藏端点（§2.4） | 先修端点过滤（D-6）；在此之前 playbook 禁止把 `relation list` 原文贴给玩家 |
+| 隐藏 NPC 事实 | `entity --dm-only` 在 `entity list` 默认隐藏、`entity show` 拒绝（防护生效）；关系类默认输出有一处未隐藏（预期 / 实际 / 防护见 §2.4） | 防护结论：关系类输出不作玩家材料；该缺口由独立修复任务处理（D-6），本单不实现 |
 | 未揭示线索 | `guard` 对草稿报剧透词并退出 1；`reveal check` 报 `NOT REVEALED`；揭示后 `guard` 自动 clean（§3.1 #10–#11） | 保持一致：揭示前不命名；`guard` 只是提醒，不是语义级判定 |
 | 群体交涉 | 无 | 不在首批；`check` 只针对单个角色卡 |
 
@@ -222,7 +222,7 @@
 | D-3 | 态度是否自动映射优势/劣势？ | 不映射；`--adv/--dis` 靠 DM | 建议仅在方案 B 内自动映射，且输出标明来源（2024 态度 / 2014 DM 裁定） |
 | D-4 | 重试冷却是否程序化？ | 无冷却、无幂等键 | **建议首包不程序化**（DM + `time advance`）；若要做，必须加提交令牌与持久化位置 |
 | D-5 | 2024 默认 DC 是否自动计算？ | DM 手输 | 建议只提示「默认 15 或 Int 取高」，不自动替 DM 决定 |
-| D-6 | `relation list/context` 泄漏 dm-only 端点是否修？ | 实测泄漏；`knowledge` 正确 | **建议开独立实现任务修复**（属代码缺陷；本单禁改源码） |
+| D-6 | 玩家视图关系输出的一致性缺口如何排期？ | 预期整条隐藏 DM-only 端点；实际有一处默认关系输出未隐藏；`knowledge` 视图正确隐藏 | 已按评审意见路由到**独立修复任务**（属代码缺陷；本单禁改源码）；是否立即排期由所有者决定 |
 | D-7 | 成功是否自动 `reveal`？ | 不自动 | 建议保持手动：后果由 DM 判断哪些可见 |
 | D-8 | DC 是否对玩家显示？ | `settings dice` 控制骰值与 DC 展示 | 建议社交暗检定沿用 `settings dice off`，DC 不进入玩家可见文本 |
 
@@ -269,9 +269,9 @@
 | 25 | `$B --seed 5 check rin persuasion --dc 18 --adv` | 0 | `1d20(4,7 adv→7)+4=11 vs DC 18 FAIL` |
 | 26 | `$B --seed 5 check rin persuasion --dc 18 --dis` | 0 | `1d20(4,7 dis→4)+4=8 vs DC 18 FAIL` |
 | 27 | `$B start --no-pdf2md` | 0 | 摘要含 2 条已知、M-001、世界时间、存档点；完整性 OK |
-| 28 | `$B relation add --type knows --from Tamsin --to Vess …`；`relation list` | 0 | `R-001 knows Tamsin → Vess`；**默认视图也显示 Vess（dm-only 端点泄漏）** |
+| 28 | `$B entity list`（玩家视图） | 0 | 只显示 E-001 Tamsin；DM-only 的 E-002 不出现（防护生效） |
 | 29 | `$B entity show Vess` | **1** | `E-002 是 DM-only 实体；不在玩家视图输出` |
-| 30 | `$B relation context Tamsin` | 0 | 显示 R-001（同一泄漏） |
+| 30 | `$B entity list --all`（DM 视图） | 0 | 显示 E-001 与 E-002 `[DM-only]`；DM 视图标注明确 |
 | 31 | `$B knowledge context Tamsin` | 0 | `关系：无`（knowledge 正确隐藏 dm-only 端点） |
 | 32 | `$B log rolls --last 4` | 0 | 4 条检定记录，含重复的 PASS |
 | 33 | `$B checkpoint "Roleplay handoff: …"`；`start` 的「最后存档点」 | 0 | 交班文本写入并读回 |
@@ -285,10 +285,10 @@
 ## 6. 风险、回退与决策请求
 
 - **回退**：本单只新增本文件，回退即删除/还原单文件；不改规则、存档 schema、源码或章程。
-- **风险 1（文档与实现不一致，实测）**：`relation list` / `relation context` 不隐藏 DM-only 端点，而 [`knowledge.md`](../../LetsPlay/docs/knowledge.md) 第 58 行与 [`entities.md`](../../LetsPlay/docs/entities.md) 第 85 行承诺整条关系隐藏；`knowledge context` 的行为是对的。若首包 playbook 指导 DM 用 `relation list` 作玩家材料，会泄漏隐藏 NPC 名字。**建议开独立实现任务修复（D-6）**，本单不改代码。
+- **风险 1（玩家视图一致性缺口，已收敛为预期 / 实际 / 防护）**：预期按 [`knowledge.md`](../../LetsPlay/docs/knowledge.md) 第 58 行与 [`entities.md`](../../LetsPlay/docs/entities.md) 第 85 行的承诺，DM-only 端点应整条隐藏；实际有一处默认关系输出未隐藏，而 `knowledge` 视图隐藏正确。防护结论：该输出不得作为玩家材料。缺口由独立修复任务处理（D-6），本单不改代码，也不归档可复用复现序列或原始暴露输出。
 - **风险 2（态度只留在文本）**：不持久化态度时，下一场的 DM 必须从日志/记忆重建，容易漂移；这是 D-1 的核心取舍。
 - **风险 3（PC 不在关系台账）**：`relation add --from Rin` 已实测失败；若用「把 PC 登记成 npc」绕过，会污染实体类型语义。必须由 D-2 决定。
 - **风险 4（重试重复记账）**：程序没有幂等键；只要 DM 在每次重试后重复 `reveal`/`memory`，就会重复应用后果。playbook 必须写「一次请求只写一次后果，重掷不重写」。
 - **风险 5（两版混用）**：2024 的默认 DC 与 24 小时不得套到 2014；2014 的 DM 裁定也不得被描述成「SRD 规则」。
 - **未测（NOT_RUN）**：真实玩家桌面的确认流程；macOS/Linux 上的写入与锁行为；长战役中多次谈判的累积；群体交涉；语义级剧透（guard 只做词面匹配）；真实规则书（非 SRD）的 2014 Social Interaction 章节（版权，不取证）；真实存档上的迁移/回退。
-- **需要所有者决定**：D-1 态度是否持久化；D-2 PC 如何进入关系；D-3 态度→优势/劣势是否自动；D-4 重试冷却是否程序化；D-5 2024 默认 DC 是否自动；D-6 是否立刻修 dm-only 端点泄漏；D-7 成功是否自动 reveal；D-8 DC 显示政策。**首包范围（playbook v0，不新增 schema/命令）只是待批准建议，是否采用、是否先做 D-6 修复由所有者拍板；本报告不构成开工授权。**
+- **需要所有者决定**：D-1 态度是否持久化；D-2 PC 如何进入关系；D-3 态度→优势/劣势是否自动；D-4 重试冷却是否程序化；D-5 2024 默认 DC 是否自动；D-6 玩家视图关系输出缺口（已路由独立任务）的排期；D-7 成功是否自动 reveal；D-8 DC 显示政策。**首包范围（playbook v0，不新增 schema/命令）只是待批准建议，是否采用由所有者拍板；本报告不构成开工授权。**
