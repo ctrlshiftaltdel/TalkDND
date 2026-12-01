@@ -8,7 +8,9 @@ TalkDND 让 AI 助手在聊天窗口里给你当地下城主（DM），按 **D&D
 - 每一步都写进存档日志，下次可以从存档点接着玩；
 - 战斗由 **combat-sim** 结算（命中、伤害、状态、专注、移动、借机攻击、擒抱/推撞、准备动作、施法……）。
 
-当前发布：**v1.6.0**（2026-11-01）。本版发布 v1.6 施法核心：法术列表与准备（`char <名字> spells`、`prepare` / `learn` / `scribe` / `ritual`）、战斗内施法结算（升环 `--slot`、戏法成长、契约槽与 Mystic Arcanum、材料声明、长施法边界）与两版 17/18 个常用法术的结构化数据。存档结构升到 **schema 10**：角色卡新增 `spells` 法术列表块，第一次启动会自动迁移并先整份备份；战斗状态仍是 schema 1。默认战斗 AI 仍是 legacy，四规则集与完整书 pack 可选资产不变。施法玩法见 `docs/spellcasting.md`，详见 `CHANGELOG.md` 的 v1.6.0 小节。
+**先确认你手上的版本**：发布包文件名带版本标签（形如 `talkdnd-letsplay-<标签>-linux-x86_64.tar.gz`）；解包后在本目录运行 `bin/talkdnd --version` 或 `bin/combat-sim --version`（Windows 为 `bin\talkdnd.exe --version`、`bin\combat-sim.exe --version`），会打印实际安装的版本号，两个程序应当一致。每个版本改了什么、已知限制有哪些，见该标签对应的 [GitHub Release](https://github.com/ctrlshiftaltdel/TalkDND/releases) 说明。仓库里的 `CHANGELOG.md` 是包外开发文档，**不随游玩包分发**，离线游玩不需要它。
+
+游戏内容：法术列表与准备（`char <名字> spells`、`prepare` / `learn` / `scribe` / `ritual`）、战斗内施法结算（升环 `--slot`、戏法成长、契约槽与 Mystic Arcanum、材料声明、长施法边界）与两版常用法术的结构化数据，玩法见 `docs/spellcasting.md`；角色卡带 `spells` 法术列表块。默认战斗 AI 仍是 legacy，四规则集与完整书 pack 可选资产不变。存档结构版本以 `Saves/<存档>/save-meta.yaml` 为准，升级时程序会报告；迁移步骤见下文「更新到新版本」。
 
 要玩：留在本目录。本目录的 `AGENTS.md` 是 DM 手册。开发与改代码在仓库根，不在这里。
 
@@ -213,15 +215,17 @@ v1.6 施法按需查 `docs/spellcasting.md`：法术数据在哪、战斗内外�
    - 把旧存档的 `ruleset: "2014"` / `"2024"` 分别迁移为 `5e-srd` / `5.5e-srd`（只改这一行，保留其他字段与注释）；
    - 原先使用完整书内容的存档需要把 `ruleset` 重选为 `5e-full` / `5.5e-full`，并解锁对应完整书 pack。
 
-自动化开关不需要预先设置：不配置时按章程默认，要改随时用 `bin/talkdnd settings automation ...`，说明见 `docs/automation.md`。v1.6 把存档结构升到 schema 10（自动迁移并整份备份，见上一步）；战斗状态仍是 schema 1，旧 `combat/*.state.json` 直接加载，不需要迁移。四组战斗规则没有额外设置，玩法说明见 `docs/combat-actions.md`、`docs/combat-conditions.md`、`docs/combat-ready.md`、`docs/combat-senses.md`；施法说明见 `docs/spellcasting.md`。知识 API 只读、不需要额外设置，书籍/冒险索引缺失时搜索返回空结果，可先运行 `bin/talkdnd adventure index build --book "<书名>"`。四规则集和完整书 pack 的用法与 v1.2.0 相同。
+schema 10 → 11（成长身份）不是自动步骤：程序会停在 schema 10 并报告原因与待确认摘要，需要 DM 用 `bin/talkdnd migrate --dry-run` 逐张核对未绑定卡的前像，再带 `--confirm-binding PATH=DIGEST` 完成入籍。首批可写准入环境是已验证的本地 Linux ext4；macOS / Windows 上这一步按准入失败关闭，存档停在 schema 10。细节见 `docs/layout.md`。
+
+自动化开关不需要预先设置：不配置时按章程默认，要改随时用 `bin/talkdnd settings automation ...`，说明见 `docs/automation.md`。v1.6 把存档结构升到 schema 10（自动迁移并整份备份，见上一步），schema 10 → 11 需按上一段的确认流程单独完成；战斗状态仍是 schema 1，旧 `combat/*.state.json` 直接加载，不需要迁移。四组战斗规则没有额外设置，玩法说明见 `docs/combat-actions.md`、`docs/combat-conditions.md`、`docs/combat-ready.md`、`docs/combat-senses.md`；施法说明见 `docs/spellcasting.md`。知识 API 只读、不需要额外设置，书籍/冒险索引缺失时搜索返回空结果，可先运行 `bin/talkdnd adventure index build --book "<书名>"`。四规则集和完整书 pack 的用法与 v1.2.0 相同。
 
 完整书 pack 不在普通发布包内。需要时，从项目所有者另行提供的 `talkdnd-full-packs-<标签>.tar.gz` 解压到 `Rules/packs/`，把匹配 PDF 放进 `Rules/<edition>/` 后用 `bin/talkdnd library scan` 解锁；没有它也能用 5e SRD / 5.5e SRD 完整游玩。
 
-发布包里**没有**任何用户数据：存档（只有 `Saves/README.md`）、规则书和冒险书（只有 README）、本地导入、`fixes/`、资料图登记表、你自己的规则裁定都不会被覆盖，打包时会自动检查。确认迁移没问题后，`Saves/_backups/` 里的备份可以自行删除。每个版本改了什么见仓库里的 `CHANGELOG.md`；v1.6.0 的已知限制（tracked SRD pack 未结构化、非主骰升环与持续区域手动、材料不查库存、同回合/长施法与魔祈仪式由 DM 手动、抄书跨文件非原子、AI 默认策略、完整书 pack）也在那里。
+发布包里**没有**任何用户数据：存档（只有 `Saves/README.md`）、规则书和冒险书（只有 README）、本地导入、`fixes/`、资料图登记表、你自己的规则裁定都不会被覆盖，打包时会自动检查。确认迁移没问题后，`Saves/_backups/` 里的备份可以自行删除。每个版本改了什么、已知限制有哪些，见该版本标签对应的 [GitHub Release](https://github.com/ctrlshiftaltdel/TalkDND/releases) 说明；仓库里的 `CHANGELOG.md` 属于包外开发文档，不随游玩包分发。
 
 ## 版权与许可
 
-- 文档、`Rules/defaults/rulings*.md` 与本机 `Rules/rulings*.md`：MIT 许可。许可全文在仓库的 LICENSE 文件。
-- `Rules/combat/` 中的规则数据只取自 **System Reference Document 5.1**（2014）与 **5.2.1**（2024），按 CC-BY-4.0 使用。署名在仓库的 NOTICE 文件。
+- 文档、`Rules/defaults/rulings*.md` 与本机 `Rules/rulings*.md`：MIT 许可。许可全文见游玩文件夹根部的 `LICENSE` 文件（仓库检出里是仓库根的 `LICENSE`）。
+- `Rules/combat/` 中的规则数据只取自 **System Reference Document 5.1**（2014）与 **5.2.1**（2024），按 CC-BY-4.0 使用。署名见游玩文件夹根部的 `NOTICE` 文件（仓库检出里是仓库根的 `NOTICE`）。
 - 「Dungeons & Dragons」「D&D」是 Wizards of the Coast 的商标。本项目是非官方的爱好者作品，与 Wizards of the Coast 无关，也未获其认可。
 - 本仓库不包含、也不分发任何非 SRD 的规则书或冒险书文本；请使用你自己合法拥有的书。
