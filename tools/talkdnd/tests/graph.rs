@@ -391,9 +391,10 @@ fn missing_endpoints_keep_the_existing_fallback() {
     let _ = fs::remove_dir_all(&_root);
 }
 
-/// A hidden relation and an unknown id get the same refusal, and the default
-/// `list` / `context` refusals for a `dm_only` entity echo neither its id nor
-/// its name or aliases. The public row and the explicit DM views keep working.
+/// A hidden relation and an unknown id get the same refusal, and a `dm_only`
+/// entity is not a resolution candidate in the default views: it is reported
+/// as an unknown key, without echoing its id, name or aliases. The public row
+/// and the explicit DM views keep working.
 #[test]
 fn hidden_rows_and_hidden_entities_share_refusals() {
     let (_root, save) = fixture("refusals");
@@ -414,20 +415,131 @@ fn hidden_rows_and_hidden_entities_share_refusals() {
         assert!(!missing.contains(leak), "{leak} leaked into {missing}");
     }
 
-    // One refusal for a dm_only entity in both default views, without identity.
+    // The dm_only entity is simply not a candidate: the caller's key is
+    // reported as unknown, and no other hidden fact is echoed.
     let list_err = graph::list(&save, Some("暗影"), None, false)
         .unwrap_err()
         .to_string();
     let ctx_err = graph::context(&save, "密探").unwrap_err().to_string();
-    assert_eq!(list_err, ctx_err, "{list_err} / {ctx_err}");
-    for leak in ["E-003", "密探", "暗影"] {
-        assert!(!list_err.contains(leak), "{leak} leaked into {list_err}");
-    }
+    assert!(
+        list_err.contains("没有实体") && list_err.contains("暗影"),
+        "{list_err}"
+    );
+    assert!(
+        ctx_err.contains("没有实体") && ctx_err.contains("密探"),
+        "{ctx_err}"
+    );
+    assert!(
+        !list_err.contains("E-003") && !list_err.contains("密探"),
+        "{list_err}"
+    );
+    assert!(
+        !ctx_err.contains("E-003") && !ctx_err.contains("暗影"),
+        "{ctx_err}"
+    );
 
     // The public row and the explicit DM views are untouched.
     assert!(graph::show(&save, "R-002").is_ok());
     assert_eq!(graph::list(&save, None, None, false).unwrap().len(), 1);
     let all = graph::list(&save, None, None, true).unwrap().join("\n");
     assert!(all.contains("R-001") && all.contains("密探"), "{all}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// The default `list --entity` and `context` resolve only among public
+/// entities: a `dm_only` candidate never appears in a result or in an
+/// ambiguity message and cannot block a unique public match, while ambiguity
+/// among public candidates is still reported.
+#[test]
+fn hidden_entities_are_not_resolution_candidates() {
+    let (_root, save) = fixture("resolve-public");
+    // Hand-edited ledger: E-003/E-004 are dm_only and share a name/alias with
+    // public entities, which `entity add` would refuse at write time.
+    fs::write(
+        save.join("entities.yaml"),
+        "version: 1
+entities:
+  - id: E-001
+    type: npc
+    name: Mira
+    aliases: [顾问]
+  - id: E-002
+    type: faction
+    name: 贤者商会
+  - id: E-003
+    type: npc
+    name: 密探
+    aliases: [Mira]
+    dm_only: true
+  - id: E-004
+    type: npc
+    name: 影武者
+    aliases: [暗影, 顾问]
+    dm_only: true
+  - id: E-005
+    type: npc
+    name: 顾问
+",
+    )
+    .unwrap();
+    add(&save, "ally", "E-001", "E-002", None, false).unwrap();
+    add(&save, "knows", "E-001", "E-003", None, false).unwrap();
+
+    // `Mira` hits the public name and a hidden alias: the public entity wins,
+    // and only its visible relation is listed.
+    let listed = graph::list(&save, Some("Mira"), None, false).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let listed = listed.join("\n");
+    assert!(listed.contains("R-001"), "{listed}");
+    for leak in ["R-002", "E-003", "密探", "暗影"] {
+        assert!(!listed.contains(leak), "{leak} leaked into {listed}");
+    }
+    let ctx = graph::context(&save, "Mira").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+    assert!(!ctx.contains("R-002") && !ctx.contains("密探"), "{ctx}");
+
+    // A hidden id or alias is unknown to the default views. Only the key the
+    // caller typed is echoed; no hidden id, name or alias is added.
+    let err = graph::list(&save, Some("E-003"), None, false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("没有实体") && err.contains("E-003"), "{err}");
+    assert!(!err.contains("密探"), "{err}");
+    for key in ["暗影", "不存在的名字"] {
+        for err in [
+            graph::list(&save, Some(key), None, false)
+                .unwrap_err()
+                .to_string(),
+            graph::context(&save, key).unwrap_err().to_string(),
+        ] {
+            assert!(err.contains("没有实体") && err.contains(key), "{err}");
+            for leak in ["E-003", "E-004", "密探", "影武者"] {
+                assert!(!err.contains(leak), "{leak} leaked into {err}");
+            }
+        }
+    }
+
+    // Public ambiguity is preserved and lists only public candidates.
+    let err = graph::list(&save, Some("顾问"), None, false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("有歧义"), "{err}");
+    assert!(
+        err.contains("E-001（Mira）") && err.contains("E-005（顾问）"),
+        "{err}"
+    );
+    for leak in ["E-003", "E-004", "密探", "影武者", "暗影"] {
+        assert!(!err.contains(leak), "{leak} leaked into {err}");
+    }
+    let ctx_err = graph::context(&save, "顾问").unwrap_err().to_string();
+    assert!(ctx_err.contains("有歧义"), "{ctx_err}");
+    assert!(
+        ctx_err.contains("E-001（Mira）") && ctx_err.contains("E-005（顾问）"),
+        "{ctx_err}"
+    );
+
+    // The DM view still reaches the hidden row and its endpoint.
+    let all = graph::list(&save, None, None, true).unwrap().join("\n");
+    assert!(all.contains("R-002") && all.contains("密探"), "{all}");
     let _ = fs::remove_dir_all(&_root);
 }
