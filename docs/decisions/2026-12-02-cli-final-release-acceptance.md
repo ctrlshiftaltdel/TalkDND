@@ -16,7 +16,7 @@
 
 | 项 | 值 |
 | --- | --- |
-| 规划 / 代码基线 | `741af8ee87d588ebaf51ab9ea0726acc7e40bd66`（`origin/main`，续修时合并；本分支合并提交 `65ac294f`；含 #428、#433、#437 报告） |
+| 规划 / 代码基线 | `98693d297250ea4a85530fd8f503acb244033d76`（`origin/main`，续修时合并；本分支合并提交 `399b1648`；含 #428、#433、#437、#439 报告） |
 | 任务分支 / Worktree | `task/435-cli-final-release-acceptance` / `.worktrees/task-435-cli-final-acceptance` |
 | 运行平台 | Windows 10.0.26100 x64；Git Bash；ZCode Desktop 人工多会话 |
 | 代码版本 | 根 `Cargo.toml` 为 `1.8.0`；最新 GitHub Release 仍是 `v1.7.1`（2026-11-26），**不含** #410 的擒抱/推撞修复 |
@@ -38,7 +38,7 @@
 
 - 每条 PASS 必须能定位到**当前发布候选 head** 或**当前发布制品**；旧 head、旧版本、其它平台的结果只作历史证据。
 - `v1.7.1` 发布包与 `main@1.8.0` 是两个不同制品：发布包证据不能证明 #410 修复存在，源码/CI 证据也不能证明发布包已包含它。
-- `#428` 已合并（PR #431，合并 `458431a8`；Issue 登记仍为 `MERGED`，主分支 CI run 46800041633 success）；`#335` 待决策（`NEEDS_HUMAN_DECISION`）；`#433` 已 CLOSED / `status:verified`（PR #434 合并 `36497f32`）；`#437` 已 CLOSED / `status:verified`（PR #438 合并 `741af8ee`，Linux 2024 SRD dry 演练归档）。
+- `#428` 已合并（PR #431，合并 `458431a8`；Issue 登记仍为 `MERGED`，主分支 CI run 46800041633 success）；`#335` 待决策（`NEEDS_HUMAN_DECISION`）；`#433` 已 CLOSED / `status:verified`（PR #434 合并 `36497f32`）；`#437` 已 CLOSED / `status:verified`（PR #438 合并 `741af8ee`，Linux 2024 SRD dry 演练归档）；`#439` 已 CLOSED / `status:verified`（PR #440 合并 `98693d29`，长施法交接与重启）。
 - **评分只采用最终候选上的场景证据**：合并到主分支、主分支 CI 全绿或 Issue CLOSED 本身不自动计 1；`MERGED` 必须在最终候选 head/制品上复跑后才按 PASS 计。
 
 ## 2. AC-1：典型跑团场景矩阵
@@ -308,7 +308,7 @@ docs/decisions/2026-12-02-cli-final-release-acceptance.md
 
 | # | 命令 | 退出码 | 结果摘要 |
 | --- | --- | ---: | --- |
-| 1 | `git diff --name-only 741af8ee...HEAD` | 0 | 只有本报告一个新增文件（提交后核对） |
+| 1 | `git diff --name-only 98693d29...HEAD` | 0 | 只有本报告一个新增文件（提交后核对） |
 | 2 | `uv run --no-project python scripts/validate_kit.py --project-ready` | 0 | `Kit validation passed`（131 个必需文件、2 个任务包样例；含相对链接检查） |
 | 3 | `uv run --no-project python -m unittest discover -s tests` | 0 | `Ran 1488 tests ... OK (skipped=39)`（最终 head 复跑） |
 | 4 | `cargo run --package talkdnd-dev -- check-leaks` | 0 | 无输出即通过；已跟踪文件无书籍/书页/超长正文 |
@@ -320,7 +320,7 @@ docs/decisions/2026-12-02-cli-final-release-acceptance.md
 
 - 相对链接只指向本分支已存在的文件：`../PLAN.md`、`../PROJECT-CHARTER.md`、`2026-12-01-cli-final-playability-audit.md`、`2026-12-01-cli-release-package-continuity.md`、`2026-12-01-cli-long-campaign-continuity.md`、`2026-12-01-cli-social-negotiation-first-slice.md`。
 - 未合并/待决策报告（`#335`）只用 PR/Issue 链接与文件名代码块引用，不写相对链接，避免主分支断链。
-- 状态口径以交付时的 GitHub 为准：`#406/#410/#414/#427/#430/#421/#334/#433/#437` 已 CLOSED/verified；`#428` 已合并且登记 `MERGED`（主分支 CI 全绿）；`#335` 为 OPEN / `NEEDS_HUMAN_DECISION`（待决策）。本报告不把在审或待决策写成已验收。
+- 状态口径以交付时的 GitHub 为准：`#406/#410/#414/#427/#430/#421/#334/#433/#437/#439` 已 CLOSED/verified；`#428` 已合并且登记 `MERGED`（主分支 CI 全绿）；`#335` 为 OPEN / `NEEDS_HUMAN_DECISION`（待决策）。本报告不把在审或待决策写成已验收。
 
 ### 4.4 证据矩阵
 
