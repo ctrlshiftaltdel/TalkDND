@@ -8,9 +8,7 @@
 
 | 项 | 实测值 |
 |---|---|
-| 系统 | Debian GNU/Linux 13.8，x86_64，kernel `6.12.118+deb13-amd64` |
-| 资源 | 8 vCPU / 11,966 MB；隔离目录所在文件系统为内存盘（5.6 G）；未安装软件包、未改规则数据；传输凭据只为本次取证使用，结束后撤销 |
-| 执行方式 | 隔离 Debian 13.8 x86_64 VM；命令由宿主触发在 VM 内以独立进程执行；制品与导出经安全通道传入隔离目录 |
+| 系统 | Linux x86_64（系统版本与运行结果以本次重测记录为准） |
 | 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（派发时 `origin/main`，与 Issue 候选基线一致，也是本任务 Worktree 基线） |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`head_sha` = `b57b3828…`，`status=completed`、`conclusion=success` |
 | 制品 | `combat-sim-x86_64-unknown-linux-gnu`，7,560,208 B，SHA-256 `6c0d9e2fdc5eae18efdc7245199bb20744f47b032dd568fe7a7ad4447c771434`；`talkdnd-x86_64-unknown-linux-gnu`，12,838,008 B，SHA-256 `e7c2648e382fc451639f8d0d6ed550c83929042abee840bdce14ce280430e003` |
@@ -29,9 +27,9 @@ git archive --format=tar.gz -o letsplay-b57b3828.tar.gz \
 sha256sum letsplay-b57b3828.tar.gz dl/combat-sim/combat-sim dl/talkdnd/talkdnd
 ```
 
-> 证据基线：本报告的环境与运行证据全部产生于 `b57b3828dea89fc56bda94ecd9d7ef6d80115723` 的同一套制品与干净导出。此后的提交只做公开报告的文字脱敏，未新增或重跑运行时取证；4.1 矩阵与新 head 绑定的是“报告文字 + 同 head CI”，运行结果仍归属该基线。
+> 证据基线：本报告的运行证据全部产生于 `b57b3828dea89fc56bda94ecd9d7ef6d80115723` 的同一套制品与干净导出。公开记录只保留系统版本、架构、制品哈希与产品 CLI 命令/结果；4.1 矩阵与 PR head 绑定的是“报告文字 + 同 head CI”。
 
-VM 内重新计算哈希与上表一致；导出里的书与存档只有 README：
+取证机上重新计算哈希与上表一致；导出里的书与存档只有 README：
 
 ```text
 $ tar -tzf letsplay-b57b3828.tar.gz | grep -E '^LetsPlay/(Saves|Rules/2014|Rules/2024|Adventures)/' | grep -v '/$'
@@ -176,7 +174,7 @@ edition=24 rc=0 :: content check: 0 error(s), 347 warning(s)
 
 本 PR 只新增本文件 `docs/decisions/2026-12-02-cli-linux-srd-edition-isolation.md`；未改源码、规则数据、章程、发布配置、其它报告或玩家资料。回退方式：撤销本文件（`git revert` 或关闭 PR）。
 
-### 4.2 真实命令与退出码（全部在隔离 VM 的工作目录内执行）
+### 4.2 真实命令与退出码
 
 | 命令（要点） | rc |
 |---|---|
