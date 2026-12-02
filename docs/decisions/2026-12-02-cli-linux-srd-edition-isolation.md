@@ -8,7 +8,7 @@
 
 | 项 | 实测值 |
 |---|---|
-| 系统 | Linux x86_64（系统版本与运行结果以本次重测记录为准） |
+| 系统 | Ubuntu 22.04.5 LTS，x86_64 |
 | 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（派发时 `origin/main`，与 Issue 候选基线一致，也是本任务 Worktree 基线） |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`head_sha` = `b57b3828…`，`status=completed`、`conclusion=success` |
 | 制品 | `combat-sim-x86_64-unknown-linux-gnu`，7,560,208 B，SHA-256 `6c0d9e2fdc5eae18efdc7245199bb20744f47b032dd568fe7a7ad4447c771434`；`talkdnd-x86_64-unknown-linux-gnu`，12,838,008 B，SHA-256 `e7c2648e382fc451639f8d0d6ed550c83929042abee840bdce14ce280430e003` |
@@ -27,7 +27,7 @@ git archive --format=tar.gz -o letsplay-b57b3828.tar.gz \
 sha256sum letsplay-b57b3828.tar.gz dl/combat-sim/combat-sim dl/talkdnd/talkdnd
 ```
 
-> 证据基线：本报告的运行证据全部产生于 `b57b3828dea89fc56bda94ecd9d7ef6d80115723` 的同一套制品与干净导出。公开记录只保留系统版本、架构、制品哈希与产品 CLI 命令/结果；4.1 矩阵与 PR head 绑定的是“报告文字 + 同 head CI”。
+> 证据基线：本报告的运行证据全部在本次重测中产生，使用 `b57b3828dea89fc56bda94ecd9d7ef6d80115723` 的同一套 `build-artifacts` 制品与 `git archive` 干净导出。此前环境的结果已作废，不作为验收证据。公开记录只保留系统版本、架构、制品哈希与产品 CLI 命令/结果；4.1 矩阵与 PR head 绑定的是“报告文字 + 同 head CI”。
 
 取证机上重新计算哈希与上表一致；导出里的书与存档只有 README：
 
