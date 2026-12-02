@@ -1,7 +1,7 @@
 # CLI 最终版 · Linux 两版 SRD 的 Cure Wounds 治疗、非法请求与短休长休闭环（#456）
 
 > 任务：[#456](https://github.com/ctrlshiftaltdel/TalkDND/issues/456)。补 [#435](2026-12-02-cli-final-release-acceptance.md) R2 留白的既有治疗法术运行证据：在同一 `main` SHA 的 Linux x86_64 制品与干净导出上，为 2014 与 2024 SRD 各建一个独立合成遭遇，用当前已支持的 Cure Wounds 治疗受伤同伴，记录掷骰、加值、HP 上限、行动与法术位消耗；再实测缺槽与其他明确非法的治疗请求，并核对短休、长休经正常入口对法术位与同伴状态的实际影响，最后由新进程回读。
-> 口径：一个平台（Linux x86_64）、两个规则集（`5e-srd` / `5.5e-srd`）、两个互不相干的原创合成档、各两名 1 级 PC、各一场临时遭遇、各一组拒绝用例、各一次短休与长休、各一次新进程回读。**不**推断其它平台、FULL 书 pack、真实存档、高环升环、其它职业或 DM 同伴，也不把「Cure Wounds 能治」外推为「治疗资源闭环已全覆盖」。角色、冒险名与性格全部为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
+> 口径：一个平台（Linux x86_64）、两个规则集（`5e-srd` / `5.5e-srd`）、两个互不相干的原创合成档、各两名 1 级 PC、2014 一场与 2024 两场临时遭遇（第二场只用于核对动作预算）、各一组拒绝用例、各一次短休与长休、各一次新进程回读。**不**推断其它平台、FULL 书 pack、真实存档、高环升环、其它职业或 DM 同伴，也不把「Cure Wounds 能治」外推为「治疗资源闭环已全覆盖」。角色、冒险名与性格全部为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
 > 结论：两版都按各自的规则层结算 Cure Wounds（2014 `1d8+调整值` 且叠加 Life 领域 Disciple of Life，2024 `2d8+调整值` 不叠加），HP 都被正确夹在上限；法术位按环扣除并写进 `party-state.yaml`；三类非法请求（非施法者回合、同回合第二个动作法术、缺槽）全部以退出码 1 拒绝，且拒绝前后目标 HP、施法者法术位与战斗日志逐字未变。短休只恢复 HP 与生命骰、**不**恢复法术位；长休把 HP、生命骰与法术位都恢复到上限；新进程读回与退出前一致。另记录 5 项观察（其中 1 项为文档与实际的落差：`char … rest short` 自称 `rolls logged`，但生命骰掷骰只进会话日志、不进 `rolls.log`），均未修改产品代码。
 
 ## 1. 环境与制品来源
@@ -111,6 +111,7 @@ Tob regains 8 HP (2d8(8,3)+3=14 )                        # 原始 14，夹到上
 - **掷骰与加值**：`2d8(8,3)` + 感知 `+3` = 14；2024 没有 Disciple of Life（子职在 3 级），日志里也没有该加成，与数据层一致。
 - **HP 上限**：Tob 4/12 只差 8 点，实际回 8 点并夹到 12/12。
 - **法术位**：`spell-slot-1` 2 → 1。
+- **行动**：施法占用本回合动作。第二个遭遇 `heal2024b` 专门核对这一点：Nell 施法后同回合再放一个不占槽的戏法 `cast nell sacred-flame guard` → `` Error: `Nell` has already used an action this turn ``（rc=1，HP 12/12、`spell-slot-1 1/2`、日志均未变），说明带环法术与戏法共用同一个动作预算；该场随后 `encounter close` + `party rest long all` 把存档恢复到 10/10、12/12、`spell-slot-1 2/2`。
 
 两版对照可以直接看出区别：同一句 `cast <cleric> cure-wounds <ally>`，2014 出 `1d8+3` 且多一个 `+3[Disciple of Life]`，2024 出 `2d8+3`；`content check` 的 warning 计数也不同（315 / 347）。因此「同时存在两套规则层、引擎按清单 `ruleset` 选一套」有正面证据，不是同一份数据换个标签。
 
@@ -125,6 +126,7 @@ Tob regains 8 HP (2d8(8,3)+3=14 )                        # 原始 14，夹到上
 | 2014 缺槽（cast 路径） | 槽 0/2 时 `cast mira cure-wounds bran` | `` Error: `Mira` cannot afford 1 spell-slot-1 ``，rc=1 |
 | 2014 缺槽（heal 路径） | 槽 0/2 时 `heal bran 1d8+3 --from mira --slot 1` | `` Error: `Mira` has no level 1 spell slot left ``，rc=1 |
 | 2024 同回合第二个用槽法术 | 已用槽后同回合 `heal tob 1d4 --from nell --slot 1` | `Error: 2024 allows expending only one spell slot to cast a spell on the same turn`，rc=1 |
+| 2024 同回合第二个动作（戏法） | 施法后同回合 `cast nell sacred-flame guard` | `` Error: `Nell` has already used an action this turn ``，rc=1 |
 | 2024 缺槽（cast 路径） | 槽 0/2 时 `cast nell cure-wounds tob` | `` Error: `Nell` cannot afford 1 spell-slot-1 ``，rc=1 |
 | 2024 缺槽（heal 路径） | 槽 0/2 时 `heal tob 1d4 --from nell --slot 1` | `` Error: `Nell` has no level 1 spell slot left ``，rc=1 |
 
@@ -202,7 +204,7 @@ Tob spends a Hit Die: d10 7 +2 = 9  → Tob regains 3 HP (12/12)      # 9+9=18 �
 - **D4（日志格式，纯外观）**：2024 的治疗行是 `Tob regains 8 HP (2d8(8,3)+3=14 )`，加值段后多一个空格（因为该版没有 Disciple of Life 一类的追加项），2014 行则是 `…+3[Disciple of Life]`。不影响数值核对。
 - **D5（用法观察，非缺陷）**：`talkdnd start` / `char` 默认取「最新存档」；同一游玩目录里有两个合成档时，不带 `--save` 会落到 2024 档。本次回读因此显式带 `--save`，未把它当成产品问题。
 
-未测边界：只 Linux x86_64、只 1 级、每档两名 PC、每档一场临时遭遇；**治疗对象是队伍里的第二名 PC，不是 `controller: dm` 的 DM 同伴**；未测升环（1 级无 2 环槽，`--slot 2` 无法构造）、`healing word` 的附赠动作与 2014「附赠动作法术后只能戏法」的双向限制、战斗中 `combat-sim rest short`（只在战斗外与 `char` 入口测了休息）、其它职业/子职的恢复能力、FULL 书 pack、真实存档、并发写入与崩溃恢复。2014 长休「恢复生命骰总数一半（至少 1）」在 1 级只有 1 个生命骰，实测只能观察到 1/1，无法区分「一半」与「全部」——需要 2 级以上才能验证。
+未测边界：只 Linux x86_64、只 1 级、每档两名 PC、2014 一场与 2024 两场临时遭遇；**治疗对象是队伍里的第二名 PC，不是 `controller: dm` 的 DM 同伴**；未测升环（1 级无 2 环槽，`--slot 2` 无法构造）、`healing word` 的附赠动作与 2014「附赠动作法术后只能戏法」的双向限制、战斗中 `combat-sim rest short`（只在战斗外与 `char` 入口测了休息）、其它职业/子职的恢复能力、FULL 书 pack、真实存档、并发写入与崩溃恢复。2014 长休「恢复生命骰总数一半（至少 1）」在 1 级只有 1 个生命骰，实测只能观察到 1/1，无法区分「一半」与「全部」——需要 2 级以上才能验证。
 
 ## 4. 证据矩阵与 CI
 
