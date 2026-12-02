@@ -7,7 +7,7 @@
 ## 0. 结论摘要
 
 - **12 个场景族覆盖任务要求的 7 个领域**：开局/建卡、探索/世界时间、交涉/线索、战斗/施法/反应、成长、续档/完整性、长战役连续性；另列四规则集与平台、自动化与玩家决定权、内容检索与保密三个横向族。每族逐项给出玩家动作、可观察结果、适用平台/规则集、可复验入口、证据引用与归类。
-- **现有证据是窄路径而不是全平台结论**：两版 SRD 在 Windows 与 Linux 的若干路径已由已验收报告覆盖；`#433`、`#437` 已验收；`#428` 已合并（登记仍为 `MERGED`，主分支 CI 全绿），`#335` 待决策；`#437` 只证明 Linux x86_64 + `5.5e-srd` 的 dry 演练归档，不是已发布资产。两版 FULL、macOS、真实书籍/pdf2md、长施法与反制仍**未验或缺失**。已验收报告也不能外推到它自己声明的未测边界。
+- **现有证据是窄路径而不是全平台结论**：两版 SRD 在 Windows 与 Linux 的若干路径已由已验收报告覆盖；`#433`、`#437`、`#439` 已验收；`#428` 已合并（登记仍为 `MERGED`，主分支 CI 全绿），`#335` 待决策；`#437` 只证明 Linux x86_64 + `5.5e-srd` 的 dry 演练归档，`#439` 只证明 Linux x86_64 + `5.5e-srd` 的长施法（Mending 零耗槽；合成扣费另标），均不是已发布资产/2014 证据。两版 FULL、macOS、真实书籍/pdf2md、反制仍**未验或缺失**。已验收报告也不能外推到它自己声明的未测边界。
 - **评分提案可复算且单位统一**：固定分母 53 个体验单元（EU）、11 条轴、权重合计 100；单 EU 得分 `s_e ∈ {0, 0.5, 1}`（EU 分）；轴得分率 `r_i` 无量纲；轴贡献 `c_i = w_i × r_i` 为 100 分制加权分；总分 `S = Σc_i`，阈值同为 100 分制。只有最终候选上的场景证据可计分，`MERGED` 不自动计 1；未验按 0 计入总分并另列未测率；人工裁定按 M1–M4 分级计分，M3 每轴设上限，M3.5 必须留痕。
 - **发布阻断独立于总分**：即使合成算例达到 `S = 96.4571`（100 分制，约 96.46%），只要结构化法术元数据口径、FULL/macOS 零证据或最终发布制品未复验等阻断门未清，仍不发布；反之总分低于 90 也不发布。
 - **当前不给出官方百分比**：本报告的算例全部是**合成**数据，只证明公式可复算与阻断不可被分数掩盖；现有已知缺口没有被计成通过。
@@ -77,6 +77,7 @@
 | E9 | #430 关系可见性修复 | CLOSED / `status:verified` | 玩家视图隐藏实体不参与解析 | 其它知识/保密边界 |
 | E10 | #335 Counterspell/Dispel 元数据样本（PR #419 Draft head `af34382f`） | OPEN / `NEEDS_HUMAN_DECISION`（待决策） | 两版两个法术的元数据样本 | 结算实现；其余 300+ 法术 |
 | E11 | [#437 Linux 演练归档](2026-12-02-cli-linux-release-rehearsal.md)（PR #438 合并 `741af8ee`；演练 run 46796749838） | CLOSED / `status:verified` | Linux x86_64 + `5.5e-srd` dry 归档：2024 建档、掷骰、短战斗/Shield 待决、重启续档、包内清单与隐私排除 | 已发布资产、macOS/Windows、FULL、pdf2md、崩溃恢复、长期战役 |
+| E12 | [#439 长施法报告](2026-12-02-cli-long-cast-handoff.md)（PR #440 合并 `98693d29`；制品 run 46800041687 @ `458431a8`） | CLOSED / `status:verified` | Linux x86_64 + `5.5e-srd`：探索/战斗交接、重启、60/60 完成；Mending 零耗槽 + 合成 `synthetic-slow-mend` 扣费案例 | 2014、其它平台、反制/解除、崩溃恢复、真实存档 |
 
 > 三个标识分开记账：**#433** 制品来源 head `25b100f8`（build-artifacts run 46670892719），报告 PR #434 head `e8168210`，合并入 main `36497f32`；**#428** 制品来源 head `3ef29b67`（run 46637777368），PR #431 head `4fb2b8e2`，合并 `458431a8`，Issue 登记 `MERGED`；**#335** 只有 Draft PR #419，尚未合并。
 
@@ -93,6 +94,13 @@
 - 覆盖：Linux x86_64 + `5.5e-srd` 的 2024 建档、一次掷骰、Round 1–2 短战斗与 Shield 待决、独立进程重启续档、包内清单与隐私排除。
 - 范围：`dry` 演练归档，**不是已发布资产**，未创建 tag/Release；不覆盖 macOS/Windows、FULL 书 pack、PDF/pdf2md、崩溃恢复、长期战役或其它规则集。
 - 用途：只作为 A5-03（take）、A5-05（重启后续结算）、A9-02（347 告警计数）的补充证据；A1-03、A7-04 **不使用 L437**，因为该演练没有逐项复现它们的完整预期（2024 建卡的背景加值/HP/AC 与 start+check 摘要）。
+
+### 2.5 #439 Linux 2024 SRD 长施法（范围）
+
+- 制品：`build-artifacts` run 46800041687 @ `458431a8`，Linux x86_64，1.8.0；报告 PR #440 合并 `98693d29`。
+- 覆盖：`5.5e-srd` 的探索 30 秒 → 战斗 42/60 秒 → 重启 → 60/60 完成；Mending（已发布手写层、零耗槽戏法）；合成 `synthetic-slow-mend`（明确标注的合成能力，验证扣 1 槽与重复结算不再扣）。
+- 范围：只 Linux x86_64 + 2024 层；**Mending 零耗槽**与**合成扣费**分开记账，合成能力不是规则数据或已发布法术；2014、其它平台、反制/解除、崩溃恢复未测。
+- 用途：只更新 A5-07 的长施法部分；A5-06 的反制/解除仍是 M3/缺失。
 
 ## 3. AC-2：可复算的评分与发布阻断提案
 
@@ -139,8 +147,8 @@
 | A5-03 | A5 | `reaction <ID> take`；再次 `take` | 扣槽、AC+5、命中改 MISS；重复确认退出 1 | Windows 10 / Linux Debian 13；`5.5e-srd` | `A406` + `L437` | PASS（take: #406 §2.4、#437 §3.4；重复拒绝: #433） |
 | A5-04 | A5 | `ready lila --on attacked --trigger ... --ability fire-bolt`；`reaction take` | 敌方攻击时出现待决；take 执行火矢并消耗反应 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §5#16；Lila=2024 Wizard） |
 | A5-05 | A5 | `attack` 产生待决 → 退出进程 → `status` → `reaction take/pass` | 同 ID/回合/骰值恢复；take/pass 只结算一次；重复确认被拒 | Linux Debian 13；`5.5e-srd` | `L433` + `L437` | PASS（take/重启: #437 §3.5；pass/重复拒绝: #433） |
-| A5-06 | A5 | `cast <未建模 SRD 法术>` | 无结构化元数据；目标/伤害需 DM 按 M3 裁定 | 两版 SRD | `PACK` | M3（0/319、0/339；#335 **待决策**） |
-| A5-07 | A5 | `cast counterspell`；`time casting` → `combat-sim long-cast` | 反制/解除无 CLI 能力；长施法交接未测 | 两版 SRD | 无 | MISSING（#335 待决策；长施法 `NOT_RUN`） |
+| A5-06 | A5 | `cast <未建模/反制/解除法术>` | 无结构化元数据；反制/解除/未建模效果需 DM 按 M3 裁定 | 两版 SRD | `PACK` | M3（0/319、0/339；#335 **待决策**） |
+| A5-07 | A5 | `time casting start/status/enter/finish/interrupt`；`combat-sim long-cast continue/finish` | 探索→战斗交接、战斗中重启恢复、60/60 完成；Mending 零耗槽；合成 `synthetic-slow-mend` 扣 1 槽且重复结算不再扣 | Linux Debian 13；`5.5e-srd` | `L439` | PASS（#439；仅 Linux 2024 SRD；Mending 零耗槽，合成扣费另标） |
 | A6-01 | A6 | `xp add 300 --category combat --reason ...` | 越过 2 级阈值；`xp show` 显示 300 XP、下一阈值 900 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5） |
 | A6-02 | A6 | `level-up Yier` | `HP 12 → 20 (+8)`；熟练与资源更新；提示 Action Surge | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5） |
 | A6-03 | A6 | 升级后 `combat-sim quick` 新建遭遇 | `Party state loaded: Yier HP 12/20`，新遭遇从角色卡读 maxHP | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5；同遭遇不自动刷新为已知边界） |
@@ -164,7 +172,7 @@
 | A11-01 | A11 | `secret add`；`guard` | 干净文本退出 0；含未揭示秘密词退出 1 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.3） |
 | A11-02 | A11 | `memory list` 默认 vs `--all`；`time show` vs `--all`；`start` | `manual`/`dm_only` 不进玩家视图；`start` 警告点名待所有者裁定 | Windows 10 / Linux Debian 13；`5e-srd` | `A406` + `L427` | PASS（过滤；#427 观察待裁定） |
 
-按状态汇总：`PASS` 41、`MERGED` 3（不计分；待最终候选复跑）、`M3` 1、`M3.5` 2、`NOT_RUN` 3、`MISSING` 3，共 53。该汇总只用于核对证据来源；`MERGED` 在最终候选复跑前按 0 计，`NOT_RUN` / `MISSING` 也按 0 计，不折算为通过。
+按状态汇总：`PASS` 42、`MERGED` 3（不计分；待最终候选复跑）、`M3` 1、`M3.5` 2、`NOT_RUN` 3、`MISSING` 2，共 53。该汇总只用于核对证据来源；`MERGED` 在最终候选复跑前按 0 计，`NOT_RUN` / `MISSING` 也按 0 计，不折算为通过。
 
 制品简称：
 - `A406`：Windows 10，`install-local` release 构建，审计 head `363c4c58`（合并 main `c7e44a76`）；含 `2026-12-01-01` 5e-srd（Yier）与 `2026-12-01-02` 5.5e-srd（Lila）存档；不是发布包。
@@ -173,6 +181,7 @@
 - `L428`：Linux Debian 13，`build-artifacts` run 46637777368 @ `3ef29b67`，1.8.0；报告 PR #431 head `4fb2b8e2`；合并 main `458431a8`；登记 `MERGED`。
 - `L433`：Linux Debian 13，`build-artifacts` run 46670892719 @ `25b100f8`，1.8.0；报告 PR #434 head `e8168210`；合并 main `36497f32`。
 - `L437`：Linux x86_64，`release.yml` `workflow_dispatch` **dry 演练归档** run 46796749838，`talkdnd-letsplay-dry-linux-x86_64.tar.gz` SHA-256 `4872eec4…`，1.8.0；报告 PR #438 合并 `741af8ee`；不是已发布资产。
+- `L439`：Linux x86_64，`build-artifacts` run 46800041687 @ `458431a8`，1.8.0；报告 PR #440 合并 `98693d29`；长施法实测只覆盖 `5.5e-srd` 的 Mending（零耗槽）与合成 `synthetic-slow-mend`（扣费案例，不是已发布法术）。
 - `T410`：源码 + 单元测试，修复合并 `c821674b`；没有合并后 CLI 制品复跑。
 - `T334`：三平台 CI 证据（Linux `admitted=true`；Windows/macOS refusal path）。
 - `PACK`：主分支随包 SRD pack（两版 `spell` 元数据 0/319、0/339）。
@@ -287,7 +296,7 @@
 | R3 | 社交/探索最小层（态度 + DC 修正；旅行/时间/口粮/随机事件） | A2、A3 | 一次谈判 + 一次旅行；复用 entity/relation/knowledge |
 | R4 | 成长选择（ASI/Feat）与受保护提交口径决定 | A6 | 合成 8 级角色预览/选择/一次提交；或明确接受 M3.5 手改回退 |
 | R5 | FULL 合法资产验证 + macOS 证据（或所有者缩窄承诺） | X2、A9 | 四规则集加载/失败关闭；三平台发布包 |
-| R6 | 反制/解除 + 长施法交接 | A5 剩余缺口 | 两版各一次 Counterspell；长施法跨探索/战斗 fixture |
+| R6 | 反制/解除（长施法已由 #439 覆盖） | A5 剩余缺口 | 两版各一次 Counterspell；#439 已覆盖 Linux 2024 长施法 |
 | R7 | 最终 head 构建发布包，重跑 53 EU 与全部阻断门 | X5、X6 | 发布包哈希/清单/二进制版本；矩阵证据绑定最终 head |
 
 > 这只是**顺序提案**，不是已批准范围；每一步是否开工、发布号与首批缺口范围由所有者决定。
@@ -328,7 +337,7 @@ docs/decisions/2026-12-02-cli-final-release-acceptance.md
 
 | AC | 结论 | 关键证据 |
 | --- | --- | --- |
-| AC-1 | 见 PR 评论矩阵 | 12 个场景族、E1–E11 证据入口、逐族平台/规则集与归类 |
+| AC-1 | 见 PR 评论矩阵 | 12 个场景族、E1–E12 证据入口、逐族平台/规则集与归类 |
 | AC-2 | 见 PR 评论矩阵 | 53 EU/11 轴/权重、M1–M4 计分、两组合成算例、X1–X6 阻断门、R1–R7 顺序 |
 | AC-3 | 见 PR 评论矩阵 | 单文件变更、链接检查、项目检查命令与退出码、同 head CI |
 
