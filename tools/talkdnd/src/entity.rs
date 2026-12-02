@@ -485,24 +485,16 @@ pub fn list(save: &Path, kind: Option<&str>, all: bool) -> Result<Vec<String>> {
 }
 
 /// `entity show`: every field of one entity plus its active relation count.
-/// dm_only entities are refused so their details cannot reach the player view.
+/// The key resolves among public entities only (`dm_only` rows are not
+/// candidates, so a hidden entity gets the same refusal as an unknown key),
+/// and the count reuses the default relation visibility: only rows in force
+/// whose row and both endpoints are public, exactly like `relation context`.
 pub fn show(save: &Path, key: &str) -> Result<Vec<String>> {
     let ledger = load(save)?;
-    let e = resolve(&ledger, key)?;
-    if e.dm_only {
-        bail!(
-            "{} 是 DM-only 实体；不在玩家视图输出（`entity list --all` 可见）",
-            e.id
-        );
-    }
+    let e = crate::graph::resolve_public(&ledger, key)?;
     let session = current_session(save)?;
     let relations = crate::graph::load(save)?;
-    let active = relations
-        .relations
-        .iter()
-        .filter(|r| !r.dm_only && (r.from == e.id || r.to == e.id))
-        .filter(|r| crate::graph::active_at(r, &session))
-        .count();
+    let active = crate::graph::active_for(&relations, &ledger, &e.id, &session).len();
     let mut out = vec![entity_line(e, false)];
     out.push(format!("- 首见：{}", e.first_seen));
     out.push(format!(
