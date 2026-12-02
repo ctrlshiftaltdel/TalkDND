@@ -234,7 +234,7 @@ Riva can use Shield. Resolve with `reaction 903304ac16c0351d-1 take` or `reactio
 
 `status --json` 的 `pending_reaction` 为 `{"id":"903304ac16c0351d-1","reaction":"Shield","who":"Riva"}`；`status` 文本也重复同一提示。
 
-3. 在**另一个新进程**里再次 `status`：待决窗口仍在、提示与 id 不变。配置查询 `settings automation show --encounter automation447-ambush` 仍返回 `reaction assisted`（存档默认）与 `npc auto`（遭遇），`save-meta` 哈希不变。即观察到的引擎行为不读取、也不自动消费这些配置值。
+3. 在**另一个新进程**里再次 `status`：待决窗口仍在、提示与 id 不变。配置查询 `settings automation show --encounter automation447-ambush` 仍返回 `reaction assisted`（存档默认）与 `npc auto`（遭遇），`save-meta` 哈希不变。即本次运行中没有观察到引擎读取或自动消费这些配置值。
 4. 显式玩家入口 `combat-sim reaction 903304ac16c0351d-1 take --seed 999`（rc=0）才结算：
 
 ```text
@@ -249,7 +249,7 @@ Guard now misses: 16 vs AC 12+5[shielded]=17 MISS
 
 | 观察面 | 配置查询（`talkdnd settings automation`） | 引擎实际（`combat-sim`） |
 |---|---|---|
-| `reaction` 允许值 | `assisted`（存档默认）；`auto` 被拒 | 不适用：引擎不读取该开关 |
+| `reaction` 允许值 | `assisted`（存档默认）；`auto` 被拒 | 未观察到引擎读取该开关（本次入口） |
 | 待决窗口 | 不显示 | `status` 与 `--json` 显示 `pending_reaction`；跨进程保持 |
 | 结算入口 | 不提供 | 只有显式 `reaction <id> take` 或 `pass`；重复/错误 id rc=1 |
 | 状态影响 | 只写 `save-meta.yaml`（哈希不变） | 只由 `reaction` 命令改写 state（`46ab6211…` → `910686f1…`） |
