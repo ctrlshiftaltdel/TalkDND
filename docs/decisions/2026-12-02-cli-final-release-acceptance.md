@@ -92,7 +92,7 @@
 - 制品：`release.yml` `workflow_dispatch` run 46796749838；`talkdnd-letsplay-dry-linux-x86_64.tar.gz`，SHA-256 `4872eec4…`，1.8.0；基线 main `36497f32`。
 - 覆盖：Linux x86_64 + `5.5e-srd` 的 2024 建档、一次掷骰、Round 1–2 短战斗与 Shield 待决、独立进程重启续档、包内清单与隐私排除。
 - 范围：`dry` 演练归档，**不是已发布资产**，未创建 tag/Release；不覆盖 macOS/Windows、FULL 书 pack、PDF/pdf2md、崩溃恢复、长期战役或其它规则集。
-- 用途：只作为 A1-03、A5-03、A5-05、A7-04、A9-02 的补充证据；不改变这些 EU 的 `5.5e-srd`/Linux 范围，也不把 dry 包当作发布验收。
+- 用途：只作为 A5-03（take）、A5-05（重启后续结算）、A9-02（347 告警计数）的补充证据；A1-03、A7-04 **不使用 L437**，因为该演练没有逐项复现它们的完整预期（2024 建卡的背景加值/HP/AC 与 start+check 摘要）。
 
 ## 3. AC-2：可复算的评分与发布阻断提案
 
@@ -112,7 +112,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | A1-01 | A1 | 空目录 `talkdnd start`；`talkdnd new --ruleset 5e-srd --scope 0` | 无档退出 1 并提示 `talkdnd new`；建档生成存档、rulings 默认与下一步 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.1） |
 | A1-02 | A1 | `chargen` 2014 Fighter 1 → `validate` → `sheet` → `confirm` | `str16 dex15 con14 int9 wis13 cha11`；HP 12 AC 14；`validate` 0 error | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.1） |
-| A1-03 | A1 | `chargen` 2024 Wizard 1 → `validate` → `sheet` → `confirm` | 背景 `int+2 wis+1`；HP 7 AC 12；`validate` 0 error | Windows 10 / Linux Debian 13；`5.5e-srd` | `A406` + `L437` | PASS（#406 §2.1；#437 §3.2） |
+| A1-03 | A1 | `chargen` 2024 Wizard 1 → `validate` → `sheet` → `confirm` | 背景 `int+2 wis+1`；HP 7 AC 12；`validate` 0 error | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §2.1） |
 | A1-04 | A1 | `options --ruleset`；`new --ruleset 5e-full`；`start`；`library packs` | SRD 清单正确；FULL 缺书时 `start` 退出 1 并逐本列出缺失 | Windows 10；四规则集 | `A406` | PASS（仅失败关闭；FULL 加载 `NOT_RUN`；#406 §2.7） |
 | A1-05 | A1 | `new --ruleset 2014`；`start` | 摘要显示 5e SRD；`save-meta.yaml` 为 schema 10；无旧值残留 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.1） |
 | A2-01 | A2 | `scene "Gatehouse at dusk"`；`known` | 场景写入；`known` 只列已揭示事实/已知实体 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.2） |
@@ -136,9 +136,9 @@
 | A4-08 | A4 | `condition add`；`damage`；`char death-save roll`；`char rest long` | 致死输出 `Outcome: party wins`；死亡豁免计数一致；长休清 HP 与倒地 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.4） |
 | A5-01 | A5 | `cast lila magic-missile guard` | 扣 `spell-slot-1`；逐枚 `1d4+1` 并合计 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §1/§2.1/§2.4、§5#7/#9/#14；Lila=2024 Wizard） |
 | A5-02 | A5 | `cast lila magic-missile guard mimic guard` | 守卫 7 点、拟形怪 3 点；槽位 2→1 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §2.4、§5#14；Lila=2024 Wizard） |
-| A5-03 | A5 | `reaction <ID> take`；再次 `take` | 扣槽、AC+5、命中改 MISS；重复确认退出 1 | Windows 10 / Linux Debian 13；`5.5e-srd` | `A406` + `L437` | PASS（#406 §2.4；#437 §3.4；同一路径亦由 #433 Linux `5.5e-srd` 复验） |
+| A5-03 | A5 | `reaction <ID> take`；再次 `take` | 扣槽、AC+5、命中改 MISS；重复确认退出 1 | Windows 10 / Linux Debian 13；`5.5e-srd` | `A406` + `L437` | PASS（take: #406 §2.4、#437 §3.4；重复拒绝: #433） |
 | A5-04 | A5 | `ready lila --on attacked --trigger ... --ability fire-bolt`；`reaction take` | 敌方攻击时出现待决；take 执行火矢并消耗反应 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §5#16；Lila=2024 Wizard） |
-| A5-05 | A5 | `attack` 产生待决 → 退出进程 → `status` → `reaction take/pass` | 同 ID/回合/骰值恢复；take/pass 只结算一次；重复确认被拒 | Linux Debian 13；`5.5e-srd` | `L433` + `L437` | PASS（#433 已验收；#437 §3.5 重启后续结算） |
+| A5-05 | A5 | `attack` 产生待决 → 退出进程 → `status` → `reaction take/pass` | 同 ID/回合/骰值恢复；take/pass 只结算一次；重复确认被拒 | Linux Debian 13；`5.5e-srd` | `L433` + `L437` | PASS（take/重启: #437 §3.5；pass/重复拒绝: #433） |
 | A5-06 | A5 | `cast <未建模 SRD 法术>` | 无结构化元数据；目标/伤害需 DM 按 M3 裁定 | 两版 SRD | `PACK` | M3（0/319、0/339；#335 **待决策**） |
 | A5-07 | A5 | `cast counterspell`；`time casting` → `combat-sim long-cast` | 反制/解除无 CLI 能力；长施法交接未测 | 两版 SRD | 无 | MISSING（#335 待决策；长施法 `NOT_RUN`） |
 | A6-01 | A6 | `xp add 300 --category combat --reason ...` | 越过 2 级阈值；`xp show` 显示 300 XP、下一阈值 900 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5） |
@@ -148,13 +148,13 @@
 | A7-01 | A7 | `checkpoint "<文本>"`；`checkpoint list/show` | 追加存档点；列表与详情可读 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5） |
 | A7-02 | A7 | `checkpoint snapshot --reason ...`；`snapshot diff <id> current` | 9 文件快照；结构化差异 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5） |
 | A7-03 | A7 | `checkpoint restore <id> --yes` | 先整档备份再替换 9 文件；恢复后 `check` OK | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.5） |
-| A7-04 | A7 | 新进程 `start --no-pdf2md`；`check` | 摘要回显队伍/时间/记忆/检查点；`integrity: OK` | Windows 10 / Linux Debian 13；`5e-srd`、`5.5e-srd` | `R414` + `A406` + `L427` + `L437` | PASS（#406、#414、#427、#437；macOS `NOT_RUN`） |
+| A7-04 | A7 | 新进程 `start --no-pdf2md`；`check` | 摘要回显队伍/时间/记忆/检查点；`integrity: OK` | Windows 10 / Linux Debian 13；`5e-srd` | `R414` + `A406` + `L427` | PASS（#406、#414、#427；macOS `NOT_RUN`） |
 | A8-01 | A8 | 三场独立进程 `memory add/list` | M-001/M-002 跨进程恢复；`manual` 不进玩家视图 | Linux Debian 13；`5e-srd` | `L427` | PASS（#427 §3.1） |
 | A8-02 | A8 | `time event add/list/done` | EV-001 到期→done；EV-002 仅 `--all` 出现 | Linux Debian 13；`5e-srd` | `L427` | PASS（#427 §3.2） |
 | A8-03 | A8 | `original add/status`；`level-up --milestone` | 超预算/稀有度被拒；进度轨由 DM 手写 | Linux Debian 13；`5e-srd` | `L427` | M3.5（#427 §3.3） |
 | A8-04 | A8 | 三场 `start` / `char` / `snapshot diff` | fighter 3→5；HP 28→44；熟练/资源跨场一致 | Linux Debian 13；`5e-srd` | `L427` | PASS（#427 §3.4） |
 | A9-01 | A9 | `combat-sim content check --campaign ...`（2014） | 319 法术；0 error/315 warning；告警为 spell 元数据 | Windows 10；2014 SRD | `A406` + `R414` | PASS（#406 §2.6；#414 同结果） |
-| A9-02 | A9 | `combat-sim content check --campaign ...`（2024） | 339 法术；0 error/347 warning | Windows 10 / Linux Debian 13；2024 SRD | `A406` + `L437` | PASS（#406 §2.6；#437 §3.5） |
+| A9-02 | A9 | `combat-sim content check --campaign ...`（2024） | 339 法术；0 error/347 warning | Windows 10 / Linux Debian 13；2024 SRD | `A406` + `L437` | PASS（#406 §2.6 给出 339 法术/0 error；#437 §3.5 只佐证 347 告警计数） |
 | A9-03 | A9 | `knowledge search/cite` 两版来源 | 稳定 id、authority、citation、visibility 均返回 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.3） |
 | A9-04 | A9 | `library packs`；`new --ruleset 5e-full` → `start` | 六本 FULL 未解锁；缺书失败关闭 | 未验 | 无 | NOT_RUN（无合法资产；失败关闭 PASS） |
 | A9-05 | A9 | `content check` 按 campaign 的 `ruleset` 只读对应 edition 层 | 无跨版混用；不做对抗测试 | 未验 | 无 | NOT_RUN（#406 §2.7） |
@@ -329,7 +329,7 @@ docs/decisions/2026-12-02-cli-final-release-acceptance.md
 | AC | 结论 | 关键证据 |
 | --- | --- | --- |
 | AC-1 | 见 PR 评论矩阵 | 12 个场景族、E1–E11 证据入口、逐族平台/规则集与归类 |
-| AC-2 | 见 PR 评论矩阵 | 53 EU/11 轴/权重、M1–M4 计分、两组合成算例、X1–X6 阻断门、R1–R8 顺序 |
+| AC-2 | 见 PR 评论矩阵 | 53 EU/11 轴/权重、M1–M4 计分、两组合成算例、X1–X6 阻断门、R1–R7 顺序 |
 | AC-3 | 见 PR 评论矩阵 | 单文件变更、链接检查、项目检查命令与退出码、同 head CI |
 
 ## 5. 风险、回退与待批准事项
