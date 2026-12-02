@@ -251,12 +251,30 @@ fn hidden_endpoint(entities: &Ledger, id: &str) -> bool {
     entities.entities.iter().any(|e| e.id == id && e.dm_only)
 }
 
+/// The one predicate behind every default relation count: rows in force at
+/// `session` that touch `id` and are public on the row and on both endpoints.
+/// `relation context` and `entity show` both count with this, so the two
+/// player views cannot drift apart.
+pub(crate) fn active_for<'a>(
+    relations: &'a Relations,
+    entities: &Ledger,
+    id: &str,
+    session: &str,
+) -> Vec<&'a Relation> {
+    relations
+        .relations
+        .iter()
+        .filter(|r| player_visible(r, entities) && (r.from == id || r.to == id))
+        .filter(|r| active_at(r, session))
+        .collect()
+}
+
 /// Resolve a key for a default (player) relation view. Only public entities
 /// are candidates: a `dm_only` entity never appears in a result or in the
 /// ambiguity list, and it cannot block a unique public match. The lookup
 /// order mirrors `entity::resolve`; write commands keep the unfiltered
 /// resolver so the DM can still address hidden rows.
-fn resolve_public<'a>(entities: &'a Ledger, key: &str) -> Result<&'a Entity> {
+pub(crate) fn resolve_public<'a>(entities: &'a Ledger, key: &str) -> Result<&'a Entity> {
     let key = key.trim();
     if key.is_empty() {
         bail!("需要实体 id 或名称");
@@ -548,12 +566,7 @@ pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     }
     let ledger = load(save)?;
     let session = entity::current_session(save)?;
-    let active: Vec<&Relation> = ledger
-        .relations
-        .iter()
-        .filter(|r| player_visible(r, &entities) && (r.from == e.id || r.to == e.id))
-        .filter(|r| active_at(r, &session))
-        .collect();
+    let active = active_for(&ledger, &entities, &e.id, &session);
     let mut out = vec![
         entity::display(&entities, &e.id),
         format!("- 类型：{}；首见：{}；状态：active", e.kind, e.first_seen),

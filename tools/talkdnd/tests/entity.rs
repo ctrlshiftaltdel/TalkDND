@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use talkdnd::audit;
 use talkdnd::entity::{self};
+use talkdnd::graph;
 
 /// A minimal save with two session logs (current = session-01).
 fn fixture(tag: &str) -> (PathBuf, PathBuf) {
@@ -226,6 +227,212 @@ fn dm_only_entities_stay_out_of_the_player_view() {
     // show and rename by key still resolve, but show refuses (player view).
     assert!(entity::show(&save, "寻找盟友").is_err());
     assert!(entity::rename(&save, "E-002", "新的任务名").is_ok());
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// Hand-written ledger with public and hidden rows for the visibility tests
+/// below: E-003/E-004 are `dm_only`, E-003 also hides an alias that collides
+/// with the public name `Mira`, and E-001/E-005 share the public alias `顾问`.
+fn fixture_with_hidden(tag: &str) -> (PathBuf, PathBuf) {
+    let (root, save) = fixture(tag);
+    fs::write(
+        save.join("entities.yaml"),
+        "version: 1
+entities:
+  - id: E-001
+    type: npc
+    name: Mira
+    aliases: [顾问]
+    first_seen: 2030-01-02-session-01.md
+  - id: E-002
+    type: faction
+    name: 贤者商会
+  - id: E-003
+    type: npc
+    name: 密探
+    aliases: [暗影, Mira]
+    dm_only: true
+  - id: E-004
+    type: faction
+    name: 暗潮
+    dm_only: true
+  - id: E-005
+    type: npc
+    name: 学徒
+    aliases: [顾问]
+",
+    )
+    .unwrap();
+    // Current session is session-01. R-001/R-005/R-007 are public and in
+    // force; R-002/R-003 hide an endpoint, R-004 is a dm_only row, and R-006
+    // ended in the current session. R-005 points at E-099, which is not in
+    // the ledger (older save / hand edit), so the `（?）` fallback applies.
+    fs::write(
+        save.join("relations.yaml"),
+        "version: 1
+relations:
+  - id: R-001
+    type: ally
+    from: E-001
+    to: E-002
+    since_session: 2030-01-02-session-00-setup.md
+  - id: R-002
+    type: knows
+    from: E-001
+    to: E-003
+    since_session: 2030-01-02-session-00-setup.md
+  - id: R-003
+    type: enemy
+    from: E-002
+    to: E-004
+    since_session: 2030-01-02-session-00-setup.md
+  - id: R-004
+    type: seeks
+    from: E-001
+    to: E-002
+    since_session: 2030-01-02-session-00-setup.md
+    dm_only: true
+  - id: R-005
+    type: holds
+    from: E-001
+    to: E-099
+    since_session: 2030-01-02-session-00-setup.md
+  - id: R-006
+    type: ally
+    from: E-002
+    to: E-001
+    since_session: 2030-01-02-session-00-setup.md
+    until_session: 2030-01-02-session-01.md
+  - id: R-007
+    type: member
+    from: E-005
+    to: E-002
+    since_session: 2030-01-02-session-01.md
+",
+    )
+    .unwrap();
+    (root, save)
+}
+
+/// Read the number that follows `marker` on its line (`- 生效关系：2 条`,
+/// `当前生效关系（2 条）：`).
+fn count_after(text: &str, marker: &str) -> usize {
+    let line = text
+        .lines()
+        .find(|l| l.contains(marker))
+        .unwrap_or_else(|| panic!("`{marker}` missing from {text}"));
+    line.chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .unwrap()
+}
+
+/// `entity show` counts exactly what the default `relation context` counts for
+/// the same entity: public rows in force at the current session, with both
+/// endpoints public, plus the existing fallback for endpoints missing from the
+/// ledger. Hidden rows, ended rows and rows with a hidden endpoint add nothing.
+#[test]
+fn show_relation_count_matches_the_default_relation_context() {
+    let (_root, save) = fixture_with_hidden("show-count");
+    // Mira: R-001 and R-005 (missing endpoint keeps the fallback); R-002 has a
+    // hidden endpoint, R-004 is dm_only, R-006 already ended (a third row).
+    // 贤者商会: R-001 and R-007; R-003 hides its other endpoint and R-006 ended.
+    // 学徒: only R-007.
+    for (key, expected) in [("Mira", 2), ("贤者商会", 2), ("学徒", 1)] {
+        let shown = entity::show(&save, key).unwrap().join("\n");
+        let ctx = graph::context(&save, key).unwrap().join("\n");
+        assert_eq!(
+            count_after(&shown, "- 生效关系："),
+            expected,
+            "{key}: {shown}"
+        );
+        assert_eq!(
+            count_after(&shown, "- 生效关系："),
+            count_after(&ctx, "当前生效关系（"),
+            "{key} detail and context disagree: {shown} / {ctx}"
+        );
+        for leaked in [
+            "R-002", "R-003", "R-004", "R-006", "E-003", "E-004", "E-099",
+        ] {
+            assert!(!shown.contains(leaked), "{leaked} leaked into {shown}");
+        }
+        for hidden in ["密探", "暗影", "暗潮"] {
+            assert!(!shown.contains(hidden), "{hidden} leaked into {shown}");
+        }
+    }
+
+    // The ordinary detail fields are unchanged.
+    let mira = entity::show(&save, "Mira").unwrap().join("\n");
+    assert!(mira.contains("E-001  npc  Mira"), "{mira}");
+    assert!(mira.contains("- 首见：2030-01-02-session-01.md"), "{mira}");
+    assert!(mira.contains("- 状态：active"), "{mira}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// The detail view resolves only among public candidates: a `dm_only` row is
+/// reported exactly like an unknown key (only the caller's key is echoed), it
+/// never appears in an ambiguity list and it cannot block a unique public
+/// match. Public ambiguity keeps working, and the explicit DM / write paths
+/// are untouched.
+#[test]
+fn show_resolves_only_public_candidates_and_keeps_dm_views() {
+    let (_root, save) = fixture_with_hidden("show-resolve");
+
+    // The hidden alias `Mira` cannot block the public entity of that name.
+    let mira = entity::show(&save, "Mira").unwrap().join("\n");
+    assert!(mira.contains("E-001  npc  Mira"), "{mira}");
+
+    // Ambiguity between public candidates is still refused with both listed,
+    // and the hidden rows sharing that alias stay unmentioned.
+    let err = entity::show(&save, "顾问").unwrap_err().to_string();
+    assert!(err.contains("有歧义"), "{err}");
+    assert!(
+        err.contains("E-001（Mira）") && err.contains("E-005（学徒）"),
+        "{err}"
+    );
+    for leak in ["E-003", "E-004", "密探", "暗影", "暗潮"] {
+        assert!(!err.contains(leak), "{leak} leaked into {err}");
+    }
+
+    // A hidden key is unknown, not "DM-only": no hidden id, name or alias is
+    // added beyond the key the caller typed.
+    for (key, leaks) in [
+        ("密探", ["E-003", "暗影"]),
+        ("暗影", ["E-003", "密探"]),
+        ("E-003", ["密探", "暗影"]),
+        ("E-004", ["暗潮", "E-003"]),
+        ("暗潮", ["E-004", "密探"]),
+    ] {
+        let err = entity::show(&save, key).unwrap_err().to_string();
+        assert!(
+            err.contains("没有实体") && err.contains(key),
+            "{key}: {err}"
+        );
+        for leak in leaks {
+            assert!(!err.contains(leak), "{leak} leaked into {err}");
+        }
+    }
+
+    // The explicit DM view and the write paths keep their behavior.
+    let all = entity::list(&save, None, true).unwrap().join("\n");
+    assert!(all.contains("密探") && all.contains("[DM-only]"), "{all}");
+    let dm_rows = graph::list(&save, None, None, true).unwrap().join("\n");
+    for id in ["R-002", "R-003", "R-004", "R-006"] {
+        assert!(dm_rows.contains(id), "{id} missing from {dm_rows}");
+    }
+    assert_eq!(graph::list(&save, None, None, false).unwrap().len(), 3);
+    assert!(entity::rename(&save, "E-003", "新的密探").is_ok());
+    assert_eq!(
+        ledger(&save)
+            .entities
+            .iter()
+            .find(|e| e.id == "E-003")
+            .unwrap()
+            .name,
+        "新的密探"
+    );
     let _ = fs::remove_dir_all(&_root);
 }
 
