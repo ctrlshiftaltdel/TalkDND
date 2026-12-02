@@ -1,16 +1,17 @@
 # CLI 最终版 · Linux 两版 SRD 的 Cure Wounds 治疗、非法请求与短休长休闭环（#456）
 
 > 任务：[#456](https://github.com/ctrlshiftaltdel/TalkDND/issues/456)。补 [#435](2026-12-02-cli-final-release-acceptance.md) R2 留白的既有治疗法术运行证据：在同一 `main` SHA 的 Linux x86_64 制品与干净导出上，为 2014 与 2024 SRD 各建一个独立合成遭遇，用当前已支持的 Cure Wounds 治疗受伤同伴，记录掷骰、加值、HP 上限、行动与法术位消耗；再实测缺槽与其他明确非法的治疗请求，并核对短休、长休经正常入口对法术位与同伴状态的实际影响，最后由新进程回读。
-> 口径：一个平台（Linux x86_64）、两个规则集（`5e-srd` / `5.5e-srd`）、两个互不相干的原创合成档、各两名 1 级 PC、2014 一场与 2024 两场临时遭遇（第二场只用于核对动作预算）、各一组拒绝用例、各一次短休与长休、各一次新进程回读。**不**推断其它平台、FULL 书 pack、真实存档、高环升环、其它职业或 DM 同伴，也不把「Cure Wounds 能治」外推为「治疗资源闭环已全覆盖」。角色、冒险名与性格全部为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
-> 结论：两版都按各自的规则层结算 Cure Wounds（2014 `1d8+调整值` 且叠加 Life 领域 Disciple of Life，2024 `2d8+调整值` 不叠加），HP 都被正确夹在上限；法术位按环扣除并写进 `party-state.yaml`；三类非法请求（非施法者回合、同回合第二个动作法术、缺槽）全部以退出码 1 拒绝，且拒绝前后目标 HP、施法者法术位与战斗日志逐字未变。短休只恢复 HP 与生命骰、**不**恢复法术位；长休把 HP、生命骰与法术位都恢复到上限；新进程读回与退出前一致。另记录 5 项观察（其中 1 项为文档与实际的落差：`char … rest short` 自称 `rolls logged`，但生命骰掷骰只进会话日志、不进 `rolls.log`），均未修改产品代码。
+> 口径：一个平台（Linux x86_64）、两个规则集（`5e-srd` / `5.5e-srd`）、两个互不相干的原创合成档、各两名 1 级 PC、2014 一场与 2024 两场临时遭遇（第二场只用于核对动作预算）、各一组拒绝用例、各一次短休与长休、各一次新进程回读。报告中的数据全部来自所有者授权 Linux 测试机上的一次独立重测；先前在其它环境跑出的结果已作废，不作为验收证据。**不**推断其它平台、FULL 书 pack、真实存档、高环升环、其它职业或 DM 同伴，也不把「Cure Wounds 能治」外推为「治疗资源闭环已全覆盖」。角色、冒险名与性格全部为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
+> 结论：两版都按各自的规则层结算 Cure Wounds（2014 `1d8+调整值` 且叠加 Life 领域 Disciple of Life，2024 `2d8+调整值` 不叠加），HP 都被正确夹在上限；法术位按环扣除并写进 `party-state.yaml`；三类非法请求（非施法者回合、同回合第二个动作法术、缺槽）全部以退出码 1 拒绝，且拒绝前后目标 HP、施法者法术位与战斗日志逐字未变。短休只恢复 HP 与生命骰、**不**恢复法术位；长休把 HP、生命骰与法术位都恢复到上限；新进程读回与退出前一致。另记录 6 项观察（其中 1 项为文档与实际的落差：`char … rest short` 自称 `rolls logged`，但生命骰掷骰只进会话日志、不进 `rolls.log`），均未修改产品代码。
 
 ## 1. 环境与制品来源
 
 | 项 | 实测值 |
 |---|---|
-| 系统 | Debian GNU/Linux 13 (trixie)，x86_64，kernel `6.12.118+deb13-amd64` |
-| 资源 | 8 vCPU / 11,866 MB；`/tmp` 为 `tmpfs`；隔离目录内未安装软件包、未改规则数据 |
-| 执行方式 | 项目所有者提供的隔离 Linux 虚拟机，经 `qm guest exec` 驱动；每次会话是独立的进程树，场间没有存活的 `talkdnd` / `combat-sim` 进程（`pgrep -c talkdnd` 前后均为 `0`） |
+| 系统 | Ubuntu 22.04.5 LTS，x86_64，kernel `5.15.0-191-generic`，glibc 2.35 |
+| 资源 | 2 vCPU；根分区余量 28 GB；临时工作目录内未安装软件包、未改系统配置与规则数据 |
+| 执行方式 | 在所有者授权的 Linux 测试机上直接运行官方制品；每条命令的退出码与输出逐条记录，回读在独立进程中进行（`pgrep -c talkdnd` 前后均为 `0`） |
+| 动态链接器提示 | 制品的符号表把 `GLIBC_2.39` 记为 **WEAK** 版本依赖，测试机 glibc 为 2.35，因此加载器在每次启动时打印一行 `weak version 'GLIBC_2.39' not found`；本次所有会话合计 210 行，命令退出码均为 0、产品输出正常。下文引用产品输出时已单独剔除该加载器行，计数见本行；这一条属于环境事实，不是产品行为 |
 | 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（接单时重新 `git fetch` 后的 `origin/main`，与 Issue 记录的候选基线一致；本任务 Worktree 也基于该 SHA） |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`head_sha` = `b57b3828…`，`status=completed`、`conclusion=success` |
 | 制品 | `talkdnd-x86_64-unknown-linux-gnu`，12,838,008 B，SHA-256 `e7c2648e382fc451639f8d0d6ed550c83929042abee840bdce14ce280430e003`；`combat-sim-x86_64-unknown-linux-gnu`，7,560,208 B，SHA-256 `6c0d9e2fdc5eae18efdc7245199bb20744f47b032dd568fe7a7ad4447c771434` |
@@ -18,7 +19,7 @@
 | 干净导出 | `git archive --format=tar.gz -o letsplay-b57b3828.tar.gz b57b3828 LetsPlay`，1,710,372 B，SHA-256 `9e3d9f68c64688c526dea7d5af4c85b3d72b2149339bc7680b15229b611be27a`，144 个条目；书籍与存档目录只有 `README.md` |
 | 规则数据自检 | 2014：`content check: 0 error(s), 315 warning(s)`（rc=0）；2024：`0 error(s), 347 warning(s)`（rc=0）；本报告只记录计数，不分类统计 warning |
 
-获取与核对（宿主侧，逐条真实执行）：
+获取与核对（逐条真实执行）：
 
 ```bash
 gh run view 46824802589 --json headSha,status,conclusion   # b57b3828…, completed, success
@@ -28,7 +29,7 @@ git archive --format=tar.gz -o letsplay-b57b3828.tar.gz b57b3828 LetsPlay
 sha256sum dl/talkdnd/talkdnd dl/combat-sim/combat-sim letsplay-b57b3828.tar.gz
 ```
 
-虚拟机内重新计算哈希与上表一致；导出里 `Adventures/`、`Rules/2014/`、`Rules/2024/`、`Saves/` 都只有 `README.md`：
+测试机上重新计算哈希与上表一致；导出里 `Adventures/`、`Rules/2014/`、`Rules/2024/`、`Saves/` 都只有 `README.md`：
 
 ```text
 e7c2648e…e003  talkdnd
@@ -147,8 +148,8 @@ Tob regains 8 HP (2d8(8,3)+3=14 )                        # 原始 14，夹到上
 ```text
 >>> party rest short all --hd 1
 Bran takes a short rest
-Bran spends a Hit Die: d10 4 +2 = 6
-Bran regains 3 HP (12/12)                  # 9/12 + 6 = 15 → 夹到 12
+Bran spends a Hit Die: d10 8 +2 = 10
+Bran regains 3 HP (12/12)                  # 9/12 + 10 = 19 → 夹到 12
 Mira takes a short rest
 Mira spends a Hit Die: d8 3 +2 = 5
 Mira regains 4 HP (10/10)                  # 6/10 + 5 = 11 → 夹到 10
@@ -168,7 +169,7 @@ Bran takes a long rest / Mira takes a long rest
 → Mira HP 10/10 hit-dice 1/1 spell-slot-1 2/2
 ```
 
-法术位从 0/2 回到 2/2、生命骰从 0/1 回到 1/1、HP 回满，三人状态与上限一致。
+法术位从 0/2 回到 2/2、生命骰从 0/1 回到 1/1、HP 回满，两人状态与上限一致。
 
 ### 3.4 2024 档同样两组休息
 
@@ -176,17 +177,17 @@ Bran takes a long rest / Mira takes a long rest
 
 ```text
 Nell spends a Hit Die: d8 1 +2 = 3  → Nell regains 3 HP (9/10)
-Tob spends a Hit Die: d10 7 +2 = 9  → Tob regains 3 HP (12/12)      # 9+9=18 → 夹到 12
+Tob spends a Hit Die: d10 9 +2 = 11 → Tob regains 3 HP (12/12)      # 9+11=20 → 夹到 12
 → hit-dice 0/1（两人），spell-slot-1 0/2（Nell，未变）
 ```
 
 `party rest long all` 后：Nell 10/10、`spell-slot-1 2/2`；Tob 12/12；两人 hit-dice 1/1。
 
-2024 还用了另一个正常入口复核：`talkdnd --save 2026-12-01-01 char nell rest short --hd 1` → `Nell spends a Hit Die: d8 1 +2 = 3；Nell regains 3 HP (8/10)`，随后 `char all rest long` → Nell 10/10、Tob 12/12，`party show` 与角色卡一致。两个入口（`combat-sim party rest` 与 `talkdnd char … rest`）结论相同。
+2024 还用了另一个正常入口复核：`talkdnd --save 2026-12-01-01 char nell rest short --hd 1` → `Nell spends a Hit Die: d8 3 +2 = 5；Nell regains 5 HP (10/10)`，随后 `char all rest long` → Nell 10/10、Tob 12/12，`party show` 与角色卡一致。两个入口（`combat-sim party rest` 与 `talkdnd char … rest`）结论相同。
 
 ### 3.5 新进程回读
 
-每次回读都是新的 `qm guest exec` 进程树，前后 `pgrep -c talkdnd` 都是 `0`：
+每次回读都在新的进程中进行，回读会话前后 `pgrep -c talkdnd` 都是 `0`：
 
 | 项 | 2014（`--save 2026-11-30-01`） | 2024（`--save 2026-12-01-01`） |
 |---|---|---|
@@ -199,10 +200,11 @@ Tob spends a Hit Die: d10 7 +2 = 9  → Tob regains 3 HP (12/12)      # 9+9=18 �
 ### 3.6 观察到的偏差与落差（未改产品代码）
 
 - **D1（文档与实际的落差，建议登记）**：`talkdnd char <id> rest short --hd 1` 的帮助文本写 `(spends Hit Dice, rolls logged)`，`LetsPlay/docs/dice.md` 也把 `rest` 列进「掷骰行会追加到 `rolls.log`」的命令表；实测生命骰掷骰只出现在命令输出与会话日志，`rolls.log` 里没有任何短休行（2014 档 6 行、2024 档 5 行，全部是起始金币、先攻与治疗）。玩家若只查 `rolls.log` 会缺这一掷。最小复验：`char <id> rest short --hd 1` 后 `grep -i rest Saves/<slot>/rolls.log`。
-- **D2（时间戳口径不一致）**：同一份 `rolls.log` 里，`chargen` 的起始金币行是本地时间（`21:38`），战斗行是 UTC（`13:39`）——同一任务内相差 8 小时。不影响结算，但会让人误判事件顺序。
+- **D2（时间戳口径不一致）**：同一份 `rolls.log` 里，`chargen` 的起始金币行写本地时间（`22:56`），战斗行写 UTC（`14:56`）——同一任务内相差 8 小时。不影响结算，但会让人误判事件顺序。
 - **D3（第二次 `chargen` 复用状态，已见于 #452-D2，本次补充）**：同一存档第二次建卡沿用同一份 `chargen.json`：`skills`、`subclass` 会带到新角色，`set class fighter` 之后每条 `set` 都先报旧错误直到逐项覆盖；`subclass` 无法清空，只能写成字面量 `none`，随后 `sheet` 打印 ``warning: subclass `none` of `fighter` has no feature data``。本次两人数据未串写（属性、HP、AC、资源都按各自设定落地），但多角色建档没有专用入口。
 - **D4（日志格式，纯外观）**：2024 的治疗行是 `Tob regains 8 HP (2d8(8,3)+3=14 )`，加值段后多一个空格（因为该版没有 Disciple of Life 一类的追加项），2014 行则是 `…+3[Disciple of Life]`。不影响数值核对。
 - **D5（用法观察，非缺陷）**：`talkdnd start` / `char` 默认取「最新存档」；同一游玩目录里有两个合成档时，不带 `--save` 会落到 2024 档。本次回读因此显式带 `--save`，未把它当成产品问题。
+- **D6（发布打包观察）**：Linux 制品把 `GLIBC_2.39` 记为 **WEAK** 版本依赖（`readelf -V` 可见 `GLIBC_2.39 … Flags: WEAK`），因此在 glibc 2.35 的机器上，加载器每次启动都打印 `weak version 'GLIBC_2.39' not found`。本次所有命令仍返回 0，治疗、休息、回读结果与规则一致；但玩家若在 22.04 一类较旧的发行版上运行，会看到这行警告，容易误判成程序损坏。是否把 Linux 制品的构建基线降到更老的 glibc，由所有者/Master 决定。
 
 未测边界：只 Linux x86_64、只 1 级、每档两名 PC、2014 一场与 2024 两场临时遭遇；**治疗对象是队伍里的第二名 PC，不是 `controller: dm` 的 DM 同伴**；未测升环（1 级无 2 环槽，`--slot 2` 无法构造）、`healing word` 的附赠动作与 2014「附赠动作法术后只能戏法」的双向限制、战斗中 `combat-sim rest short`（只在战斗外与 `char` 入口测了休息）、其它职业/子职的恢复能力、FULL 书 pack、真实存档、并发写入与崩溃恢复。2014 长休「恢复生命骰总数一半（至少 1）」在 1 级只有 1 个生命骰，实测只能观察到 1/1，无法区分「一半」与「全部」——需要 2 级以上才能验证。
 
