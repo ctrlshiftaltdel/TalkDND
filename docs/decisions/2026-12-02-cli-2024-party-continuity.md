@@ -1,23 +1,22 @@
 # CLI 最终版 · Linux 2024 SRD 双角色跨场次续档（#452）
 
 > 任务：[#452](https://github.com/ctrlshiftaltdel/TalkDND/issues/452)。补 [#435](2026-12-02-cli-final-release-acceptance.md) 矩阵 S9 与 [#427](2026-12-01-cli-long-campaign-continuity.md) 都明确留空的「2024 多角色同战役续档」：在同一个 `5.5e-srd` 合成战役里建两名状态可区分的角色，让两人参加同一场战斗并产生可核对的状态变化，再由两个后续独立进程续档核对队伍、个人状态、世界时钟与公开记忆/事件，最后从战斗回到探索并做存档完整性检查，另做拒绝用例核对无串写。
-> 口径：一个平台（Linux x86_64）、一个规则集（`5.5e-srd` / 2024 SRD）、一个原创合成档、两名 1 级 PC、一场 4 回合战斗、两次续档进程（另加一次最终完整性进程）。**不**推断 2014、其它平台、完整书 pack、真实存档、长期战役或崩溃恢复。角色、地名、记忆与事件全部为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
+> 口径：一个平台（Linux x86_64）、一个规则集（`5.5e-srd` / 2024 SRD）、一个原创合成档、两名 1 级 PC、一场 2 回合战斗、两次续档进程（另加最终完整性复核）。**不**推断 2014、其它平台、完整书 pack、真实存档、长期战役或崩溃恢复。角色、地名、记忆与事件全部为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
 > 结论：两名 PC 的个人状态（HP、资源、装备、金钱）在战斗与两次独立进程续档后保持一致且互不串写；世界时钟（`3 Frost / morning / 600 s`）、公开记忆 M-001/M-002 与公开事件 EV-001 正常恢复，`dm_only` 的 M-003 与 EV-002 只在 DM 视图出现。战斗结束后回到探索、`check` 均为 `integrity: OK`。四条拒绝用例都以退出码 `1` 拒绝，六个状态文件 SHA-256 前后完全一致。观察到「同一存档第二次运行 `chargen` 建第二名 PC」的几处粗糙边界（见 §5），没有发现状态串写或存档损坏。
 
 ## 1. 环境与制品来源
 
 | 项 | 实测值 |
 |---|---|
-| 系统 | Debian GNU/Linux 13，x86_64，kernel `6.12.118+deb13-amd64` |
-| 资源 | 8 vCPU / 11,966 MB；`/tmp` 为 `tmpfs`（5.6 G）；隔离目录 `/tmp/452/`，未安装软件包、未改规则数据 |
-| 执行方式 | 所有者已有的 Linux VM（Proxmox `mlxdebpc`，vm 110），经 `qm guest exec` 驱动；每次会话是一次独立的 `qm guest exec` 进程树，场间没有存活的 `talkdnd` 进程 |
-| 主机时区 | VM 本地 `CST`（UTC+8）；下文的 UTC 时间由 `date -u` 取得 |
+| 系统 | Ubuntu 22.04.5 LTS，x86_64（glibc 2.35） |
 | 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（接单时 `origin/main`，与 Issue 记录的候选基线一致；本任务 Worktree 也基于该 SHA） |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`head_sha` = `b57b3828…`，`status=completed`、`conclusion=success` |
 | 制品 | `talkdnd-x86_64-unknown-linux-gnu`，12,838,008 B，SHA-256 `e7c2648e382fc451639f8d0d6ed550c83929042abee840bdce14ce280430e003`；`combat-sim-x86_64-unknown-linux-gnu`，7,560,208 B，SHA-256 `6c0d9e2fdc5eae18efdc7245199bb20744f47b032dd568fe7a7ad4447c771434` |
 | 版本 | `talkdnd 1.8.0`、`combat-sim 1.8.0`（`--version`，rc=0） |
 | 干净导出 | `git archive --format=tar.gz -o letsplay-b57b3828.tar.gz b57b3828 LetsPlay`，1,710,372 B，SHA-256 `9e3d9f68c64688c526dea7d5af4c85b3d72b2149339bc7680b15229b611be27a`，144 个条目；书籍与存档目录只有 `README.md` |
 | 规则数据自检 | `content check: 0 error(s), 347 warning(s)`（rc=0）；只记录计数，本报告不对 347 条 warning 做分类统计 |
+
+> 重测说明：本报告的运行证据全部来自所有者授权的 Linux x86_64 主机上重新执行的结果；旧环境结果已作废，不作为验收证据。公开记录只保留系统版本、架构、制品哈希、产品 CLI 命令与结果。
 
 获取与核对（本机）：
 
@@ -29,7 +28,7 @@ git archive --format=tar.gz -o letsplay-b57b3828.tar.gz b57b3828 LetsPlay
 sha256sum letsplay-b57b3828.tar.gz dl/talkdnd/talkdnd dl/combat-sim/combat-sim
 ```
 
-VM 内重新计算哈希与上表一致，导出里的书籍/存档只有 README：
+运行主机内重新计算哈希与上表一致，导出里的书籍/存档只有 README：
 
 ```text
 e7c2648e…e003  talkdnd
@@ -63,23 +62,22 @@ LetsPlay/Saves/README.md
 
 ### 2.2 同一场战斗与可核对的状态变化
 
-临时遭遇 `bell-fight`（`quick --foe guard:1 --distance 30 --seed 100`，SRD 5.2.1 Guard：AC 16 / HP 11），`init --seed 100` 后先攻顺序 Sera 20 → Guard 17 → Riva 15。四回合内的真实输出（均为 rc=0）：
+临时遭遇 `bell-fight`（`quick --foe guard:1 --distance 30 --seed 100`，SRD 5.2.1 Guard：AC 16 / HP 11），`init --seed 100` 后先攻顺序 Sera 20 → Guard 17 → Riva 15。两回合内的真实输出（均为 rc=0）：
 
 ```text
 Sera cast sacred-flame Guard: Guard DEX save 1d20(5)+1=6 vs DC 13 FAIL
                                Guard takes 3 radiant (1d8(3)=3)          # Guard 11 → 8
-Riva attack Guard javelin --dis: 1d20(13,2 dis->2)+5=7 vs AC 16 MISS
-Guard move --to 1,0 / attack Sera spear: 1d20(9)+3=12 vs AC 16 MISS
-Guard attack Sera spear --seed 13: 1d20(12)+3=15 vs AC 16 MISS
+Guard move --to 1,0
+Guard attack Sera spear --seed 7: 1d20(9)+3=12 vs AC 16 MISS
 Riva use second-wind: spends 1 second-wind; regains 0 HP (already full)  # second-wind 2 → 1
 Riva attack Guard greatsword --seed 5: 1d20(4)+5=9 vs AC 16 MISS
                                       Guard takes 3 slashing (graze)      # Guard 8 → 5
-Sera cast bless Sera Riva --material "a holy symbol worth 5 gp":
+Sera cast bless Sera Riva --material "a holy symbol worth 5 gp" --seed 4:
                                       Sera spends 1 spell-slot-1         # slot 2 → 1
                                       Sera/Riva blessed, Sera concentrating
 Guard attack Sera spear --seed 21: 1d20(17)+3=20 vs AC 16 HIT
                                    Sera takes 2 piercing (1d6(1)+1=2)     # Sera 10 → 8
-                                   concentration save 10 vs DC 10 PASS
+                                   concentration save 1d20(6)+2+1d4(2)=10 vs DC 10 PASS
 Riva attack Guard greatsword --seed 8: 1d20(8)+5+1d4(3)[blessed]=16 vs AC 16 HIT
                                       Guard takes 14 slashing (2d6(6,5)+3=14); Guard is dead
                                       Outcome: party wins
@@ -97,7 +95,7 @@ Riva attack Guard greatsword --seed 8: 1d20(8)+5+1d4(3)[blessed]=16 vs AC 16 HIT
 
 ### 2.3 两个后续独立进程的续档核对
 
-每次「会话」都是一次单独的 `qm guest exec`（独立进程树）；脚本在会话前后记录 `pgrep -c talkdnd`，两次都是 `0`。
+每次「会话」都由一次独立的命令进程启动（独立进程树，场间无存活 `talkdnd`）；脚本在会话前后记录 `pgrep -c talkdnd`，两次都是 `0`。
 
 | 会话 | 进程独立性 | 核对结果 |
 |---|---|---|
@@ -146,11 +144,11 @@ $ ./bin/talkdnd time event list --all
 |---|---|---|
 | 自动保存 | `combat-sim` 的 `cast` / `attack` / `use` / `damage` 等战斗命令 | 每条命令后自动写回 `combat/party-state.yaml`；`status` 与续档摘要显示 Sera `10→8`、slot `2→1`，Riva second-wind `2→1` |
 | 自动保存 | `talkdnd start --no-pdf2md` | 每次续档写 `Saves/<存档>/digest.md`；摘要含「当前状态（combat/party-state.yaml，战斗命令自动更新）」与「存档校验」 |
-| 自动保存 | `talkdnd checkpoint snapshot --reason end-of-session-1` | 创建 `20261202-205236-end-of-session-1`（12 个文件），后续 `start` 的「最后检查点」可列出并显示「可用」 |
+| 自动保存 | `talkdnd checkpoint snapshot --reason end-of-session-1` | 创建 `20261202-225826-end-of-session-1`（12 个文件），后续 `start` 的「最后检查点」可列出并显示「可用」 |
 | 玩家/DM 按手册 | 建卡逐项选择（种族、职业、背景、属性、技能、装备、法术、性格） | 全部经 `chargen set` / `assign` / `asi` / `validate` / `sheet` / `confirm` 记录；玩家决定不由 DM 代做 |
 | 玩家/DM 按手册 | `time advance --minutes 10` | 结算遭遇占用的世界时间：`已过 600 秒`（新增 600 秒） |
 | 玩家/DM 按手册 | `memory add` ×3 | 2 条 `player-confirmed`、1 条 `manual`；玩家视图只显示前两条 |
-| 玩家/DM 按手册 | `scene` / `log` / `check <角色> <技能> --dc` | 记录场景、会话日志与两次技能检定（Riva perception 22 vs DC 12 PASS；Sera religion 13 vs DC 10 PASS） |
+| 玩家/DM 按手册 | `scene` / `log` / `check <角色> <技能> --dc` | 记录场景、会话日志与两次技能检定（Riva perception 23 vs DC 12 PASS；Sera religion 13 vs DC 10 PASS） |
 | 玩家/DM 按手册 | `char sera gold add --gp 15` | 补记第二角色的起始金币（程序未自动发放，见 §5-D1），`loot show` 显示 `riva 18 gp / sera 15 gp` |
 
 ## 3. AC-2：拒绝用例、无串写与战斗回到探索
@@ -173,9 +171,11 @@ $ ./bin/talkdnd time event list --all
 f20f2563949f35fd5712670cf360add728e70de74597f7d53180d3cfacd970de  sheets/riva.yaml
 6f158573da8fc5664556d10d305b57410095a08da42b84fdfd7098c6dc11f68c  sheets/sera.yaml
 1eca5878c58a8c0df6712a1694f0967030c3c7d58318d25138b3d70508899729  world-time.yaml
-f0f83e0f2ac65a3e2b3affb0245e8a97b7db6f3b948aedffa91c9a921e435227  memory.yaml
+c459f08f827322da96bca7ceb4d8bb29d63ff770349df5695059ddc20f284568  memory.yaml
 3f7df1e57cbb16b44995c27e5b69944c21a0bfc3229066cc049c8d0d0420246f  progress.yaml
 ```
+
+（`memory.yaml` 的哈希在不同运行间会因 `added_at` 时间戳变化；上表是本次重测窗口的实际值。）
 
 （`progress.yaml` 在上表之后因 §2.4 的 `scene` 与 Sera 金币补记再次写入，最终哈希为 `6703d5aa…9dbf`；这两次写入都有对应日志，`check` 仍为 OK。上表的比较窗口只覆盖四条拒绝用例本身。）
 
@@ -198,8 +198,9 @@ f0f83e0f2ac65a3e2b3affb0245e8a97b7db6f3b948aedffa91c9a921e435227  memory.yaml
 - **D2（第二次 `chargen` 的状态复用）**：第二次运行 `chargen` 会复用同一份 `chargen.json`：确认状态、性格/理想/牵绊/缺点等字段沿用 PC1，直到逐项覆盖；`fighting-style` 也会沿用（本例为 cleric 设成 `none` 后产生两条 warning）；并且确认后再执行任何 `chargen set` 都会打印 `character creation complete`，同时仍会改写 `chargen.json`。影响：没有专用「新增 PC」入口，第二人的建档容易误带第一名文本与战斗风格。本次已逐项覆盖，未造成角色数据串写。
 - **D3（观察，非缺陷判定）**：`talkdnd scene` / `known` 的「队伍」行显示角色卡的 HP（Riva 12、Sera 10），不是 `party-state.yaml` 的当前 HP（Sera 8）；当前 HP 只在 `start` 的「当前状态」、`combat-sim party show` 与 `char <角色>` 中体现。手册读者若把 `scene` 的 HP 当作当前值会误读。
 - **D4（用法观察）**：在游玩根目录直接运行 `combat-sim party show` 会报 `party state needs a campaign manifest with state_dir`，需要 `--campaign Saves/<存档>/combat/campaign.yaml`；`docs/combat.md` 已给出清单变量用法，本次按该用法执行。
+- **D5（运行环境观察）**：制品在 Ubuntu 22.04.5（glibc 2.35）上每次启动都会向 stderr 打印 `weak version 'GLIBC_2.39' not found`，但所有实测命令 rc=0、结果与 1.8.0 行为一致；未安装或升级任何系统组件。若未来要正式支持该发行版，建议在 CI 的低版本 glibc 镜像上补一次启动检查。
 
-未测边界：只 Linux x86_64、只 2024 SRD、只 1 级两名 PC、只一场 4 回合战斗与两次续档；未测长休/短休后的资源恢复、多场连续战斗、`kill -9`/掉电/写中断恢复、schema 11 成长提交、FULL 书 pack、pdf2md 真实冒险、并发写入、DM 同伴（`controller: dm`）、2014 对照（见 #427）、以及超过两名角色的队伍。一次合成跑不能推断长期游玩质量或发布覆盖率。
+未测边界：只 Linux x86_64、只 2024 SRD、只 1 级两名 PC、只一场 2 回合战斗与两次续档；未测长休/短休后的资源恢复、多场连续战斗、`kill -9`/掉电/写中断恢复、schema 11 成长提交、FULL 书 pack、pdf2md 真实冒险、并发写入、DM 同伴（`controller: dm`）、2014 对照（见 #427）、以及超过两名角色的队伍。一次合成跑不能推断长期游玩质量或发布覆盖率。
 
 ## 6. 范围与回退
 
