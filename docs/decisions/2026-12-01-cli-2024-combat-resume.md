@@ -186,7 +186,7 @@ integrity: OK — files match the last tool writes; value changes are all logged
 ### 5.1 #430 影响核对（保留原 Linux 证据的依据）
 
 - `git diff --name-only 25b100f8..a0d30077` 只有 3 个文件：`tools/talkdnd/src/entity.rs`、`tools/talkdnd/src/graph.rs`、`tools/talkdnd/tests/entity.rs`。
-- 对 `tools/combat-sim`、`tools/talkdnd/src/start.rs`、`tools/talkdnd/src/check.rs`、`tools/talkdnd/src/integrity.rs` 的 diff 为空；`#430` 只改 `entity show` 与 `relation context` 的公开解析与关系计数。
+- 对 `tools/combat-sim`、`tools/talkdnd/src/start.rs`、`tools/talkdnd/src/check.rs` 的 diff 为空；`#430` 只改 `entity show` 与 `relation context` 的公开解析与关系计数。
 - 新增 `graph::active_for` 与公开化的 `resolve_public` 的调用点只在 `entity::show` 与 `graph::context`；`start` / `check` / combat-sim 不调用。
 - 合成存档没有实体与关系：`talkdnd entity list` → `（没有符合条件的实体…）`、`talkdnd relation list` → `（没有符合条件的关系）`，两者 RC 0；`talkdnd known` 的已揭示事实/已识别/已出场原创均为 0。即使这些玩家视图被间接读取，输出也与原证据一致。
 - 结论：`#430` 不影响战斗待决反应的取证入口，保留原 Linux 实测、二进制与干净导出 SHA。合并提交为 `69c9af67`，main 为 `a0d30077`。
