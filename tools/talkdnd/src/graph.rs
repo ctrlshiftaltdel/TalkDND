@@ -6,7 +6,8 @@
 //! (`until_session` is empty or `S < until_session`), compared as file-name
 //! strings. Ending a relation writes `until_session` and keeps the row —
 //! corrections are `end` plus a note, never deletions. Default outputs are
-//! the player view: `dm_only` relations are hidden and `--all` is the DM view.
+//! the player view: a relation is shown only when the row and both endpoint
+//! entities are public, and `--all` is the DM view.
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -238,6 +239,74 @@ pub fn active_at(r: &Relation, session: &str) -> bool {
 
 // ----------------------------------------------------------------- commands
 
+/// One visibility rule for every default (player) relation output: the row
+/// itself must be public and so must both endpoint entities. An endpoint id
+/// that is not in the entity ledger (older saves, hand-edited files) is not
+/// hidden — `entity::display` keeps its existing `（?）` fallback.
+fn player_visible(r: &Relation, entities: &Ledger) -> bool {
+    !r.dm_only && !hidden_endpoint(entities, &r.from) && !hidden_endpoint(entities, &r.to)
+}
+
+fn hidden_endpoint(entities: &Ledger, id: &str) -> bool {
+    entities.entities.iter().any(|e| e.id == id && e.dm_only)
+}
+
+/// The one predicate behind every default relation count: rows in force at
+/// `session` that touch `id` and are public on the row and on both endpoints.
+/// `relation context` and `entity show` both count with this, so the two
+/// player views cannot drift apart.
+pub(crate) fn active_for<'a>(
+    relations: &'a Relations,
+    entities: &Ledger,
+    id: &str,
+    session: &str,
+) -> Vec<&'a Relation> {
+    relations
+        .relations
+        .iter()
+        .filter(|r| player_visible(r, entities) && (r.from == id || r.to == id))
+        .filter(|r| active_at(r, session))
+        .collect()
+}
+
+/// Resolve a key for a default (player) relation view. Only public entities
+/// are candidates: a `dm_only` entity never appears in a result or in the
+/// ambiguity list, and it cannot block a unique public match. The lookup
+/// order mirrors `entity::resolve`; write commands keep the unfiltered
+/// resolver so the DM can still address hidden rows.
+pub(crate) fn resolve_public<'a>(entities: &'a Ledger, key: &str) -> Result<&'a Entity> {
+    let key = key.trim();
+    if key.is_empty() {
+        bail!("需要实体 id 或名称");
+    }
+    if let Some(id) = entity::canonical_prefixed_id('e', key) {
+        if let Some(e) = entities.entities.iter().find(|e| e.id == id && !e.dm_only) {
+            return Ok(e);
+        }
+    }
+    let lower = key.to_lowercase();
+    let hits: Vec<&Entity> = entities
+        .entities
+        .iter()
+        .filter(|e| {
+            !e.dm_only
+                && (e.name.to_lowercase() == lower
+                    || e.aliases.iter().any(|a| a.to_lowercase() == lower))
+        })
+        .collect();
+    match hits.as_slice() {
+        [one] => Ok(one),
+        [] => bail!("没有实体 `{key}`；`entity list` 看全部，或用实体 id"),
+        many => bail!(
+            "`{key}` 有歧义，请用实体 id 指定：{}",
+            many.iter()
+                .map(|e| format!("{}（{}）", e.id, e.name))
+                .collect::<Vec<_>>()
+                .join("、")
+        ),
+    }
+}
+
 /// `relation add`: one relation between two existing entities. Re-adding the
 /// same (type, from, to) while it has not ended returns the existing id.
 #[allow(clippy::too_many_arguments)]
@@ -334,8 +403,9 @@ fn line(r: &Relation, entities: &Ledger) -> String {
 }
 
 /// `relation list`: default is the player view — relations in force in the
-/// current session (or at `--at`), without dm_only rows. `--all` is the DM
-/// view including ended and dm_only relations.
+/// current session (or at `--at`) whose row and endpoints are all public.
+/// `--entity` resolves among public entities only. `--all` is the DM view
+/// including ended, dm_only and hidden-endpoint rows.
 pub fn list(
     save: &Path,
     entity_key: Option<&str>,
@@ -345,10 +415,7 @@ pub fn list(
     let entities = entity::load(save)?;
     let filter = match entity_key.map(str::trim).filter(|s| !s.is_empty()) {
         Some(k) => {
-            let e = entity::resolve(&entities, k)?;
-            if e.dm_only {
-                bail!("{} 是 DM-only 实体；不在玩家视图输出", e.id);
-            }
+            let e = resolve_public(&entities, k)?;
             Some(e.id.clone())
         }
         None => None,
@@ -371,7 +438,7 @@ pub fn list(
                 continue;
             }
         }
-        if !all && r.dm_only {
+        if !all && !player_visible(r, &entities) {
             continue;
         }
         out.push(line(r, &entities));
@@ -439,24 +506,19 @@ pub fn end(save: &Path, id: &str, at: Option<&str>, note: Option<&str>) -> Resul
     Ok(line)
 }
 
-/// `relation show`: every field of one relation; dm_only rows are refused so
-/// they cannot reach the player view.
+/// `relation show`: every field of one relation. A hidden row (dm_only, or
+/// either endpoint dm_only) and an unknown id get the same refusal, so the
+/// caller cannot tell "exists but hidden" from "does not exist"; the refusal
+/// never names the hidden entity, its alias or a note.
 pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
     let ledger = load(save)?;
     let entities = entity::load(save)?;
     let rid =
         canonical_id(id).ok_or_else(|| anyhow::anyhow!("关系 id `{id}` 不合法（形如 R-001）"))?;
-    let r = ledger
-        .relations
-        .iter()
-        .find(|r| r.id == rid)
-        .ok_or_else(|| anyhow::anyhow!("没有关系 `{rid}`；`relation list --all` 看全部"))?;
-    if r.dm_only {
-        bail!(
-            "{} 是 DM-only 关系；不在玩家视图输出（`relation list --all` 可见）",
-            r.id
-        );
-    }
+    let r = match ledger.relations.iter().find(|r| r.id == rid) {
+        Some(r) if player_visible(r, &entities) => r,
+        _ => bail!("关系 `{rid}` 不可见或不存在；DM 视图用 `relation list --all`"),
+    };
     Ok(vec![
         line(r, &entities),
         format!("- 自：{}", r.since_session),
@@ -488,14 +550,12 @@ pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
 }
 
 /// `relation context`: entity summary plus the relations in force in the
-/// current session (player-filtered). Retired and dm_only entities are
-/// refused: they never appear in a context view.
+/// current session (player-filtered). The key resolves among public entities
+/// only, retired entities are refused, and a relation is counted only when
+/// both endpoints are public: they never appear in a context view.
 pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     let entities = entity::load(save)?;
-    let e: &Entity = entity::resolve(&entities, key)?;
-    if e.dm_only {
-        bail!("{} 是 DM-only 实体；不在玩家视图输出", e.id);
-    }
+    let e: &Entity = resolve_public(&entities, key)?;
     if e.status == "retired" {
         bail!(
             "{}（{}）已退役；不在 relation context（`entity show` 与 `relation list --entity {} --all` 可查）",
@@ -506,12 +566,7 @@ pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     }
     let ledger = load(save)?;
     let session = entity::current_session(save)?;
-    let active: Vec<&Relation> = ledger
-        .relations
-        .iter()
-        .filter(|r| !r.dm_only && (r.from == e.id || r.to == e.id))
-        .filter(|r| active_at(r, &session))
-        .collect();
+    let active = active_for(&ledger, &entities, &e.id, &session);
     let mut out = vec![
         entity::display(&entities, &e.id),
         format!("- 类型：{}；首见：{}；状态：active", e.kind, e.first_seen),

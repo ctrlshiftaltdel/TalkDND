@@ -277,3 +277,269 @@ fn end_and_add_write_session_log_lines() {
     assert!(text.contains("破裂"), "{text}");
     let _ = fs::remove_dir_all(&_root);
 }
+
+/// The default player view shows a relation only when the row and both
+/// endpoint entities are public. Hidden entities (name, alias, note) and the
+/// hidden rows themselves never reach `list` / `show` / `context`, and the
+/// context count only counts visible rows; `--all` keeps the DM view.
+#[test]
+fn hidden_endpoints_stay_out_of_the_player_view() {
+    let (_root, save) = fixture("hidden-ends");
+    two_entities(&save);
+    entity::add(&save, "npc", "密探", &["暗影".to_string()], None, true).unwrap();
+    entity::add(&save, "faction", "暗潮", &[], None, true).unwrap();
+
+    // R-001 public → public; R-002 public → hidden; R-003 hidden → public;
+    // R-004 dm_only row between two public entities.
+    add(&save, "ally", "E-001", "E-002", None, false).unwrap();
+    graph::add(
+        &save,
+        "knows",
+        "E-001",
+        "密探",
+        None,
+        Some("manual"),
+        Some("暗桩"),
+        false,
+    )
+    .unwrap();
+    add(&save, "enemy", "E-002", "暗潮", None, false).unwrap();
+    add(&save, "seeks", "E-001", "E-002", None, true).unwrap();
+
+    let listed = graph::list(&save, None, None, false).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let now = listed.join("\n");
+    assert!(now.contains("R-001"), "{now}");
+    for hidden in ["R-002", "R-003", "R-004", "密探", "暗影", "暗桩", "暗潮"] {
+        assert!(!now.contains(hidden), "{hidden} leaked into {now}");
+    }
+
+    // Explicit entity filter and historical session filter use the same rule.
+    assert_eq!(
+        graph::list(&save, Some("Mira"), None, false).unwrap().len(),
+        1
+    );
+    assert_eq!(
+        graph::list(&save, Some("Mira"), Some("2030-01-02-session-01.md"), false)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        graph::list(&save, Some("贤者商会"), None, false)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // The DM view keeps every row, including hidden endpoints and markers.
+    let all = graph::list(&save, None, None, true).unwrap();
+    assert_eq!(all.len(), 4, "{all:?}");
+    let all = all.join("\n");
+    for id in ["R-001", "R-002", "R-003", "R-004"] {
+        assert!(all.contains(id), "{id} missing from {all}");
+    }
+    assert!(all.contains("密探") && all.contains("暗潮"), "{all}");
+    assert!(all.contains("[DM-only]"), "{all}");
+
+    // show refuses both the dm_only row and the rows with a hidden endpoint,
+    // without naming the hidden entity, its alias or its note.
+    assert!(graph::show(&save, "R-001").is_ok());
+    for id in ["R-002", "R-003", "R-004"] {
+        let err = graph::show(&save, id).unwrap_err().to_string();
+        assert!(err.contains("不可见或不存在"), "{err}");
+        for hidden in ["密探", "暗影", "暗桩", "暗潮"] {
+            assert!(!err.contains(hidden), "{hidden} leaked into {err}");
+        }
+    }
+
+    // context counts only the visible row, whichever side is hidden.
+    let ctx = graph::context(&save, "Mira").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+    assert!(ctx.contains("R-001"), "{ctx}");
+    for hidden in ["R-002", "R-004", "密探", "暗影", "暗桩"] {
+        assert!(!ctx.contains(hidden), "{hidden} leaked into {ctx}");
+    }
+    let ctx = graph::context(&save, "贤者商会").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+    assert!(!ctx.contains("R-003") && !ctx.contains("暗潮"), "{ctx}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// Older saves and hand-edited ledgers can point at an entity that is not in
+/// the ledger. That is not a hidden entity: the existing `（?）` fallback and
+/// the reference audit keep working, and no migration is performed.
+#[test]
+fn missing_endpoints_keep_the_existing_fallback() {
+    let (_root, save) = fixture("missing-end");
+    two_entities(&save);
+    fs::write(
+        save.join("relations.yaml"),
+        "version: 1\nrelations:\n  - id: R-001\n    type: ally\n    from: E-001\n    to: E-099\n    since_session: 2030-01-02-session-01.md\n",
+    )
+    .unwrap();
+
+    let listed = graph::list(&save, None, None, false).unwrap().join("\n");
+    assert!(listed.contains("E-099（?）"), "{listed}");
+    assert!(graph::show(&save, "R-001").is_ok());
+    let ctx = graph::context(&save, "E-001").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+
+    let ledger = entity::load(&save).unwrap();
+    let audit = graph::audit_references(&graph::load(&save).unwrap(), &ledger);
+    assert!(audit.iter().any(|l| l.contains("E-099")), "{audit:?}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// A hidden relation and an unknown id get the same refusal, and a `dm_only`
+/// entity is not a resolution candidate in the default views: it is reported
+/// as an unknown key, without echoing its id, name or aliases. The public row
+/// and the explicit DM views keep working.
+#[test]
+fn hidden_rows_and_hidden_entities_share_refusals() {
+    let (_root, save) = fixture("refusals");
+    two_entities(&save);
+    entity::add(&save, "npc", "密探", &["暗影".to_string()], None, true).unwrap();
+    add(&save, "knows", "E-001", "密探", None, false).unwrap();
+    add(&save, "ally", "E-001", "E-002", None, false).unwrap();
+
+    let hidden = graph::show(&save, "R-001").unwrap_err().to_string();
+    let missing = graph::show(&save, "R-999").unwrap_err().to_string();
+    assert_eq!(
+        hidden.replace("R-001", "R-XXX"),
+        missing.replace("R-999", "R-XXX"),
+        "hidden and unknown relations must not be distinguishable: {hidden} / {missing}"
+    );
+    for leak in ["E-003", "密探", "暗影"] {
+        assert!(!hidden.contains(leak), "{leak} leaked into {hidden}");
+        assert!(!missing.contains(leak), "{leak} leaked into {missing}");
+    }
+
+    // The dm_only entity is simply not a candidate: the caller's key is
+    // reported as unknown, and no other hidden fact is echoed.
+    let list_err = graph::list(&save, Some("暗影"), None, false)
+        .unwrap_err()
+        .to_string();
+    let ctx_err = graph::context(&save, "密探").unwrap_err().to_string();
+    assert!(
+        list_err.contains("没有实体") && list_err.contains("暗影"),
+        "{list_err}"
+    );
+    assert!(
+        ctx_err.contains("没有实体") && ctx_err.contains("密探"),
+        "{ctx_err}"
+    );
+    assert!(
+        !list_err.contains("E-003") && !list_err.contains("密探"),
+        "{list_err}"
+    );
+    assert!(
+        !ctx_err.contains("E-003") && !ctx_err.contains("暗影"),
+        "{ctx_err}"
+    );
+
+    // The public row and the explicit DM views are untouched.
+    assert!(graph::show(&save, "R-002").is_ok());
+    assert_eq!(graph::list(&save, None, None, false).unwrap().len(), 1);
+    let all = graph::list(&save, None, None, true).unwrap().join("\n");
+    assert!(all.contains("R-001") && all.contains("密探"), "{all}");
+    let _ = fs::remove_dir_all(&_root);
+}
+
+/// The default `list --entity` and `context` resolve only among public
+/// entities: a `dm_only` candidate never appears in a result or in an
+/// ambiguity message and cannot block a unique public match, while ambiguity
+/// among public candidates is still reported.
+#[test]
+fn hidden_entities_are_not_resolution_candidates() {
+    let (_root, save) = fixture("resolve-public");
+    // Hand-edited ledger: E-003/E-004 are dm_only and share a name/alias with
+    // public entities, which `entity add` would refuse at write time.
+    fs::write(
+        save.join("entities.yaml"),
+        "version: 1
+entities:
+  - id: E-001
+    type: npc
+    name: Mira
+    aliases: [顾问]
+  - id: E-002
+    type: faction
+    name: 贤者商会
+  - id: E-003
+    type: npc
+    name: 密探
+    aliases: [Mira]
+    dm_only: true
+  - id: E-004
+    type: npc
+    name: 影武者
+    aliases: [暗影, 顾问]
+    dm_only: true
+  - id: E-005
+    type: npc
+    name: 顾问
+",
+    )
+    .unwrap();
+    add(&save, "ally", "E-001", "E-002", None, false).unwrap();
+    add(&save, "knows", "E-001", "E-003", None, false).unwrap();
+
+    // `Mira` hits the public name and a hidden alias: the public entity wins,
+    // and only its visible relation is listed.
+    let listed = graph::list(&save, Some("Mira"), None, false).unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let listed = listed.join("\n");
+    assert!(listed.contains("R-001"), "{listed}");
+    for leak in ["R-002", "E-003", "密探", "暗影"] {
+        assert!(!listed.contains(leak), "{leak} leaked into {listed}");
+    }
+    let ctx = graph::context(&save, "Mira").unwrap().join("\n");
+    assert!(ctx.contains("当前生效关系（1 条）"), "{ctx}");
+    assert!(!ctx.contains("R-002") && !ctx.contains("密探"), "{ctx}");
+
+    // A hidden id or alias is unknown to the default views. Only the key the
+    // caller typed is echoed; no hidden id, name or alias is added.
+    let err = graph::list(&save, Some("E-003"), None, false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("没有实体") && err.contains("E-003"), "{err}");
+    assert!(!err.contains("密探"), "{err}");
+    for key in ["暗影", "不存在的名字"] {
+        for err in [
+            graph::list(&save, Some(key), None, false)
+                .unwrap_err()
+                .to_string(),
+            graph::context(&save, key).unwrap_err().to_string(),
+        ] {
+            assert!(err.contains("没有实体") && err.contains(key), "{err}");
+            for leak in ["E-003", "E-004", "密探", "影武者"] {
+                assert!(!err.contains(leak), "{leak} leaked into {err}");
+            }
+        }
+    }
+
+    // Public ambiguity is preserved and lists only public candidates.
+    let err = graph::list(&save, Some("顾问"), None, false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("有歧义"), "{err}");
+    assert!(
+        err.contains("E-001（Mira）") && err.contains("E-005（顾问）"),
+        "{err}"
+    );
+    for leak in ["E-003", "E-004", "密探", "影武者", "暗影"] {
+        assert!(!err.contains(leak), "{leak} leaked into {err}");
+    }
+    let ctx_err = graph::context(&save, "顾问").unwrap_err().to_string();
+    assert!(ctx_err.contains("有歧义"), "{ctx_err}");
+    assert!(
+        ctx_err.contains("E-001（Mira）") && ctx_err.contains("E-005（顾问）"),
+        "{ctx_err}"
+    );
+
+    // The DM view still reaches the hidden row and its endpoint.
+    let all = graph::list(&save, None, None, true).unwrap().join("\n");
+    assert!(all.contains("R-002") && all.contains("密探"), "{all}");
+    let _ = fs::remove_dir_all(&_root);
+}
