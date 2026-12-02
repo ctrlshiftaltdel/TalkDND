@@ -2,7 +2,7 @@
 
 > 任务：[#439](https://github.com/ctrlshiftaltdel/TalkDND/issues/439)。补 [#406](2026-12-01-cli-final-playability-audit.md) 与验收草案里「长施法跨探索和战斗」缺的实测：用 `main` 同源 SHA 的 Linux x86_64 制品加干净跟踪文件导出，在隔离合成 SRD 档里走正常 CLI，核对一次长施法的探索进度、遭遇交接、战斗回合、重启恢复、完成与中断的资源边界。
 > 口径：一次实测、一个平台（Linux x86_64）、一个规则集（5.5e SRD / `5.5e-srd`，即 2024 层）、一个实际支持的施法（Mending）。**不**推断 2014 层、其它平台、真实存档、并发、崩溃恢复或 DM 手动效果。全部内容为自创合成事实；不含版权文本、真实存档、DM 秘密或私有材料。
-> 结论：已支持的长施法在同源 Linux 制品上完成「探索 30 秒 → 交接 → 战斗 5 回合 → 重启 → 战斗内完成 → 回到探索」全流程，施法 ID 全程一致、进度 60/60 秒且只计一次，世界时钟 60 秒没有双计；中断、提前完成、重复结算与「每次施法至多扣一次」都有可判定的负向结果。唯一发布的分钟级长施法 Mending 是零耗槽戏法，因此另用明确标注的合成能力补了扣费支持案例；2014 层未实测。
+> 结论：已支持的长施法在同源 Linux 制品上完成「探索 30 秒 → 交接 → 战斗 5 回合 → 重启（发生在战斗中：第 2 回合、Guard 的回合，恢复进度 42/60 秒）→ 战斗内完成 → 回到探索」全流程，施法 ID 全程一致、进度 60/60 秒且只计一次，世界时钟 60 秒没有双计；中断、提前完成、重复结算与「每次施法至多扣一次」都有可判定的负向结果。本次核对的两版手写层里唯一发布的分钟级长施法 Mending 是零耗槽戏法，因此另用明确标注的合成能力补了扣费支持案例；2014 层未实测。
 
 ## 1. 环境与制品来源
 
@@ -45,7 +45,7 @@ tar -tzf letsplay-458431a8.tar.gz | grep -E 'LetsPlay/(Saves|Rules/2014|Rules/20
 # content check: 0 error(s), 347 warning(s)   rc=0
 ```
 
-347 条 warning 都是 tracked SRD pack 里尚未补 `spell` 元数据的已知提示（`#335` 的样本范围），不影响本次长施法：Mending 来自两版手写层，带结构化元数据。
+本次只记录该次 `content check` 的实测计数（0 error / 347 warning），没有对该次输出做分类统计，因此不声明 347 条 warning 的构成。本次长施法使用的 Mending 来自 2024 手写层并带结构化元数据；warning 计数不参与长施法结论。
 
 ## 2. 被测路径与结算边界
 
@@ -54,9 +54,9 @@ tar -tzf letsplay-458431a8.tar.gz | grep -E 'LetsPlay/(Saves|Rules/2014|Rules/20
 - 规则集：`5.5e-srd`（存档 `ruleset` 决定加载 2024 层）。
 - 法术：Mending（2024 手写层 `LetsPlay/Rules/combat/2024/spells.yaml`）。戏法、施法时间 1 分钟、V/S/M，材料文本为「two lodestones」。
 - 材料：材料没有 `cost_gp`、不是消耗品，按声明制**不需要** `--material`，也不产生 `MATERIAL CONSUMED`。
-- 资源：Mending 无 `cost`、无 `slot_level`；`world-time.yaml` 的施法配方记录为 `slot_level: null, cost: null`。因此发布的分钟级长施法**本身零耗槽**，扣费另见 §4.3。
+- 资源：Mending 无 `cost`、无 `slot_level`；`world-time.yaml` 的施法配方记录为 `slot_level: null, cost: null`。因此在本次核对的两版手写层里，发布的分钟级长施法 Mending **本身零耗槽**，扣费另见 §4.3。
 
-两版手写层里唯一带分钟/小时施法时间的结构化法术就是 Mending（`grep casting_time`：2014 与 2024 各 1 条 `{amount: 1, unit: minute}`），其余都是 1 action / bonus action / reaction。这是「所选法术零耗槽」的事实来源，不是本次改动能改变的。
+本次核对的两版手写层（`LetsPlay/Rules/combat/2014/spells.yaml`、`LetsPlay/Rules/combat/2024/spells.yaml`）里唯一带分钟/小时施法时间的结构化法术就是 Mending（`grep casting_time`：2014 与 2024 各 1 条 `{amount: 1, unit: minute}`），其余都是 1 action / bonus action / reaction。tracked SRD pack 只有自由文本、没有结构化 `spell` 元数据，不在这次结构化长施法核对范围内。这是「所选法术零耗槽」的事实来源，不是本次改动能改变的。
 
 ### 2.2 已执行入口
 
@@ -110,9 +110,9 @@ tar -tzf letsplay-458431a8.tar.gz | grep -E 'LetsPlay/(Saves|Rules/2014|Rules/20
 
 `combat-sim status` 显示 `Riva … CONCENTRATING | conditions: concentrating`；战斗日志逐回合记录 `continues … (36/42 of 60 seconds)`。
 
-### 3.3 重启后的恢复与完成
+### 3.3 战斗中重启后的恢复与完成
 
-在独立 SSH 会话（新进程、新 shell）重新读取状态：
+重启发生在战斗进行中：第 2 回合、Guard 的回合，施法进度 42/60 秒。在独立 SSH 会话（新进程、新 shell）重新读取状态：
 
 ```bash
 "$T" time casting status      # 92c2048b… riva mending 42/60 秒 casting   rc=0
@@ -217,7 +217,7 @@ tar -tzf letsplay-458431a8.tar.gz | grep -E 'LetsPlay/(Saves|Rules/2014|Rules/20
 
 ### 4.3 扣费支持案例（`2026-12-02-04`，明确标注为合成能力）
 
-发布的分钟级法术只有零耗槽的 Mending，无法直接证明扣费路径。为了不让「至多扣费一次」只停留在空话，本夹具在合成角色卡里加了一条**明确标注为合成**的内联能力 `synthetic-slow-mend`（1 分钟施法、`cost: {resource: spell-slot-1, amount: 1}`），只用于验证引擎的扣费与幂等路径，**不是**规则数据或已发布法术：
+本次核对的两版手写层里，发布的分钟级法术只有零耗槽的 Mending，无法直接证明扣费路径。为了不让「至多扣费一次」只停留在空话，本夹具在合成角色卡里加了一条**明确标注为合成**的内联能力 `synthetic-slow-mend`（1 分钟施法、`cost: {resource: spell-slot-1, amount: 1}`），只用于验证引擎的扣费与幂等路径，**不是**规则数据或已发布法术：
 
 ```yaml
   - id: synthetic-slow-mend
@@ -258,8 +258,8 @@ tar -tzf letsplay-458431a8.tar.gz | grep -E 'LetsPlay/(Saves|Rules/2014|Rules/20
 
 ### 4.4 零耗槽说明
 
-- 发布的分钟级长施法 Mending 是戏法，配方 `slot_level: null, cost: null`；本次实测中它完成前后 `spell-slot-1` 都是 `2/2`。
-- 「确认后至多扣费一次」在发布数据上只能验证到「零耗槽没有可重复扣除的资源」；扣费路径由 §4.3 的合成能力补证，并明确标注为合成夹具，不冒充规则法术。
+- 本次核对的两版手写层里，发布的分钟级长施法 Mending 是戏法，配方 `slot_level: null, cost: null`；本次实测中它完成前后 `spell-slot-1` 都是 `2/2`。
+- 「确认后至多扣费一次」在本次核对的发布数据上只能验证到「零耗槽没有可重复扣除的资源」；扣费路径由 §4.3 的合成能力补证，并明确标注为合成夹具，不冒充规则法术。
 - 没有把 2014 层或任何未实测规则集写成通过。
 
 ## 5. AC-3：范围、检查与 CI
