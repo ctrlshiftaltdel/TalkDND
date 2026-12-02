@@ -8,7 +8,7 @@
 
 - **12 个场景族覆盖任务要求的 7 个领域**：开局/建卡、探索/世界时间、交涉/线索、战斗/施法/反应、成长、续档/完整性、长战役连续性；另列四规则集与平台、自动化与玩家决定权、内容检索与保密三个横向族。每族逐项给出玩家动作、可观察结果、适用平台/规则集、可复验入口、证据引用与归类。
 - **现有证据是窄路径而不是全平台结论**：两版 SRD 在 Windows 与 Linux 的若干路径已由已验收报告覆盖；`#433` 已验收，`#428` 已合并（登记仍为 `MERGED`，主分支 CI 全绿），`#335` 待决策；两版 FULL、macOS、真实书籍/pdf2md、长施法与反制仍**未验或缺失**。已验收报告也不能外推到它自己声明的未测边界。
-- **评分提案可复算且单位统一**：固定分母 53 个体验单元（EU）、11 条轴、权重合计 100；单 EU 得分 `s_e ∈ {0, 0.5, 1}`（EU 分）；轴得分率 `r_i` 无量纲；轴贡献 `c_i = w_i × r_i` 为 100 分制加权分；总分 `S = Σc_i`，阈值同为 100 分制。未验按 0 计入总分并另列未测率；人工裁定按 M1–M4 分级计分，M3 每轴设上限，M3.5 必须留痕。
+- **评分提案可复算且单位统一**：固定分母 53 个体验单元（EU）、11 条轴、权重合计 100；单 EU 得分 `s_e ∈ {0, 0.5, 1}`（EU 分）；轴得分率 `r_i` 无量纲；轴贡献 `c_i = w_i × r_i` 为 100 分制加权分；总分 `S = Σc_i`，阈值同为 100 分制。只有最终候选上的场景证据可计分，`MERGED` 不自动计 1；未验按 0 计入总分并另列未测率；人工裁定按 M1–M4 分级计分，M3 每轴设上限，M3.5 必须留痕。
 - **发布阻断独立于总分**：即使合成算例达到 `S = 96.4571`（100 分制，约 96.46%），只要结构化法术元数据口径、FULL/macOS 零证据或最终发布制品未复验等阻断门未清，仍不发布；反之总分低于 90 也不发布。
 - **当前不给出官方百分比**：本报告的算例全部是**合成**数据，只证明公式可复算与阻断不可被分数掩盖；现有已知缺口没有被计成通过。
 
@@ -28,7 +28,7 @@
 | 归类 | 含义 | 计分含义（提案，见 §3.3） |
 | --- | --- | --- |
 | **GitHub 已验收** | 对应 Issue 已 CLOSED / `status:verified`，且报告内有实测命令与结果 | 可作为 PASS 证据；仍受该报告的未测边界限制 |
-| **已合并（MERGED）** | 报告已合并、主分支 CI 全绿，但 Issue 登记仍为 `MERGED`（未 `VERIFIED`） | 按 1 计，但保留“未 VERIFIED”标签，便于与已验收区分 |
+| **已合并（MERGED）** | 报告已合并、主分支 CI 全绿，但 Issue 登记仍为 `MERGED`（未 `VERIFIED`） | 不自动计分；只有最终候选 head/制品上的场景复跑证据才按 PASS 计。合并证据保留为待复验来源 |
 | **待决策** | Issue/PR 停在 `NEEDS_HUMAN_DECISION`，需要所有者选择 | 不按通过计；是否阻断由 §3.6 的门单独判定 |
 | **DM 人工裁定** | 程序掷骰/记账后由 DM 做叙事或临场判定；按 M1–M3.5 分级 | M1/M2 不影响该 EU 的机械判定；M3/M3.5 记 0.5 并受限 |
 | **未验** | 有能力但当前平台/规则集/资产没有实测 | 按 0 计，并进入未测率；不得写成通过 |
@@ -39,6 +39,7 @@
 - 每条 PASS 必须能定位到**当前发布候选 head** 或**当前发布制品**；旧 head、旧版本、其它平台的结果只作历史证据。
 - `v1.7.1` 发布包与 `main@1.8.0` 是两个不同制品：发布包证据不能证明 #410 修复存在，源码/CI 证据也不能证明发布包已包含它。
 - `#428` 已合并（PR #431，合并 `458431a8`；Issue 登记仍为 `MERGED`，主分支 CI run 46800041633 success）；`#335` 待决策（`NEEDS_HUMAN_DECISION`）；`#433` 已 CLOSED / `status:verified`（PR #434 合并 `36497f32`）。
+- **评分只采用最终候选上的场景证据**：合并到主分支、主分支 CI 全绿或 Issue CLOSED 本身不自动计 1；`MERGED` 必须在最终候选 head/制品上复跑后才按 PASS 计。
 
 ## 2. AC-1：典型跑团场景矩阵
 
@@ -55,7 +56,7 @@
 | **S7 成长** | `xp add`、`level-up <PC>`、`xp show`；`advancement submit/recover` | XP 越阈值、升级改 HP/熟练/资源并提示 ASI/专长；`submit` 在无 schema 11/ext4 时失败关闭；手改经 `integrity accept --reason` 留痕 | Windows 10 / Linux Debian 13；`5e-srd`、`5.5e-srd` | #406 §2.5；#427 §3.4；#334 | **已验收**（数值/HP/熟练跨会话）；ASI/Feat 选择 **缺失**；Windows 受保护提交 **缺失**，按 M3.5 手改回退；#334 证明 Linux admitted、Windows/macOS refusal path |
 | **S8 续档/完整性** | `checkpoint`、`checkpoint snapshot`、`snapshot diff`、`checkpoint restore --yes`、新进程 `start --no-pdf2md`、`check` | 快照 9 文件、结构化差异、恢复前整档备份；新进程摘要回显队伍/时间/记忆/检查点；`integrity: OK` | Windows 10（v1.7.1 发布包 + 源码构建）/ Linux Debian 13；`5e-srd` | #406 §2.5；#414 §3–§4；#427 §2–§3 | **已验收**（Windows 发布包与 Linux 源码/制品）；macOS 发布包 **未验** |
 | **S9 长战役连续性** | 三场独立进程接同一存档；`memory add/list`、`time event add/list/done`、`original add/status`、`level-up --milestone` | 三场后记忆/世界时间/事件状态/章节预算/等级 3+ HP 与资源一致；`dm_only` 只在 `--all` 出现；章节超预算被拒 | Linux Debian 13；`5e-srd`（单角色 fighter 3→5） | #427 §2–§3；#433（2024 战斗待决，已验收） | **已验收**（窄路径：单规则集、单角色、探索/社交为主；章节进度轨为 **M3.5 受审计手改**）；2024 跨会话战斗见 #433 已验收；多角色/长战斗/强杀恢复 **未验** |
-| **S10 自动化/玩家决定权** | `settings automation set/show/reset`（存档/场景/遭遇三层）；尝试 `player_choice auto` / `reaction auto` | 遭遇 > 场景 > 存档默认；未覆盖类别继承；切换不串用；逐层 reset 回退；`auto` 被拒且不写盘；成功操作写会话审计 | Linux Debian 13；`5e-srd` | #428（已合并，PR #431 合并 `458431a8`） | **已合并（MERGED）**；主分支 CI run 46800041633 success；2024/Windows、未知 id 拒绝、真实战斗内切换 **未验** |
+| **S10 自动化/玩家决定权** | `settings automation set/show/reset`（存档/场景/遭遇三层）；尝试 `player_choice auto` / `reaction auto` | 遭遇 > 场景 > 存档默认；未覆盖类别继承；切换不串用；逐层 reset 回退；`auto` 被拒且不写盘；成功操作写会话审计 | Linux Debian 13；`5e-srd` | #428（已合并，PR #431 合并 `458431a8`） | **已合并（MERGED）**；三组实测（三层优先级、`auto` 拒绝、reset/持久化）与主分支 CI run 46800041633 success 保留为证据；未在最终候选复跑，计分按 0；2024/Windows、未知 id 拒绝、真实战斗内切换 **未验** |
 | **S11 四规则集与平台** | `options --ruleset`、`new --ruleset 5e-full/5.5e-full`、`library packs`、`start` | SRD 两版可选；FULL 缺书时 `start` 失败关闭并逐本列出缺失；旧值 `2014/2024` 迁移为对应 SRD | Windows 10 / Linux Debian 13；四规则集 | #406 §2.7；#414 §4 | **已验收**（SRD 两版 + FULL 失败关闭）；FULL 合法资产加载 **未验**；macOS **未验** |
 | **S12 内容检索与保密** | `knowledge search/context/cite`、`secret add`、`guard`、`memory list` 默认 vs `--all`、`start` 摘要 | 稳定 ID/来源/可见性；秘密词守卫；玩家视图不透出 `manual`/`dm_only`；摘要不泄露 DM 秘密 | Windows 10 / Linux Debian 13；`5e-srd`、`5.5e-srd` | #406 §2.3；#427 §3.1–§3.2；#430 | **已验收**（窄路径）；#427 观察到 `start` 警告点名 `dm_only` 事件存在，待所有者裁定是否算玩家可见面 |
 
@@ -69,7 +70,7 @@
 | E2 | #410 擒抱/推撞修复 + PR #413（合并 `c821674b`） | CLOSED / `status:verified` | 2024 save 语义取反修复；双向确定性用例 | v1.7.1 发布包；2024 其它 save 型动作 |
 | E3 | [#414 发布包报告](2026-12-01-cli-release-package-continuity.md)（PR #416 合并） | CLOSED / `status:verified` | v1.7.1 Windows x86_64 包、哈希/清单、5e-srd 探索与跨进程续档 | Linux/macOS、FULL、pdf2md、战斗、#410 修复 |
 | E4 | [#427 长战役报告](2026-12-01-cli-long-campaign-continuity.md)（PR #429 合并） | CLOSED / `status:verified` | Linux 1.8.0、5e-srd、三会话记忆/时间/章节预算/等级 3+ | 2024、多角色、长时间战斗、强杀恢复、FULL |
-| E5 | #428 自动化报告（PR #431 head `4fb2b8e2`，合并 `458431a8`；制品 run 46637777368 @ `3ef29b67`） | MERGED（主分支 CI run 46800041633 success；登记仍为 `MERGED`，未 `VERIFIED`） | Linux 1.8.0、5e-srd 三层优先级与玩家决定权 | 2024、Windows、真实冒险 id、战斗内切换 |
+| E5 | #428 自动化报告（PR #431 head `4fb2b8e2`，合并 `458431a8`；制品 run 46637777368 @ `3ef29b67`） | MERGED（主分支 CI run 46800041633 success；登记仍为 `MERGED`，未 `VERIFIED`） | Linux 1.8.0、5e-srd 三组实测：三层优先级、`auto` 拒绝、reset/持久化 | 2024、Windows、真实冒险 id、战斗内切换 |
 | E6 | #433 待决反应报告（制品 run 46670892719 @ `25b100f8`；PR #434 head `e8168210`；合并 main `36497f32`） | CLOSED / `status:verified` | Linux 1.8.0、5.5e-srd Shield 待决跨进程 take/pass/重复拒绝 | 其它规则集/平台、崩溃恢复、长期战役 |
 | E7 | [#421 交涉设计](2026-12-01-cli-social-negotiation-first-slice.md) | CLOSED / `status:verified` | 态度、交涉、线索的首批设计 | 任何实现；S4 的态度/影响力仍缺失 |
 | E8 | #334 三平台成长首阶段验收 | CLOSED / `status:verified` | Linux `admitted=true`；Windows/macOS refusal path | Windows/macOS 受保护提交可用性 |
@@ -97,7 +98,7 @@
 
 把其中可观测的交互片段抽成 53 个固定合成脚本（EU），每个脚本带固定种子、固定 fixture、期望输出、期望状态与期望日志。分母**固定为 53**，不因未测或缺失而缩小；这样“少测”不会自动抬高比例。
 
-状态图例：`PASS` = 有已验收报告或已合并修复的实测；`MERGED` = 报告已合并、主分支 CI 全绿，但登记仍为 `MERGED`（未 `VERIFIED`），按 1 计；`M3` / `M3.5` = 按 §3.3 计 0.5；`NOT_RUN` = 有能力但未实测；`MISSING` = 无对应能力。状态只说明证据来源，不代表官方百分比。
+状态图例：`PASS` = 有已验收报告或已合并修复的实测；`MERGED` = 报告已合并、主分支 CI 全绿，但登记仍为 `MERGED`（未 `VERIFIED`），**不自动计分**，须在最终候选复跑；`M3` / `M3.5` = 按 §3.3 计 0.5；`NOT_RUN` = 有能力但未实测；`MISSING` = 无对应能力。状态只说明证据来源，不代表官方百分比。
 
 | EU | 轴 | 玩家动作 / 复验入口 | 预期可观察结果 | 实测平台 / 规则集 | 证据制品 | 证据状态 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -125,10 +126,10 @@
 | A4-06 | A4 | 2024 `grapple` 种子 PASS/FAIL 两向 | 目标豁免 PASS → 目标自由；FAIL → 目标被擒抱；动作消耗一次 | 引擎测试（2014/2024 数据）；无合并后 CLI 制品 | `T410` | PASS（#410 已验收；`tests/combat_actions.rs:489-553`；CLI 运行未复跑） |
 | A4-07 | A4 | 2024 `shove` 种子 PASS/FAIL 两向 | 目标豁免 PASS → 站立；FAIL → prone 或推开 | 引擎测试（2014/2024 数据）；无合并后 CLI 制品 | `T410` | PASS（#410 已验收；`tests/combat_actions.rs:622-769`；CLI 运行未复跑） |
 | A4-08 | A4 | `condition add`；`damage`；`char death-save roll`；`char rest long` | 致死输出 `Outcome: party wins`；死亡豁免计数一致；长休清 HP 与倒地 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.4） |
-| A5-01 | A5 | `cast lila magic-missile guard` | 扣 `spell-slot-1`；逐枚 `1d4+1` 并合计 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.4） |
-| A5-02 | A5 | `cast lila magic-missile guard mimic guard` | 守卫 7 点、拟形怪 3 点；槽位 2→1 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.4） |
-| A5-03 | A5 | `reaction <ID> take`；再次 `take` | 扣槽、AC+5、命中改 MISS；重复确认退出 1 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.4） |
-| A5-04 | A5 | `ready lila --on attacked --trigger ... --ability fire-bolt`；`reaction take` | 敌方攻击时出现待决；take 执行火矢并消耗反应 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.4） |
+| A5-01 | A5 | `cast lila magic-missile guard` | 扣 `spell-slot-1`；逐枚 `1d4+1` 并合计 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §1/§2.1/§2.4、§5#7/#9/#14；Lila=2024 Wizard） |
+| A5-02 | A5 | `cast lila magic-missile guard mimic guard` | 守卫 7 点、拟形怪 3 点；槽位 2→1 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §2.4、§5#14；Lila=2024 Wizard） |
+| A5-03 | A5 | `reaction <ID> take`；再次 `take` | 扣槽、AC+5、命中改 MISS；重复确认退出 1 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §2.4；Lila AC12/HP7 对应 2024 档；同一路径亦由 #433 Linux `5.5e-srd` 复验） |
+| A5-04 | A5 | `ready lila --on attacked --trigger ... --ability fire-bolt`；`reaction take` | 敌方攻击时出现待决；take 执行火矢并消耗反应 | Windows 10；`5.5e-srd` | `A406` | PASS（#406 §5#16；Lila=2024 Wizard） |
 | A5-05 | A5 | `attack` 产生待决 → 退出进程 → `status` → `reaction take/pass` | 同 ID/回合/骰值恢复；take/pass 只结算一次；重复确认被拒 | Linux Debian 13；`5.5e-srd` | `L433` | PASS（#433 已验收；制品/PR/合并见 §2.2） |
 | A5-06 | A5 | `cast <未建模 SRD 法术>` | 无结构化元数据；目标/伤害需 DM 按 M3 裁定 | 两版 SRD | `PACK` | M3（0/319、0/339；#335 **待决策**） |
 | A5-07 | A5 | `cast counterspell`；`time casting` → `combat-sim long-cast` | 反制/解除无 CLI 能力；长施法交接未测 | 两版 SRD | 无 | MISSING（#335 待决策；长施法 `NOT_RUN`） |
@@ -155,10 +156,10 @@
 | A11-01 | A11 | `secret add`；`guard` | 干净文本退出 0；含未揭示秘密词退出 1 | Windows 10；`5e-srd` | `A406` | PASS（#406 §2.3） |
 | A11-02 | A11 | `memory list` 默认 vs `--all`；`time show` vs `--all`；`start` | `manual`/`dm_only` 不进玩家视图；`start` 警告点名待所有者裁定 | Windows 10 / Linux Debian 13；`5e-srd` | `A406` + `L427` | PASS（过滤；#427 观察待裁定） |
 
-按状态汇总：`PASS` 41、`MERGED` 3、`M3` 1、`M3.5` 2、`NOT_RUN` 3、`MISSING` 3，共 53。该汇总只用于核对证据来源；`MERGED` 按 1 计但保留“未 VERIFIED”标签，`NOT_RUN` / `MISSING` 按 0 计，不折算为通过。
+按状态汇总：`PASS` 41、`MERGED` 3（不计分；待最终候选复跑）、`M3` 1、`M3.5` 2、`NOT_RUN` 3、`MISSING` 3，共 53。该汇总只用于核对证据来源；`MERGED` 在最终候选复跑前按 0 计，`NOT_RUN` / `MISSING` 也按 0 计，不折算为通过。
 
 制品简称：
-- `A406`：Windows 10，`install-local` release 构建，审计 head `363c4c58`（合并 main `c7e44a76`）；不是发布包。
+- `A406`：Windows 10，`install-local` release 构建，审计 head `363c4c58`（合并 main `c7e44a76`）；含 `2026-12-01-01` 5e-srd（Yier）与 `2026-12-01-02` 5.5e-srd（Lila）存档；不是发布包。
 - `R414`：Windows 10，v1.7.1 GitHub Release zip（sha256 `fb98733a…`）；不含 #410 修复。
 - `L427`：Linux Debian 13，`build-artifacts` run 46615130539 @ `29dd8485`，1.8.0。
 - `L428`：Linux Debian 13，`build-artifacts` run 46637777368 @ `3ef29b67`，1.8.0；报告 PR #431 head `4fb2b8e2`；合并 main `458431a8`；登记 `MERGED`。
@@ -191,11 +192,11 @@
 | 判定 | 计分 | 规则 |
 | --- | ---: | --- |
 | PASS | 1 | 上述五条全部满足，且证据在声明 head 上 |
-| MERGED | 1 | 报告已合并且主分支 CI 全绿；保留“未 VERIFIED”标签，便于区分任务验收状态 |
 | M3 标注为 manual 的机械效果 | 0.5 | `content check` 明确标 `manual` 的法术/特性效果；每轴最多 `floor(0.2 × 轴 EU 数)` 个，超出部分按 0 |
 | M3.5 受审计手改回退 | 0.5 | 政策允许的手改 + 日志 + `integrity accept --reason`；无留痕回落 M4 |
 | FAIL / BLOCKED / 缺失 / NOT_RUN / M4 | 0 | 包括程序写错结果、绕过动作经济、口头改 HP/槽位、未留痕手改 |
 
+- **`MERGED` 不自动计分**：它只是任务/证据状态。A10 的 3 个 EU 在最终候选 head/制品上复跑前按 0 计；若所有者希望把“已合并 + 主分支 CI 全绿”直接计 1，应作为**单独待批准提案**，默认不采用（见 §5.1）。
 - **M1 叙述类**（场景描写、对白、氛围）与 **M2 裁定类**（选 DC、NPC 态度、非机械社交后果）不计缺口；但它们不能替代程序该掷的骰或该记的账。
 - **M3 上限按轴计算**：例如 A5 有 7 个 EU，最多 1 个 M3；A3 有 6 个，最多 1 个；A1/A2 各 5 个，最多 1 个。A6 的 M3.5 不受此上限约束，但必须留痕。
 - **阻断项不能靠人工裁定消解**：程序写错状态（如已修复的 2024 擒抱反转）或需要所有者先定口径的缺口（如未建模法术），不能由 DM 口头绕过。
@@ -204,6 +205,7 @@
 
 - **记分单位（统一口径）**：单 EU 得分 `s_e ∈ {0, 0.5, 1}`，单位是 **EU 分**；轴得分率 `r_i = Σs_e / n_i`，无量纲（0–1）；轴权重 `w_i` 是 **100 分制权重分**，`Σw_i = 100`；轴贡献 `c_i = w_i × r_i`，单位是 **100 分制加权分**；总分 `S = Σc_i`，单位同为 **100 分制加权分**。
 - **总分公式**：`S = Σ(w_i × r_i)`。**不再除以 100**；`S` 的 100 分制加权分与百分比同值，例如 `S = 83.1381` 加权分即 `83.1381%`。
+- **计分证据边界**：只有最终候选 head/制品上的场景证据可计分；旧 head、旧版本、其它平台以及 `MERGED` 合并证据只作历史/待复验来源，不自动计 1。
 - **未测率**单独报告：`U = (NOT_RUN + MISSING) / 53`，只用来说明未测比例，不参与 `S` 的分子，也不从分母扣除。
 - **通过线提案**：`S ≥ 90.00`（100 分制加权分，即 90.00%）且所有发布阻断门（§3.6）关闭，且证据全部在最终 head/最终制品上。`S` 用未四舍五入值比较，展示时保留两位小数。
 - **禁止**用规则条目完成数、测试数量、Issue 关闭数或 CI 绿灯替代上述计算。
@@ -329,7 +331,8 @@ docs/decisions/2026-12-02-cli-final-release-acceptance.md
 2. 通过线是否定为 `S ≥ 90.00`，以及是否要求未测率上限。
 3. M3 每轴 `floor(20%)` 上限、M3.5 无上限但必须留痕的口径。
 4. X1–X6 阻断门是否作为发布门，尤其是 FULL/macOS 零证据是否阻断，还是缩窄平台/规则集承诺。
-5. R1–R8 的最小补齐顺序与 CLI 最终版发布号。
+5. R1–R7 的最小补齐顺序与 CLI 最终版发布号。
+6. 是否允许“`MERGED` + 主分支 CI 全绿”直接计 1（默认不采用；只有最终候选复跑证据才计分）。
 
 ### 5.2 风险
 
