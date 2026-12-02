@@ -710,7 +710,7 @@ fn committed_pack_samples_carry_counterspell_and_dispel_metadata() {
             &packs_2024
         };
         let entry = sample_ability(sample, packs);
-        let spell = &entry["spell"];
+        let spell = &entry["spell_catalog"];
         assert_eq!(spell["level"], json!(3), "{} level", sample.id);
         assert_eq!(spell["school"], json!("abjuration"), "{} school", sample.id);
         assert_eq!(
@@ -759,7 +759,13 @@ fn committed_pack_samples_carry_counterspell_and_dispel_metadata() {
         );
 
         // The engine fields stay exactly as the import wrote them: only the
-        // descriptive `spell` block is new.
+        // descriptive `spell_catalog` block is new, and `spell` stays absent so
+        // the engine keeps the pre-existing manual casting path.
+        assert!(
+            entry.get("spell").is_none_or(Value::is_null),
+            "{} must not carry a settlement `spell` block",
+            sample.id
+        );
         assert_eq!(
             entry["activation"],
             json!(sample.activation),
@@ -842,11 +848,22 @@ fn pack_spell_metadata_coverage_is_exactly_the_two_samples() {
         assert_eq!(ids, sorted, "{pack_id}: entry order is unchanged");
         let mut with_metadata: Vec<&str> = abilities
             .iter()
-            .filter(|entry| entry.get("spell").is_some_and(|value| !value.is_null()))
+            .filter(|entry| {
+                entry
+                    .get("spell_catalog")
+                    .is_some_and(|value| !value.is_null())
+            })
             .map(|entry| entry["id"].as_str().expect("ability id"))
             .collect();
         with_metadata.sort_unstable();
         assert_eq!(with_metadata, ["counterspell", "dispel-magic"], "{pack_id}");
+        // Nothing gained a settlement `spell` block: these samples stay manual.
+        assert!(
+            abilities
+                .iter()
+                .all(|entry| entry.get("spell").is_none_or(Value::is_null)),
+            "{pack_id}: no ability may carry a `spell` block"
+        );
     }
 }
 
@@ -861,7 +878,7 @@ fn srd_layer_keeps_the_2014_manual_overlay_and_the_2024_pack_metadata() {
     for id in ["counterspell", "dispel-magic"] {
         let ability = y2014.abilities.get(id).expect("2014 overlay spell");
         assert!(
-            ability.spell.is_none(),
+            ability.spell.is_none() && ability.spell_catalog.is_none(),
             "2014 `{id}` resolves from the legacy overlay, not the pack"
         );
         assert!(matches!(ability.effects[0], Effect::Note(_)));
@@ -876,10 +893,18 @@ fn srd_layer_keeps_the_2014_manual_overlay_and_the_2024_pack_metadata() {
     }
 
     // 2024: there is no legacy spells overlay, so the pack entry (and its new
-    // metadata) is what the engine sees. The class list is the 2024 one.
+    // catalog metadata) is what the runtime sees. The engine still reads only
+    // `spell`, which stays absent, so the casting path is unchanged.
     let y2024 = load(&committed_dir(COMMITTED_2024));
     let counterspell = y2024.abilities.get("counterspell").expect("2024 spell");
-    let spell = counterspell.spell.as_ref().expect("2024 metadata");
+    assert!(
+        counterspell.spell.is_none(),
+        "2024 counterspell must not enter the settlement path"
+    );
+    let spell = counterspell
+        .spell_catalog
+        .as_ref()
+        .expect("2024 catalog metadata");
     assert_eq!(spell.level, 3);
     assert_eq!(spell.school, Some(SpellSchool::Abjuration));
     assert_eq!(spell.casting_time.unit, CastingUnit::Reaction);
@@ -890,7 +915,14 @@ fn srd_layer_keeps_the_2014_manual_overlay_and_the_2024_pack_metadata() {
         "2024 counterspell classes"
     );
     let dispel = y2024.abilities.get("dispel-magic").expect("2024 spell");
-    let dispel = dispel.spell.as_ref().expect("2024 metadata");
+    assert!(
+        dispel.spell.is_none(),
+        "2024 dispel magic must not enter the settlement path"
+    );
+    let dispel = dispel
+        .spell_catalog
+        .as_ref()
+        .expect("2024 catalog metadata");
     assert!(
         dispel.classes.iter().any(|class| class == "ranger"),
         "2024 only"
@@ -928,7 +960,16 @@ fn pack_samples_check_clean_and_other_edition_values_do_not_leak() {
         );
         // The 2024 class list has Ranger; the 2014 pair must not pick it up.
         let ability = registry.abilities.get(sample.id).expect("sample ability");
-        let classes = &ability.spell.as_ref().expect("metadata").classes;
+        assert!(
+            ability.spell.is_none(),
+            "{} must stay on the manual casting path",
+            sample.id
+        );
+        let classes = &ability
+            .spell_catalog
+            .as_ref()
+            .expect("catalog metadata")
+            .classes;
         assert_eq!(
             classes,
             &sample

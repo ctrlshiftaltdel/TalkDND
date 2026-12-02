@@ -296,6 +296,7 @@ impl AttackProfile {
             notes: None,
             description: None,
             spell: None,
+            spell_catalog: None,
         }
     }
 }

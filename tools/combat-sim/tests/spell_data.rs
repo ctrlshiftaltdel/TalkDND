@@ -647,8 +647,8 @@ fn every_handwritten_spell_carries_the_srd_metadata() {
 #[test]
 fn metadata_set_is_exactly_the_handwritten_spells() {
     // 2014: the two TASK-0170 pack samples are shadowed by the legacy
-    // `srd-spells.yaml` overlay, so the runtime layer still carries metadata
-    // only on the handwritten entries.
+    // `srd-spells.yaml` overlay, so the runtime layer carries settlement
+    // metadata only on the handwritten entries and no catalog block.
     let y2014 = load(RULES_2014);
     let mut with_meta: Vec<&str> = y2014
         .abilities
@@ -665,10 +665,17 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
     let mut expected: Vec<&str> = EXPECTED_2014.iter().map(|e| e.id).collect();
     expected.sort();
     assert_eq!(with_meta, expected, "2014 metadata set");
+    for id in ["counterspell", "dispel-magic"] {
+        let ability = y2014.abilities.get(id).expect("2014 overlay spell");
+        assert!(
+            ability.spell.is_none() && ability.spell_catalog.is_none(),
+            "2014 `{id}` is shadowed by the hand-written overlay"
+        );
+    }
 
-    // 2024: the handwritten entries plus the two TASK-0170 pack samples
-    // (Counterspell, Dispel Magic). Nothing else gained a `spell` block, and
-    // the two extras must come from the tracked pack, not from `spells.yaml`.
+    // 2024: the settlement `spell` block belongs to the handwritten entries
+    // only; the pack samples carry read-only `spell_catalog` instead, so the
+    // engine keeps the old casting path for them.
     let y2024 = load(RULES_2024);
     let mut with_meta: Vec<&str> = y2024
         .abilities
@@ -683,9 +690,26 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
         .collect();
     with_meta.sort();
     let mut expected: Vec<&str> = EXPECTED_2024.iter().map(|e| e.id).collect();
-    expected.extend(["counterspell", "dispel-magic"]);
     expected.sort();
-    assert_eq!(with_meta, expected, "2024 metadata set");
+    assert_eq!(with_meta, expected, "2024 settlement metadata set");
+
+    let mut with_catalog: Vec<&str> = y2024
+        .abilities
+        .ids()
+        .filter(|id| {
+            y2024
+                .abilities
+                .get(id)
+                .and_then(|a| a.spell_catalog.as_ref())
+                .is_some()
+        })
+        .collect();
+    with_catalog.sort();
+    assert_eq!(
+        with_catalog,
+        ["counterspell", "dispel-magic"],
+        "2024 catalog metadata set"
+    );
     for id in ["counterspell", "dispel-magic"] {
         let source = y2024
             .source_of(combat_sim::content::ItemKind::Ability, id)

@@ -7,7 +7,7 @@
     "license": "CC-BY-4.0",
     "distribution": "srd",
     "schema_version": 1,
-    "content_hash": "fnv1a64:71586e816ec106bb:436928",
+    "content_hash": "fnv1a64:2191b0f2e775f853:436944",
     "created_at": null,
     "description": "SRD 5.1 spells from github.com/5e-bits/5e-database."
   },
@@ -5432,7 +5432,7 @@
         "todo": [],
         "notes": null,
         "description": null,
-        "spell": {
+        "spell_catalog": {
           "level": 3,
           "school": "abjuration",
           "casting_time": {
@@ -6275,7 +6275,7 @@
         "todo": [],
         "notes": null,
         "description": null,
-        "spell": {
+        "spell_catalog": {
           "level": 3,
           "school": "abjuration",
           "casting_time": {
