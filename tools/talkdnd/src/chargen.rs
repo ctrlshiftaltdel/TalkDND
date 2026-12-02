@@ -630,7 +630,10 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
             }
         }
     }
-    let available: Vec<i32> = kinds
+    // The sheet parser accepts any i32 count, so summing them in i32 could
+    // overflow on two huge positive lines. Count in i64: the comparison only
+    // needs to know whether the total exceeds the number of slots.
+    let available: Vec<i64> = kinds
         .iter()
         .map(|k| {
             named
@@ -643,7 +646,7 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
                         .collect();
                     fits.len() == 1 && fits[0] == *k
                 })
-                .map(|(_, qty)| *qty)
+                .map(|(_, qty)| i64::from(*qty))
                 .sum()
         })
         .collect();
@@ -652,7 +655,7 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
         let total = pending
             .iter()
             .filter(|(_, pick)| pick == &Some(*kind))
-            .count() as i32;
+            .count() as i64;
         if slots > total {
             continue;
         }
@@ -2102,6 +2105,23 @@ mod tests {
         // More weapons than slots: the extra could be either, so both stay.
         c.equipment = vec!["longsword".into(), "battleaxe".into(), "flail".into()];
         assert_eq!(placeholder_warnings(&c).len(), 2);
+    }
+
+    #[test]
+    fn huge_counts_do_not_overflow_the_slot_sum() {
+        let mut c = fighter("2014", "a,b,a,b");
+        c.equipment = vec!["2147483647 longswords".into(), "2 longswords".into()];
+        // validate() must not panic on the i32-to-i64 sum and must keep the
+        // excess prompts.
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+        assert!(c
+            .all_items(None)
+            .contains(&"2147483647 longswords".to_string()));
+        assert!(c.all_items(None).contains(&"2 longswords".to_string()));
+        // One slot behaves the same way: excess, so the prompt stays.
+        let mut one = fighter("2014", "a,a,a,b");
+        one.equipment = c.equipment.clone();
+        assert_eq!(placeholder_warnings(&one).len(), 1);
     }
 
     #[test]
