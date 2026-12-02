@@ -167,7 +167,7 @@ talkdnd settings automation show --encounter automation447-ambush
 
 ### 3.7 新进程回读与会话审计
 
-- **新进程回读**：所有写入结束后，另起一个 guest 进程（脚本内 `pid=96254`）重跑 `show --encounter automation447-ambush` / `--encounter automation447-other` 与 `combat-sim status`：生效值、来源与战斗上下文与写入进程结束时完全一致（rc=0）。
+- **新进程回读**：所有写入结束后，另起一个 guest 进程（脚本内新 shell）重跑 `show --encounter automation447-ambush` / `--encounter automation447-other` 与 `combat-sim status`：生效值、来源与战斗上下文与写入进程结束时完全一致（rc=0）。
 - **会话审计**：最新会话日志 `Sessions/2026-12-02-session-00-setup.md` 按顺序记录每次成功写入，含层级、旧值→新值、`--reason` 与时间：
 
 ```text
