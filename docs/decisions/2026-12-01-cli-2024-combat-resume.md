@@ -17,7 +17,7 @@
 | 干净导出 | `git archive 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 LetsPlay`，118 个跟踪文件，tar sha256 `eb92a62d957c53c590832fe9a23a1fddc3e62608be58e0eb27753924720deaef`；二进制放入 `bin/` |
 | 制品对应 CI | [46670892331](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46670892331)（`success`，head `25b100f8…`）：content、lint、deps、markup、kit-leaks、pdf2md ×3、test ×3，共 11 个 job 全部通过 |
 
-本报告的验收证据矩阵以**证据 head** `25b100f88ed7fa4cf803fb6f1d98a65925625fd5` 记账；PR #434 的最终 head 与同 head CI 见 PR 评论。
+Linux 实测与制品 SHA 固定为 `25b100f88ed7fa4cf803fb6f1d98a65925625fd5`。2026-12-02 普通并入 main `a0d30077`（#430，合并提交 `69c9af67`）后，核对确认只改 `entity show` / `relation context` 的可见性，不触及 `combat-sim`、`start`、`check` 或存档 schema（见 §5.1），因此保留原 Linux 实测与制品 SHA。九字段验收矩阵发布在 PR #434 评论，`commit_sha` 绑定本报告所在 PR 的最终 head；本文件不内嵌会随提交变化的 SHA。
 
 存档、战斗状态与运行日志只留在隔离临时目录，不提交、不写入 Issue/PR。
 
@@ -181,20 +181,25 @@ integrity: OK — files match the last tool writes; value changes are all logged
 
 **AC-2 通过。**
 
-## 5. 证据矩阵
+## 5. 验收证据矩阵与并入 main 后的影响核对
 
-矩阵 head SHA 为证据 head `25b100f88ed7fa4cf803fb6f1d98a65925625fd5`；PR #434 最终 head 与同 head CI 见 PR 评论。
+### 5.1 #430 影响核对（保留原 Linux 证据的依据）
 
-| ac_id | method | expected | actual | status | environment | commit_sha | evidence_ref | notes |
-|---|---|---|---|---|---|---|---|---|
-| AC-1 | 从 `build-artifacts` 46670892719 下载 Linux 制品；`git archive 25b100f8 LetsPlay`；记录二进制与导出 tar 的 sha256 | 制品与跟踪文件均来自同一 main SHA | 制品 head `25b100f8…`；`talkdnd` `a14fcce0…`、`combat-sim` `6c0d9e2f…`、导出 tar `eb92a62d…`，118 个文件 | PASS | Linux x86_64 / Debian 13 | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §1 | 制品运行 `success`；CI 46670892331 的 11 个 job 全绿 |
-| AC-1 | Guard 攻击触发 Shield 待决；退出进程树后在同一存档 `start` + `status --json` | 待决状态、回合、行动、骰值、资源可核对且不变 | 待决 ID `0ab3ec8778046abe-1`、Round 1 Guard 回合、`Attack` Guard→Riva spear、`1d20(13)`、HP 7/7、slot 2/2；重启前后状态 sha256 均为 `1c3d37d9…` | PASS | Linux x86_64 / 同存档 | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §3 | 进程数前后均为 0；未用 `kill -9` |
-| AC-2 | `reaction <ID> take --seed 999`；核对日志、HP、资源、回合 | 玩家确认生效；沿用原骰值；只扣一次资源 | 日志 `1d20(13)+3=16`、`spends 1 spell-slot-1`、`Shield`、`16 vs 17 MISS`；HP 7/7、AC 17、slot 1/2；回合不变；sha256 `e9ca8572…` | PASS | Linux x86_64 / 主存档 | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §4.1 | 新 seed 999 未改变原骰值 |
-| AC-2 | 隔离副本（私有 mount namespace + bind 到原路径）执行 `reaction <ID> pass` | 玩家放弃生效；资源不扣；主存档不受影响 | 日志 `1d20(13)+3=16 HIT`、`takes 2 damage (1d6(1)+1=2)`；HP 5/7、AC 12、slot 2/2、无 `shielded`；副本 sha256 `80449ee3…`；主存档仍 `e9ca8572…` | PASS | Linux x86_64 / 隔离副本 | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §4.2 | 普通路径副本被 `use the same save or campaign context` 拒绝（RC 1），故用同路径绑定 |
-| AC-2 | 结算后再次用旧 ID take/pass；比较状态 hash | 可判定拒绝；状态不重复推进/扣费 | 四个旧 ID 调用均 RC 1 `no player reaction is pending`；主/副本 hash 分别保持 `e9ca8572…` / `80449ee3…` | PASS | Linux x86_64 / 主与副本 | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §4.3 | 无二次扣费或伤害 |
-| AC-2 | 主存档与副本结算后各跑 `talkdnd check` | 完整性通过 | 两处均 `integrity: OK — files match the last tool writes; value changes are all logged` | PASS | Linux x86_64 | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §4.4 | — |
-| AC-3 | `git diff --name-only` / PR changed files | 只新增本报告 | 仅 `docs/decisions/2026-12-01-cli-2024-combat-resume.md` | PASS | 任务 Worktree | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §8；PR #434 | 不改源码、规则数据、发布配置或其它报告 |
-| AC-3 | 证据 head 的 CI 与制品 | 同 head CI 全绿 | `ci` 46670892331 `success`（11/11 job）；`build-artifacts` 46670892719 `success` | PASS | GitHub Actions | 25b100f88ed7fa4cf803fb6f1d98a65925625fd5 | 本文 §1；PR 评论 | PR #434 最终 head 的同 head CI 另记于 PR 评论 |
+- `git diff --name-only 25b100f8..a0d30077` 只有 3 个文件：`tools/talkdnd/src/entity.rs`、`tools/talkdnd/src/graph.rs`、`tools/talkdnd/tests/entity.rs`。
+- 对 `tools/combat-sim`、`tools/talkdnd/src/start.rs`、`tools/talkdnd/src/check.rs`、`tools/talkdnd/src/integrity.rs` 的 diff 为空；`#430` 只改 `entity show` 与 `relation context` 的公开解析与关系计数。
+- 新增 `graph::active_for` 与公开化的 `resolve_public` 的调用点只在 `entity::show` 与 `graph::context`；`start` / `check` / combat-sim 不调用。
+- 合成存档没有实体与关系：`talkdnd entity list` → `（没有符合条件的实体…）`、`talkdnd relation list` → `（没有符合条件的关系）`，两者 RC 0；`talkdnd known` 的已揭示事实/已识别/已出场原创均为 0。即使这些玩家视图被间接读取，输出也与原证据一致。
+- 结论：`#430` 不影响战斗待决反应的取证入口，保留原 Linux 实测、二进制与干净导出 SHA。合并提交为 `69c9af67`，main 为 `a0d30077`。
+
+### 5.2 九字段证据矩阵
+
+九字段证据矩阵（AC-1–AC-3）发布在 **PR #434 评论**，`commit_sha` 绑定本报告所在 PR 的**最终 head**；本文件不内嵌会随提交变化的 SHA。下表只列验收结论摘要，不替代矩阵。
+
+| ac_id | 结论 | 依据 |
+|---|---|---|
+| AC-1 | PASS | 制品/干净导出同 SHA；Shield 待决跨进程恢复，回合、行动、骰值与资源一致（§1、§3） |
+| AC-2 | PASS | take 沿用原骰、扣 1 法术位、HP 不变；隔离副本 pass 掉 2 HP、法术位不变；旧 ID 重复 take/pass 均拒绝且 hash 不变；两处 `check` OK（§4） |
+| AC-3 | PASS | 只新增本报告；证据 head CI 11/11；PR 最终 head 的九字段矩阵与 CI 见 PR 评论（§1、§8） |
 
 ## 6. 能力边界、DM 决断与未验证项
 
@@ -250,5 +255,6 @@ integrity: OK — files match the last tool writes; value changes are all logged
 ## 8. 范围与回退
 
 - 本任务只新增本文件；不改程序源码、规则数据、存档 schema、发布配置、`#427` / `#428` 报告或其它跟踪文件。
+- 本次续接普通合并 main `a0d30077`（#430，合并提交 `69c9af67`）；`#430` 的 3 个文件来自 main，不是本任务修改，PR 相对 base 的 changed files 仍只有本报告。
 - 合成存档、战斗状态、运行日志、副本与取证日志都留在隔离临时目录，不提交、不入 Issue/PR/CI。
 - 回退方式：撤销本文件与对应 PR 即可，不涉及迁移、数据删除或不可逆动作。
