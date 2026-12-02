@@ -14,7 +14,7 @@
 | 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（2026-12-02T10:58Z 抓取，等于派发时的 `origin/main` 与 Issue 候选基线） |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`success`；head `b57b3828…`；三个平台 job 全 `success` |
 | 制品 | `talkdnd-x86_64-unknown-linux-gnu`（12,838,008 B，SHA-256 `e7c2648e382fc451639f8d0d6ed550c83929042abee840bdce14ce280430e003`）；`combat-sim-x86_64-unknown-linux-gnu`（7,560,208 B，SHA-256 `6c0d9e2fdc5eae18efdc7245199bb20744f47b032dd568fe7a7ad4447c771434`） |
-| 干净跟踪文件导出 | `git archive --format=tar.gz -o letsplay-b57b3828.tar.gz b57b3828 LetsPlay NOTICE LICENSE`，1,712,908 B，SHA-256 `1ecc2b2130d0989997c4eba888f2d8278c9a79207d35ec1254e3a92c0a8089af`；146 个条目（144 个 tracked `LetsPlay/` 文件 + `NOTICE` + `LICENSE`） |
+| 干净跟踪文件导出 | `git archive --format=tar.gz -o letsplay-b57b3828.tar.gz b57b3828 LetsPlay NOTICE LICENSE`，1,712,908 B，SHA-256 `1ecc2b2130d0989997c4eba888f2d8278c9a79207d35ec1254e3a92c0a8089af`；146 个条目（116 个 tracked `LetsPlay/` 文件 + 28 个目录条目 + `NOTICE` + `LICENSE`） |
 | 版本 | `talkdnd 1.8.0`、`combat-sim 1.8.0`（两者 `--version`，rc=0） |
 | 合成存档 | `2026-12-02-01`，`5.5e-srd`（2024 层），`schema: 10`；`content check: 0 error(s), 347 warning(s)` |
 | 合成夹具 | 隔离目录内的自建冒险 YAML：两个场景 `automation447-crypt` / `automation447-hall`，两个遭遇 `automation447-ambush` / `automation447-other`；每个场景是 5×2 网格（队伍 near 列、Guard far 列，间距 5 尺），2024 SRD 的 `guard` 作对手 |
