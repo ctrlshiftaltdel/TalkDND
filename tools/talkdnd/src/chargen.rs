@@ -554,30 +554,14 @@ const WEAPON_ZH_ALIASES: &[(&str, &str)] = &[
     ("矛", "spear"),
 ];
 
-/// The item name without a leading count (`2 handaxes`). The sheet keeps the
-/// player's original text; only the comparison drops the count.
-fn item_name(text: &str) -> &str {
-    let t = text.trim();
-    let mut parts = t.splitn(2, char::is_whitespace);
-    let first = parts.next().unwrap_or("");
-    let rest = parts.next().unwrap_or("").trim();
-    let t = if !rest.is_empty() && !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) {
-        rest
-    } else {
-        t
-    };
-    t.trim_start_matches(|c: char| c.is_ascii_digit()).trim()
-}
-
-/// The SRD weapon an equipment entry names, only when that entry is a complete
-/// weapon name: its id or English name, singular or plural, or one of the
-/// explicit Chinese aliases. Free text that merely contains a weapon word
-/// (a scabbard, a holder) names no weapon here.
-fn exact_weapon<'a>(
-    entry: &str,
+/// The SRD weapon a complete equipment name refers to: its id or English
+/// name, singular or plural, or one of the explicit Chinese aliases. Free
+/// text that merely contains a weapon word names no weapon here.
+fn exact_weapon_name<'a>(
+    name: &str,
     book: &'a crate::classdata::Book,
 ) -> Option<&'a crate::classdata::Weapon> {
-    let name = item_name(entry);
+    let name = name.trim();
     if name.is_empty() {
         return None;
     }
@@ -594,22 +578,36 @@ fn exact_weapon<'a>(
     })
 }
 
+/// The weapon an equipment entry names and how many the player recorded.
+/// The count comes from the character sheet's own item parser, so both paths
+/// read `2 longswords` the same way; zero or negative counts name nothing.
+fn counted_weapon<'a>(
+    entry: &str,
+    book: &'a crate::classdata::Book,
+) -> Option<(&'a crate::classdata::Weapon, i32)> {
+    let item = crate::charsheet::parse_item(entry);
+    if item.qty <= 0 {
+        return None;
+    }
+    exact_weapon_name(&item.name, book).map(|w| (w, item.qty))
+}
+
 /// Placeholders among the class and background items that the player's
 /// explicit `equipment` entries do not cover.
 ///
-/// Only complete weapon names count (see [`exact_weapon`]). A named weapon
-/// that fits one placeholder kind deducts one slot of that kind; same-kind
-/// placeholders are deducted by count. A weapon that fits two kinds at once
+/// Only complete weapon names count (see [`exact_weapon_name`]), and only the
+/// positive quantity the sheet records: `2 longswords` deducts two same-kind
+/// slots, `0 longswords` deducts none. A weapon that fits two kinds at once
 /// (the 2014 druid's `{simple weapon}` + `{simple melee weapon}`) cannot be
 /// attributed to either, so both prompts stay. More named weapons than slots
 /// also leave the prompts, so extra equipment is never mistaken for the
 /// placeholder.
 fn unresolved_placeholders(c: &Creation) -> Vec<String> {
     let book = crate::classdata::Book::srd(c.rs());
-    let named: Vec<&crate::classdata::Weapon> = c
+    let named: Vec<(&crate::classdata::Weapon, i32)> = c
         .equipment
         .iter()
-        .filter_map(|entry| exact_weapon(entry, &book))
+        .filter_map(|entry| counted_weapon(entry, &book))
         .collect();
     let pending: Vec<(String, Option<WeaponPick>)> = c
         .class_items
@@ -632,12 +630,12 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
             }
         }
     }
-    let available: Vec<usize> = kinds
+    let available: Vec<i32> = kinds
         .iter()
         .map(|k| {
             named
                 .iter()
-                .filter(|w| {
+                .filter(|(w, _)| {
                     let fits: Vec<WeaponPick> = kinds
                         .iter()
                         .copied()
@@ -645,7 +643,8 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
                         .collect();
                     fits.len() == 1 && fits[0] == *k
                 })
-                .count()
+                .map(|(_, qty)| *qty)
+                .sum()
         })
         .collect();
     let mut resolved = vec![false; pending.len()];
@@ -653,7 +652,7 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
         let total = pending
             .iter()
             .filter(|(_, pick)| pick == &Some(*kind))
-            .count();
+            .count() as i32;
         if slots > total {
             continue;
         }
@@ -2092,6 +2091,12 @@ mod tests {
         assert_eq!(placeholder_warnings(&c).len(), 2);
         c.equipment = vec!["longsword".into()];
         assert_eq!(placeholder_warnings(&c).len(), 1);
+        // The sheet's count fills both slots, and the text stays as written.
+        c.equipment = vec!["2 longswords".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        assert!(c.all_items(None).contains(&"2 longswords".to_string()));
+        c.equipment = vec!["0 longswords".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
         c.equipment = vec!["longsword".into(), "battleaxe".into()];
         assert!(placeholder_warnings(&c).is_empty());
         // More weapons than slots: the extra could be either, so both stay.
@@ -2107,10 +2112,14 @@ mod tests {
             c.equipment = vec![entry.into()];
             assert_eq!(placeholder_warnings(&c).len(), 1, "{entry}");
         }
-        // A leading count and a plural are still the complete weapon name.
-        c.equipment = vec!["2 longswords".into()];
+        c.equipment = vec!["longsword".into()];
         assert!(placeholder_warnings(&c).is_empty());
-        assert!(c.all_items(None).contains(&"2 longswords".to_string()));
+        // One slot with two named weapons is excess: keep the prompt.
+        c.equipment = vec!["2 longswords".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+        // A zero count names nothing.
+        c.equipment = vec!["0 longswords".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
     }
 
     #[test]
@@ -2149,7 +2158,7 @@ mod tests {
         for (zh, id) in WEAPON_ZH_ALIASES {
             let ids = crate::classdata::weapons_in(&[zh.to_string()], &book);
             assert_eq!(ids, vec![id.to_string()], "{zh}");
-            let w = exact_weapon(zh, &book).expect(zh);
+            let w = exact_weapon_name(zh, &book).expect(zh);
             assert_eq!(w.id, *id, "{zh}");
         }
     }
