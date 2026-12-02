@@ -507,58 +507,170 @@ fn weapon_fits(pick: WeaponPick, w: &crate::classdata::Weapon) -> bool {
     }
 }
 
-/// Placeholders among the class and background items that no uniquely
-/// matching player-named weapon covers. Each explicit `equipment` entry fills
-/// at most one placeholder; an entry that resolves to no SRD weapon (or to
-/// more than one id) fills none, and two candidate weapons for one
-/// placeholder remain ambiguous.
+/// Chinese weapon aliases accepted in `chargen set equipment`. Mirrors
+/// `classdata::ZH` (private to that module); the free-text scan there is
+/// substring-based, while a placeholder needs a complete name. A test keeps
+/// every alias resolving to the same weapon through the existing scan.
+const WEAPON_ZH_ALIASES: &[(&str, &str)] = &[
+    ("轻弩", "light-crossbow"),
+    ("手弩", "hand-crossbow"),
+    ("重弩", "heavy-crossbow"),
+    ("长剑", "longsword"),
+    ("短剑", "shortsword"),
+    ("巨剑", "greatsword"),
+    ("细剑", "rapier"),
+    ("刺剑", "rapier"),
+    ("弯刀", "scimitar"),
+    ("匕首", "dagger"),
+    ("巨斧", "greataxe"),
+    ("战斧", "battleaxe"),
+    ("手斧", "handaxe"),
+    ("标枪", "javelin"),
+    ("长棍", "quarterstaff"),
+    ("木棍", "quarterstaff"),
+    ("硬头锤", "mace"),
+    ("钉头锤", "mace"),
+    ("短弓", "shortbow"),
+    ("长弓", "longbow"),
+    ("战锤", "warhammer"),
+    ("轻锤", "light-hammer"),
+    ("巨锤", "maul"),
+    ("巨棒", "greatclub"),
+    ("木棒", "club"),
+    ("投石索", "sling"),
+    ("飞镖", "dart"),
+    ("长鞭", "whip"),
+    ("镰刀", "sickle"),
+    ("晨星", "morningstar"),
+    ("链枷", "flail"),
+    ("长柄刀", "glaive"),
+    ("长戟", "halberd"),
+    ("长枪", "pike"),
+    ("骑枪", "lance"),
+    ("三叉戟", "trident"),
+    ("战镐", "war-pick"),
+    ("吹箭筒", "blowgun"),
+    ("长矛", "spear"),
+    ("矛", "spear"),
+];
+
+/// The item name without a leading count (`2 handaxes`). The sheet keeps the
+/// player's original text; only the comparison drops the count.
+fn item_name(text: &str) -> &str {
+    let t = text.trim();
+    let mut parts = t.splitn(2, char::is_whitespace);
+    let first = parts.next().unwrap_or("");
+    let rest = parts.next().unwrap_or("").trim();
+    let t = if !rest.is_empty() && !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) {
+        rest
+    } else {
+        t
+    };
+    t.trim_start_matches(|c: char| c.is_ascii_digit()).trim()
+}
+
+/// The SRD weapon an equipment entry names, only when that entry is a complete
+/// weapon name: its id or English name, singular or plural, or one of the
+/// explicit Chinese aliases. Free text that merely contains a weapon word
+/// (a scabbard, a holder) names no weapon here.
+fn exact_weapon<'a>(
+    entry: &str,
+    book: &'a crate::classdata::Book,
+) -> Option<&'a crate::classdata::Weapon> {
+    let name = item_name(entry);
+    if name.is_empty() {
+        return None;
+    }
+    if let Some((_, id)) = WEAPON_ZH_ALIASES.iter().find(|(zh, _)| *zh == name) {
+        return book.weapons.iter().find(|w| w.id == *id);
+    }
+    let key = slug(name);
+    if key.is_empty() {
+        return None;
+    }
+    book.weapons.iter().find(|w| {
+        let names = [slug(&w.id), slug(&w.name)];
+        names.contains(&key) || names.iter().any(|base| format!("{base}s") == key)
+    })
+}
+
+/// Placeholders among the class and background items that the player's
+/// explicit `equipment` entries do not cover.
+///
+/// Only complete weapon names count (see [`exact_weapon`]). A named weapon
+/// that fits one placeholder kind deducts one slot of that kind; same-kind
+/// placeholders are deducted by count. A weapon that fits two kinds at once
+/// (the 2014 druid's `{simple weapon}` + `{simple melee weapon}`) cannot be
+/// attributed to either, so both prompts stay. More named weapons than slots
+/// also leave the prompts, so extra equipment is never mistaken for the
+/// placeholder.
 fn unresolved_placeholders(c: &Creation) -> Vec<String> {
     let book = crate::classdata::Book::srd(c.rs());
-    let mut named: Vec<&crate::classdata::Weapon> = Vec::new();
-    for entry in &c.equipment {
-        let ids = crate::classdata::weapons_in(std::slice::from_ref(entry), &book);
-        if ids.len() != 1 {
-            continue;
-        }
-        if let Some(w) = book.weapons.iter().find(|w| w.id == ids[0]) {
-            named.push(w);
-        }
-    }
-    let mut pending: Vec<String> = c
+    let named: Vec<&crate::classdata::Weapon> = c
+        .equipment
+        .iter()
+        .filter_map(|entry| exact_weapon(entry, &book))
+        .collect();
+    let pending: Vec<(String, Option<WeaponPick>)> = c
         .class_items
         .iter()
         .cloned()
         .chain(c.background_pack(None).items)
         .filter(|it| crate::options::is_placeholder(it))
+        .map(|it| {
+            let pick = weapon_pick(&it);
+            (it, pick)
+        })
         .collect();
-    let mut used = vec![false; named.len()];
-    loop {
-        let mut claim: Option<(usize, usize)> = None;
-        for (i, text) in pending.iter().enumerate() {
-            let Some(pick) = weapon_pick(text) else {
-                continue;
-            };
-            let candidates: Vec<usize> = named
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| !used[*j])
-                .filter(|(_, w)| weapon_fits(pick, w))
-                .map(|(j, _)| j)
-                .collect();
-            if candidates.len() == 1 {
-                claim = Some((i, candidates[0]));
-                break;
+    // Kinds the placeholders ask for; a weapon fitting more than one of them
+    // cannot be assigned to a single kind.
+    let mut kinds: Vec<WeaponPick> = Vec::new();
+    for (_, pick) in &pending {
+        if let Some(k) = pick {
+            if !kinds.contains(k) {
+                kinds.push(*k);
             }
         }
-        match claim {
-            Some((i, j)) => {
-                used[j] = true;
-                pending.remove(i);
+    }
+    let available: Vec<usize> = kinds
+        .iter()
+        .map(|k| {
+            named
+                .iter()
+                .filter(|w| {
+                    let fits: Vec<WeaponPick> = kinds
+                        .iter()
+                        .copied()
+                        .filter(|other| weapon_fits(*other, w))
+                        .collect();
+                    fits.len() == 1 && fits[0] == *k
+                })
+                .count()
+        })
+        .collect();
+    let mut resolved = vec![false; pending.len()];
+    for (kind, slots) in kinds.iter().zip(available) {
+        let total = pending
+            .iter()
+            .filter(|(_, pick)| pick == &Some(*kind))
+            .count();
+        if slots > total {
+            continue;
+        }
+        let mut left = slots;
+        for (i, (_, pick)) in pending.iter().enumerate() {
+            if pick == &Some(*kind) && left > 0 {
+                resolved[i] = true;
+                left -= 1;
             }
-            None => break,
         }
     }
     pending
+        .iter()
+        .zip(resolved)
+        .filter(|(_, done)| !done)
+        .map(|((text, _), _)| text.clone())
+        .collect()
 }
 
 pub fn validate(c: &Creation) -> Report {
@@ -1975,13 +2087,71 @@ mod tests {
     }
 
     #[test]
-    fn each_named_weapon_fills_only_one_placeholder() {
+    fn same_kind_placeholders_are_deducted_by_count() {
         let mut c = fighter("2014", "a,b,a,b");
         assert_eq!(placeholder_warnings(&c).len(), 2);
         c.equipment = vec!["longsword".into()];
         assert_eq!(placeholder_warnings(&c).len(), 1);
         c.equipment = vec!["longsword".into(), "battleaxe".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        // More weapons than slots: the extra could be either, so both stay.
+        c.equipment = vec!["longsword".into(), "battleaxe".into(), "flail".into()];
         assert_eq!(placeholder_warnings(&c).len(), 2);
+    }
+
+    #[test]
+    fn complete_names_and_counts_only() {
+        let mut c = fighter("2014", "a,a,a,b");
+        // An item whose name merely contains a weapon word names no weapon.
+        for entry in ["longsword scabbard", "longsword-sheath", "battleaxe holder"] {
+            c.equipment = vec![entry.into()];
+            assert_eq!(placeholder_warnings(&c).len(), 1, "{entry}");
+        }
+        // A leading count and a plural are still the complete weapon name.
+        c.equipment = vec!["2 longswords".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        assert!(c.all_items(None).contains(&"2 longswords".to_string()));
+    }
+
+    #[test]
+    fn druid_handaxe_fits_two_kinds_and_keeps_both_prompts() {
+        let mut c = base("2014");
+        c.class = Some("druid".into());
+        c.subclass = None;
+        c.level = 1;
+        c.level_done = true;
+        c.fighting_style = None;
+        let mut rng = combat_sim::dice::seeded_rng(1);
+        let r = crate::options::class_equipment("2014", "druid", "b,b", &mut rng).unwrap();
+        c.class_items = r.items;
+        assert!(c.class_items.contains(&"{simple weapon}".to_string()));
+        assert!(c.class_items.contains(&"{simple melee weapon}".to_string()));
+        c.equipment = vec!["handaxe".into()];
+        let mut forward = placeholder_warnings(&c);
+        assert_eq!(forward.len(), 2);
+        // The same single weapon satisfies either kind; reversing the
+        // placeholder order must not pick one for the player.
+        c.class_items.reverse();
+        let mut reversed = placeholder_warnings(&c);
+        forward.sort();
+        reversed.sort();
+        assert_eq!(forward, reversed);
+        // A Chinese alias and a name that only contains one behave the same.
+        c.equipment = vec!["手斧".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+        c.equipment = vec!["手斧鞘".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+    }
+
+    #[test]
+    fn chinese_aliases_resolve_to_the_same_weapon() {
+        let book = crate::classdata::Book::srd("2014");
+        for (zh, id) in WEAPON_ZH_ALIASES {
+            let ids = crate::classdata::weapons_in(&[zh.to_string()], &book);
+            assert_eq!(ids, vec![id.to_string()], "{zh}");
+            let w = exact_weapon(zh, &book).expect(zh);
+            assert_eq!(w.id, *id, "{zh}");
+        }
     }
 
     #[test]
