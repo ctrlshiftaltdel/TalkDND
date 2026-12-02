@@ -9,7 +9,7 @@
 | 项 | 实测值 |
 |---|---|
 | 系统 | Debian GNU/Linux 13.8，x86_64，kernel `6.12.118+deb13-amd64` |
-| 资源 | 8 vCPU / 11,866 MB；`/tmp` 为 `tmpfs`（5.6 G）；隔离目录 `/tmp/448/`，未安装软件包，未改规则或系统配置 |
+| 资源 | 8 vCPU / 11,866 MB；`/tmp` 为 `tmpfs`（5.6 G）；隔离目录 `/tmp/448/`，未安装软件包、未改规则数据；仅临时加入一根 SSH 公钥用于传输制品，收尾删除 |
 | 执行方式 | 所有者已有 Linux VM，经 Proxmox `qm guest exec` 驱动；制品与导出用**临时** root 公钥经 SSH 传入，收尾删除该授权行 |
 | 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（派发时 `origin/main`，等于 Issue 候选基线，也是本任务 Worktree 基线） |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`head_sha` = `b57b3828…`，`status=completed`、`conclusion=success` |
