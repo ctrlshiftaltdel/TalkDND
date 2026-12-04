@@ -79,11 +79,23 @@ struct Snapshot {
     prs: Vec<PrRow>,
 }
 
+/// Outcome for one ranked candidate, in rank order.
+enum Decision {
+    Selected { index: usize, slot: usize },
+    Skipped { index: usize, reason: String },
+}
+
 /// The full preview text for `snapshot` with `slots` available slots.
 pub fn preview(snapshot: &str, slots: u32) -> Result<String, String> {
     let snap = parse_snapshot(snapshot)?;
-    let (selected, skipped) = select(&snap, slots);
-    Ok(render(&snap, &selected, &skipped, slots))
+    let (decisions, selected_count, skipped_count) = select(&snap, slots);
+    Ok(render(
+        &snap,
+        &decisions,
+        selected_count,
+        skipped_count,
+        slots,
+    ))
 }
 
 /// CLI entry: read the snapshot file and print its preview. Nothing else.
@@ -136,7 +148,9 @@ fn parse_args(args: &[String]) -> Result<(String, u32), String> {
 /// Slots are the caller's capacity dial; `0` is a legal, meaningful value.
 fn parse_slots(value: &str) -> Result<u32, String> {
     if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!("invalid --slots `{value}`: expected a non-negative integer"));
+        return Err(format!(
+            "invalid --slots `{value}`: expected a non-negative integer"
+        ));
     }
     value
         .parse::<u32>()
@@ -165,8 +179,8 @@ fn parse_snapshot(text: &str) -> Result<Snapshot, String> {
             "openpr" => snap.prs.push(parse_pr(&fields, line_no)?),
             other => {
                 return Err(format!(
-                    "line {line_no}: unknown record type `{other}` (expected issue, active or openpr)"
-                ))
+                "line {line_no}: unknown record type `{other}` (expected issue, active or openpr)"
+            ))
             }
         }
     }
@@ -178,17 +192,26 @@ fn parse_snapshot(text: &str) -> Result<Snapshot, String> {
 /// One row per issue, one lock per issue, one row per open PR.
 fn check_duplicates(snap: &Snapshot) -> Result<(), String> {
     for (index, row) in snap.issues.iter().enumerate() {
-        if snap.issues[..index].iter().any(|other| other.number == row.number) {
+        if snap.issues[..index]
+            .iter()
+            .any(|other| other.number == row.number)
+        {
             return Err(format!("duplicate issue row #{}", row.number));
         }
     }
     for (index, row) in snap.active.iter().enumerate() {
-        if snap.active[..index].iter().any(|other| other.issue == row.issue) {
+        if snap.active[..index]
+            .iter()
+            .any(|other| other.issue == row.issue)
+        {
             return Err(format!("duplicate active lock #{}", row.issue));
         }
     }
     for (index, row) in snap.prs.iter().enumerate() {
-        if snap.prs[..index].iter().any(|other| other.number == row.number) {
+        if snap.prs[..index]
+            .iter()
+            .any(|other| other.number == row.number)
+        {
             return Err(format!("duplicate open PR #{}", row.number));
         }
     }
@@ -224,7 +247,7 @@ fn field_count(line_no: usize, kind: &str, want: usize, got: usize) -> String {
     format!("line {line_no}: {kind} record needs {want} tab-separated fields, got {got}")
 }
 
-/// `issue	<number>	<status>	<opt-in>	<priority>	<seq>	<paths>	<deps>	<group>`
+/// `issue<TAB><number><TAB><status><TAB><opt-in><TAB><priority><TAB><seq><TAB><paths><TAB><deps><TAB><group>`
 fn parse_issue(fields: &[&str], line_no: usize) -> Result<IssueRow, String> {
     if fields.len() != 9 {
         return Err(field_count(line_no, "issue", 9, fields.len()));
@@ -269,7 +292,7 @@ fn parse_issue(fields: &[&str], line_no: usize) -> Result<IssueRow, String> {
     })
 }
 
-/// `active	<issue>	<paths>	<group>` — a lock currently held.
+/// `active<TAB><issue><TAB><paths><TAB><group>` — a lock currently held.
 fn parse_active(fields: &[&str], line_no: usize) -> Result<ActiveRow, String> {
     if fields.len() != 4 {
         return Err(field_count(line_no, "active", 4, fields.len()));
@@ -277,13 +300,19 @@ fn parse_active(fields: &[&str], line_no: usize) -> Result<ActiveRow, String> {
     let issue = parse_u32(fields[1], line_no, "locked issue number", 1)?;
     let paths = parse_paths(fields[2], line_no)?;
     if paths.is_empty() {
-        return Err(format!("line {line_no}: active lock #{issue} lists no paths"));
+        return Err(format!(
+            "line {line_no}: active lock #{issue} lists no paths"
+        ));
     }
     let group = parse_group(fields[3], line_no)?;
-    Ok(ActiveRow { issue, paths, group })
+    Ok(ActiveRow {
+        issue,
+        paths,
+        group,
+    })
 }
 
-/// `openpr	<pr>	<paths>` — changed paths of one open PR.
+/// `openpr<TAB><pr><TAB><paths>` — changed paths of one open PR.
 fn parse_pr(fields: &[&str], line_no: usize) -> Result<PrRow, String> {
     if fields.len() != 3 {
         return Err(field_count(line_no, "openpr", 3, fields.len()));
@@ -291,7 +320,9 @@ fn parse_pr(fields: &[&str], line_no: usize) -> Result<PrRow, String> {
     let number = parse_u32(fields[1], line_no, "PR number", 1)?;
     let paths = parse_paths(fields[2], line_no)?;
     if paths.is_empty() {
-        return Err(format!("line {line_no}: open PR #{number} lists no changed paths"));
+        return Err(format!(
+            "line {line_no}: open PR #{number} lists no changed paths"
+        ));
     }
     Ok(PrRow { number, paths })
 }
@@ -317,7 +348,9 @@ fn parse_u32(field: &str, line_no: usize, name: &str, min: u32) -> Result<u32, S
     }
     match field.parse::<u32>() {
         Ok(value) if value >= min => Ok(value),
-        Ok(_) => Err(format!("line {line_no}: {name} `{field}` must be at least {min}")),
+        Ok(_) => Err(format!(
+            "line {line_no}: {name} `{field}` must be at least {min}"
+        )),
         Err(_) => Err(format!("line {line_no}: {name} `{field}` is out of range")),
     }
 }
@@ -361,9 +394,9 @@ fn parse_group(field: &str, line_no: usize) -> Result<Option<String>, String> {
         .bytes()
         .next()
         .is_some_and(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit());
-    let all_valid = field.bytes().all(|byte| {
-        byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'
-    });
+    let all_valid = field
+        .bytes()
+        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
     if starts_alnum && all_valid {
         Ok(Some(field.to_string()))
     } else {
@@ -415,10 +448,10 @@ fn overlaps(a: &str, b: &str) -> bool {
     a[..shared] == b[..shared]
 }
 
-/// Rank candidates and fill `slots`. Returns the selected issue indexes in
-/// slot order, and every skipped candidate in rank order with one reason.
-/// Skips never abort the run: independent runnable work stays visible.
-fn select(snap: &Snapshot, slots: u32) -> (Vec<usize>, Vec<(usize, String)>) {
+/// Rank candidates and fill `slots`. Returns decisions in rank order, plus
+/// counts of selected and skipped candidates. Skips never abort the run:
+/// independent runnable work stays visible.
+fn select(snap: &Snapshot, slots: u32) -> (Vec<Decision>, usize, usize) {
     let mut candidates: Vec<usize> = snap
         .issues
         .iter()
@@ -432,23 +465,30 @@ fn select(snap: &Snapshot, slots: u32) -> (Vec<usize>, Vec<(usize, String)>) {
     });
 
     let mut selected: Vec<usize> = Vec::new();
-    let mut skipped: Vec<(usize, String)> = Vec::new();
+    let mut decisions: Vec<Decision> = Vec::with_capacity(candidates.len());
+    let mut skipped_count = 0usize;
     for index in candidates {
         let row = &snap.issues[index];
         if let Some(reason) = blocked_reason(snap, row, &selected) {
-            skipped.push((index, reason));
+            decisions.push(Decision::Skipped { index, reason });
+            skipped_count += 1;
             continue;
         }
         if selected.len() as u32 >= slots {
-            skipped.push((
+            decisions.push(Decision::Skipped {
                 index,
-                format!("no free slot ({}/{} slots filled)", selected.len(), slots),
-            ));
+                reason: format!("no free slot ({}/{} slots filled)", selected.len(), slots),
+            });
+            skipped_count += 1;
             continue;
         }
         selected.push(index);
+        decisions.push(Decision::Selected {
+            index,
+            slot: selected.len(),
+        });
     }
-    (selected, skipped)
+    (decisions, selected.len(), skipped_count)
 }
 
 /// First blocker for `row`, in a fixed check order so the same snapshot
@@ -524,12 +564,14 @@ fn blocked_reason(snap: &Snapshot, row: &IssueRow, selected: &[usize]) -> Option
     None
 }
 
-/// Deterministic preview text: banner, selections in slot order, skips in
-/// rank order with reasons, then the not-opted-in READY rows and a summary.
+/// Deterministic preview text: banner, decisions in rank order (selected
+/// items numbered by slot, skipped items with reasons), then the
+/// not-opted-in READY rows and a summary.
 fn render(
     snap: &Snapshot,
-    selected: &[usize],
-    skipped: &[(usize, String)],
+    decisions: &[Decision],
+    selected_count: usize,
+    skipped_count: usize,
     slots: u32,
 ) -> String {
     let mut out = String::new();
@@ -538,30 +580,33 @@ fn render(
         "dispatch preview (read-only; nothing is dispatched or changed)",
     );
     push_line(&mut out, &format!("slots: {slots}"));
-    for (rank, &index) in selected.iter().enumerate() {
-        let row = &snap.issues[index];
-        push_line(
-            &mut out,
-            &format!(
-                "{}. #{} {} seq {} paths=[{}] group=[{}]",
-                rank + 1,
-                row.number,
-                PRIORITIES[row.priority],
-                row.seq,
-                row.paths.join(" "),
-                row.group.as_deref().unwrap_or("")
-            ),
-        );
-    }
-    for &(index, ref reason) in skipped {
-        let row = &snap.issues[index];
-        push_line(
-            &mut out,
-            &format!(
-                "skipped #{} {} seq {}: {reason}",
-                row.number, PRIORITIES[row.priority], row.seq
-            ),
-        );
+    for decision in decisions {
+        match decision {
+            Decision::Selected { index, slot } => {
+                let row = &snap.issues[*index];
+                push_line(
+                    &mut out,
+                    &format!(
+                        "{slot}. #{} {} seq {} paths=[{}] group=[{}]",
+                        row.number,
+                        PRIORITIES[row.priority],
+                        row.seq,
+                        row.paths.join(" "),
+                        row.group.as_deref().unwrap_or("")
+                    ),
+                );
+            }
+            Decision::Skipped { index, reason } => {
+                let row = &snap.issues[*index];
+                push_line(
+                    &mut out,
+                    &format!(
+                        "skipped #{} {} seq {}: {reason}",
+                        row.number, PRIORITIES[row.priority], row.seq
+                    ),
+                );
+            }
+        }
     }
     let mut ignored: Vec<u32> = snap
         .issues
@@ -580,12 +625,8 @@ fn render(
     push_line(
         &mut out,
         &format!(
-            "end: {} selected, {} skipped, {} not opted in, {}/{} slots filled",
-            selected.len(),
-            skipped.len(),
+            "end: {selected_count} selected, {skipped_count} skipped, {} not opted in, {selected_count}/{slots} slots filled",
             ignored.len(),
-            selected.len(),
-            slots
         ),
     );
     out
@@ -604,6 +645,7 @@ mod tests {
     use std::fs;
 
     /// `issue` row builder with every field spelled out.
+    #[allow(clippy::too_many_arguments)]
     fn issue_row(
         number: u32,
         status: &str,
@@ -651,10 +693,7 @@ mod tests {
             let at = out
                 .find(line)
                 .unwrap_or_else(|| panic!("missing `{line}`:\n{out}"));
-            assert!(
-                at > last,
-                "wrong order, `{line}` came too early:\n{out}"
-            );
+            assert!(at > last, "wrong order, `{line}` came too early:\n{out}");
             last = at;
         }
     }
@@ -791,12 +830,13 @@ mod tests {
     fn parent_and_child_paths_overlap_in_both_directions() {
         // The active lock holds the parent directory (trailing `/` is
         // normalized away before the comparison).
-        let rows = [cand(10, "P0", 1, "docs/deep/file.md"), active(1, "docs/", "")];
+        let rows = [
+            cand(10, "P0", 1, "docs/deep/file.md"),
+            active(1, "docs/", ""),
+        ];
         let out = preview(&snap(&rows), 1).unwrap();
         assert!(
-            out.contains(
-                "path conflict: `docs/deep/file.md` overlaps `docs` of active lock #1"
-            ),
+            out.contains("path conflict: `docs/deep/file.md` overlaps `docs` of active lock #1"),
             "{out}"
         );
 
@@ -821,12 +861,13 @@ mod tests {
 
     #[test]
     fn open_pr_changed_paths_conflict() {
-        let rows = [cand(10, "P0", 1, "docs/PLAN.md"), openpr(44, "docs/PLAN.md")];
+        let rows = [
+            cand(10, "P0", 1, "docs/PLAN.md"),
+            openpr(44, "docs/PLAN.md"),
+        ];
         let out = preview(&snap(&rows), 1).unwrap();
         assert!(
-            out.contains(
-                "path conflict: `docs/PLAN.md` overlaps `docs/PLAN.md` of open PR #44"
-            ),
+            out.contains("path conflict: `docs/PLAN.md` overlaps `docs/PLAN.md` of open PR #44"),
             "{out}"
         );
         assert!(out.contains("end: 0 selected, 1 skipped"), "{out}");
@@ -929,7 +970,7 @@ mod tests {
             ),
             (
                 "openpr record needs 3 tab-separated fields, got 2",
-                snap(&["openpr\t9\t".to_string()]),
+                snap(&["openpr\t9".to_string()]),
             ),
             (
                 "unknown status `READYY`",
@@ -975,15 +1016,35 @@ mod tests {
             ),
             (
                 "invalid path `bad\u{7}path` (control characters are not allowed)",
-                snap(&[issue_row(7, "READY", "yes", "P1", 1, "bad\u{7}path", "", "")]),
+                snap(&[issue_row(
+                    7,
+                    "READY",
+                    "yes",
+                    "P1",
+                    1,
+                    "bad\u{7}path",
+                    "",
+                    "",
+                )]),
             ),
             (
                 "duplicate path `tools/a`",
-                snap(&[issue_row(7, "READY", "yes", "P1", 1, "tools/a tools/a", "", "")]),
+                snap(&[issue_row(
+                    7,
+                    "READY",
+                    "yes",
+                    "P1",
+                    1,
+                    "tools/a tools/a",
+                    "",
+                    "",
+                )]),
             ),
             (
                 "duplicate dependency #90",
-                snap(&[issue_row(7, "READY", "yes", "P1", 1, "tools/a", "90 90", "")]),
+                snap(&[issue_row(
+                    7, "READY", "yes", "P1", 1, "tools/a", "90 90", "",
+                )]),
             ),
             (
                 "dependency `x` is not a number",
@@ -995,7 +1056,9 @@ mod tests {
             ),
             (
                 "invalid serial group `Rust-CI`",
-                snap(&[issue_row(7, "READY", "yes", "P1", 1, "tools/a", "", "Rust-CI")]),
+                snap(&[issue_row(
+                    7, "READY", "yes", "P1", 1, "tools/a", "", "Rust-CI",
+                )]),
             ),
             (
                 "active lock #5 lists no paths",
@@ -1056,8 +1119,8 @@ mod tests {
 
     #[test]
     fn parse_args_takes_the_snapshot_and_the_required_slots() {
-        let (snapshot, slots) = parse_args(&["snap.tsv".into(), "--slots".into(), "3".into()])
-            .unwrap();
+        let (snapshot, slots) =
+            parse_args(&["snap.tsv".into(), "--slots".into(), "3".into()]).unwrap();
         assert_eq!((snapshot.as_str(), slots), ("snap.tsv", 3));
         let (snapshot, slots) = parse_args(&["--slots=2".into(), "snap.tsv".into()]).unwrap();
         assert_eq!((snapshot.as_str(), slots), ("snap.tsv", 2));
