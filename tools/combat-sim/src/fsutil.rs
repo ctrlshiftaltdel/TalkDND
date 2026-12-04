@@ -6,7 +6,7 @@
 //! a truncated YAML/JSON document. The temporary file is removed on failure.
 
 use anyhow::{Context, Result};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -65,7 +65,7 @@ fn temp_path(path: &Path) -> PathBuf {
 fn sync_parent(dir: &Path) {
     #[cfg(unix)]
     {
-        if let Ok(handle) = File::open(dir) {
+        if let Ok(handle) = fs::File::open(dir) {
             let _ = handle.sync_all();
         }
     }
