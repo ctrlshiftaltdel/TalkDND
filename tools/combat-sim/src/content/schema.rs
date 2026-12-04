@@ -1568,6 +1568,15 @@ pub struct Ability {
     /// predates the field; presence never changes how the ability resolves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spell: Option<SpellMeta>,
+    /// Optional, read-only catalog metadata for a spell whose resolution stays
+    /// manual. Like `spell` it is purely descriptive, but unlike `spell` the
+    /// engine never reads this field: it neither plans a cast nor spends a
+    /// slot from it. `content check` validates it with the same rules as
+    /// `spell`; when both blocks are present they must be equal. New readers
+    /// accept packs without this field, and old binaries fail closed on a pack
+    /// that carries it because the schema denies unknown fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_catalog: Option<SpellMeta>,
 }
 
 impl Ability {

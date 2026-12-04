@@ -610,6 +610,65 @@ fn consistent_spell_metadata_checks_clean() {
     assert_eq!(library.messages(), "");
 }
 
+/// The same spell with its metadata in the read-only catalog block instead of
+/// the settlement `spell` block.
+const SPELL_CATALOG_YAML: &str = "abilities:
+  - id: test-bolt
+    name: Test Bolt
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    spell_catalog:
+      level: 1
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      range_text: Touch
+";
+
+#[test]
+fn spell_catalog_checks_clean_and_suppresses_the_legacy_warning() {
+    let library = SpellLibrary::new(SPELL_CATALOG_YAML);
+    assert_eq!(library.messages(), "");
+}
+
+#[test]
+fn spell_catalog_reuses_the_spell_validation_rules() {
+    let yaml = SPELL_CATALOG_YAML.replace("      level: 1\n", "      level: 2\n");
+    let library = SpellLibrary::new(&yaml);
+    let text = library.messages();
+    assert!(text.contains("ERROR"), "{text}");
+    assert!(
+        text.contains("spell_catalog level 2 does not match slot_level"),
+        "{text}"
+    );
+}
+
+#[test]
+fn equal_spell_and_spell_catalog_blocks_check_clean() {
+    let yaml = format!(
+        "{SPELL_ABILITY_YAML}    spell_catalog:\n      level: 1\n      school: evocation\n      casting_time: {{amount: 1, unit: action}}\n      components: {{verbal: true, somatic: true}}\n      ritual: false\n      range_text: Touch\n"
+    );
+    let library = SpellLibrary::new(&yaml);
+    assert_eq!(library.messages(), "");
+}
+
+#[test]
+fn disagreeing_spell_and_spell_catalog_blocks_are_an_error() {
+    let yaml = format!(
+        "{SPELL_ABILITY_YAML}    spell_catalog:\n      level: 1\n      school: evocation\n      casting_time: {{amount: 1, unit: action}}\n      components: {{verbal: true, somatic: true}}\n      ritual: false\n      range_text: 30 feet\n"
+    );
+    let library = SpellLibrary::new(&yaml);
+    let text = library.messages();
+    assert!(text.contains("ERROR"), "{text}");
+    assert!(
+        text.contains("has both `spell` and `spell_catalog` metadata and they disagree"),
+        "{text}"
+    );
+}
+
 #[test]
 fn spell_level_must_match_slot_level() {
     let yaml = SPELL_ABILITY_YAML.replace(

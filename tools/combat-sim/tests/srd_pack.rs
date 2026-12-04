@@ -570,3 +570,421 @@ fn committed_packs_load_as_a_library() {
         assert!(registry.find_any("longsword").is_some());
     }
 }
+
+// ---------------------------------------------------------------------------
+// TASK-0170 (#335): the Counterspell / Dispel Magic metadata samples
+// ---------------------------------------------------------------------------
+
+/// One committed sample and the values the edition's own SRD text carries.
+///
+/// Level, school, casting time, components, range, duration and class list are
+/// transcribed from the public SRD: the 5.1 spell entries plus its class spell
+/// lists, and the 5.2.1 spell entries that list their classes inline. The class
+/// ids match `tools/talkdnd/data/classes-<edition>.yaml`, generated from the
+/// same upstream `spells[].classes` data.
+struct MetadataSample {
+    edition: &'static str,
+    label: &'static str,
+    pack: &'static str,
+    id: &'static str,
+    name: &'static str,
+    activation: &'static str,
+    unit: &'static str,
+    verbal: bool,
+    somatic: bool,
+    range: i64,
+    range_text: &'static str,
+    classes: &'static [&'static str],
+}
+
+const SAMPLES: [MetadataSample; 4] = [
+    MetadataSample {
+        edition: "2014",
+        label: "SRD 5.1",
+        pack: "srd-5.1-spells",
+        id: "counterspell",
+        name: "Counterspell",
+        activation: "reaction",
+        unit: "reaction",
+        verbal: false,
+        somatic: true,
+        range: 60,
+        range_text: "60 feet",
+        classes: &["sorcerer", "warlock", "wizard"],
+    },
+    MetadataSample {
+        edition: "2014",
+        label: "SRD 5.1",
+        pack: "srd-5.1-spells",
+        id: "dispel-magic",
+        name: "Dispel Magic",
+        activation: "action",
+        unit: "action",
+        verbal: true,
+        somatic: true,
+        range: 120,
+        range_text: "120 feet",
+        classes: &[
+            "bard", "cleric", "druid", "paladin", "sorcerer", "warlock", "wizard",
+        ],
+    },
+    MetadataSample {
+        edition: "2024",
+        label: "SRD 5.2.1",
+        pack: "srd-5.2.1-spells",
+        id: "counterspell",
+        name: "Counterspell",
+        activation: "reaction",
+        unit: "reaction",
+        verbal: false,
+        somatic: true,
+        range: 60,
+        range_text: "60 feet",
+        classes: &["sorcerer", "warlock", "wizard"],
+    },
+    MetadataSample {
+        edition: "2024",
+        label: "SRD 5.2.1",
+        pack: "srd-5.2.1-spells",
+        id: "dispel-magic",
+        name: "Dispel Magic",
+        activation: "action",
+        unit: "action",
+        verbal: true,
+        somatic: true,
+        range: 120,
+        range_text: "120 feet",
+        // 2024 adds Ranger to the 2014 class list; the pair must not be mixed.
+        classes: &[
+            "bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard",
+        ],
+    },
+];
+
+fn sample_dir(sample: &MetadataSample) -> PathBuf {
+    committed_dir(if sample.edition == "2014" {
+        COMMITTED_2014
+    } else {
+        COMMITTED_2024
+    })
+}
+
+fn sample_ability<'a>(sample: &MetadataSample, packs: &'a [Value]) -> &'a Value {
+    let pack = packs
+        .iter()
+        .find(|pack| pack["pack"]["id"].as_str() == Some(sample.pack))
+        .unwrap_or_else(|| panic!("pack {} missing", sample.pack));
+    pack["content"]["abilities"]
+        .as_array()
+        .expect("abilities array")
+        .iter()
+        .find(|entry| entry["id"].as_str() == Some(sample.id))
+        .unwrap_or_else(|| panic!("{} missing from {}", sample.id, sample.pack))
+}
+
+fn committed_json_packs(relative: &str) -> Vec<Value> {
+    let dir = committed_dir(relative);
+    let mut packs = Vec::new();
+    for entry in fs::read_dir(&dir).expect("committed pack dir") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read pack");
+        let value: Value = serde_json::from_str(&text).expect("pack json");
+        // The typed loader verifies the stored content hash and schema.
+        ContentPack::from_value(&value).expect("valid pack");
+        packs.push(value);
+    }
+    packs
+}
+
+#[test]
+fn committed_pack_samples_carry_counterspell_and_dispel_metadata() {
+    let packs_2014 = committed_json_packs(COMMITTED_2014);
+    let packs_2024 = committed_json_packs(COMMITTED_2024);
+    for sample in &SAMPLES {
+        let packs = if sample.edition == "2014" {
+            &packs_2014
+        } else {
+            &packs_2024
+        };
+        let entry = sample_ability(sample, packs);
+        let spell = &entry["spell_catalog"];
+        assert_eq!(spell["level"], json!(3), "{} level", sample.id);
+        assert_eq!(spell["school"], json!("abjuration"), "{} school", sample.id);
+        assert_eq!(
+            spell["casting_time"],
+            json!({"amount": 1, "unit": sample.unit}),
+            "{} casting time",
+            sample.id
+        );
+        assert_eq!(
+            spell["components"],
+            json!({"verbal": sample.verbal, "somatic": sample.somatic}),
+            "{} components",
+            sample.id
+        );
+        assert_eq!(spell["ritual"], json!(false), "{} ritual", sample.id);
+        assert_eq!(
+            spell["range_text"],
+            json!(sample.range_text),
+            "{} range text",
+            sample.id
+        );
+        assert_eq!(
+            spell["duration_text"],
+            json!("Instantaneous"),
+            "{} duration text",
+            sample.id
+        );
+        assert_eq!(
+            spell["classes"],
+            json!(sample.classes),
+            "{} class origin",
+            sample.id
+        );
+        // The higher-level clause is not a main dice table, so a text-only
+        // `upcast` block would make an upcast cast fail closed (D-6). The
+        // clause stays in `manual` instead; no automation is added here.
+        assert!(
+            spell.get("upcast").is_none(),
+            "{} must not carry a text-only upcast block",
+            sample.id
+        );
+        assert!(
+            spell.get("cantrip_scaling").is_none(),
+            "{} is not a cantrip",
+            sample.id
+        );
+
+        // The engine fields stay exactly as the import wrote them: only the
+        // descriptive `spell_catalog` block is new, and `spell` stays absent so
+        // the engine keeps the pre-existing manual casting path.
+        assert!(
+            entry.get("spell").is_none_or(Value::is_null),
+            "{} must not carry a settlement `spell` block",
+            sample.id
+        );
+        assert_eq!(
+            entry["activation"],
+            json!(sample.activation),
+            "{} activation",
+            sample.id
+        );
+        assert_eq!(
+            entry["cost"],
+            json!({"resource": "spell-slot-3", "amount": 1}),
+            "{} cost",
+            sample.id
+        );
+        assert_eq!(entry["slot_level"], json!(3), "{} slot level", sample.id);
+        assert_eq!(entry["range"], json!(sample.range), "{} range", sample.id);
+        assert_eq!(
+            entry["target"],
+            json!({"type": "self", "side": null, "count": null}),
+            "{} target",
+            sample.id
+        );
+        assert_eq!(
+            entry["concentration"],
+            json!(false),
+            "{} concentration",
+            sample.id
+        );
+        assert_eq!(entry["duration"], Value::Null, "{} duration", sample.id);
+        assert_eq!(
+            entry["effects"],
+            json!([{
+                "note": format!(
+                    "{} ({}, manual): see `manual`.",
+                    sample.name, sample.label
+                )
+            }]),
+            "{} stays a manual note",
+            sample.id
+        );
+        assert_eq!(entry["ai"], json!({"role": "none"}), "{} AI", sample.id);
+        assert_eq!(
+            entry["source"],
+            json!(format!("{} {}", sample.label, sample.name)),
+            "{} original reference",
+            sample.id
+        );
+        assert!(
+            entry["manual"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty()),
+            "{} keeps its manual text",
+            sample.id
+        );
+    }
+}
+
+#[test]
+fn pack_spell_metadata_coverage_is_exactly_the_two_samples() {
+    // Precise coverage: the tracked packs gained these two entries and nothing
+    // else. Every other spell-tagged entry still loads through the legacy path.
+    let expected = [
+        (COMMITTED_2014, "srd-5.1-spells", 319),
+        (COMMITTED_2024, "srd-5.2.1-spells", 339),
+    ];
+    for (relative, pack_id, count) in expected {
+        let packs = committed_json_packs(relative);
+        let pack = packs
+            .iter()
+            .find(|pack| pack["pack"]["id"].as_str() == Some(pack_id))
+            .unwrap_or_else(|| panic!("{pack_id} missing"));
+        let abilities = pack["content"]["abilities"]
+            .as_array()
+            .expect("abilities array");
+        assert_eq!(abilities.len(), count, "{pack_id}: entry count");
+        let ids: Vec<&str> = abilities
+            .iter()
+            .map(|entry| entry["id"].as_str().expect("ability id"))
+            .collect();
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        assert_eq!(ids, sorted, "{pack_id}: entry order is unchanged");
+        let mut with_metadata: Vec<&str> = abilities
+            .iter()
+            .filter(|entry| {
+                entry
+                    .get("spell_catalog")
+                    .is_some_and(|value| !value.is_null())
+            })
+            .map(|entry| entry["id"].as_str().expect("ability id"))
+            .collect();
+        with_metadata.sort_unstable();
+        assert_eq!(with_metadata, ["counterspell", "dispel-magic"], "{pack_id}");
+        // Nothing gained a settlement `spell` block: these samples stay manual.
+        assert!(
+            abilities
+                .iter()
+                .all(|entry| entry.get("spell").is_none_or(Value::is_null)),
+            "{pack_id}: no ability may carry a `spell` block"
+        );
+    }
+}
+
+#[test]
+fn srd_layer_keeps_the_2014_manual_overlay_and_the_2024_pack_metadata() {
+    use combat_sim::content::schema::{CastingUnit, Effect, SpellSchool};
+
+    // 2014: `srd-spells.yaml` still loads after the pack and wins by id, so the
+    // runtime entry is the hand-managed manual one. Its metadata stays absent
+    // (no cross-edition borrow) and the DM still adjudicates the effect.
+    let y2014 = load(&committed_dir(COMMITTED_2014));
+    for id in ["counterspell", "dispel-magic"] {
+        let ability = y2014.abilities.get(id).expect("2014 overlay spell");
+        assert!(
+            ability.spell.is_none() && ability.spell_catalog.is_none(),
+            "2014 `{id}` resolves from the legacy overlay, not the pack"
+        );
+        assert!(matches!(ability.effects[0], Effect::Note(_)));
+        let source = y2014
+            .source_of(ItemKind::Ability, id)
+            .expect("ability source");
+        assert!(
+            source.path.ends_with("srd-spells.yaml"),
+            "{}",
+            source.path.display()
+        );
+    }
+
+    // 2024: there is no legacy spells overlay, so the pack entry (and its new
+    // catalog metadata) is what the runtime sees. The engine still reads only
+    // `spell`, which stays absent, so the casting path is unchanged.
+    let y2024 = load(&committed_dir(COMMITTED_2024));
+    let counterspell = y2024.abilities.get("counterspell").expect("2024 spell");
+    assert!(
+        counterspell.spell.is_none(),
+        "2024 counterspell must not enter the settlement path"
+    );
+    let spell = counterspell
+        .spell_catalog
+        .as_ref()
+        .expect("2024 catalog metadata");
+    assert_eq!(spell.level, 3);
+    assert_eq!(spell.school, Some(SpellSchool::Abjuration));
+    assert_eq!(spell.casting_time.unit, CastingUnit::Reaction);
+    assert_eq!(spell.casting_time.amount, Some(1));
+    assert_eq!(
+        spell.classes,
+        ["sorcerer", "warlock", "wizard"],
+        "2024 counterspell classes"
+    );
+    let dispel = y2024.abilities.get("dispel-magic").expect("2024 spell");
+    assert!(
+        dispel.spell.is_none(),
+        "2024 dispel magic must not enter the settlement path"
+    );
+    let dispel = dispel
+        .spell_catalog
+        .as_ref()
+        .expect("2024 catalog metadata");
+    assert!(
+        dispel.classes.iter().any(|class| class == "ranger"),
+        "2024 only"
+    );
+    for id in ["counterspell", "dispel-magic"] {
+        let ability = y2024.abilities.get(id).expect("2024 spell");
+        assert!(matches!(ability.effects[0], Effect::Note(_)), "{id} manual");
+    }
+}
+
+#[test]
+fn pack_samples_check_clean_and_other_edition_values_do_not_leak() {
+    for sample in &SAMPLES {
+        let dir = TempDir::new("sample-pack");
+        let source = sample_dir(sample).join(format!("{}.pack.json", sample.pack));
+        fs::copy(
+            &source,
+            dir.path().join(format!("{}.pack.json", sample.pack)),
+        )
+        .expect("copy pack");
+        let registry = load(dir.path());
+        let report = combat_sim::content::check(&registry);
+        let needle = format!("`{}`", sample.id);
+        let related: Vec<String> = report
+            .issues
+            .iter()
+            .filter(|issue| issue.message.contains(&needle))
+            .map(|issue| issue.to_string())
+            .collect();
+        assert!(
+            related.is_empty(),
+            "{} must check clean in {}, got {related:?}",
+            sample.id,
+            sample.edition
+        );
+        // The 2024 class list has Ranger; the 2014 pair must not pick it up.
+        let ability = registry.abilities.get(sample.id).expect("sample ability");
+        assert!(
+            ability.spell.is_none(),
+            "{} must stay on the manual casting path",
+            sample.id
+        );
+        let classes = &ability
+            .spell_catalog
+            .as_ref()
+            .expect("catalog metadata")
+            .classes;
+        assert_eq!(
+            classes,
+            &sample
+                .classes
+                .iter()
+                .map(|class| class.to_string())
+                .collect::<Vec<_>>(),
+            "{} class list",
+            sample.id
+        );
+        if sample.edition == "2014" {
+            assert!(
+                !classes.iter().any(|class| class == "ranger"),
+                "2014 must not carry the 2024-only class"
+            );
+        }
+    }
+}

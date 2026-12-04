@@ -470,6 +470,211 @@ pub struct Report {
     pub warnings: Vec<String>,
 }
 
+/// Weapon kinds a starting-equipment placeholder can ask the player to name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WeaponPick {
+    Simple,
+    Martial,
+    SimpleMelee,
+    MartialMelee,
+}
+
+/// Parse the placeholder text (`{martial weapon}` and friends) into a weapon
+/// kind. Only forms the weapon table can classify are handled; instruments
+/// and tool placeholders stay unresolved.
+fn weapon_pick(text: &str) -> Option<WeaponPick> {
+    let inner = text
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim()
+        .to_lowercase();
+    match inner.as_str() {
+        "simple weapon" => Some(WeaponPick::Simple),
+        "martial weapon" => Some(WeaponPick::Martial),
+        "simple melee weapon" => Some(WeaponPick::SimpleMelee),
+        "martial melee weapon" => Some(WeaponPick::MartialMelee),
+        _ => None,
+    }
+}
+
+fn weapon_fits(pick: WeaponPick, w: &crate::classdata::Weapon) -> bool {
+    match pick {
+        WeaponPick::Simple => w.category == "simple",
+        WeaponPick::Martial => w.category == "martial",
+        WeaponPick::SimpleMelee => w.category == "simple" && !w.ranged,
+        WeaponPick::MartialMelee => w.category == "martial" && !w.ranged,
+    }
+}
+
+/// Chinese weapon aliases accepted in `chargen set equipment`. Mirrors
+/// `classdata::ZH` (private to that module); the free-text scan there is
+/// substring-based, while a placeholder needs a complete name. A test keeps
+/// every alias resolving to the same weapon through the existing scan.
+const WEAPON_ZH_ALIASES: &[(&str, &str)] = &[
+    ("轻弩", "light-crossbow"),
+    ("手弩", "hand-crossbow"),
+    ("重弩", "heavy-crossbow"),
+    ("长剑", "longsword"),
+    ("短剑", "shortsword"),
+    ("巨剑", "greatsword"),
+    ("细剑", "rapier"),
+    ("刺剑", "rapier"),
+    ("弯刀", "scimitar"),
+    ("匕首", "dagger"),
+    ("巨斧", "greataxe"),
+    ("战斧", "battleaxe"),
+    ("手斧", "handaxe"),
+    ("标枪", "javelin"),
+    ("长棍", "quarterstaff"),
+    ("木棍", "quarterstaff"),
+    ("硬头锤", "mace"),
+    ("钉头锤", "mace"),
+    ("短弓", "shortbow"),
+    ("长弓", "longbow"),
+    ("战锤", "warhammer"),
+    ("轻锤", "light-hammer"),
+    ("巨锤", "maul"),
+    ("巨棒", "greatclub"),
+    ("木棒", "club"),
+    ("投石索", "sling"),
+    ("飞镖", "dart"),
+    ("长鞭", "whip"),
+    ("镰刀", "sickle"),
+    ("晨星", "morningstar"),
+    ("链枷", "flail"),
+    ("长柄刀", "glaive"),
+    ("长戟", "halberd"),
+    ("长枪", "pike"),
+    ("骑枪", "lance"),
+    ("三叉戟", "trident"),
+    ("战镐", "war-pick"),
+    ("吹箭筒", "blowgun"),
+    ("长矛", "spear"),
+    ("矛", "spear"),
+];
+
+/// The SRD weapon a complete equipment name refers to: its id or English
+/// name, singular or plural, or one of the explicit Chinese aliases. Free
+/// text that merely contains a weapon word names no weapon here.
+fn exact_weapon_name<'a>(
+    name: &str,
+    book: &'a crate::classdata::Book,
+) -> Option<&'a crate::classdata::Weapon> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    if let Some((_, id)) = WEAPON_ZH_ALIASES.iter().find(|(zh, _)| *zh == name) {
+        return book.weapons.iter().find(|w| w.id == *id);
+    }
+    let key = slug(name);
+    if key.is_empty() {
+        return None;
+    }
+    book.weapons.iter().find(|w| {
+        let names = [slug(&w.id), slug(&w.name)];
+        names.contains(&key) || names.iter().any(|base| format!("{base}s") == key)
+    })
+}
+
+/// The weapon an equipment entry names and how many the player recorded.
+/// The count comes from the character sheet's own item parser, so both paths
+/// read `2 longswords` the same way; zero or negative counts name nothing.
+fn counted_weapon<'a>(
+    entry: &str,
+    book: &'a crate::classdata::Book,
+) -> Option<(&'a crate::classdata::Weapon, i32)> {
+    let item = crate::charsheet::parse_item(entry);
+    if item.qty <= 0 {
+        return None;
+    }
+    exact_weapon_name(&item.name, book).map(|w| (w, item.qty))
+}
+
+/// Placeholders among the class and background items that the player's
+/// explicit `equipment` entries do not cover.
+///
+/// Only complete weapon names count (see [`exact_weapon_name`]), and only the
+/// positive quantity the sheet records: `2 longswords` deducts two same-kind
+/// slots, `0 longswords` deducts none. A weapon that fits two kinds at once
+/// (the 2014 druid's `{simple weapon}` + `{simple melee weapon}`) cannot be
+/// attributed to either, so both prompts stay. More named weapons than slots
+/// also leave the prompts, so extra equipment is never mistaken for the
+/// placeholder.
+fn unresolved_placeholders(c: &Creation) -> Vec<String> {
+    let book = crate::classdata::Book::srd(c.rs());
+    let named: Vec<(&crate::classdata::Weapon, i32)> = c
+        .equipment
+        .iter()
+        .filter_map(|entry| counted_weapon(entry, &book))
+        .collect();
+    let pending: Vec<(String, Option<WeaponPick>)> = c
+        .class_items
+        .iter()
+        .cloned()
+        .chain(c.background_pack(None).items)
+        .filter(|it| crate::options::is_placeholder(it))
+        .map(|it| {
+            let pick = weapon_pick(&it);
+            (it, pick)
+        })
+        .collect();
+    // Kinds the placeholders ask for; a weapon fitting more than one of them
+    // cannot be assigned to a single kind.
+    let mut kinds: Vec<WeaponPick> = Vec::new();
+    for (_, pick) in &pending {
+        if let Some(k) = pick {
+            if !kinds.contains(k) {
+                kinds.push(*k);
+            }
+        }
+    }
+    // The sheet parser accepts any i32 count, so summing them in i32 could
+    // overflow on two huge positive lines. Count in i64: the comparison only
+    // needs to know whether the total exceeds the number of slots.
+    let available: Vec<i64> = kinds
+        .iter()
+        .map(|k| {
+            named
+                .iter()
+                .filter(|(w, _)| {
+                    let fits: Vec<WeaponPick> = kinds
+                        .iter()
+                        .copied()
+                        .filter(|other| weapon_fits(*other, w))
+                        .collect();
+                    fits.len() == 1 && fits[0] == *k
+                })
+                .map(|(_, qty)| i64::from(*qty))
+                .sum()
+        })
+        .collect();
+    let mut resolved = vec![false; pending.len()];
+    for (kind, slots) in kinds.iter().zip(available) {
+        let total = pending
+            .iter()
+            .filter(|(_, pick)| pick == &Some(*kind))
+            .count() as i64;
+        if slots > total {
+            continue;
+        }
+        let mut left = slots;
+        for (i, (_, pick)) in pending.iter().enumerate() {
+            if pick == &Some(*kind) && left > 0 {
+                resolved[i] = true;
+                left -= 1;
+            }
+        }
+    }
+    pending
+        .iter()
+        .zip(resolved)
+        .filter(|(_, done)| !done)
+        .map(|((text, _), _)| text.clone())
+        .collect()
+}
+
 pub fn validate(c: &Creation) -> Report {
     let mut e = Vec::new();
     let mut w = Vec::new();
@@ -767,12 +972,14 @@ pub fn validate(c: &Creation) -> Report {
             ));
         }
     }
-    for it in c.all_items(None) {
-        if crate::options::is_placeholder(&it) {
-            w.push(format!(
-                "starting equipment `{it}`: the player names the item (`chargen set equipment …`)"
-            ));
-        }
+    // Placeholder items the player still has to name. A concrete weapon the
+    // player named with `set equipment` fills one placeholder only when the
+    // match is unique: two candidate weapons (or two unnamed placeholders of
+    // the same kind) cannot be told apart, so the prompt stays.
+    for it in unresolved_placeholders(c) {
+        w.push(format!(
+            "starting equipment `{it}`: the player names the item (`chargen set equipment …`)"
+        ));
     }
 
     // Spell counts against class resources at the chosen level. Structured
@@ -1825,5 +2032,182 @@ mod tests {
         assert!(md.contains("**伤害抗性**：poison"));
         assert!(md.contains("senses: \"Darkvision 60 尺\""));
         assert!(md.contains("resistances: [poison]"));
+    }
+
+    fn fighter(rs: &str, choice: &str) -> Creation {
+        let mut c = base(rs);
+        c.class = Some("fighter".into());
+        c.subclass = None;
+        c.level = 1;
+        c.level_done = true;
+        c.fighting_style = Some("archery".into());
+        let mut rng = combat_sim::dice::seeded_rng(1);
+        let r = crate::options::class_equipment(rs, "fighter", choice, &mut rng).unwrap();
+        c.class_equipment = Some(choice.into());
+        c.class_items = r.items;
+        c
+    }
+
+    fn placeholder_warnings(c: &Creation) -> Vec<String> {
+        validate(c)
+            .warnings
+            .into_iter()
+            .filter(|w| w.contains("starting equipment"))
+            .collect()
+    }
+
+    #[test]
+    fn unique_named_weapon_fills_class_placeholder() {
+        let mut c = fighter("2014", "a,a,a,b");
+        assert!(c.class_items.contains(&"{martial weapon}".to_string()));
+        c.equipment = vec!["longsword".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        // The class grant and the player's own item both stay recorded.
+        assert!(c.class_items.contains(&"{martial weapon}".to_string()));
+        assert!(c.all_items(None).contains(&"longsword".to_string()));
+    }
+
+    #[test]
+    fn unnamed_placeholder_still_warns() {
+        let c = fighter("2014", "a,a,a,b");
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+    }
+
+    #[test]
+    fn wrong_category_does_not_fill_placeholder() {
+        let mut c = fighter("2014", "a,a,a,b");
+        // A club is a simple melee weapon, not the martial weapon asked for.
+        c.equipment = vec!["club".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+    }
+
+    #[test]
+    fn two_candidates_for_one_placeholder_stay_ambiguous() {
+        let mut c = fighter("2014", "a,a,a,b");
+        c.equipment = vec!["longsword".into(), "battleaxe".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+    }
+
+    #[test]
+    fn same_kind_placeholders_are_deducted_by_count() {
+        let mut c = fighter("2014", "a,b,a,b");
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+        c.equipment = vec!["longsword".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+        // The sheet's count fills both slots, and the text stays as written.
+        c.equipment = vec!["2 longswords".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        assert!(c.all_items(None).contains(&"2 longswords".to_string()));
+        c.equipment = vec!["0 longswords".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+        c.equipment = vec!["longsword".into(), "battleaxe".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        // More weapons than slots: the extra could be either, so both stay.
+        c.equipment = vec!["longsword".into(), "battleaxe".into(), "flail".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+    }
+
+    #[test]
+    fn huge_counts_do_not_overflow_the_slot_sum() {
+        let mut c = fighter("2014", "a,b,a,b");
+        c.equipment = vec!["2147483647 longswords".into(), "2 longswords".into()];
+        // validate() must not panic on the i32-to-i64 sum and must keep the
+        // excess prompts.
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+        assert!(c
+            .all_items(None)
+            .contains(&"2147483647 longswords".to_string()));
+        assert!(c.all_items(None).contains(&"2 longswords".to_string()));
+        // One slot behaves the same way: excess, so the prompt stays.
+        let mut one = fighter("2014", "a,a,a,b");
+        one.equipment = c.equipment.clone();
+        assert_eq!(placeholder_warnings(&one).len(), 1);
+    }
+
+    #[test]
+    fn complete_names_and_counts_only() {
+        let mut c = fighter("2014", "a,a,a,b");
+        // An item whose name merely contains a weapon word names no weapon.
+        for entry in ["longsword scabbard", "longsword-sheath", "battleaxe holder"] {
+            c.equipment = vec![entry.into()];
+            assert_eq!(placeholder_warnings(&c).len(), 1, "{entry}");
+        }
+        c.equipment = vec!["longsword".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+        // One slot with two named weapons is excess: keep the prompt.
+        c.equipment = vec!["2 longswords".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+        // A zero count names nothing.
+        c.equipment = vec!["0 longswords".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+    }
+
+    #[test]
+    fn druid_handaxe_fits_two_kinds_and_keeps_both_prompts() {
+        let mut c = base("2014");
+        c.class = Some("druid".into());
+        c.subclass = None;
+        c.level = 1;
+        c.level_done = true;
+        c.fighting_style = None;
+        let mut rng = combat_sim::dice::seeded_rng(1);
+        let r = crate::options::class_equipment("2014", "druid", "b,b", &mut rng).unwrap();
+        c.class_items = r.items;
+        assert!(c.class_items.contains(&"{simple weapon}".to_string()));
+        assert!(c.class_items.contains(&"{simple melee weapon}".to_string()));
+        c.equipment = vec!["handaxe".into()];
+        let mut forward = placeholder_warnings(&c);
+        assert_eq!(forward.len(), 2);
+        // The same single weapon satisfies either kind; reversing the
+        // placeholder order must not pick one for the player.
+        c.class_items.reverse();
+        let mut reversed = placeholder_warnings(&c);
+        forward.sort();
+        reversed.sort();
+        assert_eq!(forward, reversed);
+        // A Chinese alias and a name that only contains one behave the same.
+        c.equipment = vec!["手斧".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+        c.equipment = vec!["手斧鞘".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 2);
+    }
+
+    #[test]
+    fn chinese_aliases_resolve_to_the_same_weapon() {
+        let book = crate::classdata::Book::srd("2014");
+        for (zh, id) in WEAPON_ZH_ALIASES {
+            let ids = crate::classdata::weapons_in(&[zh.to_string()], &book);
+            assert_eq!(ids, vec![id.to_string()], "{zh}");
+            let w = exact_weapon_name(zh, &book).expect(zh);
+            assert_eq!(w.id, *id, "{zh}");
+        }
+    }
+
+    #[test]
+    fn simple_placeholder_rejects_a_martial_weapon() {
+        let mut c = base("2014");
+        c.class = Some("barbarian".into());
+        c.subclass = None;
+        c.level = 1;
+        c.level_done = true;
+        c.fighting_style = None;
+        let mut rng = combat_sim::dice::seeded_rng(1);
+        let r = crate::options::class_equipment("2014", "barbarian", "a,b", &mut rng).unwrap();
+        c.class_items = r.items;
+        assert!(c.class_items.contains(&"{simple weapon}".to_string()));
+        c.equipment = vec!["longsword".into()];
+        assert_eq!(placeholder_warnings(&c).len(), 1);
+        c.equipment = vec!["handaxe".into()];
+        assert!(placeholder_warnings(&c).is_empty());
+    }
+
+    #[test]
+    fn normal_2024_fighter_has_no_placeholder_warning() {
+        let c = fighter("2024", "a");
+        assert!(!c
+            .class_items
+            .iter()
+            .any(|it| crate::options::is_placeholder(it)));
+        assert!(placeholder_warnings(&c).is_empty());
     }
 }
