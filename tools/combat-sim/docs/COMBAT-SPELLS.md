@@ -148,3 +148,69 @@ tag 是旧兼容层，不承担语义，所以不一致只给 warning；字段�
 | 专注/Ready | `--slot`/升环不改变 `begin_concentration` 与打断检定；Ready 仍按 setup 预付（含 ref 成本覆盖），触发时不重复校验 |
 
 组件声明日志行（施放成功后出现）：`MATERIAL DECLARED: <文本>`、`MATERIAL CONSUMED: <文本>`、`COMPONENTS IGNORED: `<法术>` ...`、`UPCAST NOT MODELED: ...`。`use` 命令与 `cast` 接受同一组新参数（`--material`、`--ignore-components`），因为两者共用执行器。
+
+## 8. Counterspell 自动结算契约（2026-12-04 冻结，未实现）
+
+> 设计权威是 [`docs/SPELLCASTING.md` §9](../../../docs/SPELLCASTING.md)。本节是引擎侧的操作说明：**本仓库当前没有该能力的任何实现**，两版 `cast counterspell` 仍走 §3.1 的 `spell_catalog` + 既有 `--confirm-manual` 人工确认路径。
+
+### 8.1 当前行为（逐字节不变）
+
+| 版本 | 运行时条目来源 | `spell` | `spell_catalog` | 结算 |
+|------|----------------|---------|-----------------|------|
+| 2014 | `2014/srd/srd-spells.yaml` 手写覆盖层（`id: counterspell`，只有 `note` + `manual`） | 空 | 空（被覆盖层遮蔽；pack-only 库才可见） | 人工确认，反制结果由 DM 裁定 |
+| 2024 | `2024/srd/srd-5.2.1-spells.pack.json`（无手写覆盖） | 空 | 有（只读） | 人工确认，反制结果由 DM 裁定 |
+
+两侧都没有 `triggers`，`ai.role: none`，`content check` 对它们只按旧数据给 `spell` tag 的 legacy warning。**本契约不改这一状态**：没有新增 `spell` 块、没有新效果、没有新的 `content check` 规则、没有日志行。
+
+### 8.2 契约要求引擎新增的三样东西
+
+只有三项，其余全部复用既有结构（`Ability` / `Trigger` / `Predicate` / `Effect` / `spend_cost` / `spend_reaction` / 反应窗口）：
+
+1. `TriggerWhen::OnSpellCast`（`on_spell_cast`）：新增事件值。现有 `TriggerWhen`（`src/content/schema.rs:2093`）只有防御型事件，`try_defensive_reaction`（`src/engine/triggers.rs:92`）把事件主体当作持有者；`on_spell_cast` 的持有者是**旁观者**，必须在 `use_resolved_ability`（`src/engine/abilities.rs:417`）的扣费之后、`record_spell_turn` / `begin_concentration` / `apply_effects` 之前单独开一个钩子。
+2. `Predicate::SourceHasAnyComponent`（`source_has_any_component`）：只给 2024 数据用（被反制法术必须有 V/S/M 成分）。
+3. `Effect::InterruptSpell(InterruptSpellEffect)`：`auto_max_level` / `scale_with_slot` / `check` / `save` / `cancel{refund_slot, waste_action, clear_turn_marker}`。规则差异全部由这两份数据表达，引擎不写 edition 分支。
+
+数据形状（两版各一段，完整字段见设计文档 §9.3）：
+
+```yaml
+# 2014
+triggers:
+  - on: on_spell_cast
+    reaction: true
+    when: { attacker_within: 60 }
+    effects:
+      - interrupt_spell:
+          auto_max_level: 3
+          scale_with_slot: true
+          check: { ability: spellcasting, dc_base: 10, plus_source_level: true }
+          cancel: { refund_slot: false, waste_action: true }
+```
+
+```yaml
+# 2024
+triggers:
+  - on: on_spell_cast
+    reaction: true
+    when: { all: [ { attacker_within: 60 }, { source_has_any_component: true } ] }
+    effects:
+      - interrupt_spell:
+          auto_max_level: null
+          scale_with_slot: false
+          save: { ability: constitution, dc: "{spell_dc}" }
+          cancel: { refund_slot: true, waste_action: true, clear_turn_marker: true }
+```
+
+### 8.3 与既有机制的关系
+
+| 机制 | 契约用法 | 位置 |
+|------|----------|------|
+| 反应经济 | 每轮一次；`take` 才 `spend_reaction`，`pass` 零成本 | `src/state.rs:681`、`src/engine/attack.rs:1281` |
+| PC 待确认 | 沿用 `reaction <id> take` / `reaction <id> pass`；一次只开一个窗口，链式按 LIFO 重放 | `src/reactions.rs:16`、`src/engine/movement.rs:824` |
+| 重复 / 过期确认 | 窗口不匹配 → `pending reaction no longer matches …; state unchanged`，状态零变化 | `src/reactions.rs:128` |
+| 原骰复用 | 判定骰在 `take` 之后才投，进 `rolls`；重放按前缀复现，不重掷 | `src/reactions.rs` 的 `ReplayDice` |
+| 同回合限制 | 反制本身也过 `check_spell_turn`；2024 退款要撤掉本回合的槽记录 | `src/engine/abilities.rs:19`、`:74`、`:587` |
+| Ready / 长施法 | 都产生同一施法事件；退款语义见设计文档 DEC-C / DEC-B | `src/engine/ready.rs`、`src/long_cast.rs` |
+
+### 8.4 交付顺序
+
+`CS-1`（事件 + 钩子 + 效果，合成内容）→ `CS-2`（两版真实数据与内容回归）/ `CS-3`（PC 窗口、重放、链）→ `CS-4`（Ready / 长施法 / 旧状态兼容）。四个任务各自带正负用例，路径不重叠；每个改变行为的 PR 同 PR 更新 `docs/PROJECT-CHARTER.md`。冻结的逐条规则矩阵、S-1..S-18 场景与 DEC/U 清单只在设计文档 §9，本文不重复。
