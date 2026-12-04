@@ -15,6 +15,7 @@ cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- <命令>
 | `install-local` | release 构建 `tools/combat-sim` 与 `tools/talkdnd`，把两个二进制装到 `LetsPlay/bin/`；`--dry-run` 只打印 |
 | `release-notes <tag>` | 取 `CHANGELOG.md` 里该 tag 的小节，附下载说明后打印；`--changelog` 可换文件 |
 | `dispatch-preview <snapshot.tsv> --slots <N>` | 只读派发预演：读入 TSV 快照与可用槽位数，对 opted-in 的 `READY` 任务按 `P0`–`P3`、序号、Issue 号排序，列出可派发清单与逐条跳过原因（依赖未 `VERIFIED`、路径重叠、串行组占用、槽位不足）；格式见下节 |
+| `dispatch-source collect\|poll --repo <owner/repo>` | 只读读取 GitHub 开放 Issue、登记块与开放 PR 变更文件，直接输出 `dispatch-preview` 能吃的 TSV 快照加 `#` 诊断；`poll` 做可停止的临时轮询；约定见「dispatch-source 输入约定」 |
 
 退出码：0 通过或完成，1 检查有命中，2 用法错误或执行失败。
 
@@ -68,3 +69,35 @@ openpr<TAB>44<TAB>tools/q
 该样例里 #457 排最前：依赖 #450 已 `VERIFIED`，依赖检查通过后停在路径检查——`tools/c` 与活动锁 #455 重叠，带原因跳过；#458 与其他记录不冲突，占一个槽位；#459 未 opt-in，单独列出。跳过 #457 不影响 #458 被选出。
 
 `fetch-binary` / `install-local` 装出来的文件只留在本机，不要提交。
+## dispatch-source 输入约定（#459 只读试点）
+
+`dispatch-source` 把 GitHub 上的任务状态**读成**上一节那份 TSV 快照，交给 `dispatch-preview` 排序。它只读：不评论、不打标签、不认领、不推送、不启动任何 Agent。输出里 `#` 开头是诊断，其余每行是一条快照记录，所以整份输出可以原样喂给 `dispatch-preview`。
+
+```bash
+cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- dispatch-source collect --repo <owner/repo> --slots 2
+cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- dispatch-source poll --repo <owner/repo> --rounds 2 --interval-secs 5 --state <仓库外的状态文件>
+```
+
+### 信任校验（谁说了算）
+
+| 信号 | 来源 | 规则 |
+|------|------|------|
+| 状态 | `ORCH-TASK-REGISTRY.status` | 登记块优先；与 `ORCH-DISPATCH-META.status` 冲突时按登记块并报 `anomaly` |
+| opt-in | `auto-dispatch` 标签或 `meta.opt_in: yes` | 两者都没有就不是候选，只在 `not opted in` 里出现 |
+| 优先级 / 序号 | `priority:Pn` 标签、`meta.priority` / `meta.sequence` | 候选缺任一则排除并报 `anomaly` |
+| 路径占用 | 登记块 `locked_paths`（回退 `meta.allowed_paths`） | `DISPATCHED` 起的在途状态占锁 |
+| 已认领 | `CLAIM:` 评论、登记分支、分支上的开放 PR | 即使还写着 `READY` 也只占锁、不进候选 |
+| 依赖 | `meta.dependencies` | 只有对应 Issue 行是 `VERIFIED` 才算满足；已关闭的依赖按编号单独读一行上下文，但永不成为候选、永不占锁 |
+| 开放 PR | `pulls?state=open` 的变更文件 | 全部计入路径占用（Draft 也算） |
+
+优先级标签缺失时，非候选行的 `priority` / `sequence` 用 `P3` / `0` 占位：它们不参与排序，只满足快照的字段格式。
+
+### 诊断与失败关闭
+
+`# anomaly:` 登记差异与异常输入，`# stale:` 登记块比最新反馈旧，`# claim:` 已认领，`# manual:` 不是派发任务的 Issue（永不成为候选，列出来是为了可核对）。以下情况**整份快照被拒绝**（打印 `# error:`，退出 1），不预览半懂的状态：分页被截断（最后一页仍满）、状态不是状态机取值、候选没有锁定路径、路径或依赖非法。已关闭的依赖读不到时（例如被删除）该行缺席，由 `dispatch-preview` 报「no issue record」。
+
+### 轮询与退出码
+
+`poll` 重复上面的只读读取：`--rounds` 限轮数，`--stop-file` 存在即在下一轮前停下，`--state` 记录轮次与快照指纹，进程重启后从下一轮续跑并报告 `changed` / `unchanged`。重复轮次幂等：远端状态不变时行内容逐字节相同，不产生重复记录。退出码 `0` 完成、`1` 快照被拒或轮询中止、`2` 用法或本地读写错误。
+
+`--fixtures <dir>` 用合成的 `issues.json` + `prs.json` 代替 GitHub 读取，便于离线回归。
