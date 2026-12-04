@@ -789,10 +789,17 @@ enum ChargenCmd {
     Validate,
     /// Write Characters/<name>.md (sheet + combat yaml in sync)
     ///
+    /// Refuses to overwrite an existing Characters/<id>.md for the same name
+    /// unless `--overwrite` is given (a second PC with the same name would
+    /// otherwise silently replace a confirmed character).
+    ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Sheet {
         #[arg(long, default_value = "玩家")]
         player: String,
+        /// Replace an existing sheet for the same character id
+        #[arg(long)]
+        overwrite: bool,
     },
     /// Player confirmed the sheet: mark creation complete
     ///
@@ -2567,6 +2574,13 @@ fn add_to_party(save: &Path, id: &str) -> Result<()> {
     set_campaign_line(save, "party", &format!("[{}]", ids.join(", ")))
 }
 
+/// Whether the ledger already has a purse for this character id. Used as the
+/// ledger-side check for once-only starting gold (#465), so a save whose draft
+/// flags were lost still does not pay the same character twice.
+fn purse_entry_exists(save: &Path, id: &str) -> Result<bool> {
+    Ok(progress::Progress::load(save)?.purses.contains_key(id))
+}
+
 fn log_rolls(save: &Path, who: &str, texts: &[String], seeded: bool) -> Result<()> {
     if let Some(log) = save::latest_log(save) {
         let tag = if seeded { " (seeded test roll)" } else { "" };
@@ -2843,7 +2857,7 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
             }
             return Ok(());
         }
-        ChargenCmd::Sheet { player } => {
+        ChargenCmd::Sheet { player, overwrite } => {
             let r = chargen::validate(&c);
             report(&c, &r);
             if !r.errors.is_empty() {
@@ -2859,9 +2873,21 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
                 bail!("character name must give an id of lowercase letters, digits and hyphens (got `{id}`)");
             }
             let file = save.join("Characters").join(format!("{id}.md"));
+            // #465: the save has one shared draft, so reusing a name by accident
+            // used to replace a confirmed character's sheet without a word.
+            let replacing = file.is_file();
+            if replacing && !overwrite {
+                bail!(
+                    "Characters/{id}.md already exists — another character probably uses that name. \
+Set a different name (`chargen set name \"<name>\"`), or run `chargen sheet --overwrite` if this is really the same character. Nothing was written."
+                );
+            }
             atomic_write(&file, md.as_bytes())?;
             add_to_party(save, &id)?;
             charsheet::from_chargen(save, &c, &book, &file)?;
+            if replacing {
+                println!("overwrote Characters/{id}.md (--overwrite)");
+            }
             println!("wrote Characters/{id}.md; show it to the player, then `chargen confirm`");
             return Ok(());
         }
@@ -2875,13 +2901,18 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
             if c.name.is_none() || !save.join("Characters").join(format!("{id}.md")).is_file() {
                 bail!("write the sheet first (`chargen sheet`)");
             }
-            c.confirmed = true;
-            if !c.gold_granted {
+            c.mark_confirmed();
+            // #465: once-only starting gold belongs to the character, not to the
+            // save's single draft — a second PC is paid too, while the same
+            // character confirming again is not paid twice. The draft field is
+            // the record; the purse entry is the ledger-side cross-check.
+            if c.gold_granted_for_current() || purse_entry_exists(save, &id)? {
+                println!("starting gold for {id} is already in the purse; not granted again");
+            } else {
                 let root = save.parent().and_then(|p| p.parent());
                 let book = classdata::Book::load(c.rs(), root)?;
                 let gold = c.class_gold + c.background_pack(Some(&book)).gold;
                 if gold > 0 {
-                    let id = chargen::slug(c.name.as_deref().unwrap_or_default());
                     for l in progress::loot(
                         save,
                         progress::LootOp::Add {
@@ -2894,8 +2925,8 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
                         println!("{l}");
                     }
                 }
-                c.gold_granted = true;
             }
+            c.mark_gold_granted();
         }
     }
     chargen::store(save, &c)?;
