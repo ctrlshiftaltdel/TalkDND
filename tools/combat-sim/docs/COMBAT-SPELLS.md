@@ -2,10 +2,11 @@
 
 > 状态：T1 已实现——`Ability` 的可选 `spell` 元数据块、SRD 导入填充与 `content check` 规则。
 > T4（TASK-0126）已实现施法结算，见本文 §7：`cast`/`use` 的 `--slot` 扣槽与升环骰表、戏法成长、契约槽/Mystic Arcanum、材料声明与分钟/小时拒绝。
-> T5（TASK-0127）已补数据与文档：手写 `spells.yaml` 的 17（2014）/18（2024）个法术带完整 `spell` 元数据与结构化效果，玩家/DM 文档见 `LetsPlay/docs/spellcasting.md`；tracked SRD pack 仍未重新生成（见 §3）。
+> T5（TASK-0127）已补数据与文档：手写 `spells.yaml` 的 17（2014）/18（2024）个法术带完整 `spell` 元数据与结构化效果，玩家/DM 文档见 `LetsPlay/docs/spellcasting.md`；tracked SRD pack 整体仍未重新生成（见 §3）。
+> TASK-0170（#335）在两版随包 SRD 包里各补了 Counterspell、Dispel Magic 两个样本的只读 `spell_catalog` 元数据（见 §3.1），不接入自动反制/解除结算，也不改变原有扣槽路径。
 > 设计权威是 `docs/SPELLCASTING.md` §2 与 §5（本文是其操作说明，不另立规则）。
 
-## 1. 模型：`Ability` + 可选 `spell` 块
+## 1. 模型：`Ability` + 可选 `spell` / `spell_catalog` 块
 
 法术在 combat-sim 中仍然是普通的 `Ability`（`tools/combat-sim/src/content/schema.rs`）。法术**不**有独立类型、独立 id 空间或第二套执行器；v1.6 采用的是在 `Ability` 上加一个可选嵌套块：
 
@@ -29,10 +30,11 @@ spell:
 
 要点：
 
-- `spell: Option<SpellMeta>`，`#[serde(default, skip_serializing_if = "Option::is_none")]`。没有 `spell` 的旧 YAML、旧 pack、旧角色卡按 `None` 原样加载，序列化不出现空 `spell` 字段；执行路径（`use`/`cast`/`resolve_ability`）完全不读这个字段。
-- `Ability` 的既有字段继续承担执行语义：`activation`（动作经济）、`cost`/`slot_level`（法术位成本与基础环级）、`range`（引擎距离，Touch=5、Self=0）、`concentration`、`effects`、`manual`。`spell` 块只存描述性元数据，不复制执行字段。
+- `spell: Option<SpellMeta>`，`#[serde(default, skip_serializing_if = "Option::is_none")]`。没有 `spell` 的旧 YAML、旧 pack、旧角色卡按 `None` 原样加载，序列化不出现空 `spell` 字段；执行路径（`use`/`cast`/`resolve_ability`）只读这个块。
+- `spell_catalog: Option<SpellMeta>`：可选、只读的目录元数据，结构与 `spell` 完全相同。**引擎从不读取它**——它不触发施法计划、不改扣费、不改退出码，只供目录查询与校验；`content check` 用与 `spell` 同一套规则校验它。两个块可同时出现，但内容必须一致，不一致是 error。读取器接受不带该字段的旧 pack；旧二进制遇到该字段同样失败关闭。
+- `Ability` 的既有字段继续承担执行语义：`activation`（动作经济）、`cost`/`slot_level`（法术位成本与基础环级）、`range`（引擎距离，Touch=5、Self=0）、`concentration`、`effects`、`manual`。`spell` 与 `spell_catalog` 块只存描述性元数据，不复制执行字段。
 - 所有 `SpellMeta` 字段都有 serde 默认值；可选字段（`school`、`range_text`、`duration_text`、`upcast`、`cantrip_scaling`、`classes`）省略时不出现在序列化输出里。`components.material` 缺省时整个 `material` 键省略。
-- 新结构体带 `deny_unknown_fields`：旧二进制读含 `spell` 的新 pack 会直接报错（失败关闭）。pack 与二进制同版本发布；FULL pack 由玩家本机构建。
+- 新结构体带 `deny_unknown_fields`：旧二进制读含 `spell` 或 `spell_catalog` 的新 pack 会直接报错（失败关闭）。pack 与二进制同版本发布；FULL pack 由玩家本机构建。
 
 ## 2. 字段定义
 
@@ -72,47 +74,67 @@ spell:
 | `higher_level` | `upcast.text`；骰表取 `damage.damage_at_slot_level`（否则 `heal_at_slot_level`） |
 | `damage.damage_at_character_level`（仅 level 0） | `cantrip_scaling.dice_by_character_level` |
 
-缺失字段保持默认/省略，导入不 panic。`import_spells` 的输出形状不变（仍是 pack 的 `abilities`；旧字段与 `manual` 不变），条目 id、排序、去重与覆盖顺序都不变。带 `spell` 的 pack 重新生成后 `content_hash` 会变化——这是预期的，不要为保持 hash 而省略字段。
+缺失字段保持默认/省略，导入不 panic。`import_spells` 的输出形状不变（仍是 pack 的 `abilities`；旧字段与 `manual` 不变），条目 id、排序、去重与覆盖顺序都不变。带 `spell` 的 pack 重新生成后 `content_hash` 会变化——这是预期的，不要为保持 hash 而省略字段。导入器只写 `spell`（结算元数据）；`spell_catalog` 是手工数据载体，用于“有目录、无结算”的样本（§3.1），不是整体重新生成的默认输出。
 
-**tracked pack 仍未重新生成**：仓库里的 `LetsPlay/Rules/combat/<edition>/srd/srd-*.pack.json` 至今没有 `spell` 块（T5 未重新生成 tracked pack；`content check` 对它们的 `spell` tag 给 legacy warning，不阻止运行）。手写 `spells.yaml` 覆盖层自 T5（TASK-0127）起为全部 17（2014）/18（2024）个法术补齐 `spell` 元数据：数值对照 SRD 文本与 5e-database JSON，职业表反向取自 `tools/talkdnd/data/classes-<edition>.yaml`（D-2 唯一来源）。升环若不是主伤害/治疗骰表（多发魔矢、多目标、2014 睡眠 HP 池）或主效果未结构化（moonbeam、spirit guardians 的持续区域），刻意**不写** `upcast` 块——只有文本没有骰表的 `upcast` 块会让高环 `cast` 失败关闭；这些升环留在 manual（`UPCAST NOT MODELED`）。
+**tracked pack 仍未整体重新生成**：仓库里的 `LetsPlay/Rules/combat/<edition>/srd/srd-*.pack.json` 里，除 TASK-0170（#335）的两条 `spell_catalog` 样本（见 §3.1）外没有 `spell` 或 `spell_catalog` 块；`content check` 对其余带 `spell` tag 的条目仍给 legacy warning，不阻止运行。手写 `spells.yaml` 覆盖层自 T5（TASK-0127）起为全部 17（2014）/18（2024）个法术补齐 `spell` 元数据：数值对照 SRD 文本与 5e-database JSON，职业表反向取自 `tools/talkdnd/data/classes-<edition>.yaml`（D-2 唯一来源）。升环若不是主伤害/治疗骰表（多发魔矢、多目标、2014 睡眠 HP 池）或主效果未结构化（moonbeam、spirit guardians 的持续区域），刻意**不写** `upcast` 块——只有文本没有骰表的 `upcast` 块会让高环 `cast` 失败关闭；这些升环留在 manual（`UPCAST NOT MODELED`）。
+
+### 3.1 Counterspell / Dispel Magic 随包样本（TASK-0170 / #335）
+
+两版 spells pack 里只有这两个 id 带 `spell_catalog` 块（2014：`srd-5.1-spells` 2/319；2024：`srd-5.2.1-spells` 2/339），两个 id 的 `spell` 块都为空；其余条目、id、排序与其他字段不变。取值逐版对照公开 SRD：5.1 的法术条目与其职业法术表、5.2.1 条目的内联职业行；职业 id 与 `classes-<edition>.yaml` 一致（2014 Dispel Magic 7 个职业，2024 多一个 Ranger；Counterspell 两版都是 Sorcerer/Warlock/Wizard）。
+
+| 字段 | 2014 Counterspell | 2024 Counterspell | 2014 Dispel Magic | 2024 Dispel Magic |
+|---|---|---|---|---|
+| `casting_time` | 1 reaction | 1 reaction | 1 action | 1 action |
+| `components` | S | S | V, S | V, S |
+| `range_text` | 60 feet | 60 feet | 120 feet | 120 feet |
+| `duration_text` | Instantaneous | Instantaneous | Instantaneous | Instantaneous |
+
+三条约定：
+
+- **不写 `upcast`**：两个法术的升环条款（2014 两版都有、2024 Dispel Magic 有、2024 Counterspell 无）不是主伤害/治疗骰表，写上只有 `text` 的 `upcast` 会让高环 `cast` 按 D-6 失败关闭；文本已经在 `manual` 里。
+- **机器结算覆盖为 0**：四个样本的 `effects` 仍是单条 note、`ai.role: none`，`cast` 走既有人工确认，反制/解除的结果由 DM 裁定，本次不新增任何自动化。
+- **目录元数据不进入结算**：`spell_catalog` 不被引擎读取，所以两版的公开施法入口都与加元数据之前完全一致——基础环扣 `spell-slot-3` 并要求 `--confirm-manual`；`--slot 4` 只设上下文、仍扣 `spell-slot-3`；`--slot 2` 不被拒绝；日志中没有 `UPCAST NOT MODELED`。
+
+**2014 运行时仍是手写覆盖层**：`2014/srd/srd-spells.yaml` 在 pack 之后加载并按 id 覆盖，所以 2014 层解析到的是旧 YAML 条目（`spell` 与 `spell_catalog` 都为空、保持 legacy warning）；pack-only 库（`--lib` 指向含 pack 的目录）才显示 `spell_catalog`。2024 没有这层覆盖，运行时条目直接带 `spell_catalog`，但 `spell` 仍为空，因此走旧施法路径。这是既有的分层优先级，本次不改变。
 
 ## 4. `content check` 规则
 
-`content check`（`tools/combat-sim/src/content/check.rs`）对**带 `spell` 块**的 ability 启用法术检查；没有 `spell` 块的旧内容不产生 error，只有下面第一条 warning。错误等级：
+`content check`（`tools/combat-sim/src/content/check.rs`）对**带 `spell` 或 `spell_catalog` 块**的 ability 启用同一套法术检查；两个块都不存在的旧内容不产生 error，只有下面第一条 warning。两个块同时存在时，内容必须一致；不一致单独报 error。错误等级：
 
 | 检查 | 等级 |
 |------|------|
-| 有 `spell` tag（精确等于 `spell`）但没有 `spell` 元数据块（旧数据缺口，不阻止运行） | warning |
-| `spell.level` 与 `slot_level` 不一致（cantrip 期望无 `slot_level` 或为 0） | **error** |
+| 有 `spell` tag（精确等于 `spell`）但 `spell` 与 `spell_catalog` 都不存在（旧数据缺口，不阻止运行） | warning |
+| `spell` 与 `spell_catalog` 同时存在且内容不一致 | **error** |
+| 块内 `level` 与 `slot_level` 不一致（cantrip 期望无 `slot_level` 或为 0） | **error** |
 | 有环法术的 `cost.resource` ≠ `spell-slot-{level}`，或缺失 `cost`（契约/特殊资源由角色卡 `AbilityRef.cost` 运行时覆盖表达，数据定义侧不豁免） | **error** |
-| `upcast.dice_by_level` 的 key < `level` 或 > 9 | **error** |
-| `components.material` 有 `cost_gp` 或 `consumed` 但 `text` 为空 | **error** |
-| `cantrip_scaling.dice_by_character_level` 的 key 为 0（key 必须 ≥ 1；设计未定义上限，不猜） | **error** |
-| `cantrip_scaling` 存在但未覆盖角色等级 5/11/17（缺哪个列哪个） | warning |
-| `spell.school` 与学派 tag 不一致（有学派 tag 且与 `school` 不同） | warning |
-| `spell.ritual` 与 `ritual` tag 不一致（两个方向都算） | warning |
+| 块内 `upcast.dice_by_level` 的 key < `level` 或 > 9 | **error** |
+| 块内 `components.material` 有 `cost_gp` 或 `consumed` 但 `text` 为空 | **error** |
+| 块内 `cantrip_scaling.dice_by_character_level` 的 key 为 0（key 必须 ≥ 1；设计未定义上限，不猜） | **error** |
+| 块内 `cantrip_scaling` 存在但未覆盖角色等级 5/11/17（缺哪个列哪个） | warning |
+| 块内 `school` 与学派 tag 不一致（有学派 tag 且与 `school` 不同） | warning |
+| 块内 `ritual` 与 `ritual` tag 不一致（两个方向都算） | warning |
 
-tag 是旧兼容层，不承担语义，所以不一致只给 warning；字段与执行语义相关，不一致是 error。没有 `spell` tag 的普通能力完全不受这些检查影响；`cantrip_scaling` 不存在时不报覆盖缺口。
+tag 是旧兼容层，不承担语义，所以不一致只给 warning；字段与执行语义相关，不一致是 error。没有 `spell` tag 的普通能力完全不受这些检查影响；`cantrip_scaling` 不存在时不报覆盖缺口。两个块内容相同时只校验一次，避免重复告警。
 
 ## 5. 与旧内容的关系
 
-- **旧 pack / 旧 YAML**：无 `spell` 字段 → `None`，加载、校验、执行与 v1.5 完全一致。
-- **旧二进制读新 pack**：`deny_unknown_fields` 拒绝——失败关闭，发布说明需写明 pack 与二进制同版本。
-- **`content show` / `content list`**：`show` 直接输出 ability JSON，带 `spell` 的条目会包含该块；`spell: None` 时不出现。
-- **T4 结算（TASK-0126）**：带 `spell` 块的能力在 `cast`/`use` 时按 §7 结算；无 `spell` 块的能力行为逐字节不变，tracked pack（尚无 `spell` 块）在 T5 重新生成前完全走旧路径。
+- **旧 pack / 旧 YAML**：无 `spell` 与 `spell_catalog` 字段 → 均为 `None`，加载、校验、执行与 v1.5 完全一致。
+- **旧二进制读新 pack**：`deny_unknown_fields` 拒绝 `spell` 或 `spell_catalog`——失败关闭，发布说明需写明 pack 与二进制同版本。
+- **`content show` / `content list`**：`show` 直接输出 ability JSON，带 `spell` 或 `spell_catalog` 的条目会包含对应块；为 `None` 时不出现。
+- **T4 结算（TASK-0126）**：带 `spell` 块的能力在 `cast`/`use` 时按 §7 结算；只有 `spell_catalog` 或两个块都没有的能力行为逐字节不变。tracked pack 里只有 §3.1 的两条 `spell_catalog` 样本，没有 `spell` 块，继续走旧路径。
 
 ## 6. 测试位置
 
 - `tools/combat-sim/tests/srd.rs`：导入映射（完整法术、分钟/小时、戏法成长、未知学派、缺失字段、旧字段不变、反序列化）。
-- `tools/combat-sim/tests/srd_pack.rs`：pack 导入后 `abilities` 形状、元数据字段与加载往返。
-- `tools/combat-sim/tests/content.rs`：serde 分层（旧 YAML 往返、部分字段默认值、完整往返）与 `content check` 错误/警告矩阵。
+- `tools/combat-sim/tests/srd_pack.rs`：pack 导入后 `abilities` 形状、元数据字段与加载往返；两版 `spell_catalog` 样本的字段、覆盖集合、`spell` 为空的精确断言，以及 2014 手写覆盖层 / 2024 pack 的运行时来源。
+- `tools/combat-sim/tests/content.rs`：serde 分层（旧 YAML 往返、部分字段默认值、完整往返）与 `content check` 错误/警告矩阵；`spell_catalog` 单独校验、两个块相等时通过、不一致时报错。
 - `tools/combat-sim/tests/spell_data.rs`（T5）：两版手写 17/18 法术的元数据全字段、升环/戏法骰表、覆盖矩阵结构化样本（attack/save half/auto damage/heal/condition/forced move）与 2014/2024 数据差异；配套调整 `real_content.rs` 的 2024 面积覆盖测试——手写层自 T5 起有意与 pack 分叉，测试保留 pack 条目叠加冻结 `AreaSpec` 后的整 `Ability` 相等断言，只对 `spell` 元数据（断言存在，全字段由 `spell_data.rs` 覆盖）、四个一次性 AoE 的结构化 Save（豁免属性/`{spell_dc}`/成功减半/`on_fail` 首项 SRD 伤害骰与类型/Thunderwave 另推离 10 尺/无多余效果）与 Moonbeam/Spirit Guardians 的持续区域 `todo`（逐字断言）先单独精确断言再两侧归一化，其余字段仍逐项比较（pack 条目仍须可解析且 id 一致）。
 - `tools/combat-sim/tests/combat_spells.rs`（T4）：合成内容的施法结算矩阵（扣槽、升环骰、契约槽、arcanum、戏法成长、材料、分钟/小时、旧行为回归、Ready 预付）。
 - `tools/combat-sim/tests/cli.rs`（T4 追加）：真实二进制端到端（`cast --slot`/`--material`/`--ignore-components`、分钟拒绝、旧 `--slot` 语义）。
 
 ## 7. 施法结算（T4 / TASK-0126）
 
-`combat-sim cast <谁> <法术> [目标...] [--slot N] [--material TEXT] [--ignore-components]` 与 `use` 是唯一施法入口：两条命令都进入 `engine::use_ability` → `use_resolved_ability`，AI 与嵌套效果也走同一执行器。所有新检查只作用于带 `spell` 块的能力；无 `spell` 块的能力（含旧 `--slot` 语义：只设上下文、不换扣费资源）逐字节不变。校验全部发生在任何状态修改之前，失败不消耗动作或资源、不保存 state。
+`combat-sim cast <谁> <法术> [目标...] [--slot N] [--material TEXT] [--ignore-components]` 与 `use` 是唯一施法入口：两条命令都进入 `engine::use_ability` → `use_resolved_ability`，AI 与嵌套效果也走同一执行器。所有新检查只作用于带 `spell` 块的能力；只有 `spell_catalog` 或没有 `spell` 块的能力（含旧 `--slot` 语义：只设上下文、不换扣费资源）逐字节不变。校验全部发生在任何状态修改之前，失败不消耗动作或资源、不保存 state。
 
 | 规则 | 行为 |
 |------|------|
