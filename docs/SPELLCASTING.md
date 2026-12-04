@@ -1138,7 +1138,11 @@ triggers:
 - **链式 LIFO**：A 施法 → B 反制 → C 反制 B。C 的窗口先结算：C 成功则 B 的 Counterspell 无效（B 的反应与槽已花，A 的法术照常）；C 失败则 B 的反制照常判定。每个窗口独立 id，逐次回答，每次回答后重放整条命令。
 - **`pass` 是零成本**：不花反应、不花槽、不改任何状态，被反制的法术照常结算；`take` 才 `spend_cost` + `spend_reaction`（`engine/attack.rs:1281`），且都在判定成功/失败**之前**发生（两版都是「先施放反制，再看结果」）。
 
-**重复与过期确认。** 答案只有在 `window` 完全相等时才被消费（`reactions.rs:111` 的比较含 `nonce`、`who`、`reaction`、`context`、`rolls_used`）；不等则置 `diverged`，`finish` 以 `pending reaction no longer matches the recorded combat event; state unchanged`（`reactions.rs:128`–`:131`）整体失败关闭，状态零变化。因此「同一 id 再答一次」与「隔了几次操作再答旧 id」都是**过期**，退出码非零、消息稳定、状态不变——这是可判定验收点，不是「尽量拒绝」。
+**重复与过期确认（三层，各自有独立文案）。**
+
+1. CLI 层：没有待确认时提交 `reaction <id> …` → `no player reaction is pending`（`cli/game.rs:125`）；id 与当前窗口不一致 → `reaction ID is no longer current.` + 当前提示（`cli/game.rs:132`）。两者都是 `Outcome::Refused`，状态零变化。
+2. 重放层：答案只有在 `window` 完全相等时才被消费（`reactions.rs:111`，比较含 `id`/`who`/`reaction`/`context`/`rolls_used`）；不等则置 `diverged`，`finish` 以 `pending reaction no longer matches the recorded combat event; state unchanged`（`reactions.rs:128`–`:131`）整体失败关闭，不写盘。
+3. 因此「同一 id 再答一次」在结算后落到第 1 层（无待确认），在结算前重复提交落到第 2 层（答案对不上事件）；「隔了几次操作再答旧 id」落到第 1 层。三条路径都是失败关闭、消息稳定、状态不变——可判定验收点，不是「尽量拒绝」。
 
 **断线续档与原骰复用。** `PendingCommand`（`reactions.rs:16`）随 `EncounterState.pending_command`（`state.rs:89`）写盘：记录原命令、`nonce`、已答项、`rolls` 与当前窗口；pending 期间存档 schema 为 2，结算后回到 1（章程 2026-11-25 条目）。重放时 `ReplayDice` 按 `rolls` 前缀复现原骰，不重新抽取；`finish` 只保留「做决定之前」的骰（`rolls_used` 截断，`reactions.rs:132`–`:135`），所以 `pass` 之后被丢弃的投机分支不会污染下一次结算。
 
@@ -1161,7 +1165,7 @@ triggers:
 | S-7 | 2024 | 同上但豁免成功 | `SAVE … success` + `COUNTERSPELL FAILED:`；目标法术照常；敌方槽不退（无 `SLOT REFUNDED`）；PC 槽与反应已花 |
 | S-8 | 2024 | 敌方施放无任何成分的法术 | **不提供窗口**（谓词不满足）；PC 零消耗；目标法术照常；`status` 无窗口 |
 | S-9 | 两版 | PC 选择 `pass` | 零消耗、状态不变、目标法术照常；`pending` 清除 |
-| S-10 | 两版 | 同一窗口 id 重复 `take`；或结算后再答旧 id | 非零退出；`pending reaction no longer matches …; state unchanged`；资源与状态不变 |
+| S-10 | 两版 | 同一窗口 id 重复 `take`；或结算后再答旧 id | 非零退出：结算后 → `no player reaction is pending`；窗口已更换 → `reaction ID is no longer current.`；重放不匹配 → `pending reaction no longer matches …; state unchanged`；三条路径资源与状态均不变 |
 | S-11 | 两版 | `take` 后立刻 `kill` 进程，新进程 `status` → 回答 | 窗口、角色、法术一致；判定复现原骰（同值），不重掷 |
 | S-12 | 两版 | A 施法 → B 反制 → C 反制 B；C 成功 | LIFO：C 先结算；B 的反制无效（B 的反应与槽已花）；A 的法术照常 |
 | S-13 | 两版 | A 施法 → B 反制 → C 反制 B；C 失败 | B 的反制照常判定；B 成功则 A 失效 |
