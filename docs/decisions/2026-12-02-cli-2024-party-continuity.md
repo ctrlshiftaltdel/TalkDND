@@ -9,7 +9,7 @@
 | 项 | 实测值 |
 |---|---|
 | 系统 | Ubuntu 22.04.5 LTS，x86_64（glibc 2.35） |
-| 基线 | `main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（接单时 `origin/main`，与 Issue 记录的候选基线一致；本任务 Worktree 也基于该 SHA） |
+| 基线 | 运行时证据：`main` = `b57b3828dea89fc56bda94ecd9d7ef6d80115723`（接单时 `origin/main`，与 Issue 记录的候选基线一致）。报告分支之后以 merge（非改写）同步到较新的 `origin/main`；同步只带入 main 的既有提交，本分支相对 main 仍只新增本报告 |
 | 制品 workflow | `build-artifacts` → [run 46824802589](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/46824802589)，`head_sha` = `b57b3828…`，`status=completed`、`conclusion=success` |
 | 制品 | `talkdnd-x86_64-unknown-linux-gnu`，12,838,008 B，SHA-256 `e7c2648e382fc451639f8d0d6ed550c83929042abee840bdce14ce280430e003`；`combat-sim-x86_64-unknown-linux-gnu`，7,560,208 B，SHA-256 `6c0d9e2fdc5eae18efdc7245199bb20744f47b032dd568fe7a7ad4447c771434` |
 | 版本 | `talkdnd 1.8.0`、`combat-sim 1.8.0`（`--version`，rc=0） |
@@ -95,15 +95,61 @@ Riva attack Guard greatsword --seed 8: 1d20(8)+5+1d4(3)[blessed]=16 vs AC 16 HIT
 
 ### 2.3 两个后续独立进程的续档核对
 
-每次「会话」都由一次独立的命令进程启动（独立进程树，场间无存活 `talkdnd`）；脚本在会话前后记录 `pgrep -c talkdnd`，两次都是 `0`。
+每次「会话」都是一次独立的 shell 脚本调用（独立进程树，场间无存活 `talkdnd`）；脚本在会话前后记录 `pgrep -c talkdnd`。会话内每条产品命令都经同一个包装函数执行：先打印 `>>> <命令>`，再打印命令的 stdout+stderr，最后打印 `rc=$?`。下表的命令与退出码逐条抄自授权主机重测的原始运行日志；原始日志与合成存档只保留在执行者本机、不入库（隐私规则），公开记录只保留产品命令、退出码与结果。所有命令的 stderr 都带 §5-D5 的 glibc 警告，不影响退出码。命令里的 `T=./bin/talkdnd`、`CS=./bin/combat-sim`、`CM=Saves/2026-12-02-01/combat/campaign.yaml`。
 
-| 会话 | 进程独立性 | 核对结果 |
-|---|---|---|
-| 会话 2 | 前后 `talkdnd` 进程 0 / 0 | `start --no-pdf2md` 摘要：Riva `HP 12/12, second-wind 1/2`；Sera `HP 8/10, spell-slot-1 1/2`；`3 Frost / morning / 已过 0.007 天`；关键记忆 M-001、M-002；`check` = `integrity: OK` |
-| 会话 3 | 前后 `talkdnd` 进程 0 / 0 | `start` 摘要与上面一致（场景已由会话 2 更新为 `The Bell Tower Steps`）；`combat-sim party show` 与 `char riva` / `char sera` 回读同样的 HP/资源；`time show` = `3 Frost / morning / 已过秒数 600`；`memory list` 2 条、`--all` 3 条；`time event list` 1 条、`--all` 2 条；`check` = `integrity: OK` |
-| 最终进程 | 前后 `talkdnd` 进程 0 / 0 | 补记 Sera 起始金币后再次 `check` = `integrity: OK`；`start` 摘要仍显示同一队伍状态、同一世界时钟与相同关键记忆 |
+**会话 2**（UTC `2026-12-02T14:58:35Z`–`14:58:36Z`；会话前后 `pgrep -c talkdnd` = `0` / `0`）。本会话核对：启动摘要、个人状态、世界时钟、玩家视图与 DM 视图的记忆/事件、完整性；然后写入一次探索场景、一次检定与一条日志。
 
-关键回读（真实输出；`party show` 在会话 3 带 `--campaign` 执行）：
+| # | 命令 | rc | 核对结果 |
+|---|---|---|---|
+| 2-1 | `$T start --no-pdf2md` | 0 | 当前状态 Riva `HP 12/12, second-wind 1/2`、Sera `HP 8/10, spell-slot-1 1/2`；当前场景 `The Mill Yard`；`3 Frost`、已过 0.007 天；关键记忆 M-001、M-002；最后检查点 `20261202-225826-end-of-session-1` 标「可用」 |
+| 2-2 | `$CS --campaign "$CM" party show` | 0 | 同上两行 HP/资源 |
+| 2-3 | `$T char riva` | 0 | `Riva HP 12/12 \| AC 17` |
+| 2-4 | `$T char sera` | 0 | `Sera HP 8/10 \| AC 16 \| 法术位 1:1/2` |
+| 2-5 | `$T time show` | 0 | `3 Frost`、`morning`、已过天数 0.007、已过秒数 600、事件 1 条（待发生 1） |
+| 2-6 | `$T memory list` | 0 | 玩家视图 2 条：M-001、M-002 |
+| 2-7 | `$T memory list --all` | 0 | DM 视图 3 条：另含 M-003（`manual`） |
+| 2-8 | `$T time event list` | 0 | 玩家视图 1 条：EV-001（5 Frost；pending） |
+| 2-9 | `$T time event list --all` | 0 | DM 视图 2 条：另含 `[DM] EV-002`（4 Frost；pending） |
+| 2-10 | `$T check` | 0 | `integrity: OK — files match the last tool writes; value changes are all logged` |
+| 2-11 | `$T scene "The Bell Tower Steps"` | 0 | 当前场景改为 `The Bell Tower Steps`（战斗后探索续接） |
+| 2-12 | `$T check riva perception --dc 12` | 0 | `1d20(20)+3=23 vs DC 12 PASS` |
+| 2-13 | `$T log "Session 2: …"` | 0 | 写入会话日志 |
+
+**会话 3**（会话前后 `pgrep -c talkdnd` = `0` / `0`）。本会话核对：启动摘要、个人状态、世界时钟、玩家视图的记忆/事件、完整性；然后执行 §3.1 的四条拒绝用例与哈希对比，再写入一次探索场景、一次检定与一条日志。**本会话没有执行 `--all`**：DM 视图只在会话 2 核对。
+
+| # | 命令 | rc | 核对结果 |
+|---|---|---|---|
+| 3-1 | `$T start --no-pdf2md` | 0 | 当前状态同 2-1；当前场景 `The Bell Tower Steps`（会话 2 写入）；`3 Frost`、已过 0.007 天；关键记忆 M-001、M-002；最后检查点同上、标「可用」 |
+| 3-2 | `$CS --campaign "$CM" party show` | 0 | 同 2-2 |
+| 3-3 | `$T char riva` | 0 | 同 2-3 |
+| 3-4 | `$T char sera` | 0 | 同 2-4 |
+| 3-5 | `$T time show` | 0 | 同 2-5（已过秒数 600） |
+| 3-6 | `$T memory list` | 0 | 玩家视图 2 条：M-001、M-002 |
+| 3-7 | `$T time event list` | 0 | 玩家视图 1 条：EV-001 |
+| 3-8 | `$T check` | 0 | `integrity: OK` |
+| 3-9…3-12 | §3.1 四条拒绝用例 | 1 / 1 / 1 / 1 | 见 §3.1；`state_diff_rc=0` |
+| 3-13 | `$T scene "The Bell Tower Landing"` | 0 | 当前场景改为 `The Bell Tower Landing` |
+| 3-14 | `$T check sera religion --dc 10` | 0 | `1d20(11)+2=13 vs DC 10 PASS` |
+| 3-15 | `$T log "Session 3: …"` | 0 | 写入会话日志 |
+
+**最终复核进程**（前后 `pgrep -c talkdnd` = `0` / `0`；在补记金币**之前**执行）：
+
+| # | 命令 | rc | 核对结果 |
+|---|---|---|---|
+| F-1 | `$T check` | 0 | `integrity: OK` |
+| F-2 | `$T start --no-pdf2md` | 0 | 当前状态同 2-1；当前场景 `The Bell Tower Landing`；`3 Frost`、已过 0.007 天；关键记忆 M-001、M-002；最后检查点同上、标「可用」 |
+
+**金币补记**（最终复核进程之后，另起一次独立进程，由 DM 人工执行，见 §5-D1）：
+
+| # | 命令 | rc | 核对结果 |
+|---|---|---|---|
+| G-1 | `$T char sera gold add --gp 15 --reason "Sera starting gold (second chargen run did not grant it)"` | 0 | `sera 获得 15 gp`；Sera 仍 `HP 8/10 \| AC 16 \| 法术位 1:1/2` |
+| G-2 | `$T loot show` | 0 | `riva: 18 gp`、`sera: 15 gp` |
+| G-3 | `$T check` | 0 | `integrity: OK` |
+
+之后另有一次只读复核（UTC `2026-12-02T14:59:19Z`，前后 `pgrep -c talkdnd` = `0` / `0`）：`check` rc=0、`integrity: OK`；该脚本的 `start` 与 `loot show` 输出经管道截取，**没有记录退出码**，只作为状态旁证（两人 HP/资源同 2-1，`riva 18 gp / sera 15 gp`），不作为退出码证据。
+
+关键回读（真实输出，摘自会话 2；会话 3 的同名命令输出相同；`party show` 带 `--campaign` 执行）：
 
 ```text
 $ ./bin/combat-sim --campaign Saves/2026-12-02-01/combat/campaign.yaml party show
@@ -144,12 +190,12 @@ $ ./bin/talkdnd time event list --all
 |---|---|---|
 | 自动保存 | `combat-sim` 的 `cast` / `attack` / `use` / `damage` 等战斗命令 | 每条命令后自动写回 `combat/party-state.yaml`；`status` 与续档摘要显示 Sera `10→8`、slot `2→1`，Riva second-wind `2→1` |
 | 自动保存 | `talkdnd start --no-pdf2md` | 每次续档写 `Saves/<存档>/digest.md`；摘要含「当前状态（combat/party-state.yaml，战斗命令自动更新）」与「存档校验」 |
-| 自动保存 | `talkdnd checkpoint snapshot --reason end-of-session-1` | 创建 `20261202-225826-end-of-session-1`（12 个文件），后续 `start` 的「最后检查点」可列出并显示「可用」 |
+| 玩家/DM 按手册（显式发起） | `talkdnd checkpoint snapshot --reason end-of-session-1` | 需要显式执行，不是自动保存。会话 1 结束时手动执行，rc=0，创建 `20261202-225826-end-of-session-1`（12 个文件）。创建后，后续每次 `start` 摘要都会自动读取并列出该检查点，标「可用」（2-1、3-1、F-2） |
 | 玩家/DM 按手册 | 建卡逐项选择（种族、职业、背景、属性、技能、装备、法术、性格） | 全部经 `chargen set` / `assign` / `asi` / `validate` / `sheet` / `confirm` 记录；玩家决定不由 DM 代做 |
 | 玩家/DM 按手册 | `time advance --minutes 10` | 结算遭遇占用的世界时间：`已过 600 秒`（新增 600 秒） |
 | 玩家/DM 按手册 | `memory add` ×3 | 2 条 `player-confirmed`、1 条 `manual`；玩家视图只显示前两条 |
 | 玩家/DM 按手册 | `scene` / `log` / `check <角色> <技能> --dc` | 记录场景、会话日志与两次技能检定（Riva perception 23 vs DC 12 PASS；Sera religion 13 vs DC 10 PASS） |
-| 玩家/DM 按手册 | `char sera gold add --gp 15` | 补记第二角色的起始金币（程序未自动发放，见 §5-D1），`loot show` 显示 `riva 18 gp / sera 15 gp` |
+| 玩家/DM 按手册 | `char sera gold add --gp 15` | 在最终复核进程之后另起一次进程人工补记第二角色的起始金币（程序未自动发放，见 §5-D1；§2.3 G-1），`loot show` 显示 `riva 18 gp / sera 15 gp` |
 
 ## 3. AC-2：拒绝用例、无串写与战斗回到探索
 
@@ -177,18 +223,18 @@ c459f08f827322da96bca7ceb4d8bb29d63ff770349df5695059ddc20f284568  memory.yaml
 
 （`memory.yaml` 的哈希在不同运行间会因 `added_at` 时间戳变化；上表是本次重测窗口的实际值。）
 
-（`progress.yaml` 在上表之后因 §2.4 的 `scene` 与 Sera 金币补记再次写入，最终哈希为 `6703d5aa…9dbf`；这两次写入都有对应日志，`check` 仍为 OK。上表的比较窗口只覆盖四条拒绝用例本身。）
+（比较窗口：第一次取哈希在会话 3 的 `start`（3-1）之前，第二次在四条拒绝用例之后，因此窗口覆盖 3-1…3-12，比只覆盖四条拒绝用例更严。`progress.yaml` 在窗口之后因会话 3 的 `scene`（3-13）与 Sera 金币补记（G-1）再次写入，最终哈希为 `6703d5aa…9dbf`；这些写入都有对应日志，之后的 `check` 仍为 OK。）
 
 ### 3.2 战斗结束、探索续接与完整性检查
 
 - 战斗：`encounter close` rc=0；`status` 已不能再用该状态继续动作（§3.1 第 4 条）。
 - 探索续接：会话 2 `scene "The Bell Tower Steps"`，会话 3 `scene "The Bell Tower Landing"`；两次都在战斗结束后正常写入，`known` 输出队伍为 Riva/Sera 两人。
-- 完整性：会话 2、会话 3、最终进程各跑一次 `check`，三次都是 `integrity: OK — files match the last tool writes; value changes are all logged`（rc=0）。
-- 检查点：`checkpoint snapshot` 成功；`start` 的「最后检查点」列出该 ID 并标「可用」，「较上次的变化：与最新检查点相比无变化」。
+- 完整性：会话 2（2-10）、会话 3（3-8）、最终复核进程（F-1）、金币补记后（G-3）与之后的只读复核各跑一次 `check`，五次都是 `integrity: OK — files match the last tool writes; value changes are all logged`，rc 均为 0。
+- 检查点：会话 1 结束时手动执行的 `checkpoint snapshot` 成功（rc=0）；之后 `start` 的「最后检查点」自动列出该 ID 并标「可用」，「较上次的变化：与最新检查点相比无变化」。
 
 ## 4. 证据矩阵（4.1 九字段）
 
-完整九字段矩阵、`commit_sha` 与同 head 的项目 CI 运行发布在本 PR 评论；矩阵的 `commit_sha` 绑定该 PR 的最终 head。运行时证据来自 `build-artifacts` run 46824802589（源码 `b57b3828…`）的 Linux 制品与同 SHA 的 `LetsPlay` 导出；PR head 只在 `b57b3828` 之上新增本报告，不改变任何运行时行为。
+完整九字段矩阵、`commit_sha` 与同 head 的项目 CI 运行发布在本 PR 评论；矩阵的 `commit_sha` 绑定该 PR 的最终 head。运行时证据来自 `build-artifacts` run 46824802589（源码 `b57b3828…`）的 Linux 制品与同 SHA 的 `LetsPlay` 导出；PR 分支相对最新 `main` 只新增本报告，不改变任何运行时行为。
 
 ## 5. 观察到的缺陷与边界
 
