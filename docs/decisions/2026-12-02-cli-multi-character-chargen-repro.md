@@ -6,7 +6,7 @@
 
 ## 1. 结论
 
-- **D1 复现成立**：同一存档里确认第一名角色后，第二名角色的 `chargen confirm` **不发**起始金币。合成档里第一名（牧师，侍僧背景，职业装备 A）拿到 15 gp（7 + 8），第二名（战士，士兵背景，职业装备 A）应得 18 gp（4 + 14），实际钱袋里没有第二名，`chargen confirm` 也不报错、不提示。
+- **D1 复现成立**：同一存档里确认第一名角色后，第二名角色的 `chargen confirm` **不发**起始金币。合成档里第一名（牧师，侍僧背景，职业装备 A）拿到 15 gp（职业 7 + 背景 8，两行都由 CLI 打印），第二名（战士，士兵背景，职业装备 A）应得 18 gp（职业 4 + 背景 14，同样有打印行），实际钱袋里没有第二名，`chargen confirm` 也不报错、不提示。
 - **D2 复现成立**：`confirmed` 与草稿同生共死——确认第一名后，草稿继续被第二名复用；把 `class` 换成战士后 `chargen status` 与每条 `chargen set` 仍打印 `character creation complete`，`start` 摘要也没有「建卡未完成」，DM 拿不到「该开新角色草稿」的信号。
 - **新增观察（本次实测，非 #452 线索）**：
   - **D3 同名覆盖**：第二次 `chargen sheet` 用与第一名相同的名字时，静默覆盖已确认角色的 `Characters/<id>.md` 与 `sheets/<id>.yaml`（两者 SHA-256 都变了），`party` 仍是 `[nell, tob]`，于是清单指向的 `nell` 已变成战士数据。这是一次**无提示的数据覆盖**。
@@ -99,14 +99,24 @@ $T chargen confirm
 $T loot show ; $T chargen status ; $T start
 ```
 
+起始金币的两条来源都有 CLI 打印行（同一次建卡会话内）：
+
+```text
+class equipment: chain shirt, shield, mace, holy symbol, priest's pack + 7 gp     # 牧师 A
+background equipment: calligrapher's supplies, book (prayers), holy symbol, parchment (10 sheets), robe + 8 gp   # 侍僧 A
+class equipment: chain mail, greatsword, flail, 8 javelins, dungeoneer's pack + 4 gp   # 战士 A
+background equipment: spear, shortbow, 20 arrows, gaming set, healer's kit, quiver, traveler's clothes + 14 gp   # 士兵 A
+```
+
+于是第一名应得 7 + 8 = 15 gp（钱包实收 `cp: 1500`），第二名应得 4 + 14 = 18 gp（钱包实收 0）。
+
 ## 4. 逐步记录（AC-1）
 
 | 观察点 | 第一名确认后 | 第二名建卡中 / 确认后 |
 |---|---|---|
 | 当前角色标识 | 草稿 `name=Nell`、`class=cleric`、`confirmed=true`、`gold_granted=true` | 改 `class=fighter` 后 `name` **仍是 `Nell`**、`confirmed` **仍是 `true`**、`gold_granted` **仍是 `true`**；`class_gold` 先沿用牧师的 7，直到重选职业装备才变 4 |
 | 会沿用的草稿字段 | —— | `name`、`confirmed`、`gold_granted`、`class_gold` 全部沿用；技能 / 属性加值 / 装备类字段在未被覆盖前继续按旧角色校验（见 D4） |
-| 两人起始钱袋 | `purses: nell: cp 1500`；`loot show` → `nell: 15 gp` | 确认后 `purses` **仍只有 `nell: cp 1500`**；`loot show` 仍只有 `nell: 15 gp`；第二名（应得 18 gp = 职业 4 + 背景 14）**没有钱袋条目** |
-| 第二名重复确认 | —— | 第二次、第三次 `confirm` 都只打印 `character creation complete`，`rc=0`，钱袋不变、不报错、不提示 |
+| 两人起始钱袋 | `purses: nell: cp 1500`；`loot show` → `nell: 15 gp` | 确认后 `purses` **仍只有 `nell: cp 1500`**；`loot show` 仍只有 `nell: 15 gp`；第二名（应得 18 gp = 职业 4 + 背景 14）**没有钱袋条目** || 第二名重复确认 | —— | 第二次、第三次 `confirm` 都只打印 `character creation complete`，`rc=0`，钱袋不变、不报错、不提示 |
 | 第一名资产 | `Characters/nell.md`、`sheets/nell.yaml`、`party: [nell]` | 第二名的 `sheet` 只新增 `tob.md` / `tob.yaml`，`party: [nell, tob]`；**第一名资产在正常路径下不变**（覆盖只发生在同名负向用例 NEG-1） |
 | 建卡进度信号 | `chargen status` → `character creation complete`；`start` 摘要「建卡未完成」计数 0 | 建卡全程同样计数 0；草稿只改一半也一样（NEG-2） |
 
@@ -169,7 +179,11 @@ $T loot show ; $T chargen status ; $T start
 ## 6. 范围、证据与回退（AC-3）
 
 - **改动范围**：只新增本文件 `docs/decisions/2026-12-02-cli-multi-character-chargen-repro.md`。未改建卡 / 钱袋 / 存档 schema / 规则 / 章程 / 发布配置，未提交任何存档或私有材料。
-- **本地检查**（当前 head，命令与退出码见 PR 评论的九字段矩阵）：`uv run --no-project python scripts/validate_kit.py --project-ready`、`uv run --no-project python -m unittest discover -s tests`、`cargo run --package talkdnd-dev -- check-leaks`、`cargo run --package talkdnd-dev -- check-letsplay`。
+- **套件检查**（在所有者指定的 Linux 测试服务器上，用本提交的 `git archive` 树执行；命令与退出码也记在 PR 评论的九字段矩阵里）：
+  - `python3 scripts/validate_kit.py --project-ready` → `Kit validation passed …`，`rc=0`
+  - `python3 -m compileall -q scripts tests` → `rc=0`
+  - `python3 -m unittest discover -s tests` → `Ran 1488 tests … OK (skipped=30)`，`rc=0`
+- **只由 CI 覆盖**：`cargo run --package talkdnd-dev -- check-leaks`、`check-letsplay`、`cargo test --workspace`。该服务器没有 Rust 工具链，本机为 Windows 且未登记指定测试服务器，因此按 2026-12-04 的测试服务器规则不在本机执行这三项；以同 head GitHub Actions 结果为准。
 - **CI**：同 head 的 GitHub Actions 全绿为准；本文件的 head SHA 见 PR 评论与 Issue 登记块，本文件不自述 head。
 - **回退**：独立 revert 本 PR 即可，不涉及迁移、存档或外部状态。
 
