@@ -12,7 +12,7 @@ use super::loader::{ContentRegistry, ContentSource};
 use super::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, AiAssignment,
     AiParams, Attack, AttackEffect, ConditionDef, Creature, Duration, Effect, ExprValue,
-    MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, Trigger,
+    MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta, Trigger,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1328,24 +1328,46 @@ impl<'a> Walker<'a> {
         self.modifiers(&ability.modifiers);
     }
 
-    /// Checks the optional `spell` metadata block against the fields it must
-    /// agree with. Abilities without the block are not touched beyond one
-    /// warning for legacy `spell` tags: old content stays runnable.
+    /// Checks the optional `spell` and `spell_catalog` metadata blocks against
+    /// the fields they must agree with. Abilities without either block are not
+    /// touched beyond one warning for legacy `spell` tags: old content stays
+    /// runnable. Both blocks share the same validation rules; when both are
+    /// present they must be equal, because only `spell` drives settlement.
     fn spell_meta(&mut self, ability: &Ability) {
-        let Some(spell) = &ability.spell else {
-            if ability.tags.iter().any(|tag| tag == "spell") {
-                self.warning(format!(
-                    "ability `{}` has a `spell` tag but no `spell` metadata; legacy content keeps working, fill the metadata when the data is next touched",
-                    ability.id
-                ));
+        match (&ability.spell, &ability.spell_catalog) {
+            (None, None) => {
+                if ability.tags.iter().any(|tag| tag == "spell") {
+                    self.warning(format!(
+                        "ability `{}` has a `spell` tag but no `spell` metadata; legacy content keeps working, fill the metadata when the data is next touched",
+                        ability.id
+                    ));
+                }
             }
-            return;
-        };
+            (Some(spell), None) => self.spell_meta_block(ability, "spell", spell),
+            (None, Some(catalog)) => self.spell_meta_block(ability, "spell_catalog", catalog),
+            (Some(spell), Some(catalog)) => {
+                if spell == catalog {
+                    // Validating the same values twice would duplicate every
+                    // issue; `spell` is the block the engine actually reads.
+                    self.spell_meta_block(ability, "spell", spell);
+                } else {
+                    self.error(format!(
+                        "ability `{}` has both `spell` and `spell_catalog` metadata and they disagree; remove one block or make them equal",
+                        ability.id
+                    ));
+                    self.spell_meta_block(ability, "spell", spell);
+                    self.spell_meta_block(ability, "spell_catalog", catalog);
+                }
+            }
+        }
+    }
+
+    fn spell_meta_block(&mut self, ability: &Ability, field: &str, spell: &SpellMeta) {
         let id = &ability.id;
         let level = spell.level as i32;
         if ability.slot_level.unwrap_or(0) != level {
             self.error(format!(
-                "ability `{id}` spell level {level} does not match slot_level {:?}",
+                "ability `{id}` {field} level {level} does not match slot_level {:?}",
                 ability.slot_level
             ));
         }
@@ -1354,7 +1376,7 @@ impl<'a> Walker<'a> {
             match &ability.cost {
                 Some(cost) if cost.resource == expected => {}
                 Some(cost) => self.error(format!(
-                    "ability `{id}` spell cost resource `{}` does not match `{expected}`; per-caster overrides belong on the character sheet AbilityRef, not here",
+                    "ability `{id}` {field} cost resource `{}` does not match `{expected}`; per-caster overrides belong on the character sheet AbilityRef, not here",
                     cost.resource
                 )),
                 None => self.error(format!(
@@ -1366,7 +1388,7 @@ impl<'a> Walker<'a> {
             for key in upcast.dice_by_level.keys() {
                 if (*key as i32) < level || *key > 9 {
                     self.error(format!(
-                        "ability `{id}` upcast dice_by_level key {key} is out of range; keys must be slot levels from {level} to 9"
+                        "ability `{id}` {field} upcast dice_by_level key {key} is out of range; keys must be slot levels from {level} to 9"
                     ));
                 }
             }
@@ -1408,7 +1430,7 @@ impl<'a> Walker<'a> {
                 .any(|tag| tag != school.as_tag() && is_school_tag(tag))
             {
                 self.warning(format!(
-                    "ability `{id}` spell school `{}` disagrees with its school tag",
+                    "ability `{id}` {field} school `{}` disagrees with its school tag",
                     school.as_tag()
                 ));
             }
@@ -1416,7 +1438,7 @@ impl<'a> Walker<'a> {
         let tagged_ritual = ability.tags.iter().any(|tag| tag == "ritual");
         if tagged_ritual != spell.ritual {
             self.warning(format!(
-                "ability `{id}` spell ritual flag ({}) disagrees with its `ritual` tag",
+                "ability `{id}` {field} ritual flag ({}) disagrees with its `ritual` tag",
                 spell.ritual
             ));
         }
