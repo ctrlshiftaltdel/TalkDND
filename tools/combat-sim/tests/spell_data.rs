@@ -380,6 +380,19 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "8 hours",
     },
+    Expectation {
+        id: "counterspell",
+        level: 3,
+        school: ABJURATION,
+        unit: CastingUnit::Reaction,
+        verbal: false,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -630,6 +643,19 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Self",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "counterspell",
+        level: 3,
+        school: ABJURATION,
+        unit: CastingUnit::Reaction,
+        verbal: false,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
 ];
 
 #[test]
@@ -665,13 +691,12 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
     let mut expected: Vec<&str> = EXPECTED_2014.iter().map(|e| e.id).collect();
     expected.sort();
     assert_eq!(with_meta, expected, "2014 metadata set");
-    for id in ["counterspell", "dispel-magic"] {
-        let ability = y2014.abilities.get(id).expect("2014 overlay spell");
-        assert!(
-            ability.spell.is_none() && ability.spell_catalog.is_none(),
-            "2014 `{id}` is shadowed by the hand-written overlay"
-        );
-    }
+    let id = "dispel-magic";
+    let ability = y2014.abilities.get(id).expect("2014 overlay spell");
+    assert!(
+        ability.spell.is_none() && ability.spell_catalog.is_none(),
+        "2014 `{id}` is shadowed by the hand-written overlay"
+    );
 
     // 2024: the settlement `spell` block belongs to the handwritten entries
     // only. #373 gives every tracked SRD pack spell a read-only
@@ -739,16 +764,52 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
             "`{id}` catalog entry must not enter the settlement path"
         );
     }
-    for id in ["counterspell", "dispel-magic"] {
-        let source = y2024
-            .source_of(combat_sim::content::ItemKind::Ability, id)
-            .unwrap_or_else(|| panic!("{id} source"));
-        assert!(
-            source.path.ends_with("srd-5.2.1-spells.pack.json"),
-            "{id} sample comes from the tracked pack: {}",
-            source.path.display()
-        );
-    }
+    let id = "dispel-magic";
+    let source = y2024
+        .source_of(combat_sim::content::ItemKind::Ability, id)
+        .unwrap_or_else(|| panic!("{id} source"));
+    assert!(
+        source.path.ends_with("srd-5.2.1-spells.pack.json"),
+        "{id} sample comes from the tracked pack: {}",
+        source.path.display()
+    );
+}
+
+#[test]
+fn counterspell_triggers_differ_by_edition() {
+    let y2014 = load(RULES_2014);
+    let cs14 = ability(&y2014, "counterspell");
+    assert_eq!(cs14.triggers.len(), 1);
+    let t14 = &cs14.triggers[0];
+    assert_eq!(
+        t14.on,
+        combat_sim::content::schema::TriggerWhen::OnSpellCast
+    );
+    assert!(t14.reaction);
+    let Effect::InterruptSpell(i14) = &t14.effects[0] else {
+        panic!("2014 counterspell must use interrupt_spell");
+    };
+    assert_eq!(i14.auto_max_level, Some(3));
+    assert!(i14.scale_with_slot);
+    assert!(i14.check.is_some() && i14.save.is_none());
+    assert!(!i14.cancel.refund_slot);
+
+    let y2024 = load(RULES_2024);
+    let cs24 = ability(&y2024, "counterspell");
+    assert_eq!(cs24.triggers.len(), 1);
+    let t24 = &cs24.triggers[0];
+    assert_eq!(
+        t24.on,
+        combat_sim::content::schema::TriggerWhen::OnSpellCast
+    );
+    assert!(t24.reaction);
+    let Effect::InterruptSpell(i24) = &t24.effects[0] else {
+        panic!("2024 counterspell must use interrupt_spell");
+    };
+    assert_eq!(i24.auto_max_level, None);
+    assert!(!i24.scale_with_slot);
+    assert!(i24.save.is_some() && i24.check.is_none());
+    assert!(i24.cancel.refund_slot && i24.cancel.clear_turn_marker);
 }
 
 fn assert_table(

@@ -415,3 +415,34 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: Touch
       duration_text: "8 hours"
+  - id: counterspell
+    name: Counterspell
+    tags: [spell, abjuration]
+    activation: reaction
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 60
+    target: {type: self}
+    triggers:
+      - on: on_spell_cast
+        reaction: true
+        when: {attacker_within: 60}
+        effects:
+          - interrupt_spell:
+              auto_max_level: 3
+              scale_with_slot: true
+              check: {ability: spellcasting, dc_base: 10, plus_source_level: true}
+              cancel: {refund_slot: false, waste_action: true}
+    ai: {role: defense}
+    source: "SRD 5.1 Counterspell"
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: reaction}
+      components: {verbal: false, somatic: true}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      upcast:
+        text: "When you cast this spell using a spell slot of 4th level or higher, the interrupted spell has no effect if its level is less than or equal to the level of the spell slot you used."

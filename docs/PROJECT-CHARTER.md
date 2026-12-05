@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-05 — Two-edition Counterspell settlement delivered (CS-1..CS-4)
+
+Implemented `TriggerWhen::OnSpellCast`, `Predicate::SourceHasAnyComponent`, and `Effect::InterruptSpell` in `combat-sim` (`schema.rs`, `check.rs`, `predicates.rs`, `triggers.rs`, `abilities.rs`, `concentration.rs`) with handwritten `counterspell` entries in `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` (removing the shadowed 2014 `srd-spells.yaml` manual placeholder). All `DEC-A..G` items follow owner-approved Option A: NPCs auto-counterspell hostile visible casters, PCs confirm via `reaction <id> take|pass`, LIFO counterspell chains resolve recursively, countered long-castings are interrupted (2014 keeps slot spent, 2024 refunds slot), and 2024 Ready prepaid spells refund their slot and clear the same-turn slot-spent marker when countered (explicit exception to Ready's general no-refund rule). `STATE_SCHEMA_VERSION` stays 1 (pending reactions temporarily use schema 2), and no new crate dependencies or `advancement-lock` changes were added.
+
 ### 2026-12-05 — CLI Final roadmap, acceptance model, Counterspell, Travel & Social decisions (owner decision)
 
 The owner approved the next progression baseline for TalkDND:

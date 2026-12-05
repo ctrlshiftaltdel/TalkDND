@@ -376,6 +376,7 @@ pub(super) fn effective_ac(
         ability: attack.ability,
         damage_type: None,
         source_tags: attack.tags.clone(),
+        source_has_any_component: false,
     };
     for collected in collect_modifiers(state, target, ModifierApplies::Ac, &context, None) {
         if collected.modifier.effect == ModifierEffect::Bonus {
@@ -451,6 +452,7 @@ pub(super) fn forecast_profile(
         ability: attack_ability,
         damage_type: None,
         source_tags: profile.tags.clone(),
+        source_has_any_component: false,
     };
     let target_context = PredicateContext {
         self_idx: target,
@@ -469,6 +471,7 @@ pub(super) fn forecast_profile(
         ability: attack_ability,
         damage_type: None,
         source_tags: profile.tags.clone(),
+        source_has_any_component: false,
     };
     let mut has_advantage = false;
     let mut has_disadvantage = false;
@@ -781,6 +784,7 @@ pub fn save_fail_chance(
             ability: Some(ability),
             damage_type: None,
             source_tags: Vec::new(),
+            source_has_any_component: false,
         };
         for collected in collect_modifiers(state, target, ModifierApplies::Save, &context, None) {
             match collected.modifier.effect {
@@ -900,6 +904,7 @@ pub fn damage_multiplier(
         ability: None,
         damage_type: Some(damage_type.to_string()),
         source_tags: source_tags.to_vec(),
+        source_has_any_component: false,
     };
     for collected in collect_modifiers(state, target, ModifierApplies::DamageTaken, &context, None)
     {

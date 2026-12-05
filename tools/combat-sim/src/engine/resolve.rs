@@ -127,6 +127,7 @@ pub(super) fn resolve_attack_inner(
         ability: attack_ability,
         damage_type: None,
         source_tags: profile.tags.clone(),
+        source_has_any_component: false,
     };
     let target_context = PredicateContext {
         self_idx: target,
@@ -145,6 +146,7 @@ pub(super) fn resolve_attack_inner(
         ability: attack_ability,
         damage_type: None,
         source_tags: profile.tags.clone(),
+        source_has_any_component: false,
     };
 
     if !fast_path {

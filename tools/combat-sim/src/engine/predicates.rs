@@ -52,6 +52,7 @@ pub(super) struct PredicateContext {
     pub(super) ability: Option<AbilityName>,
     pub(super) damage_type: Option<String>,
     pub(super) source_tags: Vec<String>,
+    pub(super) source_has_any_component: bool,
 }
 
 impl PredicateContext {
@@ -73,6 +74,7 @@ impl PredicateContext {
             ability: None,
             damage_type: None,
             source_tags: Vec::new(),
+            source_has_any_component: false,
         }
     }
 }
@@ -172,6 +174,7 @@ pub(super) fn eval_predicate(
         Predicate::TargetSizeMax(maximum) => context.target.is_some_and(|target| {
             check_size_limit(state.combatants[target].creature.size(), Some(*maximum))
         }),
+        Predicate::SourceHasAnyComponent(flag) => context.source_has_any_component == flag.get(),
     }
 }
 

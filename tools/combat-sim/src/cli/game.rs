@@ -593,12 +593,18 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                     save.as_deref(),
                     seed,
                     &invocation,
-                    |state, _rng, lines| match action {
+                    |state, rng, lines| match action {
                         LongCastCmd::Continue { id } => {
-                            engine::continue_long_cast(state, &id, lines)
+                            engine::continue_long_cast_with_rng(state, &id, rng, lines)
                         }
                         LongCastCmd::Finish { id, confirm_manual } => {
-                            engine::finish_long_cast(state, &id, confirm_manual, lines)
+                            engine::finish_long_cast_with_rng(
+                                state,
+                                &id,
+                                confirm_manual,
+                                rng,
+                                lines,
+                            )
                         }
                         LongCastCmd::Interrupt { id } => {
                             engine::interrupt_long_cast(state, &id, lines)

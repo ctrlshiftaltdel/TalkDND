@@ -202,6 +202,333 @@ pub(super) fn try_defensive_reaction(
     Ok(false)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct SpellCastEvent<'a> {
+    pub(super) caster: usize,
+    pub(super) ability: &'a Ability,
+    pub(super) slot_level: Option<i32>,
+    pub(super) spent_cost: Option<&'a AbilityCost>,
+    pub(super) cast_marker: Option<&'static str>,
+    pub(super) has_any_component: bool,
+}
+
+fn counterspell_cost(
+    state: &EncounterState,
+    observer: usize,
+    base_cost: Option<&AbilityCost>,
+    scale_with_slot: bool,
+) -> Option<(Option<AbilityCost>, Option<i32>)> {
+    let Some(base) = base_cost else {
+        return Some((None, None));
+    };
+    if can_afford(state, observer, base) {
+        return Some((Some(base.clone()), cost_slot_level(&base.resource)));
+    }
+    if scale_with_slot {
+        if let Some(base_level) = cost_slot_level(&base.resource) {
+            for level in (base_level + 1)..=9 {
+                let candidate = AbilityCost {
+                    resource: format!("spell-slot-{level}"),
+                    amount: base.amount,
+                };
+                if can_afford(state, observer, &candidate) {
+                    return Some((Some(candidate), Some(level)));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn spellcasting_check_modifier(state: &EncounterState, observer: usize, ability: &str) -> i32 {
+    let creature = &state.combatants[observer].creature;
+    let parsed = match ability.to_ascii_lowercase().as_str() {
+        "str" => Some(AbilityName::Str),
+        "dex" => Some(AbilityName::Dex),
+        "con" => Some(AbilityName::Con),
+        "int" => Some(AbilityName::Int),
+        "wis" => Some(AbilityName::Wis),
+        "cha" => Some(AbilityName::Cha),
+        _ => creature.spellcasting.as_ref().map(|s| s.ability),
+    };
+    parsed.map(|ab| creature.ability_modifier(ab)).unwrap_or(0)
+}
+
+fn format_signed_term(value: i32) -> String {
+    if value >= 0 {
+        format!("+ {value}")
+    } else {
+        format!("- {}", -value)
+    }
+}
+
+fn resolve_interrupt_spell(
+    state: &mut EncounterState,
+    observer: usize,
+    event: SpellCastEvent<'_>,
+    interrupt: &crate::content::schema::InterruptSpellEffect,
+    counter_slot_level: Option<i32>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<bool> {
+    let target_spell_level = event
+        .slot_level
+        .or_else(|| event.ability.spell.as_ref().map(|s| i32::from(s.level)))
+        .unwrap_or(0);
+    let effective_auto_max = interrupt.auto_max_level.map(|max_lvl| {
+        let base = i32::from(max_lvl);
+        if interrupt.scale_with_slot {
+            base.max(counter_slot_level.unwrap_or(base))
+        } else {
+            base
+        }
+    });
+    let countered = if effective_auto_max.is_some_and(|max_lvl| target_spell_level <= max_lvl) {
+        true
+    } else if let Some(check) = &interrupt.check {
+        let dc = check.dc_base.unwrap_or(10)
+            + if check.plus_source_level {
+                target_spell_level
+            } else {
+                0
+            };
+        let die = rng.roll_die(20) as i32;
+        let modifier = spellcasting_check_modifier(state, observer, &check.ability);
+        let total = die + modifier;
+        let success = total >= dc;
+        log.log(format_args!(
+            "COUNTERSPELL CHECK: {} d20 {die} {} = {total} vs DC {dc} {}",
+            state.combatants[observer].name,
+            format_signed_term(modifier),
+            if success { "success" } else { "failure" }
+        ));
+        success
+    } else if let Some(save) = &interrupt.save {
+        let expr_context = source_context(state, observer, None, None, counter_slot_level);
+        let (_, dc_val) = evaluate_value(&expr_context, &save.dc)?;
+        let dc = dc_val.modifier;
+        let (mode, bonuses, adv_sources, dis_sources, auto_fail) =
+            save_modifiers(state, event.caster, save.ability, &expr_context, rng)?;
+        if auto_fail {
+            log.log(format_args!(
+                "COUNTERSPELL SAVE: {} {} auto-fail vs DC {dc} failure",
+                state.combatants[event.caster].name,
+                save.ability.as_str().to_uppercase(),
+            ));
+            true
+        } else {
+            let base = state.combatants[event.caster].save_bonus(save.ability);
+            let result = roll_d20(
+                state,
+                event.caster,
+                base,
+                mode,
+                bonuses,
+                adv_sources,
+                dis_sources,
+                rng,
+            );
+            let save_success = result.total >= dc;
+            let modifier = result.total - result.kept;
+            log.log(format_args!(
+                "COUNTERSPELL SAVE: {} {} {} {} = {} vs DC {dc} {}",
+                state.combatants[event.caster].name,
+                save.ability.as_str().to_uppercase(),
+                result.kept,
+                format_signed_term(modifier),
+                result.total,
+                if save_success { "success" } else { "failure" }
+            ));
+            !save_success
+        }
+    } else {
+        true
+    };
+
+    if countered {
+        log.log(format_args!(
+            "COUNTERSPELL: {} counters {}",
+            state.combatants[observer].name,
+            event.ability.display_name()
+        ));
+        if interrupt.cancel.refund_slot {
+            if let Some(cost) = event.spent_cost {
+                if cost.amount > 0 && cost_slot_level(&cost.resource).is_some_and(|l| l > 0) {
+                    refund_cost(state, event.caster, cost);
+                    log.log(format_args!("SLOT REFUNDED: {}", cost.resource));
+                }
+            }
+        }
+        if interrupt.cancel.clear_turn_marker {
+            state.combatants[event.caster]
+                .once_used
+                .remove(TURN_SLOT_SPELL);
+            if let Some(marker) = event.cast_marker {
+                state.combatants[event.caster].once_used.remove(marker);
+            }
+        }
+        Ok(true)
+    } else {
+        log.log(format_args!(
+            "COUNTERSPELL FAILED: {} resolves",
+            event.ability.display_name()
+        ));
+        Ok(false)
+    }
+}
+
+pub(super) fn try_spell_cast_reactions(
+    state: &mut EncounterState,
+    event: SpellCastEvent<'_>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<bool> {
+    if event.ability.spell.is_none() {
+        return Ok(false);
+    }
+    let mut candidates: Vec<(i32, std::cmp::Reverse<i32>, usize)> = (0..state.combatants.len())
+        .filter(|&obs| {
+            obs != event.caster
+                && state.combatants[obs].is_active()
+                && !state.combatants[obs].dormant
+                && !is_incapacitated(state, obs)
+                && state.combatants[obs].has_reaction(state.round)
+                && !has_flag(state, obs, ConditionFlag::NoReactions)
+                && hostile_to(state, obs, event.caster)
+                && matches!(
+                    super::senses::can_see(state, obs, event.caster).visibility,
+                    Visibility::Clear | Visibility::LightlyObscured
+                )
+        })
+        .map(|obs| {
+            let dist = distance_between(state, Some(event.caster), Some(obs)).unwrap_or(i32::MAX);
+            let init = state.combatants[obs].initiative_total.unwrap_or(i32::MIN);
+            (dist, std::cmp::Reverse(init), obs)
+        })
+        .collect();
+    candidates.sort();
+
+    for (_, _, obs) in candidates {
+        for resolved in trigger_abilities(state, obs, TriggerWhen::OnSpellCast) {
+            for (trigger_index, trigger) in resolved.ability.triggers.iter().enumerate() {
+                if trigger.on != TriggerWhen::OnSpellCast
+                    || (!trigger.reaction && resolved.ability.activation != Activation::Reaction)
+                {
+                    continue;
+                }
+                let key = format!("trigger:{obs}:{}:{trigger_index}", resolved.ability.id);
+                if !trigger_available(state, obs, trigger, &key) {
+                    continue;
+                }
+                let interrupt = trigger.effects.iter().find_map(|effect| match effect {
+                    Effect::InterruptSpell(interrupt) => Some(interrupt),
+                    _ => None,
+                });
+                let base_cost = trigger.cost.as_ref().or(resolved.ability.cost.as_ref());
+                let Some((effective_cost, counter_slot_level)) = counterspell_cost(
+                    state,
+                    obs,
+                    base_cost,
+                    interrupt.is_some_and(|i| i.scale_with_slot),
+                ) else {
+                    continue;
+                };
+                let Ok(cast_marker) =
+                    check_spell_turn(state, obs, &resolved.ability, effective_cost.as_ref())
+                else {
+                    continue;
+                };
+                let mut predicate = PredicateContext::for_owner(obs);
+                predicate.target = Some(obs);
+                predicate.attacker = Some(event.caster);
+                predicate.source = Some(state.combatants[event.caster].name.clone());
+                predicate.slot_level = event.slot_level;
+                predicate.source_tags = event.ability.tags.clone();
+                predicate.source_has_any_component = event.has_any_component;
+                if let Some(condition) = &trigger.when {
+                    if !eval_predicate(state, condition, &predicate) {
+                        continue;
+                    }
+                }
+                let fingerprint = format!("spell_cast:{}:{key}:{}", event.caster, event.ability.id);
+                if !confirm_player_reaction(state, obs, resolved.ability.display_name(), || {
+                    fingerprint
+                }) {
+                    continue;
+                }
+                if let Some(cost) = &effective_cost {
+                    if !spend_cost(state, obs, cost, log)? {
+                        continue;
+                    }
+                }
+                spend_reaction(state, obs, log)?;
+                record_spell_turn(state, obs, cast_marker);
+                mark_trigger_used(state, obs, trigger, &key);
+                let obs_name = state.combatants[obs].name.clone();
+                log.log(format_args!(
+                    "{obs_name} uses {} (reaction)",
+                    resolved.ability.display_name()
+                ));
+
+                // LIFO counterspell chain (DEC-E = A): counterspell itself is a spell
+                // that can be counterspelled before its interruption resolves.
+                let counter_has_components = resolved.ability.spell.as_ref().is_some_and(|s| {
+                    s.components.verbal || s.components.somatic || s.components.material.is_some()
+                });
+                let counter_was_countered = try_spell_cast_reactions(
+                    state,
+                    SpellCastEvent {
+                        caster: obs,
+                        ability: &resolved.ability,
+                        slot_level: counter_slot_level,
+                        spent_cost: effective_cost.as_ref(),
+                        cast_marker,
+                        has_any_component: counter_has_components,
+                    },
+                    rng,
+                    log,
+                )?;
+                if counter_was_countered {
+                    // Counterspell was itself countered: this observer failed to counter.
+                    continue;
+                }
+
+                if let Some(interrupt) = interrupt {
+                    if resolve_interrupt_spell(
+                        state,
+                        obs,
+                        event,
+                        interrupt,
+                        counter_slot_level,
+                        rng,
+                        log,
+                    )? {
+                        return Ok(true);
+                    }
+                } else {
+                    let effect_context = EffectContext {
+                        actor: obs,
+                        target: Some(event.caster),
+                        source: Some(EffectSource::from_ability(
+                            &resolved.ability,
+                            &resolved.params,
+                        )),
+                        attack: None,
+                        option: None,
+                        crit: false,
+                        damage_dealt: 0,
+                        damage_scale: 1.0,
+                        has_advantage: false,
+                        has_disadvantage: false,
+                    };
+                    apply_effects(state, &effect_context, &trigger.effects, rng, log)?;
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn trigger_available(
     state: &EncounterState,
     owner: usize,
@@ -491,6 +818,7 @@ pub(super) fn predicate_from_effect(
             .as_ref()
             .map(|source| source.tags.clone())
             .unwrap_or_default(),
+        source_has_any_component: false,
     }
 }
 
@@ -596,6 +924,7 @@ pub(super) fn run_owned_triggers(
                 ability: None,
                 damage_type: None,
                 source_tags: resolved.ability.tags.clone(),
+                source_has_any_component: false,
             };
             if let Some(predicate) = &trigger.when {
                 if !eval_predicate(state, predicate, &context) {

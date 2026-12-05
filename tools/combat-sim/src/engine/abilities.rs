@@ -585,6 +585,39 @@ pub(super) fn use_resolved_ability(
         }
     }
     record_spell_turn(state, actor, cast_marker);
+    let slot_level = plan
+        .as_ref()
+        .and_then(|plan| plan.slot_level)
+        .or(cast.slot_level)
+        .or(ability.slot_level);
+    let has_any_component = ability.spell.as_ref().is_some_and(|s| {
+        s.components.verbal || s.components.somatic || s.components.material.is_some()
+    });
+    let spent_cost_for_counter = if !settlement.cost_paid {
+        effective_cost.as_ref()
+    } else {
+        ability.cost.as_ref()
+    };
+    if !options.no_reactions
+        && try_spell_cast_reactions(
+            state,
+            SpellCastEvent {
+                caster: actor,
+                ability,
+                slot_level,
+                spent_cost: spent_cost_for_counter,
+                cast_marker,
+                has_any_component,
+            },
+            rng,
+            log,
+        )?
+    {
+        if settlement.concentration_started {
+            break_concentration(state, actor, log);
+        }
+        return Ok(());
+    }
     if manual_confirmed {
         log.log(format_args!("MANUAL CONFIRMED: {}", ability.display_name()));
     }
@@ -594,11 +627,6 @@ pub(super) fn use_resolved_ability(
     if let Some(manual) = &ability.manual {
         log.log(format_args!("MANUAL: {manual}"));
     }
-    let slot_level = plan
-        .as_ref()
-        .and_then(|plan| plan.slot_level)
-        .or(cast.slot_level)
-        .or(ability.slot_level);
     let mut effect_source = source.clone();
     if let Some(slot_level) = slot_level {
         effect_source.slot_level = Some(slot_level);

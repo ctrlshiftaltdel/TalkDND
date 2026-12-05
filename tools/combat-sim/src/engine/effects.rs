@@ -260,6 +260,7 @@ pub(super) fn apply_effect(
             toggle_scene_trigger(state, effect, log);
             Ok(())
         }
+        Effect::InterruptSpell(_) => Ok(()),
     }
 }
 
@@ -408,6 +409,7 @@ pub(super) fn save_modifiers(
         ability: Some(ability),
         damage_type: None,
         source_tags: Vec::new(),
+        source_has_any_component: false,
     };
     let mut has_advantage = false;
     let mut has_disadvantage = false;
@@ -598,6 +600,7 @@ pub(super) fn apply_heal_effect(
             .as_ref()
             .map(|source| source.tags.clone())
             .unwrap_or_default(),
+        source_has_any_component: false,
     };
     for collected in collect_modifiers(
         state,
@@ -853,6 +856,7 @@ pub(super) fn check_modifiers(
         ability: ability.or_else(|| ability_from_text(skill)),
         damage_type: None,
         source_tags: Vec::new(),
+        source_has_any_component: false,
     };
     let mut has_advantage = false;
     let mut has_disadvantage = false;

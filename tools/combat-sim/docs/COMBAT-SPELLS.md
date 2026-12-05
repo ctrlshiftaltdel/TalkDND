@@ -149,18 +149,16 @@ tag 是旧兼容层，不承担语义，所以不一致只给 warning；字段�
 
 组件声明日志行（施放成功后出现）：`MATERIAL DECLARED: <文本>`、`MATERIAL CONSUMED: <文本>`、`COMPONENTS IGNORED: `<法术>` ...`、`UPCAST NOT MODELED: ...`。`use` 命令与 `cast` 接受同一组新参数（`--material`、`--ignore-components`），因为两者共用执行器。
 
-## 8. Counterspell 自动结算契约（2026-12-04 冻结，未实现）
+## 8. Counterspell 自动结算（CS-1..CS-4 已交付）
 
-> 设计权威是 [`docs/SPELLCASTING.md` §9](../../../docs/SPELLCASTING.md)。本节是引擎侧的操作说明：**本仓库当前没有该能力的任何实现**，两版 `cast counterspell` 仍走 §3.1 的 `spell_catalog` + 既有 `--confirm-manual` 人工确认路径。
+> 设计权威是 [`docs/SPELLCASTING.md` §9](../../../docs/SPELLCASTING.md)（`DEC-A..G` 均已按推荐方案 A 落定并实现）。
 
-### 8.1 当前行为（逐字节不变）
+### 8.1 运行时状态
 
 | 版本 | 运行时条目来源 | `spell` | `spell_catalog` | 结算 |
 |------|----------------|---------|-----------------|------|
-| 2014 | `2014/srd/srd-spells.yaml` 手写覆盖层（`id: counterspell`，只有 `note` + `manual`） | 空 | 空（被覆盖层遮蔽；pack-only 库才可见） | 人工确认，反制结果由 DM 裁定 |
-| 2024 | `2024/srd/srd-5.2.1-spells.pack.json`（无手写覆盖） | 空 | 有（只读） | 人工确认，反制结果由 DM 裁定 |
-
-两侧都没有 `triggers`，`ai.role: none`，`content check` 对它们只按旧数据给 `spell` tag 的 legacy warning。**本契约不改这一状态**：没有新增 `spell` 块、没有新效果、没有新的 `content check` 规则、没有日志行。
+| 2014 | `2014/spells.yaml` 手写覆盖层（`id: counterspell`，`on_spell_cast` + `interrupt_spell`） | 有 | 空 | 自动结算（≤3 环或 ≤ 反制槽自动成功，否则施法属性检定 DC 10+环级；不退目标槽） |
+| 2024 | `2024/spells.yaml` 手写覆盖层（`id: counterspell`，`source_has_any_component` + `interrupt_spell`） | 有 | 空 | 自动结算（须目标含 V/S/M 成分；目标 CON 豁免 DC `{spell_dc}`；失败则退目标槽并清除同回合用槽标记） |
 
 ### 8.2 契约要求引擎新增的三样东西
 

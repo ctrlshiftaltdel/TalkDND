@@ -367,6 +367,7 @@ pub(super) fn damage_roll_bonus(
         ability: None,
         damage_type: damage_type.map(ToString::to_string),
         source_tags: source.map(|source| source.tags.clone()).unwrap_or_default(),
+        source_has_any_component: false,
     };
     let modifiers = collect_modifiers(state, owner, ModifierApplies::DamageRoll, &context, source);
     let context_expr = score_context(&state.combatants[owner]);

@@ -319,6 +319,7 @@ pub(super) fn run_damage_taken_triggers(
                 ability: None,
                 damage_type: None,
                 source_tags: resolved.ability.tags.clone(),
+                source_has_any_component: false,
             };
             if let Some(predicate) = &trigger.when {
                 if !eval_predicate(state, predicate, &context) {
@@ -445,6 +446,7 @@ pub fn heal(
             ability: None,
             damage_type: None,
             source_tags: Vec::new(),
+            source_has_any_component: false,
         };
         for collected in
             collect_modifiers(state, source, ModifierApplies::HealingDone, &context, None)
@@ -479,6 +481,7 @@ pub fn heal(
         ability: None,
         damage_type: None,
         source_tags: Vec::new(),
+        source_has_any_component: false,
     };
     let received_value_context = score_context(&state.combatants[from_index.unwrap_or(target)]);
     for collected in collect_modifiers(
