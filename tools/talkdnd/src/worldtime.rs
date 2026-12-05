@@ -176,8 +176,9 @@ pub fn audit_due(wt: &WorldTime) -> Vec<String> {
         .iter()
         .filter(|e| e.status == PENDING && e.due == wt.date)
         .map(|e| {
+            let dm = if e.dm_only { "[DM] " } else { "" };
             format!(
-                "世界时间事件 {} 今日到期（due {}，pending）{note}",
+                "{dm}世界时间事件 {} 今日到期（due {}，pending）{note}",
                 e.id, e.due
             )
         })
@@ -1021,5 +1022,43 @@ mod tests {
         assert!(sec.contains("日期：9 Hammer"), "{sec}");
         assert!(!sec.contains("今天到期"), "{sec}");
         let _ = fs::remove_dir_all(&save);
+    }
+
+    #[test]
+    fn audit_due_marks_dm_only_events() {
+        let wt = WorldTime {
+            version: 1,
+            enabled: true,
+            calendar: String::new(),
+            date: "1 Hammer".into(),
+            phase: String::new(),
+            elapsed_days: 0.0,
+            events: vec![
+                Event {
+                    id: "EV-001".into(),
+                    due: "1 Hammer".into(),
+                    title: "public".into(),
+                    status: PENDING.into(),
+                    dm_only: false,
+                    notes: String::new(),
+                },
+                Event {
+                    id: "EV-002".into(),
+                    due: "1 Hammer".into(),
+                    title: "secret".into(),
+                    status: PENDING.into(),
+                    dm_only: true,
+                    notes: String::new(),
+                },
+            ],
+            clock: None,
+        };
+        let notes = audit_due(&wt);
+        assert_eq!(notes.len(), 2);
+        assert!(!notes[0].starts_with("[DM] "), "{notes:?}");
+        assert!(
+            notes[1].starts_with("[DM] ") && notes[1].contains("EV-002"),
+            "{notes:?}"
+        );
     }
 }

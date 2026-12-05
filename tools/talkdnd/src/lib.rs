@@ -1732,7 +1732,13 @@ fn dispatch(
         }
         Cmd::Char { who, op } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            for l in charsheet::run(&s, &who, op.unwrap_or(charsheet::Op::Show), rng)? {
+            for l in charsheet::run_with_seed(
+                &s,
+                &who,
+                op.unwrap_or(charsheet::Op::Show),
+                rng,
+                cli.seed.is_some(),
+            )? {
                 println!("{l}");
             }
         }
@@ -2932,6 +2938,20 @@ Set a different name (`chargen set name \"<name>\"`), or run `chargen sheet --ov
                 }
             }
             c.mark_gold_granted();
+            let root = save.parent().and_then(|p| p.parent());
+            if let Ok(book) = classdata::Book::load(c.rs(), root) {
+                if let Ok((cf, _)) = charsheet::load(save, &id, &book) {
+                    if let Some(sp) = &cf.spells {
+                        if matches!(sp.mode.as_str(), "prepared" | "spellbook")
+                            && sp.prepared.is_empty()
+                        {
+                            println!(
+                                "下一步：施法职业准备与同步法术 → `talkdnd char {id} prepare <法术>` 后执行 `talkdnd char {id} spells sync`"
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
     chargen::store(save, &c)?;

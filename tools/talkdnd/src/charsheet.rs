@@ -980,4 +980,79 @@ mod tests {
         assert!(err.contains("tess.yaml") && err.contains("99"), "{err}");
         let _ = fs::remove_dir_all(&d);
     }
+
+    #[test]
+    fn short_rest_and_death_save_rolls_are_appended_to_rolls_log() {
+        let d = std::env::temp_dir().join(format!("talkdnd-rollslog-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for sub in ["Characters", "Sessions", "combat", "sheets"] {
+            fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        fs::write(d.join("save-meta.yaml"), "schema: 10\nruleset: 5e-srd\n").unwrap();
+        fs::write(d.join("Sessions/s1.md"), "# log\n").unwrap();
+        let mut c = cf("2014");
+        c.id = "tess".into();
+        c.name = "Tess".into();
+        c.file = "Characters/Tess.md".into();
+        let mut ps = PartyState::default();
+        let mut member = Member {
+            name: "Tess".into(),
+            hp: 4,
+            max_hp: 12,
+            hit_die: Some(10),
+            con_mod: 2,
+            ..Default::default()
+        };
+        member.resources.insert(
+            "hit-dice".into(),
+            ResourceState {
+                current: 2,
+                max: 2,
+                recharge: combat_sim::content::schema::Recharge::Long,
+                short_rest_regain: None,
+            },
+        );
+        ps.members.insert("tess".into(), member);
+        commit(&d, &c, &ps).unwrap();
+
+        let mut rng = combat_sim::dice::seeded_rng(7);
+        run_with_seed(
+            &d,
+            "tess",
+            Op::Rest {
+                kind: "short".into(),
+                hd: 1,
+                food_and_water: false,
+            },
+            &mut rng,
+            true,
+        )
+        .unwrap();
+        run_with_seed(&d, "tess", Op::Damage { amount: 20 }, &mut rng, true).unwrap();
+        run_with_seed(
+            &d,
+            "tess",
+            Op::DeathSave {
+                result: "roll".into(),
+            },
+            &mut rng,
+            true,
+        )
+        .unwrap();
+
+        let rolls = crate::rolls::last(&d, None);
+        assert!(
+            rolls
+                .iter()
+                .any(|l| l.contains("短休生命骰") && l.contains("spends a Hit Die:")),
+            "{rolls:?}"
+        );
+        assert!(
+            rolls
+                .iter()
+                .any(|l| l.contains("死亡豁免") && l.contains("d20=")),
+            "{rolls:?}"
+        );
+        let _ = fs::remove_dir_all(&d);
+    }
 }
