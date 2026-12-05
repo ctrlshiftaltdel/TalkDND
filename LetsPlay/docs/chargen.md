@@ -27,7 +27,7 @@
 | 法术 | 施法职业按书选戏法和法术；非施法职业写 none。程序按职业数据核对**戏法数**与**已知/可准备法术数**（2014 准备施法者 = 施法属性调整值 + 等级，至少 1；2024 用表格）：过多报错，过少只警告。schema 10 起 `set spells` 会把自由文本**精确对号**成结构化 `spell_lists`（id 或名字 slug；对不上的进 `legacy`，职业未定或非施法职业则只存旧文本），`chargen validate` 优先按结构化列表核对；确认后的角色卡带 `spells` 块，且 sheet 生成时把当前可施法列表写成 combat 块的法术 refs（契约施法者带 `spell-slot-L` 成本覆盖，arcanum 带 `arcanum-N`），见 `docs/character-data.md`「法术列表」与「法术命令」 | `$T chargen set spells "sacred flame, cure wounds"` |
 | 名字 | 名字 | `$T chargen set name Bruni` |
 | 性格四项与阵营 | 性格特点、理想、牵绊、缺点（可参考背景的建议表，由玩家定）、阵营 | `$T chargen set traits "..."`、`set ideals`、`set bonds`、`set flaws`、`set alignment "混乱善良"` |
-| 确认 | 生成角色卡给玩家看，玩家说可以再确认 | `$T chargen validate` → `$T chargen sheet --player <玩家名>` → `$T chargen confirm` |
+| 确认 | 生成角色卡给玩家看，玩家说可以再确认 | `$T chargen validate` → `$T chargen sheet --player <玩家名>` → `$T chargen confirm`（已有同名角色卡时 `sheet` 默认拒绝，确认是同一角色才加 `--overwrite`） |
 
 - **剧本偏离度**在 `new` 时随规则版本一起定，之后不能改；`$T start` 摘要会显示当前档位、比例和本章预算。DM 用它约束原创内容，玩家不需要管理；详见 `docs/deviation.md`。
 
@@ -43,7 +43,16 @@
   - 有 combat-sim 引用的（偷袭、灵巧动作、回气、生命门徒）自动写进数据块；其他特性由 DM 按书裁定。
   - **战斗风格**：程序直接改数据块，combat-sim 自动结算——巨武器战斗（双手/可双手近战武器；2014 伤害骰 1、2 重掷一次，2024 视为 3；可双手武器另生成 `<武器>-2h` 双手攻击）、防御（穿护甲 AC +1）、对决（单手近战伤害 +2）、箭术（远程攻击 +2）。其余风格写进角色卡，由 DM 按书裁定。
   - 角色卡末尾「待补（DM）」列出程序没法补的项目。然后跑 `bin/combat-sim content check`。
-- `sheet` 同时生成 `sheets/<id>.yaml`（角色数据的唯一来源）。**确认后角色卡只用 `$T char` 改**，见 `docs/character-data.md`。`confirm` 把起始金币记进钱袋。
+- `sheet` 同时生成 `sheets/<id>.yaml`（角色数据的唯一来源）。**确认后角色卡只用 `$T char` 改**，见 `docs/character-data.md`。`confirm` 把起始金币按角色记进钱袋：同一存档的第二个角色也拿到自己那份，先确认的角色钱袋不动，同一角色重复 `confirm` 不重复发钱。
+
+### 同一存档的第二个角色
+
+一个存档只有一份建卡草稿，确认后草稿留着给下一名角色继续用（直接 `chargen set` 覆盖字段即可，没有「新角色」子命令）。
+
+- **起始金币按角色发放**：第二名角色 `confirm` 时拿到自己的那一份（职业 + 背景），前一名的钱袋不变；同一角色重复 `confirm` 不会重复发钱。
+- **同名不覆盖**：`sheet` 发现 `Characters/<id>.md` 已存在时退出码 1，什么都不写，并提示改名或加 `--overwrite`。这是防止第二名角色用了第一名的名字、把已确认的角色卡悄悄换掉。确认是同一角色要重写时才用 `$T chargen sheet --player <玩家名> --overwrite`。
+- **草稿没确认就中断**：`chargen status` 与 `talkdnd start` 摘要会重新提示「建卡未完成」，从 `confirm` 那一步接着走；已确认的角色数据不受影响。
+
 
 ### 旧存档补录（不重建角色）
 
