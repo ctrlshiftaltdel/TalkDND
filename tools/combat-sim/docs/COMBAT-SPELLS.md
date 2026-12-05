@@ -3,6 +3,7 @@
 > 状态：T1 已实现——`Ability` 的可选 `spell` 元数据块、SRD 导入填充与 `content check` 规则。
 > T4（TASK-0126）已实现施法结算，见本文 §7：`cast`/`use` 的 `--slot` 扣槽与升环骰表、戏法成长、契约槽/Mystic Arcanum、材料声明与分钟/小时拒绝。
 > T5（TASK-0127）已补数据与文档：手写 `spells.yaml` 的 17（2014）/18（2024）个法术带完整 `spell` 元数据与结构化效果，玩家/DM 文档见 `LetsPlay/docs/spellcasting.md`；tracked SRD pack 整体仍未重新生成（见 §3）。
+> 2026-12-05（Batch 1）：两版手写 `spells.yaml` 进一步扩充至 51（2014）/ 54（2024）个 L0–3 法术（含两版 Counterspell 与高频战斗法术，并在 `2014/srd/srd-spells.yaml` 移除被覆盖的同名条目）。
 > TASK-0170（#335）在两版随包 SRD 包里各补了 Counterspell、Dispel Magic 两个样本的只读 `spell_catalog` 元数据（见 §3.1），不接入自动反制/解除结算，也不改变原有扣槽路径。
 > 设计权威是 `docs/SPELLCASTING.md` §2 与 §5（本文是其操作说明，不另立规则）。
 
