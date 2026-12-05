@@ -822,9 +822,11 @@ fn committed_pack_samples_carry_counterspell_and_dispel_metadata() {
 }
 
 #[test]
-fn pack_spell_metadata_coverage_is_exactly_the_two_samples() {
-    // Precise coverage: the tracked packs gained these two entries and nothing
-    // else. Every other spell-tagged entry still loads through the legacy path.
+fn pack_spell_catalog_covers_every_spell_and_never_settles() {
+    // #373 filled the read-only `spell_catalog` block for every tracked SRD
+    // spell. Entry count and order stay exactly as the import wrote them, and
+    // no ability may gain the settlement `spell` block (the engine must keep
+    // its pre-existing manual casting path).
     let expected = [
         (COMMITTED_2014, "srd-5.1-spells", 319),
         (COMMITTED_2024, "srd-5.2.1-spells", 339),
@@ -846,7 +848,7 @@ fn pack_spell_metadata_coverage_is_exactly_the_two_samples() {
         let mut sorted = ids.clone();
         sorted.sort_unstable();
         assert_eq!(ids, sorted, "{pack_id}: entry order is unchanged");
-        let mut with_metadata: Vec<&str> = abilities
+        let with_metadata: Vec<&str> = abilities
             .iter()
             .filter(|entry| {
                 entry
@@ -855,9 +857,14 @@ fn pack_spell_metadata_coverage_is_exactly_the_two_samples() {
             })
             .map(|entry| entry["id"].as_str().expect("ability id"))
             .collect();
-        with_metadata.sort_unstable();
-        assert_eq!(with_metadata, ["counterspell", "dispel-magic"], "{pack_id}");
-        // Nothing gained a settlement `spell` block: these samples stay manual.
+        assert_eq!(
+            with_metadata.len(),
+            count,
+            "{pack_id}: full catalog coverage"
+        );
+        assert!(with_metadata.contains(&"counterspell"), "{pack_id}");
+        assert!(with_metadata.contains(&"dispel-magic"), "{pack_id}");
+        // Nothing gained a settlement `spell` block: these spells stay manual.
         assert!(
             abilities
                 .iter()
