@@ -153,6 +153,7 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
     out
 }
 
+#[cfg(unix)]
 fn latest_session_log(save: &Path) -> PathBuf {
     let mut logs: Vec<PathBuf> = fs::read_dir(save.join("Sessions"))
         .unwrap()
