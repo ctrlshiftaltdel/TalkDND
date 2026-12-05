@@ -696,8 +696,8 @@ impl<'a> Builder<'a> {
             } else {
                 "player"
             };
-            let from = entity::display(&entities, &r.from);
-            let to = entity::display(&entities, &r.to);
+            let from = graph::display_endpoint(save, &entities, &r.from);
+            let to = graph::display_endpoint(save, &entities, &r.to);
             let mut body = format!("{} {} → {}；自 {}", r.kind, from, to, r.since_session);
             if !r.until_session.is_empty() {
                 body += &format!("；至 {}", r.until_session);
@@ -1654,8 +1654,8 @@ fn relation_lines(root: &Path, save: &Path, focus: Option<&entity::Entity>) -> R
             "- {} {} {} → {}（来源：{}）",
             r.id,
             r.kind,
-            entity::display(&entities, &r.from),
-            entity::display(&entities, &r.to),
+            graph::display_endpoint(save, &entities, &r.from),
+            graph::display_endpoint(save, &entities, &r.to),
             save_rel(root, save, graph::FILE)
         ));
         if out.len() >= CONTEXT_RELATION_CAP {

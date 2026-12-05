@@ -52,6 +52,7 @@ pub mod secret;
 pub mod service;
 pub mod settings;
 pub mod start;
+pub mod travel;
 pub mod update;
 pub mod worldtime;
 
@@ -92,6 +93,34 @@ struct Cli {
     seed: Option<u64>,
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(clap::Args, Clone)]
+struct CheckArgs {
+    /// Character id or name (Characters/: PCs and companions; NPCs/: story NPCs)
+    #[arg(requires = "what")]
+    who: Option<String>,
+    /// Skill id (perception), ability (wis), save:<ability>, init or tool:<name>
+    what: Option<String>,
+    /// Ability for tool checks (str|dex|con|int|wis|cha); required by
+    /// tool:<name>, rejected for every other check
+    #[arg(long)]
+    ability: Option<String>,
+    #[arg(long)]
+    dc: Option<i32>,
+    #[arg(long)]
+    adv: bool,
+    #[arg(long)]
+    dis: bool,
+    /// Extra dice or bonus, e.g. 1d4 (guidance) or +2
+    #[arg(long, allow_hyphen_values = true)]
+    extra: Option<String>,
+    /// 2024 Influence: NPC attitude (friendly|indifferent|hostile)
+    #[arg(long, conflicts_with = "npc")]
+    attitude: Option<String>,
+    /// 2024 Influence: read attitude from a public NPC entity id or name
+    #[arg(long, conflicts_with = "attitude")]
+    npc: Option<String>,
 }
 
 #[derive(Subcommand, Clone)]
@@ -170,26 +199,7 @@ enum Cmd {
     /// Without arguments: save audit (integrity manifest + log reconciliation)
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。无参数的 `check` 也可能创建清单，不是只读。没有协议文件的存档保持既有行为，不自动初始化。
-    Check {
-        /// Character id or name (Characters/: PCs and companions; NPCs/: story NPCs)
-        #[arg(requires = "what")]
-        who: Option<String>,
-        /// Skill id (perception), ability (wis), save:<ability>, init or tool:<name>
-        what: Option<String>,
-        /// Ability for tool checks (str|dex|con|int|wis|cha); required by
-        /// tool:<name>, rejected for every other check
-        #[arg(long)]
-        ability: Option<String>,
-        #[arg(long)]
-        dc: Option<i32>,
-        #[arg(long)]
-        adv: bool,
-        #[arg(long)]
-        dis: bool,
-        /// Extra dice or bonus, e.g. 1d4 (guidance) or +2
-        #[arg(long, allow_hyphen_values = true)]
-        extra: Option<String>,
-    },
+    Check(Box<CheckArgs>),
     /// Checkpoints: `checkpoint <text>` (arguments or stdin) appends a `## 存档点`
     /// section to the newest session log as before, while
     /// `checkpoint snapshot|list|show|restore` manages checkpoint snapshots.
@@ -230,21 +240,28 @@ enum Cmd {
     /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
     Entity {
         #[command(subcommand)]
-        cmd: entity::Cmd,
+        cmd: Box<entity::Cmd>,
     },
     /// Relations between entities (P04)
     ///
     /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
     Relation {
         #[command(subcommand)]
-        cmd: graph::Cmd,
+        cmd: Box<graph::Cmd>,
     },
     /// World time: calendar labels and due-dated events (P06)
     ///
     /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
     Time {
         #[command(subcommand)]
-        cmd: worldtime::Cmd,
+        cmd: Box<worldtime::Cmd>,
+    },
+    /// Travel pace planning and time commitment (2014 SRD 5.1 / 2024 SRD 5.2.1)
+    ///
+    /// 存档启用成长协议后，`travel commit` 在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。`travel plan` 只读仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Travel {
+        #[command(subcommand)]
+        cmd: Box<travel::Cmd>,
     },
     /// Improvisation oracle: yes/no, event focus, meaning (P08; read-only)
     Oracle {
@@ -1054,19 +1071,20 @@ fn gate_entry(cli: &Cli) -> &'static str {
             memory::Cmd::List { .. } => "talkdnd:memory-list",
             memory::Cmd::Add { .. } | memory::Cmd::Remove { .. } => "talkdnd:memory-write",
         },
-        Cmd::Entity { cmd } => match cmd {
+        Cmd::Entity { cmd } => match cmd.as_ref() {
             entity::Cmd::List { .. } | entity::Cmd::Show { .. } => "talkdnd:entity-read",
-            entity::Cmd::Add { .. } | entity::Cmd::Rename { .. } | entity::Cmd::Retire { .. } => {
-                "talkdnd:entity-write"
-            }
+            entity::Cmd::Add { .. }
+            | entity::Cmd::Rename { .. }
+            | entity::Cmd::Retire { .. }
+            | entity::Cmd::Attitude { .. } => "talkdnd:entity-write",
         },
-        Cmd::Relation { cmd } => match cmd {
+        Cmd::Relation { cmd } => match cmd.as_ref() {
             graph::Cmd::List { .. } | graph::Cmd::Show { .. } | graph::Cmd::Context { .. } => {
                 "talkdnd:relation-read"
             }
             graph::Cmd::Add { .. } | graph::Cmd::End { .. } => "talkdnd:relation-write",
         },
-        Cmd::Time { cmd } => match cmd {
+        Cmd::Time { cmd } => match cmd.as_ref() {
             worldtime::Cmd::Show => "talkdnd:time-read",
             worldtime::Cmd::Casting {
                 cmd: worldtime::CastingCmd::Status,
@@ -1082,6 +1100,10 @@ fn gate_entry(cli: &Cli) -> &'static str {
             | worldtime::Cmd::Disable
             | worldtime::Cmd::Set { .. }
             | worldtime::Cmd::Advance { .. } => "talkdnd:time-write",
+        },
+        Cmd::Travel { cmd } => match cmd.as_ref() {
+            travel::Cmd::Plan { .. } => "talkdnd:time-read",
+            travel::Cmd::Commit { .. } => "talkdnd:time-write",
         },
         Cmd::Oracle { .. } => "talkdnd:oracle",
         Cmd::Library { .. } => "talkdnd:library",
@@ -1410,6 +1432,7 @@ fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()>
         && matches!(
             cli.cmd,
             Cmd::Time { .. }
+                | Cmd::Travel { .. }
                 | Cmd::Char { .. }
                 | Cmd::Chargen { .. }
                 | Cmd::Companion { .. }
@@ -2066,17 +2089,9 @@ fn dispatch(
             );
             npc_cmd(&root, cli.save.as_deref(), cmd, rng, cli.seed.is_some())?
         }
-        Cmd::Check {
-            who,
-            what,
-            ability,
-            dc,
-            adv,
-            dis,
-            extra,
-        } => {
+        Cmd::Check(args) => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            let (Some(who), Some(what)) = (who, what) else {
+            let (Some(who), Some(what)) = (args.who, args.what) else {
                 return print_audit(&s);
             };
             let r = audit::audit(&s)?;
@@ -2087,11 +2102,13 @@ fn dispatch(
                 &s,
                 &who,
                 &what,
-                ability.as_deref(),
-                dc,
-                adv,
-                dis,
-                extra.as_deref(),
+                args.ability.as_deref(),
+                args.dc,
+                args.adv,
+                args.dis,
+                args.extra.as_deref(),
+                args.attitude.as_deref(),
+                args.npc.as_deref(),
                 rng,
                 cli.seed.is_some(),
             )?;
@@ -2255,15 +2272,19 @@ fn dispatch(
         }
         Cmd::Entity { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            entity::run(&root, &s, cmd)?
+            entity::run(&root, &s, *cmd)?
         }
         Cmd::Relation { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            graph::run(&root, &s, cmd)?
+            graph::run(&root, &s, *cmd)?
         }
         Cmd::Time { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
-            worldtime::run(&root, &s, cmd)?
+            worldtime::run(&root, &s, *cmd)?
+        }
+        Cmd::Travel { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            travel::run(&root, &s, *cmd)?
         }
         Cmd::Oracle { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;

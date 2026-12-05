@@ -19,6 +19,21 @@ use std::path::{Path, PathBuf};
 pub const FILE: &str = "entities.yaml";
 pub const VERSION: u32 = 1;
 pub const TYPES: [&str; 5] = ["npc", "location", "faction", "quest", "item"];
+pub const ATTITUDES: [&str; 3] = ["friendly", "indifferent", "hostile"];
+
+/// Normalize a 2024 Influence NPC attitude (`friendly|indifferent|hostile`).
+pub fn normalize_attitude(raw: &str) -> Result<String> {
+    let s = raw.trim().to_ascii_lowercase();
+    if ATTITUDES.contains(&s.as_str()) {
+        Ok(s)
+    } else {
+        bail!(
+            "--attitude 必须是 {} 之一（收到 `{}`）",
+            ATTITUDES.join(" / "),
+            raw.trim()
+        )
+    }
+}
 
 /// One entity row (contract §4.3; field names frozen).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -35,6 +50,8 @@ pub struct Entity {
     pub status: String,
     #[serde(default)]
     pub dm_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attitude: Option<String>,
 }
 
 /// `entities.yaml`, version 1.
@@ -66,6 +83,9 @@ pub enum Cmd {
         /// DM-only entity (never in the player view)
         #[arg(long)]
         dm_only: bool,
+        /// Initial NPC attitude (2024 Influence: friendly|indifferent|hostile; npc only)
+        #[arg(long)]
+        attitude: Option<String>,
     },
     /// List entities (default: active only)
     List {
@@ -91,9 +111,18 @@ pub enum Cmd {
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Retire { id: String },
+    /// Set or clear an NPC's attitude (friendly|indifferent|hostile|clear)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Attitude {
+        /// Entity id or name
+        id: String,
+        /// friendly | indifferent | hostile | clear
+        value: String,
+    },
 }
 
-/// `entity add|list|show|rename|retire` (P04, TASK-0062).
+/// `entity add|list|show|rename|retire|attitude` (P04, TASK-0062).
 pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
     let _ = root;
     let lines = match cmd {
@@ -103,18 +132,21 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             alias,
             first_seen,
             dm_only,
-        } => vec![add(
+            attitude,
+        } => vec![add_with_attitude(
             save,
             &kind,
             &name,
             &alias,
             first_seen.as_deref(),
             dm_only,
+            attitude.as_deref(),
         )?],
         Cmd::List { kind, all } => list(save, kind.as_deref(), all)?,
         Cmd::Show { id } => show(save, &id)?,
         Cmd::Rename { id, name } => vec![rename(save, &id, &name)?],
         Cmd::Retire { id } => vec![retire(save, &id)?],
+        Cmd::Attitude { id, value } => vec![set_attitude(save, &id, &value)?],
     };
     for l in lines {
         println!("{l}");
@@ -373,10 +405,31 @@ pub fn add(
     first_seen: Option<&str>,
     dm_only: bool,
 ) -> Result<String> {
+    add_with_attitude(save, kind, name, aliases, first_seen, dm_only, None)
+}
+
+pub fn add_with_attitude(
+    save: &Path,
+    kind: &str,
+    name: &str,
+    aliases: &[String],
+    first_seen: Option<&str>,
+    dm_only: bool,
+    attitude: Option<&str>,
+) -> Result<String> {
     let kind = kind.trim().to_lowercase();
     if !TYPES.contains(&kind.as_str()) {
         bail!("--type 必须是 {} 之一", TYPES.join(" / "));
     }
+    let attitude = match attitude {
+        Some(raw) => {
+            if kind != "npc" {
+                bail!("只有 npc 类型实体支持 --attitude（收到 `--type {kind}`）");
+            }
+            Some(normalize_attitude(raw)?)
+        }
+        None => None,
+    };
     let name = name.trim();
     if name.is_empty() {
         bail!("--name 不能为空");
@@ -421,6 +474,7 @@ pub fn add(
         first_seen: first_seen.clone(),
         status: "active".into(),
         dm_only,
+        attitude,
     };
     let line = entity_line(&entity, false);
     let id = entity.id.clone();
@@ -444,6 +498,9 @@ fn entity_line(e: &Entity, all: bool) -> String {
     let mut line = format!("{}  {}  {}", e.id, e.kind, e.name);
     if !e.aliases.is_empty() {
         line += &format!("（别名：{}）", e.aliases.join("、"));
+    }
+    if let Some(att) = &e.attitude {
+        line += &format!("  [态度: {att}]");
     }
     if all {
         if e.status == "retired" {
@@ -505,6 +562,9 @@ pub fn show(save: &Path, key: &str) -> Result<Vec<String>> {
             "active"
         }
     ));
+    if let Some(att) = &e.attitude {
+        out.push(format!("- 态度：{att}"));
+    }
     out.push(format!("- 生效关系：{active} 条"));
     Ok(out)
 }
@@ -578,6 +638,46 @@ pub fn retire(save: &Path, key: &str) -> Result<String> {
     store(save, &ledger)?;
     log_line(save, &format!("实体 {id}（{name}）退役；记录保留"))?;
     Ok(format!("{id}（{name}）已退役；记录保留"))
+}
+
+/// `entity attitude`: set or clear an NPC entity's attitude (`friendly|indifferent|hostile|clear`).
+pub fn set_attitude(save: &Path, key: &str, value: &str) -> Result<String> {
+    let v = value.trim().to_ascii_lowercase();
+    let new_att = if matches!(v.as_str(), "clear" | "none" | "-") {
+        None
+    } else {
+        Some(normalize_attitude(&v)?)
+    };
+    let mut ledger = load(save)?;
+    let e = resolve(&ledger, key)?;
+    if e.kind != "npc" {
+        bail!(
+            "{}（{}）类型是 {}，只有 npc 实体支持态度记录",
+            e.id,
+            e.name,
+            e.kind
+        );
+    }
+    let (id, name) = (e.id.clone(), e.name.clone());
+    if e.attitude == new_att {
+        return Ok(format!(
+            "{id}（{name}）态度未变化（{}）；未改动",
+            new_att.as_deref().unwrap_or("未设置")
+        ));
+    }
+    let pos = ledger
+        .entities
+        .iter()
+        .position(|x| x.id == id)
+        .context("entity vanished mid-attitude")?;
+    ledger.entities[pos].attitude = new_att.clone();
+    store(save, &ledger)?;
+    let desc = match new_att {
+        Some(att) => format!("态度设为 {att}"),
+        None => "态度已清除".to_string(),
+    };
+    log_line(save, &format!("实体 {id}（{name}）{desc}"))?;
+    Ok(format!("{id}（{name}）{desc}"))
 }
 
 #[cfg(test)]

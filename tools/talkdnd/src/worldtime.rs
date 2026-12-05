@@ -806,6 +806,16 @@ fn set_status(save: &Path, id: &str, status: &str) -> Result<Event> {
     Ok(e)
 }
 
+/// Read-only scan of the newest session log for the most recent `travel commit` line.
+fn latest_travel_summary(save: &Path) -> Option<String> {
+    let log = crate::save::latest_log(save)?;
+    let text = std::fs::read_to_string(&log).ok()?;
+    text.lines().rev().find_map(|line| {
+        let (_, rest) = line.split_once("旅行步速：")?;
+        Some(rest.trim().to_string())
+    })
+}
+
 /// The `start` digest's world-time section: only when enabled, player view
 /// (dm_only events never appear). Reading never writes; a broken file just
 /// yields no section (hand edits are reported by `talkdnd check`).
@@ -819,7 +829,18 @@ pub fn digest_section(save: &Path) -> Option<String> {
     if !wt.phase.is_empty() {
         s += &format!("- 时段：{}\n", wt.phase);
     }
-    s += &format!("- 已过天数：{}\n", fmt_days(wt.elapsed_days));
+    if let Some(clock) = &wt.clock {
+        s += &format!(
+            "- 已过天数：{}\n",
+            fmt_days(combat_sim::campaign_time::as_days(clock.elapsed_seconds))
+        );
+        s += &format!("- 已过秒数：{}\n", clock.elapsed_seconds);
+    } else {
+        s += &format!("- 已过天数：{}\n", fmt_days(wt.elapsed_days));
+    }
+    if let Some(travel_summary) = latest_travel_summary(save) {
+        s += &format!("- 最近旅行：{travel_summary}\n");
+    }
     let due: Vec<&Event> = wt
         .events
         .iter()

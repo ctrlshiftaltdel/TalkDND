@@ -348,7 +348,7 @@ fn cross_ref_warnings(save: &Path) -> Vec<String> {
         }
     };
     if let (Some(l), Some(r)) = (&ledger, &relations) {
-        v.extend(crate::graph::audit_references(r, l));
+        v.extend(crate::graph::audit_references_with_save(save, r, l));
     }
     if let Some(l) = &ledger {
         v.extend(crate::entity::audit_names(l));

@@ -255,6 +255,72 @@ pub fn modifier(sheet: &Sheet, what: &str) -> Result<(i32, String)> {
     )
 }
 
+pub const INFLUENCE_SKILLS: [&str; 5] = [
+    "persuasion",
+    "deception",
+    "intimidation",
+    "performance",
+    "animal-handling",
+];
+
+fn resolve_influence(
+    save_dir: &Path,
+    what: &str,
+    attitude: Option<&str>,
+    npc: Option<&str>,
+) -> Result<(bool, bool, Option<String>)> {
+    if attitude.is_none() && npc.is_none() {
+        return Ok((false, false, None));
+    }
+    if attitude.is_some() && npc.is_some() {
+        bail!("--attitude 和 --npc 不能同时使用");
+    }
+    let edition = save::edition(save_dir)?;
+    if edition != "2024" {
+        bail!("--attitude/--npc 仅适用于 2024（5.5e）规则的 Influence 动作；2014 规则请由 DM 裁定并按需使用 --adv/--dis");
+    }
+    let norm_what = what.trim().to_ascii_lowercase().replace([' ', '_'], "-");
+    if !INFLUENCE_SKILLS.contains(&norm_what.as_str()) {
+        bail!(
+            "--attitude/--npc 仅适用于 2024 Influence 社交技能（{}），不能用于 `{what}`",
+            INFLUENCE_SKILLS.join(" / ")
+        );
+    }
+    let (att, source_prefix) = match (attitude, npc) {
+        (Some(raw), None) => (
+            crate::entity::normalize_attitude(raw)?,
+            "2024 态度".to_string(),
+        ),
+        (None, Some(key)) => {
+            let ledger = crate::entity::load(save_dir)?;
+            let e = crate::graph::resolve_public(&ledger, key).map_err(|_| {
+                anyhow!(
+                    "没有公开 NPC 实体 `{key}`（dm_only 实体不会在玩家检定中展开，请改用 `--attitude <friendly|indifferent|hostile>`）"
+                )
+            })?;
+            if e.kind != "npc" {
+                bail!("{}（{}）不是 npc 类型实体，不能用于 --npc", e.id, e.name);
+            }
+            let att = e.attitude.clone().ok_or_else(|| {
+                anyhow!(
+                    "NPC {}（{}）尚未记录态度；请先 `talkdnd entity attitude {} <friendly|indifferent|hostile>` 或改用 `--attitude`",
+                    e.id,
+                    e.name,
+                    e.id
+                )
+            })?;
+            (att, format!("2024 NPC {}（{}）态度", e.id, e.name))
+        }
+        _ => unreachable!(),
+    };
+    let (eff_adv, eff_dis, effect_note) = match att.as_str() {
+        "friendly" => (true, false, format!("{source_prefix}: {att} → 优势")),
+        "hostile" => (false, true, format!("{source_prefix}: {att} → 劣势")),
+        _ => (false, false, format!("{source_prefix}: {att}")),
+    };
+    Ok((eff_adv, eff_dis, Some(effect_note)))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     save_dir: &Path,
@@ -265,12 +331,15 @@ pub fn run(
     adv: bool,
     dis: bool,
     extra: Option<&str>,
+    attitude: Option<&str>,
+    npc: Option<&str>,
     rng: &mut dyn DiceRng,
     seeded: bool,
 ) -> Result<String> {
     let all = sheets(save_dir);
     let sheet = find(&all, who)?;
-    let (m, label) = if what.to_lowercase().starts_with("tool:") {
+    let (eff_adv, eff_dis, influence_note) = resolve_influence(save_dir, what, attitude, npc)?;
+    let (m, mut label) = if what.to_lowercase().starts_with("tool:") {
         tool_modifier(sheet, save_dir, &what[5..], ability)?
     } else {
         if ability.is_some() {
@@ -278,12 +347,15 @@ pub fn run(
         }
         modifier(sheet, what)?
     };
+    if let Some(note) = influence_note {
+        label = format!("{label} [{note}]");
+    }
     let mut expr = if m >= 0 {
         format!("1d20+{m}")
     } else {
         format!("1d20{m}")
     };
-    let mode = RollMode::from_flags(adv, dis);
+    let mode = RollMode::from_flags(adv || eff_adv, dis || eff_dis);
     let extra = extra.map(str::trim).filter(|x| !x.is_empty());
     let text = match extra {
         Some(x) if x.contains(['d', 'D']) => {
