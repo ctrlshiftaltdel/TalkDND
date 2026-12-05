@@ -352,6 +352,34 @@ fn srd_2024_area_overlays_match_the_pack() {
             expected.effects.clear();
         }
 
+        // #373 gives every SRD pack spell a read-only `spell_catalog`; the
+        // hand-written overlay stays free of it (overlay priority unchanged).
+        // Assert the catalog's basic shape before normalizing both sides so
+        // the equality check below still guards every other field.
+        let catalog = expected
+            .spell_catalog
+            .as_ref()
+            .unwrap_or_else(|| panic!("`{id}` pack spell lost its spell catalog"));
+        assert_eq!(
+            catalog.level as i32,
+            expected.slot_level.unwrap_or(0),
+            "`{id}` catalog level disagrees with slot_level"
+        );
+        assert!(catalog.school.is_some(), "`{id}` catalog school missing");
+        assert!(
+            catalog.range_text.is_some(),
+            "`{id}` catalog range text missing"
+        );
+        assert!(
+            catalog.duration_text.is_some(),
+            "`{id}` catalog duration text missing"
+        );
+        assert!(
+            actual.spell_catalog.is_none(),
+            "`{id}` hand-written overlay must not inherit the pack catalog"
+        );
+        expected.spell_catalog = None;
+
         assert_eq!(actual, expected, "overlay mismatch for `{id}`");
     }
 }

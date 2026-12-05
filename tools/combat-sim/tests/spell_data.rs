@@ -674,8 +674,8 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
     }
 
     // 2024: the settlement `spell` block belongs to the handwritten entries
-    // only; the pack samples carry read-only `spell_catalog` instead, so the
-    // engine keeps the old casting path for them.
+    // only. #373 gives every tracked SRD pack spell a read-only
+    // `spell_catalog` instead, so the engine keeps the old casting path.
     let y2024 = load(RULES_2024);
     let mut with_meta: Vec<&str> = y2024
         .abilities
@@ -705,11 +705,40 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
         })
         .collect();
     with_catalog.sort();
-    assert_eq!(
-        with_catalog,
-        ["counterspell", "dispel-magic"],
-        "2024 catalog metadata set"
+    // The runtime catalog set is exactly the tracked pack ids minus the ids
+    // the hand-written overlay wins. Every catalogued entry must still stay
+    // out of the settlement path (`spell` absent).
+    let pack_text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../LetsPlay/Rules/combat/2024/srd/srd-5.2.1-spells.pack.json"
+    ))
+    .expect("read 2024 spell pack");
+    let pack: serde_json::Value = serde_json::from_str(&pack_text).expect("parse pack");
+    let pack_ids: Vec<&str> = pack["content"]["abilities"]
+        .as_array()
+        .expect("abilities array")
+        .iter()
+        .map(|entry| entry["id"].as_str().expect("ability id"))
+        .collect();
+    let mut expected_catalog: Vec<&str> = pack_ids
+        .iter()
+        .copied()
+        .filter(|id| !EXPECTED_2024.iter().any(|entry| entry.id == *id))
+        .collect();
+    expected_catalog.sort_unstable();
+    assert_eq!(with_catalog, expected_catalog, "2024 catalog metadata set");
+    assert!(
+        with_catalog.len() >= 300,
+        "2024 catalog must cover the SRD pack, got {}",
+        with_catalog.len()
     );
+    for id in &with_catalog {
+        let ability = y2024.abilities.get(id).expect("catalog ability");
+        assert!(
+            ability.spell.is_none(),
+            "`{id}` catalog entry must not enter the settlement path"
+        );
+    }
     for id in ["counterspell", "dispel-magic"] {
         let source = y2024
             .source_of(combat_sim::content::ItemKind::Ability, id)
