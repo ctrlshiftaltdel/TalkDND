@@ -56,6 +56,7 @@ impl Fixture {
     }
 
     /// A file outside the save tree (for link targets); never inside `Saves/`.
+    #[cfg(unix)]
     fn outside(&self, rel: &str, text: &str) -> PathBuf {
         let p = self.root.join("outside").join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -244,6 +245,7 @@ fn sheet_yaml(id: &str, name: &str, file: &str, version: u32) -> String {
 /// Tree snapshot that never follows a link: the link itself is recorded with
 /// its target string, so a dangling or external link is covered without being
 /// traversed (and without panicking).
+#[cfg(unix)]
 fn snapshot_no_follow(dir: &Path) -> Vec<(String, Vec<u8>)> {
     fn walk(base: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
         let mut entries: Vec<PathBuf> = fs::read_dir(dir)
@@ -333,6 +335,7 @@ fn rendered(report: &Report) -> String {
 
 /// Whether a path is a link and where it points; used to prove the diagnostic
 /// neither follows nor rewrites links.
+#[cfg(unix)]
 fn link_state(path: &Path) -> (bool, Option<PathBuf>) {
     match fs::symlink_metadata(path) {
         Ok(meta) => (meta.file_type().is_symlink(), fs::read_link(path).ok()),

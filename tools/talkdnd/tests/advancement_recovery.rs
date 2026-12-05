@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 use talkdnd::advancement_commit::{
@@ -15,9 +16,12 @@ use talkdnd::advancement_commit::{
 };
 use talkdnd::advancement_inner_lock::InnerLockOptions;
 use talkdnd::advancement_lock as adv;
+#[cfg(unix)]
 use talkdnd::advancement_lock::{Stage, State};
+#[cfg(unix)]
+use talkdnd::advancement_recovery::inspect_recovery;
 use talkdnd::advancement_recovery::{
-    inspect_recovery, recover, RecoveryChoice, RecoveryFault, RecoveryHooks, RecoveryRequest,
+    recover, RecoveryChoice, RecoveryFault, RecoveryHooks, RecoveryRequest,
 };
 
 fn root(tag: &str) -> PathBuf {
@@ -174,6 +178,7 @@ fn request<'a>(
     }
 }
 
+#[cfg(unix)]
 fn open_fast(root: &Path, save: &Path) -> adv::AdvancementLock {
     let mut opts = adv::OpenOptions::new();
     opts.acquire = adv::AcquireOptions {
@@ -183,6 +188,7 @@ fn open_fast(root: &Path, save: &Path) -> adv::AdvancementLock {
     adv::open(root, save, &opts).unwrap()
 }
 
+#[cfg(unix)]
 fn marker_count(save: &Path, operation_id: &str) -> usize {
     let marker = format!("<!-- talkdnd-op:{operation_id} -->");
     let rolls = fs::read_to_string(save.join("rolls.log")).unwrap_or_default();
@@ -219,6 +225,7 @@ fn rec_req<'a>(
     }
 }
 
+#[cfg(unix)]
 struct Leftover {
     root: PathBuf,
     save: PathBuf,
@@ -238,6 +245,7 @@ struct Leftover {
     revision: u64,
 }
 
+#[cfg(unix)]
 fn leftover_with_publish_fault(tag: &str, fault: Fault) -> Leftover {
     let (root, save, evr, evd, bp, cp) = setup(tag);
     let preimage = protected_target_bytes(&save).unwrap();
@@ -309,6 +317,7 @@ fn tree_unchanged(save: &Path, before: &(BTreeMap<String, Vec<u8>>, Vec<u8>, Vec
     targets_unchanged(&before.0, &after.0) && before.1 == after.1 && before.2 == after.2
 }
 
+#[cfg(unix)]
 fn assert_scope_reported(paths: &[String]) {
     // Schema 11 made `save-meta.yaml` a registered replace target, so it is
     // inside the recovery target set and must NOT be scope-limited anymore.
@@ -328,6 +337,7 @@ fn assert_scope_reported(paths: &[String]) {
     );
 }
 
+#[cfg(unix)]
 fn assert_leftover_intent_unchanged(fx: &Leftover) {
     let lock = open_fast(&fx.root, &fx.save);
     assert_eq!(lock.state().state, fx.leftover_state);
@@ -349,6 +359,7 @@ fn assert_leftover_intent_unchanged(fx: &Leftover) {
     assert_eq!(published, fx.published);
 }
 
+#[cfg(unix)]
 fn bytes_at(root: &Path, rel: &str) -> Vec<u8> {
     fs::read(root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))).unwrap_or_default()
 }

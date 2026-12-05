@@ -27,8 +27,6 @@ cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- <命令>
 cargo run --manifest-path tools/talkdnd-dev/Cargo.toml -- dispatch-preview snapshot.tsv --slots 2
 ```
 
-> 注意：本节的两处示例命令（上方 `cargo run` 与下方样例的 `<TAB>` 转换命令）在 #458 的执行会话中均未能运行（该会话的命令执行工具无法启动任何命令，详见任务交付报告），按仓库规则标记为**待探测**；由 Master 在可运行环境真实执行并记录退出码后移除本提示。
-
 `--slots` 必填（`0` 也合法），表示当前可用的执行槽位数。
 
 记录类型（TSV，制表符分隔；空行与 `#` 开头的行忽略；接受 UTF-8 BOM 与 CRLF）：

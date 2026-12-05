@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::time::Duration;
 
 use talkdnd::advancement_commit::{
@@ -133,6 +134,7 @@ fn valid_overlay() -> BTreeMap<String, Vec<u8>> {
     m
 }
 
+#[cfg(unix)]
 fn open_fast(root: &Path, save: &Path) -> adv::AdvancementLock {
     let mut opts = adv::OpenOptions::new();
     opts.acquire = adv::AcquireOptions {
