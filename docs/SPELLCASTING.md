@@ -1225,7 +1225,6 @@ DEC-A..DEC-F 需要在 CS-1/CS-3/CS-4 启动前由项目所有者或 Master 落�
 ## 10. 参考
 
 - 协作契约：[../AGENTS.md](../AGENTS.md)
-- 项目配置：[PROJECT.md](PROJECT.md)
 - 设计目标：[PLAN.md](PLAN.md)
 - 项目章程：[PROJECT-CHARTER.md](PROJECT-CHARTER.md)
 - 版本规则：[versioning.md](versioning.md)

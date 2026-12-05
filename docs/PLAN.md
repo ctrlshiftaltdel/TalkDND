@@ -2,9 +2,7 @@
 
 > 本文定义产品要解决的问题、设计边界和验收方式。审阅基准为 2026-11-25 的 GitHub `main`，提交 [`5f112b1`](https://github.com/ctrlshiftaltdel/TalkDND/commit/5f112b16324b0761dc8ea7d43f43faaff8cb4846)，公开发布基准为 [v1.6.0](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.6.0)。产品决定以[项目章程](PROJECT-CHARTER.md)的 Decision Log 为准。文末索引记录每条 Issue 和 PR 对本文的影响，实时状态和取证细节见 GitHub 原记录。
 
-2026-11-27 起，[#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) 确认的独立 Web 游玩、专用 DM Harness 与可配置多模型方向已同步到本文（[#353](https://github.com/ctrlshiftaltdel/TalkDND/issues/353)，基线 `35f8478`）。原有审阅基准、章节与 Issue/PR 索引保留为历史快照，不回写。
-
-2026-12-01 起，所有者决定 CLI 最终版优先于 Web 实施（决定原文见 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183) / [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) 与[章程 Decision Log](PROJECT-CHARTER.md)）；本文新增「CLI 最终版优先」一节记录设计目标与切换时点，Web 分期相应后移。
+2026-12-05 起，独立 Web RPG 方向已拆分为单独的 `WebDND` 项目（与 TalkDND 互相独立），AgentOrch 套件已从本仓库卸载。TalkDND 专注本地 CLI 跑团游戏的完善、验收与发布。
 
 ## 设计目标
 
@@ -18,9 +16,8 @@
 | DM 知识、保密与自动化 | 知识查询读本地来源，默认只显示玩家已知内容。每档固定类别的自动化设置只改变何时提示、询问或代结算。玩家选择和反应始终由玩家决定。 | `knowledge` 五个入口和存档默认、场景/遭遇覆盖已交付。部分其他表面只读命令的完整性审计或缓存行为仍需逐入口核对。[#219](https://github.com/ctrlshiftaltdel/TalkDND/pull/219) [#223](https://github.com/ctrlshiftaltdel/TalkDND/pull/223) [#280](https://github.com/ctrlshiftaltdel/TalkDND/pull/280) [#284](https://github.com/ctrlshiftaltdel/TalkDND/pull/284) [#285](https://github.com/ctrlshiftaltdel/TalkDND/issues/285) |
 | 施法 | 用结构化法术、角色法术列表和一条战斗执行路径。保留旧自由文本，明确程序与 DM 的处理边界。 | v1.6.0 已发布 schema 10、列表 CLI、战斗施法和两版手写法术数据。随包的 300 多个 SRD 法术仍缺结构化元数据，高级效果与若干施法限制仍需人工裁定。[#241](https://github.com/ctrlshiftaltdel/TalkDND/pull/241) [#243](https://github.com/ctrlshiftaltdel/TalkDND/pull/243) [#245](https://github.com/ctrlshiftaltdel/TalkDND/pull/245) [#249](https://github.com/ctrlshiftaltdel/TalkDND/pull/249) [#251](https://github.com/ctrlshiftaltdel/TalkDND/pull/251) |
 | 单职业成长 | 让玩家看见可选机会、了解资格并显式选择。可靠更新派生数值，保留手改和未知历史，提供可恢复的迁移与提交。 | 主分支已有三态校验库、身份诊断、写者保护、提交与显式恢复的库级实现。当前主 schema 仍为 10。schema 11、玩家预览、选择、派生重算和成长提交 CLI 尚需交付。[#261](https://github.com/ctrlshiftaltdel/TalkDND/pull/261) [#276](https://github.com/ctrlshiftaltdel/TalkDND/pull/276) [#310](https://github.com/ctrlshiftaltdel/TalkDND/pull/310) [#312](https://github.com/ctrlshiftaltdel/TalkDND/pull/312) [阶段计划](ADVANCEMENT-PHASE-1-PLAN.md) |
-| 独立 Web 游玩与 DM Harness | 专用 DM Harness 把 `LetsPlay/AGENTS.md` 的可执行纪律变成状态机、类型化工具、权限和验证，不依赖通用 Agent 的 Shell 或文件写入。手机为主要游玩平台，竖屏为默认基线。模型按任务配置和路由，复用 Rust `talkdnd`/`combat-sim`、四规则集、知识和存档。 | 方向已确认，尚无 Web、Harness 或模型路由交付。事务与存储权威已于 2026-11-30 决定（SQLite WAL、独立 schema 1、首版无导入/导出），实现与运行证据未交付；用例、权限、玩家投影、恢复契约和其余技术选型待 P0 冻结。首批子任务与分期见 [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351)，规则总路线见 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183)。 |
 
-上表的「截至审阅基准的交付与缺口」列是 2026-11-25 的历史快照，不回写。#330 已验证 schema 11 的身份迁移及其自身的恢复。玩家成长提交与恢复依赖 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333)，主机平台支持依赖 [#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334)。已批准的决定与证据以[章程 Decision Log](PROJECT-CHARTER.md) 及 #330、#333、#334 的记录为准。新增的 Web 行是 2026-11-27 方向，尚未交付。
+上表的「截至审阅基准的交付与缺口」列是 2026-11-25 的历史快照，不回写。#330 已验证 schema 11 的身份迁移及其自身的恢复。玩家成长提交与恢复依赖 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333)，主机平台支持依赖 [#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334)。已批准的决定与证据以[章程 Decision Log](PROJECT-CHARTER.md) 及 #330、#333、#334 的记录为准。
 
 ## 设计逻辑
 
@@ -59,56 +56,18 @@
 
 ## 范围与约束
 
-- 本地 CLI 支持 Linux x86_64、Windows x86_64、macOS arm64。发布游玩包只含可公开的已跟踪游玩文件、许可和二进制。当前本地 CLI 无账号、托管游戏或网络服务。已确认的 Web 方向可以增加游戏服务器和显式启用的远程访问，但其部署、认证与托管范围尚未批准（见[章程](PROJECT-CHARTER.md)）。在引擎和 Git 跟踪数据中只收公开 SRD 或其可分发衍生内容。
+- 本地 CLI 支持 Linux x86_64、Windows x86_64、macOS arm64。发布游玩包只含可公开的已跟踪游玩文件、许可和二进制。当前本地 CLI 无账号、托管游戏或网络服务。在引擎和 Git 跟踪数据中只收公开 SRD 或其可分发衍生内容。
 - 玩家规则书、冒险书、存档、角色卡、会话日志、DM 秘密和凭据不得进入仓库、公开任务记录或 CI 日志。已授权的 PHB/DMG/MM pack 从本地索引构建，独立于游玩包和 Git 发布。托管 CI 用合成 fixture，既不构建也不获取真实 FULL pack。授权范围变更时按所有者决定撤换资产。
-- 语言为 Rust。既有例外是经 uv 运行的 AgentOrch Python 套件与 pdf2md，以及 CI YAML。原有套件校验、上游基线、漂移核查和内容检查继续覆盖仓库。`tools/combat-sim/src` 维持默认只读的约定。四个 Rust crate 版本同步，`advancement-lock` 为不单独发布的内部库。主存档 schema 变更附自动迁移并升次版本或主版本，发布标签有对应 CHANGELOG 小节。
+- 语言为 Rust。既有例外是经 uv 运行的 `LetsPlay/tools/pdf2md/`，以及 CI YAML。`tools/combat-sim/src` 维持默认只读的约定。四个 Rust crate 版本同步，`advancement-lock` 为不单独发布的内部库。主存档 schema 变更附自动迁移并升次版本或主版本，发布标签有对应 CHANGELOG 小节。
 - 配置、规则集、schema、完整性、身份或资格发生无法判定的错误时，给出可定位的原因与恢复路径，防止猜测或静默降级。产品边界变更回写项目章程，任务细节与实际 CI 证据回链 GitHub。
 
-## CLI 最终版优先（2026-12-01）
+## CLI 最终版（主线目标）
 
-CLI 是一款独立的 D&D 跑团游戏，不是 Web 的过渡形态。所有者决定：先把影响实际游玩的规则内容与功能缺口逐步补齐，让游戏覆盖约 90% 的典型跑团体验，完成并发布 CLI 最终版，再把主力转向 Web（[#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351)）。百分比指典型跑团体验的覆盖度，不按规则条目数计算，也不单独证明可以发布。
+CLI 是一款独立的 D&D 跑团游戏。先把影响实际游玩的规则内容与功能缺口逐步补齐，让游戏覆盖约 90% 的典型跑团体验，完成并发布 CLI 最终版。百分比指典型跑团体验的覆盖度，不按规则条目数计算，也不单独证明可以发布。
 
 - **体验验收方向。** 用可复验的跑团场景衡量覆盖度，覆盖安装/开局与建卡、探索与时间、交涉与线索、战斗/施法/反应、成长与跨场恢复、长战役连贯性；每项区分已有实测、人工 DM 裁定、缺失与未验。任何加权都不能掩盖阻断游玩的缺口，可接受的人工裁定与打断体验的缺口须分别说明。
-- **证据入口与提案边界。** [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) 已 VERIFIED，其基于合成跑团的 CLI 可玩性审计报告已随 PR #409 合并交付：[CLI 最终版 · 典型跑团可玩性审计](decisions/2026-12-01-cli-final-playability-audit.md)。报告给出 53 个体验单元、11 条轴、拟议权重与不可加权掩盖的阻断项，当前不宣布官方百分比。体验权重、通过门槛、首批缺口的采纳范围和 CLI 最终版发布号仍是**提案**，待复核与所有者批准，不构成已批准范围；本决定只固化「CLI 最终版优先、Web 后移」的顺序。
-- **切换时点。** CLI 最终版验收收口并发布之前，不新派发 Web 专属实施。已有 Web 设计记录保留；通用修复按 CLI 价值与既有门禁判断。
-- **保留边界。** 已定的 Web 存储架构继续适用于后续 Web 版本（[#372](https://github.com/ctrlshiftaltdel/TalkDND/issues/372)：SQLite WAL 唯一事务权威、独立 schema 1、首版只从新档开始且不导入/导出旧档、Linux 本地 ext4 首批可写，见下节「Web 事务与存储边界」）。现行 CLI 成长协议边界保持不变（schema 11、B/D、Q、D 协议与 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333) 的显式提交/恢复、[#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334) 的平台证据）；本决定不扩张也不收缩其权限、平台或数据边界。
-
-## 独立 Web 游玩方向（#351）
-
-本节记录所有者于 2026-11-27 确认的方向，是设计目标，不是已交付功能。具体技术、界面和数值仍按 P0 核实，候选技术不等于已批准；完整决定见[章程的 Decision Log](PROJECT-CHARTER.md)。按 2026-12-01 决定（见上节「CLI 最终版优先」），本方向的实施排在 CLI 最终版验收与发布之后：下列设计目标与已定存储边界保留，Web 专属派发在 CLI 收口前暂缓。
-
-- **首个闭环复用既有 CLI 语义。** 首个合成 SRD 竖屏闭环（P1）复用 `combat-sim` 已持久化的待决反应和原骰值续跑，不重新掷骰、不重复扣资源。在其上增加类型化命令入口、按角色与可见性校验的权限、以及玩家投影；只有通过校验的游戏命令才能写入权威状态。CLI 与 Web 共用首个场景所需的回合与权限校验、反应续跑和持久化入口，临时适配必须限定命令与结构化输入输出。
-- **恢复证据先于可写入口。** P1 至少注入并核对两个故障窗口：遭遇已写而队伍未写，以及结算已完成而响应丢失。对每个窗口记录骰值、遭遇、队伍、资源、日志与玩家事件的最终状态；已完成请求可查回原结果，无法确定提交结果时暂停并提供显式恢复路径。刷新、重连或服务重启后，同一待决反应由玩家明确确认或放弃，原骰值只结算一次。通过 [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) AC-3 与 AC-4 的故障与恢复验收，以及 AC-7 的传输、认证、授权与请求防护验收后，才开放手机可写入口。
-- **复用既有机制，不另建一套。** 自动化沿用 [#218](https://github.com/ctrlshiftaltdel/TalkDND/issues/218) 的分级、审计和玩家选择/反应不得为 `auto` 的边界，按遭遇 > 场景 > 存档解析，并区分等待、拒绝和未分类结果。知识语义沿用 [#222](https://github.com/ctrlshiftaltdel/TalkDND/issues/222) 的稳定 ID、来源标签、`known` 默认视图和秘密过滤，为玩家 API、事件流、行动建议与地图提供同一份字段投影和公开事实快照；首段叙事推给玩家前也受同一可见性约束。空间规则沿用 [#174](https://github.com/ctrlshiftaltdel/TalkDND/issues/174) 的内核，战役上下文化沿用现有固定记忆、实体关系、世界时间和原创台账。
-- **能力和规则取证按原 Issue。** 身份迁移及其自身恢复按 [#330](https://github.com/ctrlshiftaltdel/TalkDND/issues/330) 取证，玩家成长提交与恢复按 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333) 取证，主机平台支持按 [#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334) 取证。高级法术按 [#335](https://github.com/ctrlshiftaltdel/TalkDND/issues/335) 与 [#336](https://github.com/ctrlshiftaltdel/TalkDND/issues/336) 的数据与规则设计取证，Web 只在相关实现经验证后声明支持该规则。未实现规则继续明确标记为 DM 裁定。P5 战术地图复用已交付的空间规则，默认战术 AI 保持现行路线。
-- **分期与任务状态。** 阶段顺序与每阶段验收门以 [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) 为准：P0 架构与移动竖屏原型，P1 合成闭环，P2 专用 Harness 与单模型，P3 完整 Mobile-first 游玩，P4 多模型路由，P5 二维战术地图，P6 长战役与 PWA/私有部署候选，P7 Web 发布（产品目标 v2.0，阶段编号仍待定）。移动交互不延后到 P5/P7。任务状态只在 GitHub Issues，本文不建立第二套任务清单；规则完善沿 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183) 推进，Web 只把已验证能力接入游玩入口。
-- **P1 合成档的 schema。** P1 使用 v1.7.1 的 schema 10 合成 SRD 档作为**CLI 对照与历史依据**（刻意选择的兼容 fixture），用于与既有 CLI 语义逐项比对；Web P1 运行时的写入、幂等与恢复验证使用新 SQLite 数据库（独立 schema 1），不通过 schema-10 文件树写入。schema 11 的身份迁移及其自身恢复由 [#330](https://github.com/ctrlshiftaltdel/TalkDND/issues/330) 验证，玩家成长提交与恢复依赖 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333)，主机平台支持依赖 [#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334)。本文不改写该历史。
-- **未决事项。** 具体 Web 前端技术栈（前端框架、地图库）、服务端框架、PWA 交付、网络部署与认证、建议数量是否可变及是否同步修改共用桌规、以及阶段编号，均待所有者决定；见[章程的 Open decisions](PROJECT-CHARTER.md)。事务与存储权威已于 2026-11-30 决定（见下节「Web 事务与存储边界」），产品目标版本 v2.0。
-
-### Web 事务与存储边界（#372，已决定未实现）
-
-2026-11-30 项目所有者选定方案 A，并授权 Master 定案其余条款；决定原文、A/B/C 对比与实测/推演分级见[事务 RFC](decisions/2026-11-30-web-transaction-authority-rfc.md)与[章程 Decision Log](PROJECT-CHARTER.md)。本节只对齐设计目标，不宣称已实现。
-
-- **存储目标。** 新 Web 战役用一个 SQLite WAL 数据库作为唯一事务权威：领域状态、命令结果与玩家可见的结算事件同事务提交；重连按服务端事件序号和当前玩家可见权限补发。命令 ID 由客户端生成 UUID v4，同一战役与提交者重试沿用同一 ID，同 ID 不同内容拒绝；结果带格式版本，保留到战役存续期，首版不自动过期。待决反应持久化并由玩家确认或放弃；模型叙事在结算后另存并关联原命令，生成失败不阻塞也不重做结算。
-- **首版范围。** 从新档开始：不兼容、不导入、不迁移旧存档；不导出 Markdown/YAML，不提供文件回写；查看与编辑在网页内。灾备只走数据库备份：在线备份、核对战役身份与格式版本、校验完整性，先还原到独立位置并演练续档；运行中单拷主文件不算快照。
-- **Linux 验收边界。** 只支持 Linux 服务端，首批可写验收是单主机本地 ext4。Windows/macOS 服务端不在范围，网络盘、FUSE 与同步目录不承载 WAL。浏览器平台仍按 Web UX 边界与真机验收单独取证，不用浏览器结果替代主机存储证据。
-- **独立 schema 1。** Web 数据库有独立格式标识和自己的 schema 1，不并入 CLI 存档的 schema 10/11 迁移链；产品目标版本 v2.0。
-- **P1 合成档与 Web 运行时。** v1.7.1 的 schema 10 合成 SRD 档只用于 CLI 对照与历史依据，不是 Web 运行时存档；Web P1 的写入、幂等与恢复验证落在新 SQLite 数据库（独立 schema 1）上，不经过 schema-10 文件树，也不把该 fixture 当作兼容或迁移来源。
-- **旧 CLI 成长协议处置。** `advancement-*` 平面文件协议冻结功能扩展：保留已验证的 Linux 能力与必要修复，不向 Windows/macOS 追加 POSIX 元数据模拟，不接入 Web。新 Web 成长使用 SQLite 事务；首版不导入旧档，因此也不提供旧 sidecar 导入器。
-- **后续实现门。** 在下列证据出现前，不得宣称 Web 存储可用，也不得在清单里提前加依赖：`rusqlite` 受维护版本被锁定、Linux C 工具链验证通过；命令幂等、部分写入与响应丢失的故障注入在 SQLite 上实测；在线备份还原到独立位置并成功续档；玩家可见事件投影与权限在提交边界内校验；数据库损坏与结果保留增长的处置有可复现证据。D-08 只批准依赖方向，版本与锁定由实现任务核定。
-
-## Web 前置工程优化
-
-这组工程工作为 [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) 的 P0 架构与 P1 合成闭环提供 Rust 复用基础，并保留本地 CLI 的参数、退出码、输出、规则语义和存档兼容性。Web 分期、首个合成场景及可写入口的验收仍以 #351 为准；本节不新建第二套任务状态，任务与证据只在 GitHub Issues。
-
-- **工程基线。** 活章程保留现行条款、活 Decision Log 和归档索引，归档的决定可逐条追溯。四个 Rust crate 计划使用同一个 Cargo Workspace 维护版本、依赖锁和检查入口，使构建、测试、格式、Clippy 与发布入口对齐。[统一构建 #369](https://github.com/ctrlshiftaltdel/TalkDND/issues/369)
-- **领域模块。** 按职责拆分战斗、空间、AI、命令、角色卡和迁移中的超大单文件，保持既有公开接口，拆出的目标模块以生产代码每文件不超过 2,500 行为验收。拆分只改组织方式，不改规则、骰子、存档格式或 CLI 行为。[模块拆分 #370](https://github.com/ctrlshiftaltdel/TalkDND/issues/370)
-- **类型化服务。** 把 #351 首个合成闭环所需的操作抽成结构化请求、结果和错误，终端输出与退出码留在 CLI 边缘；权限、玩家投影和可见性校验由服务层提供，只有通过校验的游戏命令才能写入权威状态。用同一场景验证待决反应、原骰续跑、资源扣减和玩家可见内容。Web 鉴权与玩家事件投影仍按 #351 独立取证。[服务与 CLI 边界 #371](https://github.com/ctrlshiftaltdel/TalkDND/issues/371)
-- **长期进程可靠性。** 在引擎与共享锁库限制 `unsafe` 和非测试路径上的直接 `unwrap()`，把平台系统调用及其安全前提留在私有适配层。保留备份元数据保真、故障恢复和未准入平台拒写的回归。服务端 panic 策略按故障影响、恢复能力和跨平台证据评估，不因 Web 计划降低现有拒绝写入的边界。[库可靠性 #374](https://github.com/ctrlshiftaltdel/TalkDND/issues/374)
-- **事务及事件权威（已决定）。** [事务 RFC](decisions/2026-11-30-web-transaction-authority-rfc.md) 比较了 SQLite WAL、平面文件 D 协议扩展与混合方案，覆盖命令幂等、部分写入、结果丢失、确定性恢复、schema 10/11 导入和本地成长协议边界，并区分实测与推演。2026-11-30 决定采用 SQLite WAL 为唯一事务权威；首版不做旧档导入、导出与文件回写，只支持 Linux 服务端与独立 schema 1。边界见上节「Web 事务与存储边界」。本地成长提交与恢复继续受 #333 的准入、绑定与恢复门约束，主机平台能力随 #334 取证。[事务 RFC #372](https://github.com/ctrlshiftaltdel/TalkDND/issues/372)
-- **两版 SRD 法术元数据覆盖。** 在 [#335](https://github.com/ctrlshiftaltdel/TalkDND/issues/335) 样本验证后，用确定性 Rust 导入流程补齐基础字段，按版报告 300+ SRD 法术的元数据覆盖和机器结算覆盖，保留原始引用、署名、手写层优先级及旧数据兼容性。不能可靠建模的效果继续标记为人工裁定；高级结算沿 [#336](https://github.com/ctrlshiftaltdel/TalkDND/issues/336) 单独验证。[SRD 导入 #373](https://github.com/ctrlshiftaltdel/TalkDND/issues/373)
-
-**状态口径。** 已批准的边界沿用章程现有决定：Rust 技术栈与三项例外、四规则集与既有存档 schema、本地 CLI 兼容、隐私与 SRD-only 数据边界、协作锁及成长协议的准入与恢复门，以及 2026-11-30 的 Web 事务权威决定（SQLite WAL、首版无导入/导出/文件回写、Linux 服务端与本地 ext4、独立 schema 1、旧 CLI 成长协议冻结、产品目标 v2.0）。属于计划而非新批准的是 Cargo Workspace 的具体合并方式、模块拆分粒度和服务接口形态，它们按各自 Issue 的验收门实施。仍为候选、需所有者决定的是 Web 前端/服务端框架/PWA 技术、认证与部署及其他非存储类新增依赖；Web 服务端的 `rusqlite` bundled/backup 已按 D-08 批准方向，版本与锁定由实现任务核定。候选不等于批准（见章程 Open decisions 与 Non-goals）。工程基线先对齐，再开展依赖工作；可独立推进的领域重构、RFC 与 SRD 工作按各 Issue 的依赖与实际路径占用调度。2026-12-01 的所有者决定另外固定交付顺序：先完成并发布 CLI 最终版，再把主力转向 Web；#406 的权重与发布门槛仍属提案。
+- **证据入口与提案边界。** [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) 已 VERIFIED，其基于合成跑团的 CLI 可玩性审计报告已随 PR #409 合并交付：[CLI 最终版 · 典型跑团可玩性审计](decisions/2026-12-01-cli-final-playability-audit.md)。报告给出 53 个体验单元、11 条轴、拟议权重与不可加权掩盖的阻断项，当前不宣布官方百分比。体验权重、通过门槛、首批缺口的采纳范围和 CLI 最终版发布号仍是**提案**，待复核与所有者批准，不构成已批准范围。
+- **工程基线。** 四个 Rust crate 共用根 Cargo Workspace 维护版本、依赖锁和检查入口（#369）；持续保持模块边界清晰（#370）、类型化服务边界（#371）、`panic`/`unsafe`/`unwrap` 安全边界（#374）与两版 SRD 法术目录元数据覆盖（#373）。Web RPG 方向已独立拆分为单独的 `WebDND` 项目。
 
 ## 推进顺序
 
@@ -123,9 +82,7 @@ CLI 是一款独立的 D&D 跑团游戏，不是 Web 的过渡形态。所有者
 
 先取得可用的只读体验，写入只覆盖有证据支持的边界。高级法术、怪物与遭遇、探索与危险、社交和经济、可选规则沿 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183) 的主题推进，每组以具体场景和实测覆盖定发布范围。该 Epic 的旧版本编号和多职业范围需与后续决定对齐。当前成长以[首阶段计划](ADVANCEMENT-PHASE-1-PLAN.md)和章程为准。
 
-独立 Web 游玩方向的分期、依赖和验收门见 [#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351)，其任务拆分为子 Issue；本表继续服务现有本地 CLI 交付，不建立第二套任务状态。两者冲突时，以[章程](PROJECT-CHARTER.md) 的范围和本文的设计目标为准。
-
-2026-12-01 决定把 CLI 最终版放在 Web 实施之前：本表继续是 CLI 主线的推进顺序，体验覆盖口径、缺口排序与发布号由 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) 提出、复核后确立（当前为提案，不预先冻结）；[#351](https://github.com/ctrlshiftaltdel/TalkDND/issues/351) 的 P0–P7 在 CLI 最终版验收与发布之后才成为主力，其已定存储架构与实施门不变。
+体验覆盖口径、缺口排序与发布号由 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) 提出、复核后确立（当前为提案，不预先冻结）。
 
 ### 两版规则核对后的实施顺序
 

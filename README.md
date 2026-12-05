@@ -2,9 +2,9 @@
 
 在聊天里玩 D&D 的开发仓库。要玩，进入 `LetsPlay/`，读 `LetsPlay/README.md`，在那个目录启动 Agent。DM 手册是 `LetsPlay/AGENTS.md`。
 
-本文件给开发者。玩游戏需要的书、存档、裁定、战斗数据和程序都在 `LetsPlay/` 里。根目录只放源码、开发文档、CI 和 AgentOrch 套件。
+本文件给开发者。玩游戏需要的书、存档、裁定、战斗数据和程序都在 `LetsPlay/` 里。根目录只放源码、开发文档与 CI。
 
-开发契约是 `AGENTS.md`。项目配置是 `docs/PROJECT.md`，设计目标是 `docs/PLAN.md`，项目章程是 `docs/PROJECT-CHARTER.md`。AgentOrch 的入口是 `kit/orchestration.md`；任务与证据在 GitHub Issues / PR / CI，不建本地任务库。
+开发契约是 `AGENTS.md`，设计目标是 `docs/PLAN.md`，项目章程是 `docs/PROJECT-CHARTER.md`。Web RPG 方向已独立拆分为单独的 `WebDND` 项目，本仓库专注维护 TalkDND CLI。
 
 ## 程序放在哪
 
@@ -52,11 +52,6 @@ cargo test --package combat-sim --test engine natural_one_always_misses
 
 # 依赖许可与安全公告（根 deny.toml；需 cargo-deny；覆盖四个 crate）
 cargo deny check
-
-# AgentOrch 3.0.0 套件（Format 1.7）
-uv run --no-project python scripts/validate_kit.py --project-ready
-uv run --no-project python -m unittest discover -s tests
-uv run --no-project python -m compileall -q scripts tests
 
 # 版权与游玩根目录
 cargo run --package talkdnd-dev -- check-leaks

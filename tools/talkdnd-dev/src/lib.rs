@@ -1,7 +1,5 @@
 #![forbid(unsafe_code)]
 
-pub mod dispatch_preview;
-pub mod dispatch_source;
 pub mod fetch;
 pub mod install;
 pub mod leaks;

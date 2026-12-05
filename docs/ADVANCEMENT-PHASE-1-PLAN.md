@@ -2,7 +2,7 @@
 
 > 本文件是**阶段计划**，只记录阶段目标、任务顺序、依赖与出口条件。
 > **任务状态只在 GitHub Issues**：本文件不建第二套状态台账，不记录任务状态、负责人、完成百分比、日期或排期。要判断“做到哪一步”，只看 Issue 的状态、证据矩阵与 PR / CI；本文件只回答“还剩哪些可独立验收的块、按什么顺序、依赖谁、出口条件是什么”。
-> 设计目标权威是 [docs/PLAN.md](PLAN.md)；产品决策与活章程是 [docs/PROJECT-CHARTER.md](PROJECT-CHARTER.md)；任务包字段、状态取值、合并门与证据矩阵只在 [kit/orchestration.md](../kit/orchestration.md) 定义，本文件引用不重述。
+> 设计目标权威是 [docs/PLAN.md](PLAN.md)；产品决策与活章程是 [docs/PROJECT-CHARTER.md](PROJECT-CHARTER.md)。
 > 与 `docs/PLAN.md` 的设计目标冲突时，停下对齐，以设计目标为准，不在两处各写一套。
 
 ## 计划头部
@@ -11,7 +11,7 @@
 - 设计目标来源：[docs/PLAN.md](PLAN.md)；书面设计 [2026-11-10-character-advancement-design.md](superpowers/specs/2026-11-10-character-advancement-design.md)；契约与事实依据 [ADVANCEMENT-IDENTITY-CONTRACT.md](ADVANCEMENT-IDENTITY-CONTRACT.md)、[ADVANCEMENT-LOCK-DESIGN.md](ADVANCEMENT-LOCK-DESIGN.md)、[ADVANCEMENT-WRITER-INVENTORY.md](ADVANCEMENT-WRITER-INVENTORY.md)、[ADVANCEMENT-RECOVERY-OPTIONS.md](ADVANCEMENT-RECOVERY-OPTIONS.md)、[ADVANCEMENT-SAFETY-AUDIT.md](ADVANCEMENT-SAFETY-AUDIT.md)、[CHECKPOINT-LOCK-INVESTIGATION.md](CHECKPOINT-LOCK-INVESTIGATION.md)
 - 当前阶段：`Phase 1 — 写者覆盖与 D 前置`（入口条件见「当前状态」；任务状态见 Issue）
 - 成立日期：本文件首个提交（见 Git 历史；本文件不记录任务日期或排期）
-- 建立依据：`docs/PROJECT.md` 与 `docs/PLAN.md` 都规定阶段计划只在 Master 明确决定时建立；本次由 Master 在 Issue #288 决定。本文件因此不是第二套任务清单：它不承载状态、不替代 Issue。
+- 建立依据：[docs/PLAN.md](PLAN.md) 规定阶段计划只在确有需要时建立；本次在 Issue #288 决定建立。本文件因此不是第二套任务清单：它不承载状态、不替代 Issue。
 
 ## 当前状态
 
@@ -433,7 +433,7 @@
 
 - 本文件只经任务分支 + PR 修改；不在会话里口头改计划而不落文件。
 - **任务状态、负责人、完成度与“下一个要做什么”只写在 GitHub Issues**；本文件不新增状态列、不复制 Issue 状态、不建第二套台账。若某块需要状态，去看对应 Issue。
-- 新任务先作为 Issue 登记（任务包字段与证据矩阵按 [kit/orchestration.md](../kit/orchestration.md) 4.1），再回到本文件登记“顺序、依赖、建议允许路径与 AC”；不先在本文件造任务。
+- 新任务先作为 Issue 登记，再回到本文件登记“顺序、依赖、建议允许路径与 AC”；不先在本文件造任务。
 - 顺序调整必须同时更新「阶段」的出口条件与相关任务块的 `Depends on`，并说明依赖是否仍满足；不得只改顺序不改依赖。
 - 任务块粒度过粗（一个块含多个可独立验收的结果，或 AC 无法逐条勾验）时先拆块再登记 Issue，不把粗块直接派发。
 - 未运行、被阻塞或无法判定的实验一律写 `NOT_RUN` / `BLOCKED` / `UNKNOWN`；不得因为“设计上应该如此”而写成通过，也不得把未实现能力写成已完成。

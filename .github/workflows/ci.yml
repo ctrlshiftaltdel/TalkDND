@@ -99,7 +99,7 @@ jobs:
           "$bin" --campaign tools/combat-sim/tests/fixtures/rulesets/real-2014.yaml content check
           "$bin" --campaign tools/combat-sim/tests/fixtures/rulesets/real-2024.yaml content check
 
-  kit-leaks:
+  repo-checks:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -110,18 +110,6 @@ jobs:
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v6
-
-      - name: Validate AgentOrch kit
-        run: uv run --no-project python scripts/validate_kit.py --project-ready
-
-      - name: AgentOrch kit tests
-        run: uv run --no-project python -m unittest discover -s tests
-
-      - name: AgentOrch syntax check
-        run: uv run --no-project python -m compileall -q scripts tests
 
       - name: Check tracked files for leaks
         run: cargo run --package talkdnd-dev -- check-leaks
