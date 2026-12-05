@@ -213,10 +213,35 @@ fn canonical_id(input: &str) -> Option<String> {
 /// Relations always store canonical ids, so the comparison is exact; the
 /// relation id is included so the DM can find the row. Never writes.
 pub fn audit_references(relations: &Relations, ledger: &Ledger) -> Vec<String> {
+    audit_references_with_sheets(relations, ledger, &[])
+}
+
+/// Same as `audit_references`, also validating `char:<id>` endpoints against character sheets.
+pub fn audit_references_with_save(
+    save: &Path,
+    relations: &Relations,
+    ledger: &Ledger,
+) -> Vec<String> {
+    let sheets = crate::check::sheets(save);
+    audit_references_with_sheets(relations, ledger, &sheets)
+}
+
+fn audit_references_with_sheets(
+    relations: &Relations,
+    ledger: &Ledger,
+    sheets: &[crate::check::Sheet],
+) -> Vec<String> {
     let mut out = Vec::new();
     for r in &relations.relations {
         for (role, id) in [("from", &r.from), ("to", &r.to)] {
-            if !ledger.entities.iter().any(|e| &e.id == id) {
+            if let Some(cid) = id.strip_prefix("char:") {
+                if !sheets.iter().any(|s| s.id == cid) {
+                    out.push(format!(
+                        "关系 {}（{}）：{role} 指向不存在的角色 {id}",
+                        r.id, r.kind
+                    ));
+                }
+            } else if !ledger.entities.iter().any(|e| &e.id == id) {
                 out.push(format!(
                     "关系 {}（{}）：{role} 指向不存在的实体 {id}",
                     r.id, r.kind
@@ -307,8 +332,117 @@ pub(crate) fn resolve_public<'a>(entities: &'a Ledger, key: &str) -> Result<&'a 
     }
 }
 
-/// `relation add`: one relation between two existing entities. Re-adding the
-/// same (type, from, to) while it has not ended returns the existing id.
+enum ResolvedEndpoint<'a> {
+    Entity(&'a Entity),
+    Character { id: String, name: String },
+}
+
+impl<'a> ResolvedEndpoint<'a> {
+    fn id(&self) -> String {
+        match self {
+            ResolvedEndpoint::Entity(e) => e.id.clone(),
+            ResolvedEndpoint::Character { id, .. } => format!("char:{id}"),
+        }
+    }
+
+    fn name(&self) -> &str {
+        match self {
+            ResolvedEndpoint::Entity(e) => &e.name,
+            ResolvedEndpoint::Character { name, .. } => name,
+        }
+    }
+}
+
+fn resolve_sheet<'a>(
+    sheets: &'a [crate::check::Sheet],
+    key: &str,
+) -> Result<Option<&'a crate::check::Sheet>> {
+    let w = key.trim().to_ascii_lowercase();
+    if w.is_empty() {
+        return Ok(None);
+    }
+    let exact: Vec<&crate::check::Sheet> = sheets
+        .iter()
+        .filter(|s| s.id.to_ascii_lowercase() == w || s.name.to_ascii_lowercase() == w)
+        .collect();
+    match exact.as_slice() {
+        [one] => Ok(Some(one)),
+        [] => Ok(None),
+        many => bail!(
+            "`{key}` 匹配多个角色卡，请用 `char:<id>` 指定：{}",
+            many.iter()
+                .map(|s| format!("char:{}（{}）", s.id, s.name))
+                .collect::<Vec<_>>()
+                .join("、")
+        ),
+    }
+}
+
+fn resolve_endpoint<'a>(
+    save: &Path,
+    entities: &'a Ledger,
+    key: &str,
+    public_only: bool,
+) -> Result<ResolvedEndpoint<'a>> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() {
+        bail!("需要实体或角色 id / 名称");
+    }
+    if let Some(cid) = trimmed
+        .strip_prefix("char:")
+        .or_else(|| trimmed.strip_prefix("CHAR:"))
+    {
+        let sheets = crate::check::sheets(save);
+        let lower = cid.trim().to_ascii_lowercase();
+        let hit = sheets
+            .iter()
+            .find(|s| s.id.to_ascii_lowercase() == lower)
+            .ok_or_else(|| {
+                anyhow::anyhow!("没有角色 `{trimmed}`；请检查 Characters/ 或 NPCs/ 中的角色 id")
+            })?;
+        return Ok(ResolvedEndpoint::Character {
+            id: hit.id.clone(),
+            name: hit.name.clone(),
+        });
+    }
+    let ent_res = if public_only {
+        resolve_public(entities, trimmed)
+    } else {
+        entity::resolve(entities, trimmed)
+    };
+    match ent_res {
+        Ok(e) => Ok(ResolvedEndpoint::Entity(e)),
+        Err(ent_err) => {
+            let msg = ent_err.to_string();
+            if msg.contains("有歧义") {
+                return Err(ent_err);
+            }
+            let sheets = crate::check::sheets(save);
+            if let Some(s) = resolve_sheet(&sheets, trimmed)? {
+                return Ok(ResolvedEndpoint::Character {
+                    id: s.id.clone(),
+                    name: s.name.clone(),
+                });
+            }
+            Err(ent_err)
+        }
+    }
+}
+
+/// Display `E-001（Mira）` for entities or `char:rin（Rin）` for character sheets.
+pub fn display_endpoint(save: &Path, entities: &Ledger, id: &str) -> String {
+    if let Some(cid) = id.strip_prefix("char:") {
+        let sheets = crate::check::sheets(save);
+        if let Some(s) = sheets.iter().find(|s| s.id == cid) {
+            return format!("char:{cid}（{}）", s.name);
+        }
+        return format!("char:{cid}（?）");
+    }
+    entity::display(entities, id)
+}
+
+/// `relation add`: one relation between two existing entities or character sheets.
+/// Re-adding the same (type, from, to) while it has not ended returns the existing id.
 #[allow(clippy::too_many_arguments)]
 pub fn add(
     save: &Path,
@@ -326,12 +460,12 @@ pub fn add(
     }
     let entities = entity::load(save)?;
     let (fid, fname) = {
-        let e = entity::resolve(&entities, from)?;
-        (e.id.clone(), e.name.clone())
+        let e = resolve_endpoint(save, &entities, from, false)?;
+        (e.id(), e.name().to_string())
     };
     let (tid, tname) = {
-        let e = entity::resolve(&entities, to)?;
-        (e.id.clone(), e.name.clone())
+        let e = resolve_endpoint(save, &entities, to, false)?;
+        (e.id(), e.name().to_string())
     };
     let since = match since.map(str::trim).filter(|s| !s.is_empty()) {
         Some(s) => entity::resolve_session(save, s),
@@ -345,7 +479,7 @@ pub fn add(
     {
         return Ok(format!(
             "已存在：{}（未结束）；未改动，返回既有 id",
-            line(r, &entities)
+            line_for_save(save, r, &entities)
         ));
     }
     let relation = Relation {
@@ -360,7 +494,7 @@ pub fn add(
         note: note.map(str::trim).unwrap_or_default().to_string(),
     };
     let id = relation.id.clone();
-    let line = line(&relation, &entities);
+    let line = line_for_save(save, &relation, &entities);
     let mut relations = ledger.relations;
     relations.push(relation);
     store(
@@ -378,13 +512,13 @@ pub fn add(
 }
 
 /// One-line rendering of a relation; `all` adds the DM-only / ended markers.
-fn line(r: &Relation, entities: &Ledger) -> String {
+fn line_for_save(save: &Path, r: &Relation, entities: &Ledger) -> String {
     let mut s = format!(
         "{}  {}  {} → {}  自 {}",
         r.id,
         r.kind,
-        entity::display(entities, &r.from),
-        entity::display(entities, &r.to),
+        display_endpoint(save, entities, &r.from),
+        display_endpoint(save, entities, &r.to),
         r.since_session
     );
     if !r.source.is_empty() {
@@ -415,8 +549,8 @@ pub fn list(
     let entities = entity::load(save)?;
     let filter = match entity_key.map(str::trim).filter(|s| !s.is_empty()) {
         Some(k) => {
-            let e = resolve_public(&entities, k)?;
-            Some(e.id.clone())
+            let e = resolve_endpoint(save, &entities, k, true)?;
+            Some(e.id())
         }
         None => None,
     };
@@ -441,7 +575,7 @@ pub fn list(
         if !all && !player_visible(r, &entities) {
             continue;
         }
-        out.push(line(r, &entities));
+        out.push(line_for_save(save, r, &entities));
     }
     if out.is_empty() {
         out.push("（没有符合条件的关系）".into());
@@ -520,7 +654,7 @@ pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
         _ => bail!("关系 `{rid}` 不可见或不存在；DM 视图用 `relation list --all`"),
     };
     Ok(vec![
-        line(r, &entities),
+        line_for_save(save, r, &entities),
         format!("- 自：{}", r.since_session),
         format!(
             "- 至：{}",
@@ -555,33 +689,46 @@ pub fn show(save: &Path, id: &str) -> Result<Vec<String>> {
 /// both endpoints are public: they never appear in a context view.
 pub fn context(save: &Path, key: &str) -> Result<Vec<String>> {
     let entities = entity::load(save)?;
-    let e: &Entity = resolve_public(&entities, key)?;
-    if e.status == "retired" {
-        bail!(
-            "{}（{}）已退役；不在 relation context（`entity show` 与 `relation list --entity {} --all` 可查）",
-            e.id,
-            e.name,
-            e.id
-        );
-    }
+    let resolved = resolve_endpoint(save, &entities, key, true)?;
+    let (id, mut out) = match &resolved {
+        ResolvedEndpoint::Entity(e) => {
+            if e.status == "retired" {
+                bail!(
+                    "{}（{}）已退役；不在 relation context（`entity show` 与 `relation list --entity {} --all` 可查）",
+                    e.id,
+                    e.name,
+                    e.id
+                );
+            }
+            let out = vec![
+                entity::display(&entities, &e.id),
+                format!("- 类型：{}；首见：{}；状态：active", e.kind, e.first_seen),
+                if !e.aliases.is_empty() {
+                    format!("- 别名：{}", e.aliases.join("、"))
+                } else {
+                    "- 别名：（无）".to_string()
+                },
+            ];
+            (e.id.clone(), out)
+        }
+        ResolvedEndpoint::Character { id, name } => {
+            let cid = format!("char:{id}");
+            let out = vec![
+                format!("{cid}（{name}）"),
+                "- 类型：character（角色卡）".to_string(),
+            ];
+            (cid, out)
+        }
+    };
     let ledger = load(save)?;
     let session = entity::current_session(save)?;
-    let active = active_for(&ledger, &entities, &e.id, &session);
-    let mut out = vec![
-        entity::display(&entities, &e.id),
-        format!("- 类型：{}；首见：{}；状态：active", e.kind, e.first_seen),
-        if !e.aliases.is_empty() {
-            format!("- 别名：{}", e.aliases.join("、"))
-        } else {
-            "- 别名：（无）".to_string()
-        },
-        format!("当前生效关系（{} 条）：", active.len()),
-    ];
+    let active = active_for(&ledger, &entities, &id, &session);
+    out.push(format!("当前生效关系（{} 条）：", active.len()));
     if active.is_empty() {
         out.push("- （无）".into());
     } else {
         for r in active {
-            out.push(format!("- {}", line(r, &entities)));
+            out.push(format!("- {}", line_for_save(save, r, &entities)));
         }
     }
     Ok(out)

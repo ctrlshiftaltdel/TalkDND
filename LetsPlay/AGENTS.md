@@ -140,11 +140,11 @@
 | `docs/character-data.md` | 角色卡数据源、`char` 命令、与 combat-sim/校验的关系 |
 | `docs/combat.md` | combat-sim 命令与坑、`--player` 名称遮蔽、规则数据分层；擒抱/推撞/徒手/双武器/额外攻击见 `docs/combat-actions.md`；血怒/力竭/魅惑/恐惧见 `docs/combat-conditions.md`；准备动作见 `docs/combat-ready.md`；感官/光照/遮蔽见 `docs/combat-senses.md` |
 | `docs/spellcasting.md` | 施法：cast/ritual 命令与错误、升环与戏法成长、材料声明、2014/2024 差异、手动结算清单与已知限制 |
-| `docs/narration.md` | 叙事原则、同伴演绎、DM 秘密、裁定文件、叙事风格与关键记忆（`settings style`、`memory`） |
+| `docs/narration.md` | 叙事原则、同伴演绎、DM 秘密、裁定文件、叙事风格与关键记忆（`settings style`、`memory`）；社交交涉与 NPC 态度见 `docs/social.md` |
 | `docs/table-integrity.md` | 场外指令与作弊、房规、存档校验与日志对账 |
 | `docs/pdf2md.md` | 书籍 PDF 转 Markdown、查书顺序、质量审核 |
 | `docs/handouts.md` | 资料图导出、玩家可见标记、裁切 |
 | `docs/layout.md` | 目录结构、存档结构、交接清单 |
-| `docs/world-time.md` | 世界时间与预定事件（`time` 命令、`world-time.yaml`、到期提示与可见性） |
+| `docs/world-time.md` | 世界时间与预定事件（`time` 命令、`world-time.yaml`、到期提示与可见性）；旅行步速与地形见 `docs/travel.md` |
 | `docs/deviation.md` | 偏离度 scope/比例、原创台账、预算、隐藏面与检查 |
 | `docs/oracle.md` | 即兴 oracle（yes-no/event/meaning）、只读边界与 dm-plan 模板小节 |
