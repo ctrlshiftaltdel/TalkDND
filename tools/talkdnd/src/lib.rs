@@ -1,6 +1,11 @@
 //! TalkDND play helper. Mechanical, non-LLM steps for the AI DM:
 //! resume digest, new save skeleton, character creation, random companions,
 //! checkpoints and log entries. All dice go through combat-sim's engine.
+//!
+//! The only `unsafe` in this crate lives in the private metadata platform
+//! adapter (`advancement_backup_metadata/platform.rs`), which re-allows the lint
+//! for itself; every other module stays free of raw pointers and FFI.
+#![deny(unsafe_code)]
 
 pub mod advancement_admission;
 mod advancement_backup_metadata;

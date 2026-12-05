@@ -15,16 +15,22 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+#[cfg(unix)]
 use combat_sim::content::pack::SCHEMA_VERSION;
+#[cfg(unix)]
 use combat_sim::content::schema::{ContentFile, DomainEntity};
+#[cfg(unix)]
 use combat_sim::content::{ContentPack, Distribution, PackMeta};
 use serde_json::{json, Value};
-use talkdnd::advancement_commit::{
-    binding_preview_id, run_to_complete, Fault, PublishHooks, Request,
-};
+use talkdnd::advancement_commit::binding_preview_id;
+#[cfg(unix)]
+use talkdnd::advancement_commit::{run_to_complete, Fault, PublishHooks, Request};
+#[cfg(unix)]
 use talkdnd::advancement_inner_lock::InnerLockOptions;
+#[cfg(unix)]
 use talkdnd::advancement_lock as adv;
 use talkdnd::advancement_sidecar::BindingConfirm;
+#[cfg(unix)]
 use talkdnd::advancement_submit::{reverify_and_build, SubmitSelection};
 use talkdnd::migrate;
 
@@ -234,6 +240,7 @@ impl Fixture {
     /// Writes a second character (markdown + structured sheet) so a party
     /// with more than one member passes the candidate validation; the party
     /// boundary test uses it to prove other members are untouched.
+    #[cfg(unix)]
     fn second_character(&self) {
         // Distinct id and name: two identical carrier blocks would be an
         // ambiguous identity instead of two bound characters.
@@ -269,6 +276,7 @@ impl Fixture {
         self.try_migrate_inner(None)
     }
 
+    #[cfg(unix)]
     fn try_migrate_with_feats(&self, feats: &str) -> bool {
         self.try_migrate_inner(Some(feats))
     }
@@ -343,6 +351,7 @@ impl Fixture {
 
     /// Runs the read-only derive chain with an explicit selection (for
     /// example `["--select-feat", "<id>"]`) and returns the parsed report.
+    #[cfg(unix)]
     fn derive_selecting(&self, select: &[&str]) -> Value {
         let mut args = vec![
             "advancement",
@@ -394,6 +403,7 @@ impl Fixture {
     }
 
     /// The submit CLI with a feat selection instead of abilities.
+    #[cfg(unix)]
     fn submit_feat(&self, binding: &str, feat: &str) -> Output {
         let args = vec![
             "advancement".to_owned(),
@@ -546,6 +556,7 @@ fn stdout(output: &Output) -> String {
 /// Everything except the D protocol's control state file, which legitimately
 /// changes when an operation admits and stops. The lock file stays in the
 /// comparison: it is immutable by protocol.
+#[cfg(unix)]
 fn snapshot_targets(fixture: &Fixture) -> BTreeMap<PathBuf, Vec<u8>> {
     let mut out = fixture.snapshot_tree();
     out.remove(&PathBuf::from(".talkdnd.advancement.state"));
@@ -553,6 +564,7 @@ fn snapshot_targets(fixture: &Fixture) -> BTreeMap<PathBuf, Vec<u8>> {
 }
 
 /// The authoritative gate is #344's own admission inspection.
+#[cfg(unix)]
 fn admitted_ext4(fixture: &Fixture) -> bool {
     if !cfg!(target_os = "linux") {
         return false;
@@ -580,6 +592,7 @@ fn admitted_ext4(fixture: &Fixture) -> bool {
 /// One synthetic SRD 2014 feats-pack entry. `data` carries the shapes the
 /// duplicate policy reads (`prerequisites`, `repeatable`); `text` is the
 /// retained description whose absence means unknown extraction.
+#[cfg(unix)]
 fn pack_feat(id: &str, data: Value, text: Option<&str>) -> DomainEntity {
     DomainEntity {
         id: id.to_owned(),
@@ -592,6 +605,7 @@ fn pack_feat(id: &str, data: Value, text: Option<&str>) -> DomainEntity {
 }
 
 /// Writes the fixture's authorized SRD feats catalog (2014 edition).
+#[cfg(unix)]
 fn write_feats_pack(fixture: &Fixture, feats: &[DomainEntity]) {
     let pack = ContentPack::new(
         PackMeta {
@@ -639,6 +653,7 @@ fn handoff_clock() -> Value {
 
 /// Waits for an already-spawned child, killing it past `secs`, with the
 /// same captured-output contract as `bounded_output`.
+#[cfg(unix)]
 fn finish_child(mut child: std::process::Child, secs: u64, what: &str) -> Output {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
     loop {
@@ -1714,6 +1729,7 @@ fn recovery_scenario_child(name: &str, marker: &str) -> Output {
     output
 }
 
+#[cfg(unix)]
 fn bounded_scenario_child(name: &str, marker: &str) -> Output {
     let mut scenario_command = Command::new(std::env::current_exe().expect("current test exe"));
     scenario_command

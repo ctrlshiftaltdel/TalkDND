@@ -8,15 +8,21 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
+#[cfg(unix)]
+use talkdnd::advancement_commit::run_to_verified_candidate;
 use talkdnd::advancement_commit::{
-    binding_preview_id, protected_target_bytes, run_to_complete, run_to_verified_candidate,
-    targets_unchanged, Fault, InterruptStage, PublishHooks, Request,
+    binding_preview_id, protected_target_bytes, run_to_complete, targets_unchanged, Fault,
+    InterruptStage, PublishHooks, Request,
 };
 use talkdnd::advancement_inner_lock::InnerLockOptions;
 use talkdnd::advancement_lock as adv;
+#[cfg(unix)]
 use talkdnd::advancement_lock::{CompletionEvidence, Stage, State};
 
 fn root(tag: &str) -> PathBuf {
@@ -156,6 +162,7 @@ fn request<'a>(
     }
 }
 
+#[cfg(unix)]
 fn open_fast(root: &Path, save: &Path) -> adv::AdvancementLock {
     let mut opts = adv::OpenOptions::new();
     opts.acquire = adv::AcquireOptions {
@@ -165,6 +172,7 @@ fn open_fast(root: &Path, save: &Path) -> adv::AdvancementLock {
     adv::open(root, save, &opts).unwrap()
 }
 
+#[cfg(unix)]
 fn marker_count(save: &Path, operation_id: &str) -> usize {
     let marker = format!("<!-- talkdnd-op:{operation_id} -->");
     let mut n = 0;
@@ -176,6 +184,7 @@ fn marker_count(save: &Path, operation_id: &str) -> usize {
     n
 }
 
+#[cfg(unix)]
 fn count_line(text: &str, needle: &str) -> usize {
     text.lines().filter(|l| l.contains(needle)).count()
 }
@@ -849,6 +858,7 @@ fn child_helper() {
     println!("RESULT:OK");
 }
 
+#[cfg(unix)]
 fn spawn_holder(save: &Path, hold_ms: u64, ready: &Path) -> Child {
     Command::new(std::env::current_exe().unwrap())
         .args([
@@ -869,6 +879,7 @@ fn spawn_holder(save: &Path, hold_ms: u64, ready: &Path) -> Child {
         .unwrap()
 }
 
+#[cfg(unix)]
 fn wait_ready(ready: &Path, child: &mut Child, limit: Duration) {
     let start = Instant::now();
     while !ready.is_file() {
@@ -884,6 +895,7 @@ fn wait_ready(ready: &Path, child: &mut Child, limit: Duration) {
     }
 }
 
+#[cfg(unix)]
 fn finish_child(mut child: Child) {
     let _ = child.kill();
     let _ = child.wait();
