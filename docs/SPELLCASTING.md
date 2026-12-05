@@ -709,6 +709,8 @@ spells:
 - 同回合限制与跨回合长施法由 DM 手动结算；`LetsPlay/docs/spellcasting.md`（T5）写明这两条规则的 DM 指引与典型例子。
 - D-11 已决定 A（2026-10-28）：引擎不强制同回合限制与长施法；若将来要求引擎强制（原选项 B/C 方向），另立任务：需要回合级施法记账（状态机 + 测试），并在章程记录行为变化。T4 的 AC 按 D-11 已选分支定稿（见 §6.2 T4）。
 
+> **口径更新（2026-12-04，§9）**：同回合限制已由后续任务实现（`engine/abilities.rs::check_spell_turn`），长施法已由 #439 / #445 实现为跨探索与战斗的持久进度（`long_cast.rs`）；战斗内直接 `cast` 分钟/小时法术仍失败关闭。上一段保留为 2026-10-28 的决定记录。
+
 ## 6. 任务拆分
 
 ### 6.1 总览
@@ -1025,7 +1027,202 @@ T1 ──┬─> T2 ──> T3 ──┐
 | U-8 | 2014 附赠动作同回合限制、2024 每回合一个法术位法术、长施法（中断不扣槽）的逐字文本 | D-11 选 B/C 或 T5 写 DM 指引时需要逐字依据；已核实 2024 prose pack 含 Ritual glossary 条目（`rule-2024-rules-glossary-ritual`），但不含上述限制对应的条目（“每回合一个法术位法术”“同回合限制”“长施法中断不扣槽”在 prose pack 中均无）；2024 Magical Secrets 的来源范围已由 `bard-magical-secrets` 原文核实，不再列入 | 用玩家自备 SRD PDF 核对；结论写入 `rules.spellcasting`/`LetsPlay/docs/spellcasting.md` | D-11/T5 |
 | U-9 | Mystic Arcanum 的 `arcanum-N` 数据落地与逐字差异 | 解锁等级已由 pack 原文核实（不再待核对）：2014 有 `mystic-arcanum-6th-level` 等四条；2024 `warlock-mystic-arcanum` 原文给出 11 级 6 环、13 级 7 环、15 级 8 环、17 级 9 环，长休恢复、升级可替换同环法术 | 数据写入时以 pack 原文为准；pack 未覆盖的措辞对照 SRD PDF | T2（warlock 数据） |
 
-## 9. 参考
+## 9. 高级法术第一场景：Counterspell 两版结算契约（冻结，设计）
+
+> 状态：**书面契约已冻结（2026-12-04，任务 #336 / TASK-0171），引擎未实现。** 本节只定义目标行为、数据形状、合成场景与实现分包；不修改代码、规则数据、存档 schema 或 CI。当前运行时仍是 §3.1 的 `spell_catalog` + manual：两版 `cast counterspell` 走既有人工确认，反制结果由 DM 裁定。
+> 基线：`main` @ `ee9e67d4bccd735d03462bdd177507d448f55da7`。本文所有代码行号以该 SHA 为准。
+> 计划挂靠：#183、[PLAN.md](PLAN.md)；上一场景数据：#335（两版 `spell_catalog` 样本）。本契约只覆盖 Counterspell；Dispel Magic 的持续效果来源、召唤与变形等仍按 §5.6 另立任务。
+> 与既有决定的关系：D-1..D-12 与 `spell_catalog` 的只读边界（§3.1）不变。**D-11 中「同回合限制引擎不强制」这一部分已被后续实现覆盖**：章程 2026-11-25 条目与 `engine/abilities.rs::check_spell_turn`（`:19`）一致——2014 检查两种顺序，2024 限制当前生物回合内消耗的法术位（含以反应施放）；长施法已由 #439 / #445 实现为跨探索与战斗的持久进度（`long_cast.rs`），战斗内直接 `cast` 分钟/小时法术仍然失败关闭（`engine/abilities.rs:172`）。本节按**真实代码**取证，不改写 §5.9 的历史记录，只在此标注口径差异。
+
+### 9.1 逐版规则矩阵（AC-1）
+
+两版只在「触发时机」上字面相同，其余全部不同；差异**只允许由数据表达**，引擎不写 edition 分支（§2.5、D-6 的既有原则）。
+
+| # | 维度 | 2014（SRD 5.1） | 2024（SRD 5.2.1） | 引擎落点 | 来源 |
+|---|------|-----------------|-------------------|----------|------|
+| 1 | 触发时机 | 1 reaction；看到一个生物**正在施法**时 | 1 reaction；看到一个生物正在施放**带言语、姿势或材料成分**的法术时 | 新事件 `TriggerWhen::OnSpellCast`，在 `use_resolved_ability` 的扣费之后、效果之前 | SRD 5.1 p.131；SRD 5.2.1 p.120；`LetsPlay/Rules/combat/2014/srd/srd-spells.yaml:1946`（manual）；`…/2024/srd/srd-5.2.1-spells.pack.json:5736`（manual） |
+| 2 | 可见与距离 | 反制者能看到施法者；距离 60 尺 | 同左（60 尺） | `can_see`（`engine/senses.rs:174`）+ `attacker_within`（`content/schema.rs:2131`）+ 能力 `range: 60` | 同上；两版数据 `range: 60` |
+| 3 | 成分资格 | **不要求**被反制法术有成分（只要「看到在施法」） | **要求**被反制法术至少有一个 V/S/M 成分 | 新谓词 `source_has_any_component`，只写进 2024 数据 | SRD 5.2.1 p.120；2014 文本无成分条件 |
+| 4 | 自动成功上限 | 法术环级 ≤ 3，或 ≤ 反制所用槽位环级（升环条款）→ 无需判定 | **无**自动成功区间 | `interrupt_spell.auto_max_level` + `scale_with_slot` | SRD 5.1 p.131 升环条款；2024 无升环条款（`spell_catalog` 亦未写 `upcast`，见 `COMBAT-SPELLS.md` §3.1） |
+| 5 | 高于上限的判定 | 施法属性**检定**，DC = 10 + 被反制法术环级（**无**熟练加值） | 施法者作**体质豁免**，DC = 反制者的法术豁免 DC | `interrupt_spell.check`（`dc_base: 10` + `plus_source_level`）或 `interrupt_spell.save`（`{spell_dc}`） | SRD 5.1 p.131；SRD 5.2.1 p.120 |
+| 6 | 升环 | 4 环槽反制 4 环法术 → 自动成功；槽位越高覆盖越广 | 不适用（无升环条款；高环施放不改变判定） | `scale_with_slot: true/false`；`cast --slot N` 已由 T4 处理扣槽与 `{slot_level}` | SRD 5.1 p.131；`COMBAT-SPELLS.md` §7 |
+| 7 | 反制者花费 | 1 反应 + 1 个 ≥ 3 环法术位；`--slot` 可升环 | 同左 | `Trigger.cost`/`Ability.cost` + `spend_cost` + `spend_reaction`（`engine/attack.rs:1281`） | 两版数据 `cost: spell-slot-3` |
+| 8 | 目标法术的花费 | 法术已发动：**动作与法术位都消耗**，只是效果失效（失败关闭，不退费） | 法术消散：**动作/附赠/反应作废，法术位不消耗** | `cancel.refund_slot` / `cancel.waste_action` / `cancel.clear_turn_marker` | SRD 5.1 p.131（「spell fails and has no effect」，**口径待 U-2 核对**）；SRD 5.2.1 p.120（明文「slot isn't expended」） |
+| 9 | 同回合规则 | 附赠动作法术之后，本回合不能再施法（1 动作戏法除外）——反制作为反应，在自己回合内同样受限 | 每回合至多消耗一个法术位——反制消耗槽，故自己回合内受限 | 复用 `check_spell_turn`（`engine/abilities.rs:19`）/ `check_slot_spell_turn`（`:74`），不新增记账 | 章程 Decision Log 2026-11-25 条目；`engine/abilities.rs` |
+| 10 | 非法目标 | 不是法术、看不见、超距、失能、无反应、无 ≥ 3 环槽 → 不提供窗口，无任何消耗 | 同上，另加「被反制法术无任何成分」 | 触发门槛前置校验；失败一律无副作用 | 两版文本；错误语义见 §9.5 |
+| 11 | 与 Ready 的交互 | Ready 释放的施法同样是「正在施法」，可被反制；预付的槽**不退** | 可被反制；按第 8 行，预付的槽**退**（与既有 Ready「一律不退」规则冲突，见 DEC-C） | Ready 走 `use_resolved_ability`（`engine/ready.rs`），与普通施法同钩子 | 章程 `## Success criteria` 的 Ready 条目（`:204`/`:247`）；SRD 5.2.1 p.120 |
+| 12 | 与长施法的交互 | 长施法在交接回合的施法动作上产生同一事件；反制成功 → 进度作废、不产出效果、槽不退 | 同上；槽按第 8 行退 | 交接路径 `long_cast.rs`（`CastRecipe`）；探索期无遭遇，只能 DM 手动 | #439 / #445 实测；DEC-B |
+| 13 | 反制链 | 允许；无反制次数上限 | 允许（Counterspell 自身只有姿势成分，满足第 3 行） | LIFO 逐个窗口，见 §9.4 | 两版文本；§9.4 排序规则 |
+| 14 | 可判定输出 | 成功/失败、双方槽位变化、反应消耗、目标法术是否产出效果 | 同上 + 槽退还记录 | 稳定日志行，见 §9.3 末 | 本契约新增，CS-1 固定 |
+
+**矩阵自检**：第 1–6 行是「能不能反制、怎么判」；第 7–9 行是「双方各付什么」；第 10–13 行是「边界与组合」。每行都同时给规则来源与代码落点，实现任务（§9.6）按行拆验收。
+
+### 9.2 触发点：`on_spell_cast` 放在哪里
+
+现有触发管线是**防御型**的：`try_defensive_reaction`（`engine/triggers.rs:92`）只在「自己被命中」或「自己被法术指向」时替**受击者**询问，事件主体与持有者是同一个生物。Counterspell 不同：持有者是**旁观者**，事件主体是**别人正在进行的施法**。因此需要新事件，而不是复用 `on_targeted_spell`。
+
+钩子位置固定在 `use_resolved_ability`（`engine/abilities.rs:417`）内，具体在**扣费之后、`record_spell_turn` / `begin_concentration` / `apply_effects` 之前**（`:585`–`:591`）。理由三条，逐条可验：
+
+1. 两版都要求「施法已经发生」：2014 法术位已扣、动作已花；2024 明文「action … is wasted, slot isn't expended」。放在扣费前就要额外伪造「已花动作」，放在效果后则无法撤回已结算的伤害与专注。
+2. 专注与效果尚未开始：被反制成功的法术不得 `begin_concentration`（`engine/abilities.rs:592`），也不得进入 `apply_effects`（`:667`/`:693`）。
+3. 骰子尚未投：此时只有施法前的确定性校验，反制判定（2014 检定 / 2024 豁免）是本次结算的第一个随机量，重放语义最干净。
+
+钩子的触发条件（全部满足才提供窗口）：施法者带 `spell` 块并通过 `plan_spell_cast`（`engine/abilities.rs:159`）；观察者 `can_see` 施法者；距离 ≤ 60；观察者有可用反应（`has_reaction`，`state.rs:681`，回合开始清零 `engine/turns.rs:194`）；观察者能付出触发成本；2024 另需被反制法术至少一个成分。
+
+多个候选反制者时，窗口顺序固定为**（距离升序，先攻降序，索引升序）**，避免 HashMap 迭代顺序导致「谁先被问」不稳定；同一观察者的多个触发按数据顺序。
+
+### 9.3 数据形状：三个新增，零 edition 分支
+
+新增三样东西，其余全部复用既有结构（`Ability`、`Trigger`、`Predicate`、`Effect`、`SaveEffect` 的骰子与 DC 表达式、`spend_cost`、`spend_reaction`、反应窗口）：
+
+1. `TriggerWhen::OnSpellCast`（serde `on_spell_cast`）：新事件值，`content/schema.rs:2093` 的枚举加一项。
+2. `Predicate::SourceHasAnyComponent`（`source_has_any_component: true`）：只给 2024 数据用，`content/schema.rs:2121` 的枚举加一项。
+3. `Effect::InterruptSpell(InterruptSpellEffect)`：`content/schema.rs:1796` 的枚举加一项，字段如下。
+
+```yaml
+# 2014：3 环及以下自动成功；升环按槽位提高上限；高于上限作施法属性检定，DC = 10 + 法术环级
+triggers:
+  - on: on_spell_cast
+    reaction: true
+    when: { attacker_within: 60 }
+    effects:
+      - interrupt_spell:
+          auto_max_level: 3
+          scale_with_slot: true
+          check: { ability: spellcasting, dc_base: 10, plus_source_level: true }
+          cancel: { refund_slot: false, waste_action: true }
+
+# 2024：无自动成功区间；施法者作体质豁免，DC = 反制者的法术豁免 DC；槽不消耗
+triggers:
+  - on: on_spell_cast
+    reaction: true
+    when: { all: [ { attacker_within: 60 }, { source_has_any_component: true } ] }
+    effects:
+      - interrupt_spell:
+          auto_max_level: null
+          scale_with_slot: false
+          save: { ability: constitution, dc: "{spell_dc}" }
+          cancel: { refund_slot: true, waste_action: true, clear_turn_marker: true }
+```
+
+约定：
+
+- **效果作用对象是「触发中的那次施法」，不是目标生物。** `EffectContext` 的 `target` 不参与判定（Counterspell 的 `target: self` 保持不变，`cast` 入口不加目标参数）；事件带过来的施法者与法术 id 才是作用对象。这与 `Save` 效果的「以 `target` 为投骰者」不同，实现时必须在 `InterruptSpell` 里把投骰者显式指向**被反制的施法者**。
+- `check` 与 `save` 互斥，二者都缺省表示「总是自动成功」（数据里不出现，留给未来的低环反制类法术）。
+- `auto_max_level` 与 `scale_with_slot` 一起决定自动成功上限：`auto_max_level = 3` 且 `scale_with_slot = true` 时上限 = `max(3, 本次反制所用槽位环级)`；2024 两者分别 `null` / `false`，任何环级都要豁免。
+- `cancel.refund_slot`：退回被反制法术消耗的槽（资源 `current` 加回 1，且不影响其它资源）；`cancel.clear_turn_marker`：2024 退款时必须同时撤掉该施法者本回合的「已消耗槽」记录（`record_spell_turn`，`engine/abilities.rs:587`），否则退款后仍然不能再施法（DEC-F）。
+- 被反制法术没有槽（戏法）时，`refund_slot` 是无操作：不写 `SLOT REFUNDED`，也不报错；2024 对戏法的效果只有「动作作废」。
+- `cancel.waste_action`：两版都为 `true`——动作/附赠/反应一律不退；引擎侧等价于「不撤销 `spend_action`」，字段保留是为了让数据自解释。
+- **不新增表达式变量**：2014 的 DC 用结构化字段 `dc_base` + `plus_source_level` 表达，不引入 `{source_spell_level}`；2024 用既有的 `{spell_dc}`（`score_context`）。
+
+`content check`（`content/check.rs`）新增规则，全部为 error（这些组合都会导致静默错结算）：
+
+| 检查 | 理由 |
+|------|------|
+| `interrupt_spell` 只允许出现在 `on: on_spell_cast` 且 `reaction: true` 的 trigger 里 | 否则永远不触发，数据静默失效 |
+| 带 `interrupt_spell` 的能力必须有 `spell` 块、`casting_time.unit: reaction`、`level ≥ 3` | Counterspell 的目录事实；缺失时 `plan_spell_cast` 走不到该路径 |
+| `check` 与 `save` 同时出现 | 二选一；两版差异必须由数据表达，不能叠加 |
+| `check.ability` 不是施法属性，或 `check.dc_base` 缺失时 `plus_source_level` 为真 | 判定无法计算 |
+| `save.dc` 引用不到 `{spell_dc}` 且不是常量 | 2024 的 DC 来源必须是反制者 |
+| `cancel.refund_slot: true` 但 `cancel.clear_turn_marker: false` | 半退款：资源回滚了但同回合记录仍在（DEC-F 的失败模式） |
+| 2014 数据出现 `source_has_any_component` | 与 2014 文本冲突（第 3 行）；跨版误用必须报错而不是静默生效 |
+
+稳定日志行（CS-1 固定，测试逐字断言）：`COUNTERSPELL: <反制者> counters <法术>`、`COUNTERSPELL CHECK: <反制者> d20 <n> + <mod> = <total> vs DC <dc> <success|failure>`、`COUNTERSPELL SAVE: <施法者> CON <n> + <mod> = <total> vs DC <dc> <success|failure>`、`COUNTERSPELL FAILED: <法术> resolves`、`SLOT REFUNDED: <资源>`。日志不含未识别生物的名字（沿用 `ReactionWindow.context` 的既有约束，`reactions.rs:34`）。
+
+### 9.4 玩家窗口、重放与断线续档（AC-2）
+
+**触发不等于自动。** PC 一律走待确认：`confirm_player_reaction`（`engine/movement.rs:824`）只对 `is_pc()` 询问，非 PC 直接返回 `true`。`status` 暴露窗口 id、角色与反应名，回答走 `reaction <id> take|pass`（`cli.rs:437`）。NPC 是否自动反制是 DEC-A，不在本契约里拍板。
+
+**一次一个窗口。** `ReactionReplay::ask`（`reactions.rs:100`）在已有 `waiting` 时返回 `false`（投机分支不提交），因此一次运行不会连续弹两个窗口；第二个窗口在下一次回放（同一命令 + 已记录答案）里出现。这条机制同时给出反制链的解法，不需要新状态机：
+
+- **链式 LIFO**：A 施法 → B 反制 → C 反制 B。C 的窗口先结算：C 成功则 B 的 Counterspell 无效（B 的反应与槽已花，A 的法术照常）；C 失败则 B 的反制照常判定。每个窗口独立 id，逐次回答，每次回答后重放整条命令。
+- **`pass` 是零成本**：不花反应、不花槽、不改任何状态，被反制的法术照常结算；`take` 才 `spend_cost` + `spend_reaction`（`engine/attack.rs:1281`），且都在判定成功/失败**之前**发生（两版都是「先施放反制，再看结果」）。
+
+**重复与过期确认（三层，各自有独立文案）。**
+
+1. CLI 层：没有待确认时提交 `reaction <id> …` → `no player reaction is pending`（`cli/game.rs:125`）；id 与当前窗口不一致 → `reaction ID is no longer current.` + 当前提示（`cli/game.rs:132`）。两者都是 `Outcome::Refused`，状态零变化。
+2. 重放层：答案只有在 `window` 完全相等时才被消费（`reactions.rs:111`，比较含 `id`/`who`/`reaction`/`context`/`rolls_used`）；不等则置 `diverged`，`finish` 以 `pending reaction no longer matches the recorded combat event; state unchanged`（`reactions.rs:128`–`:131`）整体失败关闭，不写盘。
+3. 因此「同一 id 再答一次」在结算后落到第 1 层（无待确认），在结算前重复提交落到第 2 层（答案对不上事件）；「隔了几次操作再答旧 id」落到第 1 层。三条路径都是失败关闭、消息稳定、状态不变——可判定验收点，不是「尽量拒绝」。
+
+**断线续档与原骰复用。** `PendingCommand`（`reactions.rs:16`）随 `EncounterState.pending_command`（`state.rs:89`）写盘：记录原命令、`nonce`、已答项、`rolls` 与当前窗口；pending 期间存档 schema 为 2，结算后回到 1（章程 2026-11-25 条目）。重放时 `ReplayDice` 按 `rolls` 前缀复现原骰，不重新抽取；`finish` 只保留「做决定之前」的骰（`rolls_used` 截断，`reactions.rs:132`–`:135`），所以 `pass` 之后被丢弃的投机分支不会污染下一次结算。
+
+**判定必须在 `take` 之后投。** 2014 的属性检定与 2024 的体质豁免都是本次结算的第一个随机量；若在窗口打开前就投，`pass` 分支会白白消耗骰子并让复现对不上。Shield 的 `would_miss_with_ac_bonus` 在 PC 重放里有同类投机检查（`engine/triggers.rs:157` 的 `tactical_ac_check`），CS-1 必须给 Counterspell 同样的保证：判定骰进 `rolls`，且 `rolls_used` 覆盖它。
+
+**资源互斥（Shield / Ready / 反制）。** 同一 PC 每轮只有一次反应（`has_reaction` + `spend_reaction`）。窗口先到者占用反应，后到者不再提供；被反制成功的法术**不会**再打开 Shield 的 `on_hit_taken` / `on_targeted_spell` 窗口（法术根本没结算）。Ready 预付的槽不因反制而重复扣费（引擎不去重付），但退款与否按 DEC-C。
+
+### 9.5 合成场景矩阵（AC-2）
+
+全部用合成内容（不引用版权文本、不碰真实存档）。「可判定」指：退出码、稳定日志行、资源 `current` 前后值、目标法术是否产出效果，四项至少两项可逐字断言。
+
+| ID | 规则集 | 设定 | 期望 |
+|----|--------|------|------|
+| S-1 | 2014 | 敌方施放 3 环法术，PC 用 3 环反制 | 自动成功；`COUNTERSPELL:` 行；双方各扣 1 个对应槽；PC 反应已用；目标法术零效果 |
+| S-2 | 2014 | 敌方施放 5 环法术，PC 用 3 环反制，检定成功 | 检定骰入 `rolls`；`CHECK … success`；目标法术零效果 |
+| S-3 | 2014 | 同上但检定失败 | `CHECK … failure` + `COUNTERSPELL FAILED:`；目标法术照常结算；PC 槽与反应**仍消耗** |
+| S-4 | 2014 | 敌方施放 4 环，PC 用 **4 环**反制 | 自动成功（`scale_with_slot` 把上限抬到 4）；PC 扣 `spell-slot-4` |
+| S-5 | 2014 | 敌方施放无成分的法术（合成：`components` 全 false） | 仍可反制（第 3 行）；成功则失效 |
+| S-6 | 2024 | 敌方施放 3 环，PC 反制，CON 豁免失败 | `SAVE … failure`；法术消散；`SLOT REFUNDED: spell-slot-3` 出现且敌方槽 `current` 回加 1；本回合槽记录清除；敌方动作已花 |
+| S-7 | 2024 | 同上但豁免成功 | `SAVE … success` + `COUNTERSPELL FAILED:`；目标法术照常；敌方槽不退（无 `SLOT REFUNDED`）；PC 槽与反应已花 |
+| S-8 | 2024 | 敌方施放无任何成分的法术 | **不提供窗口**（谓词不满足）；PC 零消耗；目标法术照常；`status` 无窗口 |
+| S-9 | 两版 | PC 选择 `pass` | 零消耗、状态不变、目标法术照常；`pending` 清除 |
+| S-10 | 两版 | 同一窗口 id 重复 `take`；或结算后再答旧 id | 非零退出：结算后 → `no player reaction is pending`；窗口已更换 → `reaction ID is no longer current.`；重放不匹配 → `pending reaction no longer matches …; state unchanged`；三条路径资源与状态均不变 |
+| S-11 | 两版 | `take` 后立刻 `kill` 进程，新进程 `status` → 回答 | 窗口、角色、法术一致；判定复现原骰（同值），不重掷 |
+| S-12 | 两版 | A 施法 → B 反制 → C 反制 B；C 成功 | LIFO：C 先结算；B 的反制无效（B 的反应与槽已花）；A 的法术照常 |
+| S-13 | 两版 | A 施法 → B 反制 → C 反制 B；C 失败 | B 的反制照常判定；B 成功则 A 失效 |
+| S-14 | 两版 | 同一 PC 同轮先触发 Shield 窗口，再遇到可反制施法 | 反应只有一个：Shield `take` 后反制窗口不再提供；`pass` 则反制窗口仍可提供 |
+| S-15 | 两版 | Ready 预付的施法被反制 | 不重复扣费；2014 不退槽；2024 退槽 + 清同回合记录（DEC-C/DEC-F 决定前只做 2014 分支） |
+| S-16 | 两版 | 长施法交接回合被反制 | 进度作废、不产出效果；槽按第 8 行（DEC-B） |
+| S-17 | 两版 | 反制非法术能力 / 超距 / 不可见 / 失能 / 无 ≥ 3 环槽 / 无反应 | 窗口不出现或直接拒绝；零消耗；错误行可判定 |
+| S-18 | 两版 | 载入 `STATE_SCHEMA_VERSION` 1 的旧遭遇（无 counterspell 字段） | 正常加载；无窗口；行为与今天逐字节一致 |
+
+### 9.6 实现分包（AC-3）
+
+四个任务，每个都能独立验收、独立回退；路径互不重叠，可按依赖并行。风险等级由 Master 按 `kit/orchestration.md` 4.2 用真实 Diff 计算，本契约不预先标注。
+
+| 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
+|------|----------|------|--------------|--------------|
+| CS-1 | 事件 `on_spell_cast` + 判定钩子 + `interrupt_spell` 效果（只用合成内容） | 无 | `tools/combat-sim/src/content/{schema,check}.rs`、`tools/combat-sim/src/engine/{abilities,triggers}.rs`、`tools/combat-sim/tests/{content,combat_spells}.rs`、`tools/combat-sim/docs/COMBAT-SPELLS.md` | S-1/S-2/S-6/S-9 的正向；S-17 的六种拒绝；`content check` 七条 error 各一例 |
+| CS-2 | 两版 Counterspell 的真实数据与内容回归 | CS-1 | `LetsPlay/Rules/combat/2014/srd/srd-spells.yaml`、`LetsPlay/Rules/combat/{2014,2024}/spells.yaml`、`tools/combat-sim/tests/{spell_data,real_content,cli}.rs`、`LetsPlay/docs/spellcasting.md`、`docs/PROJECT-CHARTER.md` | S-4/S-5/S-8；2014 手写覆盖层优先；两版 `content check` 全绿；未改其它条目 id/顺序 |
+| CS-3 | PC 窗口、重复/过期、断线续档、反制链 | CS-1 | `tools/combat-sim/src/reactions.rs`、`tools/combat-sim/src/cli/game.rs`、`tools/combat-sim/tests/cli.rs`、`docs/SPELLCASTING.md`、`docs/PROJECT-CHARTER.md` | S-9..S-14；旧 pending schema 2 往返；同一 id 二次回答失败且状态不变 |
+| CS-4 | Ready / 长施法 / 旧状态兼容与 DM 文档 | CS-1、CS-3 | `tools/combat-sim/src/engine/{ready,triggers}.rs`、`tools/combat-sim/src/long_cast.rs`、`LetsPlay/docs/spellcasting.md`、`docs/PROJECT-CHARTER.md` | S-15/S-16/S-18；长施法进度作废不重复扣费；`STATE_SCHEMA_VERSION` 保持 1 |
+
+三条约束写进每个子任务的验收：**不新增依赖**；**不降低测试强度**（不删断言、不加 skip）；**改变行为或规则支持的 PR 在同一 PR 更新章程**（LIVING CHARTER，D-10）。
+
+**状态与决策门**：本契约不新增持久化文件、不改 `STATE_SCHEMA_VERSION`（保持 1）、不动 advancement 锁与资源锁；唯一的持久变化是 pending 期间沿用既有 schema 2、结算后回到 1。若某个子任务发现必须新增持久字段、迁移旧状态、改变锁语义或触及隐私边界，按 `AGENTS.md` 第 5 节进入 `NEEDS_HUMAN_DECISION`，不得夹带在实现 PR 里。
+
+### 9.7 需要决定的项（实现前必须落定）
+
+| ID | 问题 | 选项 | 建议 | 未定前的实现边界 |
+|----|------|------|------|------------------|
+| DEC-A | NPC 是否自动反制？ | A：固定策略「能付且目标是敌对施法就 take」；B：只对 DM 标记的施法者；C：NPC 一律 pass | A（可预测、可测），策略写进数据 `ai.role` | 只实现 PC 窗口；NPC 保持 manual |
+| DEC-B | 长施法被反制的语义与扣槽时点 | A：进度作废，2014 不退槽、2024 退槽；B：反制对长施法无效 | A，但扣槽时点以 #439/#445 实测口径为准（U-3） | 先不做长施法分支 |
+| DEC-C | Ready 预付法术被反制时 2024 是否退槽 | A：退（按 2024 原文「slot isn't expended」）；B：不退（沿用 Ready「一律不退」既有规则） | A，并在章程记录这条例外 | 只做 2014 分支（不退）；2024 走 manual |
+| DEC-D | 是否为 Counterspell 写 `spell` 块与新效果（内容格式变化） | A：写（与 T5 手写层一致）；B：只写 `spell_catalog` + 新效果（block 不一致） | A | 不加数据，运行时保持 manual |
+| DEC-E | 反制链是否设上限 | A：不设上限（规则如此），引擎按 LIFO 逐个窗口；B：上限 1 层，更深交 DM | A | 只支持单层 |
+| DEC-F | 2024 退款是否撤销「本回合已用槽」记录 | A：撤销（否则退款后仍不能再施法）；B：不撤销（更保守） | A | 不实现 `refund_slot` |
+| DEC-G | PC 多窗口的交互形态（一次一个 id）是否接受 | A：接受（沿用现有 `reaction <id>`）；B：改成链式一次确认 | A | 已在 §9.4 按 A 设计，若改需重写该节 |
+
+DEC-A..DEC-F 需要在 CS-1/CS-3/CS-4 启动前由项目所有者或 Master 落定并写进章程；DEC-G 属产品行为，未定则 CS-3 不开工。
+
+### 9.8 未验证假设
+
+| ID | 假设 / 未知 | 怎么验证 | 影响 |
+|----|-------------|----------|------|
+| U-1 | 2024 的豁免 DC 是反制者的法术豁免 DC；tracked pack 的 `manual` 省略了这句 | 用 SRD 5.2.1 p.120 原文核对（`manual` 文本见 `srd-5.2.1-spells.pack.json:5736`） | 第 5 行；CS-2 数据 |
+| U-2 | 2014 被反制的法术**槽位消耗**（「fails and has no effect」不等于退费） | 以 SRD 5.1 p.131 与同版规则书施法章核对；结论写进章程 | 第 8 行；CS-2 |
+| U-3 | 长施法在开始时扣槽还是完成时扣槽 | 用 #439 / #445 的实测记录核对 `long_cast` 的扣费点 | DEC-B；CS-4 |
+| U-4 | `can_see` 的引擎语义（遮蔽、隐形、黑暗）是否等价于规则的「see a creature」 | 读 `engine/senses.rs` 语义并与两版视觉规则对照 | 第 2 行；CS-1 门槛 |
+| U-5 | 同一次事件里多个反制者的排序（距离/先攻/索引）能被玩家与 AI 接受 | CS-3 的合成用例 + 玩家侧确认 | §9.2 排序规则 |
+
+### 9.9 本文与验收标准的对应
+
+| AC | 本文章节 | 可核对的形式 |
+|----|----------|--------------|
+| AC-1 | §9.1（14 行 × 5 列）、§9.2（钩子位置与三条理由） | 每行都有规则来源（SRD 页码 / tracked 数据行）与代码落点（文件:行） |
+| AC-2 | §9.3（数据形状与日志）、§9.4（窗口/重放/过期/互斥）、§9.5（S-1..S-18） | `pass` 零成本、重复/过期失败关闭、原骰复用、LIFO 链、Shield/Ready 互斥都有可判定期望 |
+| AC-3 | §9.6（CS-1..CS-4 + 路径 + 正负用例）、§9.7（DEC-A..G）、§9.8（U-1..U-5） | 子任务范围有限、路径不重叠、每个都有正负用例；锁/schema/隐私变更全部落在 DEC 与决策门内 |
+
+## 10. 参考
 
 - 协作契约：[../AGENTS.md](../AGENTS.md)
 - 项目配置：[PROJECT.md](PROJECT.md)
