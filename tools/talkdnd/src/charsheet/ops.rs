@@ -473,6 +473,7 @@ fn list(v: &str) -> Vec<String> {
 
 /// Run one op on a loaded character; returns a short log message ("" = nothing to log).
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(super) fn apply(
     save_dir: &Path,
     cf: &mut CharFile,
@@ -481,6 +482,21 @@ pub(super) fn apply(
     op: Op,
     rng: &mut dyn DiceRng,
     out: &mut Vec<String>,
+) -> Result<String> {
+    let mut rolls = Vec::new();
+    apply_with_rolls(save_dir, cf, ps, book, op, rng, out, &mut rolls)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_with_rolls(
+    save_dir: &Path,
+    cf: &mut CharFile,
+    ps: &mut PartyState,
+    book: &Book,
+    op: Op,
+    rng: &mut dyn DiceRng,
+    out: &mut Vec<String>,
+    rolls: &mut Vec<(&'static str, String)>,
 ) -> Result<String> {
     let id = cf.id.clone();
     let dying = dying_conditions(save_dir);
@@ -584,6 +600,11 @@ pub(super) fn apply(
                         bail!("--food-and-water is only for long rests");
                     }
                     m.short_rest(hd, rng, &mut log)?;
+                    if hd > 0 {
+                        for entry in log.iter().filter(|l| l.contains("spends a Hit Die:")) {
+                            rolls.push(("短休生命骰", entry.clone()));
+                        }
+                    }
                 }
                 "long" | "长休" => {
                     m.long_rest_for_edition(&book.rs, &dying, &mut log);
@@ -662,7 +683,7 @@ pub(super) fn apply(
             let text = match result.as_str() {
                 "roll" => {
                     let d = rng.roll_die(20);
-                    match d {
+                    let line = match d {
                         20 => {
                             m.hp = 1;
                             m.death_saves = Default::default();
@@ -680,7 +701,9 @@ pub(super) fn apply(
                             ds.failures += 1;
                             format!("死亡豁免 d20={d}，失败")
                         }
-                    }
+                    };
+                    rolls.push(("死亡豁免", line.clone()));
+                    line
                 }
                 "success" => {
                     ds.successes += 1;
@@ -1046,6 +1069,16 @@ fn m_keys(combat: &Value) -> String {
 /// op, then write yaml + party state + rendered sheet. Atomic: nothing is
 /// written when any op fails.
 pub fn run(save_dir: &Path, who: &str, op: Op, rng: &mut dyn DiceRng) -> Result<Vec<String>> {
+    run_with_seed(save_dir, who, op, rng, false)
+}
+
+pub fn run_with_seed(
+    save_dir: &Path,
+    who: &str,
+    op: Op,
+    rng: &mut dyn DiceRng,
+    seeded: bool,
+) -> Result<Vec<String>> {
     let rs = save::edition(save_dir)?;
     let root = save_dir.parent().and_then(|p| p.parent());
     let book = Book::load(&rs, root)?;
@@ -1056,7 +1089,7 @@ pub fn run(save_dir: &Path, who: &str, op: Op, rng: &mut dyn DiceRng) -> Result<
         let mut out = Vec::new();
         for id in crate::start::party_ids(save_dir) {
             if check::find(&check::sheets(save_dir), &id).is_ok() {
-                out.extend(run(save_dir, &id, op.clone(), rng)?);
+                out.extend(run_with_seed(save_dir, &id, op.clone(), rng, seeded)?);
             }
         }
         return Ok(out);
@@ -1086,13 +1119,26 @@ pub fn run(save_dir: &Path, who: &str, op: Op, rng: &mut dyn DiceRng) -> Result<
         ));
     }
     let mut msgs = Vec::new();
+    let mut roll_entries = Vec::new();
     for o in ops {
-        let msg = apply(save_dir, &mut cf, &mut ps, &book, o, rng, &mut out)?;
+        let msg = apply_with_rolls(
+            save_dir,
+            &mut cf,
+            &mut ps,
+            &book,
+            o,
+            rng,
+            &mut out,
+            &mut roll_entries,
+        )?;
         if !msg.is_empty() {
             msgs.push(msg);
         }
     }
     commit(save_dir, &cf, &ps)?;
+    for (what, text) in roll_entries {
+        crate::rolls::append(save_dir, &cf.name, what, &text, seeded)?;
+    }
     if migrated {
         log_line(
             save_dir,
