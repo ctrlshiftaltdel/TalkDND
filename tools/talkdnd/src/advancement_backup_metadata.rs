@@ -9,17 +9,23 @@
 //! rename or any metadata write changes it, so it is never compared or
 //! claimed as restored. Linux creation time is not available, so no
 //! creation-time claim is made either (macOS keeps its own birth-time check).
+//!
+//! This module owns no `unsafe`: every ACL/xattr/owner system call lives in
+//! the private [`platform`] adapter, which exposes safe signatures and keeps
+//! each `SAFETY:` note next to the operation it justifies.
 
 use std::fs::{self, File, FileTimes, Metadata};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 use anyhow::bail;
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::advancement_commit::{is_root_excluded, posix_rel, BACKUP_MANIFEST};
+
+mod platform;
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Inventory {
@@ -135,9 +141,9 @@ impl Entry {
             );
         }
         let attributes = if inspection == AttributeInspection::LinuxExt4 {
-            read_ext4_attributes(path)?
+            platform::read_ext4_attributes(path)?
         } else {
-            inspect_attributes(path, &metadata)?;
+            platform::inspect_attributes(path, &metadata)?;
             Vec::new()
         };
         let birth_time = match metadata.created() {
@@ -167,7 +173,7 @@ impl Entry {
                 inspection == AttributeInspection::LinuxExt4,
                 "无法保留备份所有者或组"
             );
-            set_ext4_owner(&file, self.posix.uid, self.posix.gid)?;
+            platform::set_ext4_owner(&file, self.posix.uid, self.posix.gid)?;
         }
         if inspection == AttributeInspection::LinuxExt4 {
             // Install the actual POSIX ACL first. The staged file is still
@@ -176,7 +182,11 @@ impl Entry {
             // the staged bytes to the owning group when the original ACL
             // excludes it. Running chmod afterwards reconciles the ACL mask
             // to the already verified original mode.
-            set_ext4_attributes(&file, &read_ext4_attributes(path)?, &self.attributes)?;
+            platform::set_ext4_attributes(
+                &file,
+                &platform::read_ext4_attributes(path)?,
+                &self.attributes,
+            )?;
         }
         #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(self.posix.mode))?;
@@ -380,182 +390,4 @@ fn open_copy(path: &Path) -> Result<File> {
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn open_copy(_path: &Path) -> Result<File> {
     bail!("this platform has no verified metadata writer")
-}
-
-#[cfg(target_os = "linux")]
-fn read_ext4_attributes(path: &Path) -> Result<Vec<Attribute>> {
-    use std::ffi::CString;
-    use std::os::fd::AsRawFd;
-
-    let file = open_copy(path)?;
-    let fd = file.as_raw_fd();
-    // SAFETY: the descriptor is live; each output buffer stays live and is
-    // writable for the specified length. Size zero queries the required size.
-    let names = read_xattr_bytes(|ptr, len| unsafe { libc::flistxattr(fd, ptr.cast(), len) })?;
-    ensure!(
-        names.is_empty() || names.last() == Some(&0),
-        "ACL/xattr 列表不完整"
-    );
-    let mut attributes = Vec::new();
-    for name_with_nul in names.split_inclusive(|byte| *byte == 0) {
-        let name = name_with_nul
-            .strip_suffix(&[0])
-            .context("ACL/xattr 名称不完整")?;
-        ensure!(!name.is_empty(), "ACL/xattr 名称为空");
-        let native = CString::new(name)?;
-        // SAFETY: the descriptor and NUL-terminated name are live throughout
-        // the call and the output buffer is writable for the supplied length.
-        let value =
-            read_xattr_bytes(|ptr, len| unsafe { libc::fgetxattr(fd, native.as_ptr(), ptr, len) })?;
-        attributes.push(Attribute {
-            name: name.to_vec(),
-            value,
-        });
-    }
-    attributes.sort_by(|a, b| a.name.cmp(&b.name));
-    ensure!(
-        attributes
-            .windows(2)
-            .all(|pair| pair[0].name != pair[1].name),
-        "重复的 ACL/xattr 名称"
-    );
-    Ok(attributes)
-}
-
-#[cfg(target_os = "linux")]
-fn read_xattr_bytes(
-    mut read: impl FnMut(*mut libc::c_void, usize) -> libc::ssize_t,
-) -> Result<Vec<u8>> {
-    let size = read(std::ptr::null_mut(), 0);
-    if size < 0 {
-        return Err(std::io::Error::last_os_error()).context("无法读取 ACL/xattr 长度");
-    }
-    let mut bytes = vec![0; usize::try_from(size)?];
-    let actual = read(bytes.as_mut_ptr().cast(), bytes.len());
-    if actual < 0 {
-        return Err(std::io::Error::last_os_error()).context("无法读取 ACL/xattr 内容");
-    }
-    ensure!(actual == size, "ACL/xattr 读取期间已变化");
-    Ok(bytes)
-}
-
-#[cfg(target_os = "linux")]
-fn set_ext4_owner(file: &File, uid: u32, gid: u32) -> Result<()> {
-    use std::os::fd::AsRawFd;
-    // SAFETY: file owns a live descriptor for this call.
-    if unsafe { libc::fchown(file.as_raw_fd(), uid, gid) } != 0 {
-        return Err(std::io::Error::last_os_error()).context("无法保留备份所有者或组");
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn set_ext4_attributes(file: &File, before: &[Attribute], desired: &[Attribute]) -> Result<()> {
-    use std::ffi::CString;
-    use std::os::fd::AsRawFd;
-
-    let fd = file.as_raw_fd();
-    for old in before {
-        if !desired.iter().any(|new| old.name == new.name) {
-            let name = CString::new(old.name.as_slice())?;
-            // SAFETY: the descriptor and NUL-terminated name stay live for the call.
-            if unsafe { libc::fremovexattr(fd, name.as_ptr()) } != 0 {
-                return Err(std::io::Error::last_os_error())
-                    .context("无法清除备份继承的 ACL/xattr");
-            }
-        }
-    }
-    for attr in desired {
-        if !before.iter().any(|old| old == attr) {
-            let name = CString::new(attr.name.as_slice())?;
-            // SAFETY: the descriptor, NUL-terminated name and value bytes stay live.
-            let result = unsafe {
-                libc::fsetxattr(
-                    fd,
-                    name.as_ptr(),
-                    attr.value.as_ptr().cast(),
-                    attr.value.len(),
-                    0,
-                )
-            };
-            if result != 0 {
-                return Err(std::io::Error::last_os_error()).context("无法保留 ACL/xattr");
-            }
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn read_ext4_attributes(_path: &Path) -> Result<Vec<Attribute>> {
-    bail!("ext4 backup attributes require Linux")
-}
-
-#[cfg(not(target_os = "linux"))]
-fn set_ext4_attributes(_file: &File, _before: &[Attribute], _desired: &[Attribute]) -> Result<()> {
-    bail!("ext4 backup attributes require Linux")
-}
-
-#[cfg(not(target_os = "linux"))]
-fn set_ext4_owner(_file: &File, _uid: u32, _gid: u32) -> Result<()> {
-    bail!("ext4 backup ownership requires Linux")
-}
-
-#[cfg(target_os = "linux")]
-fn inspect_attributes(path: &Path, _metadata: &Metadata) -> Result<()> {
-    use std::os::unix::ffi::OsStrExt;
-    let native = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: the input is NUL-terminated. The null output with size zero
-    // asks the kernel for the size of the visible attribute name list.
-    let result = unsafe { libc::llistxattr(native.as_ptr(), std::ptr::null_mut(), 0) };
-    require_empty_attribute_list(result)
-}
-
-#[cfg(target_os = "macos")]
-fn inspect_attributes(path: &Path, metadata: &Metadata) -> Result<()> {
-    use std::os::darwin::fs::MetadataExt;
-    use std::os::fd::AsRawFd;
-
-    // Darwin's <sys/acl.h> declares acl_t as an opaque pointer and
-    // ACL_TYPE_EXTENDED as an acl_type_t enum value.
-    const ACL_TYPE_EXTENDED: libc::c_uint = 0x100;
-    unsafe extern "C" {
-        fn acl_get_fd_np(fd: libc::c_int, acl_type: libc::c_uint) -> *mut libc::c_void;
-        fn acl_free(acl: *mut libc::c_void) -> libc::c_int;
-    }
-
-    ensure!(metadata.st_flags() == 0, "无法保留 macOS 文件标志");
-    let file = open_copy(path)?;
-    let fd = file.as_raw_fd();
-    // SAFETY: file owns fd throughout both calls. The null output with size
-    // zero asks the kernel for the size of the attribute name list.
-    require_empty_attribute_list(unsafe { libc::flistxattr(fd, std::ptr::null_mut(), 0, 0) })?;
-    let acl = unsafe { acl_get_fd_np(fd, ACL_TYPE_EXTENDED) };
-    if acl.is_null() {
-        // With a live descriptor, ENOENT means the file security record has
-        // no ACL. Every other error makes the backup unverifiable.
-        let error = std::io::Error::last_os_error();
-        ensure!(
-            error.raw_os_error() == Some(libc::ENOENT),
-            "无法检查 macOS ACL：{error}"
-        );
-        return Ok(());
-    }
-    // SAFETY: a non-null return is storage owned by this call.
-    unsafe { acl_free(acl) };
-    bail!("存在当前备份无法保留的 ACL")
-}
-
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-fn require_empty_attribute_list(result: libc::ssize_t) -> Result<()> {
-    if result < 0 {
-        return Err(std::io::Error::last_os_error()).context("无法检查 ACL 或扩展属性");
-    }
-    ensure!(result == 0, "存在当前备份无法保留的 ACL 或扩展属性");
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn inspect_attributes(_path: &Path, _metadata: &Metadata) -> Result<()> {
-    bail!("this platform has no verified ACL or extended attribute inspection")
 }

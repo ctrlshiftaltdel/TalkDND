@@ -8,6 +8,14 @@
 //! `service` is the print-free in-process boundary: the CLI parses and renders,
 //! the service executes.
 
+// No module in this crate needs raw pointers or FFI. Anything that does has to
+// arrive with an explicit, reviewed exception instead of appearing quietly.
+#![forbid(unsafe_code)]
+// Panic paths are audited: a `unwrap()` that can fire outside tests turns a
+// single CLI command into an aborted process, and in the planned long-lived
+// service into a dead server. `expect` with a stated invariant stays allowed.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod ai;
 pub mod campaign_time;
 pub mod cli;

@@ -29,6 +29,14 @@
 //! * nothing in the gate creates a control file. A save without one keeps its
 //!   existing behaviour.
 
+// No module in this crate needs raw pointers or FFI. Anything that does has
+// to arrive with an explicit, reviewed exception instead of appearing quietly.
+#![forbid(unsafe_code)]
+// Panic paths are audited: a `unwrap()` that can fire outside tests turns a
+// single CLI command into an aborted process, and in the planned long-lived
+// service into a dead server. `expect` with a stated invariant stays allowed.
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 use std::fmt;
 use std::fs;
 use std::io::ErrorKind as IoErrorKind;
