@@ -131,15 +131,40 @@ pub struct Creation {
     #[serde(default)]
     pub background_equipment: Option<String>,
     /// Starting gold already put into the purse (`chargen confirm`).
+    ///
+    /// A save has one draft, so this legacy boolean only says "the draft's
+    /// first confirmation paid out". Once [`Self::gold_granted_for`] is
+    /// written, this field is kept for old readers and is no longer the gate.
     #[serde(default)]
     pub gold_granted: bool,
+    /// Character id (slug) whose starting gold is already in that purse.
+    ///
+    /// Added for [#465] so a second PC in the same save is paid too (the
+    /// draft-level flag above was reused and swallowed its gold). Old saves
+    /// have no such field; [`load`] fills it in memory and never rewrites
+    /// their `chargen.json` until the next `chargen` write.
+    ///
+    /// [#465]: https://github.com/ctrlshiftaltdel/TalkDND/issues/465
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gold_granted_for: Option<String>,
     #[serde(default = "one")]
     pub level: i32,
     /// Whether the player has explicitly chosen the starting level.
     #[serde(default)]
     pub level_done: bool,
+    /// Whether the draft was confirmed (draft-level, superseded by
+    /// [`Self::confirmed_for`]; kept for old saves).
     #[serde(default)]
     pub confirmed: bool,
+    /// Character id (slug) this draft was confirmed for.
+    ///
+    /// `None` on saves written before [#465]; [`load`] falls back to
+    /// `confirmed` + the draft's name there. A different character reusing
+    /// the same single draft therefore counts as *not* confirmed.
+    ///
+    /// [#465]: https://github.com/ctrlshiftaltdel/TalkDND/issues/465
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirmed_for: Option<String>,
 }
 
 fn one() -> i32 {
@@ -166,6 +191,16 @@ pub fn load(save: &Path) -> Result<Creation> {
         if let Ok(ruleset) = Ruleset::parse(value) {
             c.ruleset = Some(ruleset.value().to_string());
         }
+    }
+    // Saves written before #465 only have the draft-level flags: read them as
+    // "granted / confirmed for the character the draft currently names".
+    // Nothing is rewritten here; the next `chargen` write stores both fields.
+    let draft_id = c.draft_id();
+    if c.confirmed_for.is_none() && c.confirmed {
+        c.confirmed_for = draft_id.clone();
+    }
+    if c.gold_granted_for.is_none() && c.gold_granted {
+        c.gold_granted_for = draft_id;
     }
     Ok(c)
 }
@@ -229,9 +264,44 @@ impl Creation {
             }
             "spells" => self.spells_done,
             "name" => self.name.is_some(),
-            "confirm" => self.confirmed,
+            // #465: bound to the character, not to the (shared) draft, so a
+            // second PC or an interrupted draft reports as unfinished.
+            "confirm" => self.confirmed_for_current(),
             _ => false,
         }
+    }
+
+    /// Id the current draft would be written under (slug of its name).
+    pub fn draft_id(&self) -> Option<String> {
+        self.name.as_deref().map(slug).filter(|id| !id.is_empty())
+    }
+
+    /// Whether this draft's confirmation belongs to the name it holds now.
+    pub fn confirmed_for_current(&self) -> bool {
+        match (self.confirmed_for.as_deref(), self.draft_id()) {
+            (Some(id), Some(draft)) => id == draft,
+            _ => false,
+        }
+    }
+
+    /// Whether starting gold was already paid to the current draft's id.
+    pub fn gold_granted_for_current(&self) -> bool {
+        match (self.gold_granted_for.as_deref(), self.draft_id()) {
+            (Some(id), Some(draft)) => id == draft,
+            _ => false,
+        }
+    }
+
+    /// Mark the draft confirmed and remember which character it was for.
+    pub fn mark_confirmed(&mut self) {
+        self.confirmed = true;
+        self.confirmed_for = self.draft_id();
+    }
+
+    /// Remember that starting gold went to the current draft's id.
+    pub fn mark_gold_granted(&mut self) {
+        self.gold_granted = true;
+        self.gold_granted_for = self.draft_id();
     }
 
     /// Next unfinished step and its prompt. The level step shows the chosen
