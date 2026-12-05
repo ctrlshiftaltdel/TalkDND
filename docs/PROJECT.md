@@ -30,6 +30,23 @@
 - **PRIVACY RULE**: never put save contents, DM secrets, or copyrighted text into Issues, PRs, commit messages or CI logs.
 - **LIVING CHARTER**: Master 必须在同一 PR 内更新 `docs/PROJECT-CHARTER.md`（Decision Log 与每一个受影响章节），只要该任务改变了范围、目标、技术栈、规则支持或一项用户决定。审查者在合并门核对这一点。缺了这次更新，审查不通过，PR 不得合并。
 
+## panic 与 unsafe 边界
+
+两个玩家二进制与未来的 Web Server 二进制在「一次 panic 影响到谁」上完全不同，因此 panic 策略必须分开评估，不能沿用同一个结论：
+
+| 维度 | `combat-sim` / `talkdnd`（CLI） | 未来 Web Server（#351） |
+|------|-------------------------------|--------------------------|
+| 进程生命周期 | 一次命令一个进程，退出即结束 | 一个长期进程承载多个会话 / 房间 |
+| 一次 panic 的影响面 | 只中断当前这条命令，玩家重跑即恢复 | 终止整个进程，同时打断所有在线会话 |
+| 恢复手段 | 重新执行命令 | 需要请求级隔离 + 进程重启 / supervisor |
+| `panic = abort` | 可行：省体积、免 unwind 表，也是当前 workspace release profile 的取值 | 不可行：`abort` 下无法 `catch_unwind`，一次坏输入就是全服掉线 |
+| 当前状态 | 现状，行为不变 | 尚无二进制；策略未决 |
+
+- 现状取自根 `Cargo.toml` 的 `[profile.release]`：`lto = "fat"`、`codegen-units = 1`、`panic = "abort"`。Cargo profile 是 workspace 级配置，**不能按二进制分别设置**，所以「CLI 继续 `abort`、服务端用 `unwind`」不能只靠现有 profile 表达；可选路线（独立 profile / 独立构建目标 / 服务端单独的错误隔离层）都还没有验证，属于待评估项。
+- `unsafe` 边界：`combat-sim` 与 `advancement-lock` 用 `#![forbid(unsafe_code)]` 锁死；`talkdnd` 用 `#![deny(unsafe_code)]`，唯一例外是私有平台适配层 `advancement_backup_metadata/platform.rs`（自行 `#![allow(unsafe_code)]`，每个 `unsafe` 块附 `SAFETY:` 说明）。新增 `unsafe` 必须显式打开例外并说明理由，不能悄悄出现。
+- `unwrap` 边界：`combat-sim` 与 `advancement-lock` 的非测试代码启用 `clippy::unwrap_used` 拒绝；可证明不变量允许带说明的 `expect`。
+- **本段只记录比较与现状，不代表任何策略决定**。服务端 panic 策略、是否引入新 profile、以及是否改变安全模型，均由项目所有者决定，决定后按 **LIVING CHARTER** 写入 `docs/PROJECT-CHARTER.md` 的 Decision Log 与受影响章节。
+
 ## 验证命令
 
 下列命令已在接入时于本机执行。合并前和合并后都要重跑「合并后必须执行」里的命令。

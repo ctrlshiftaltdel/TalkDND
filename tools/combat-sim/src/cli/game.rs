@@ -614,9 +614,6 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             to,
             no_oa,
         } => {
-            if zone.is_none() && to.is_none() {
-                return Err(anyhow!("move needs a destination zone or --to X,Y"));
-            }
             let target = if let Some(to) = to {
                 let (x, y) = to
                     .split_once(',')
@@ -631,7 +628,12 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                     .with_context(|| format!("invalid y coordinate in `{to}`"))?;
                 engine::MoveTarget::Cell(x, y)
             } else {
-                engine::MoveTarget::Zone(zone.unwrap())
+                // Neither destination: report it instead of unwrapping a missing
+                // zone.
+                let Some(zone) = zone else {
+                    return Err(anyhow!("move needs a destination zone or --to X,Y"));
+                };
+                engine::MoveTarget::Zone(zone)
             };
             let path = state_path(&sources, state.as_deref());
             run_state_command(
