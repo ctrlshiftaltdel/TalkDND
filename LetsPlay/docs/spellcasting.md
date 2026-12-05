@@ -57,14 +57,15 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 
 | 类别 | 结构化（自动结算）样本 | 手动（note + manual） |
 |------|------------------------|------------------------|
-| 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp | — |
-| 豁免 + 半伤 | Burning Hands、Fireball、Lightning Bolt、Thunderwave（2024） | — |
+| 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp、Eldritch Blast、Ray of Frost、Chill Touch、Produce Flame、Poison Spray(2024)、Guiding Bolt、Inflict Wounds(2014)、Ray of Sickness(2024)、Scorching Ray、Acid Arrow | Eldritch Blast/Scorching Ray 多光束/射线、Acid Arrow 延迟与未命中半伤 |
+| 豁免 + 半伤 | Burning Hands、Fireball、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024) | — |
+| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Hold Person、Web | Hold Person 回合末复豁免、Web 困难地形与燃烧 |
 | 自动命中伤害 | Magic Missile | — |
-| 治疗 | Cure Wounds、Healing Word（2014） | — |
-| 条件/增益 | Bless、Shield、Sanctuary、Sleep（2024）、Shocking Grasp 免借机 | Guidance、Mage Armor、Command |
+| 治疗 | Cure Wounds、Healing Word、Mass Healing Word | Aid（上限+当前 HP）、False Life（临时 HP） |
+| 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势 | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
 | 反制法术 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链） | Dispel Magic |
-| 其余 | — | Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending、Moonbeam、Spirit Guardians（持续区域） |
+| 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending、Moonbeam、Spirit Guardians（持续区域） |
 
 普通 `cast`、`use` 或 `ready --ability` 遇到需手动处理的法术时，会要求 `--confirm-manual`。手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。
 
@@ -91,6 +92,10 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 | 主题 | 2014 | 2024 |
 |------|------|------|
 | Cure Wounds | 1d8+调整值，塑能；每高 1 环 +1d8 | 2d8+调整值，防护；每高 1 环 +2d8 |
+| Healing Word / Mass | 1d4+调整值（塑能）；Healing Word 升环 +1d4 | 2d4+调整值（防护）；Healing Word 升环 +2d4 |
+| Inflict Wounds | 近战法术攻击，3d10 暗蚀（升环 +1d10） | 体质豁免半伤，2d10 暗蚀（升环 +1d10） |
+| Vicious Mockery / Chill Touch | 1d4 心灵；Chill Touch 120 尺远程 1d8 | 1d6 心灵；Chill Touch 触及近战 1d10 |
+| Divine Favor / Spiritual Weapon | Divine Favor 专注；Spiritual Weapon 无专注 | Divine Favor 无专注；Spiritual Weapon 专注 |
 | Sleep | 90 尺 / 20 尺球，5d8 HP 池，无豁免，手动 | 60 尺 / 5 尺球，感知豁免→失能→再豁免→昏迷（部分自动） |
 | Detect Magic 职业表 | 不含 Warlock | 含 Warlock |
 | Bless 材料 | 一撮圣水（免费） | 值 5+ GP 的圣徽（需声明） |

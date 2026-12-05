@@ -6,83 +6,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Acid Arrow (SRD 5.1, manual): see `manual`.'
-  id: acid-arrow
-  manual: |-
-    1 action; 90 feet ; V, S, M; Instantaneous.
-
-    A shimmering green arrow streaks toward a target within range and bursts in a spray of acid. Make a ranged spell attack against the target. On a hit, the target takes 4d4 acid damage immediately and 2d4 acid damage at the end of its next turn. On a miss, the arrow splashes the target with acid for half as much of the initial damage and no damage at the end of its next turn.
-
-    At higher levels: When you cast this spell using a spell slot of 3rd level or higher, the damage (both initial and later) increases by 1d4 for each slot level above 2nd.
-  name: Acid Arrow
-  range: 90
-  slot_level: 2
-  source: SRD 5.1 Acid Arrow
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  effects:
-  - note: 'Acid Splash (SRD 5.1, manual): see `manual`.'
-  id: acid-splash
-  manual: |-
-    1 action; 60 feet ; V, S; Instantaneous.
-
-    You hurl a bubble of acid. Choose one creature within range, or choose two creatures within range that are within 5 feet of each other. A target must succeed on a dexterity saving throw or take 1d6 acid damage.
-
-    This spell's damage increases by 1d6 when you reach 5th level (2d6), 11th level (3d6), and 17th level (4d6).
-  name: Acid Splash
-  range: 60
-  source: SRD 5.1 Acid Splash
-  tags:
-  - spell
-  - srd
-  - cantrip
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: heal
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - heal:
-      dice: '5'
-  id: aid
-  manual: |-
-    1 action; 30 feet ; V, S, M; 8 hours.
-
-    Your spell bolsters your allies with toughness and resolve. Choose up to three creatures within range. Each target's hit point maximum and current hit points increase by 5 for the duration.
-
-    At higher levels: When you cast this spell using a spell slot of 3rd level or higher, a target's hit points increase by an additional 5 for each slot level above 2nd.
-  name: Aid
-  range: 30
-  slot_level: 2
-  source: SRD 5.1 Aid
-  tags:
-  - spell
-  - srd
-  - abjuration
-  target:
-    count: 1
-    side: ally
-    type: creature
-  todo:
-  - upcast / cantrip scaling not modelled (lowest level dice used)
-- activation: action
-  ai:
-    role: none
   area:
     radius: 20
     shape: cube
@@ -658,32 +581,6 @@ abilities:
   concentration: true
   cost:
     amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Bane (SRD 5.1, manual): see `manual`.'
-  id: bane
-  manual: |-
-    1 action; 30 feet ; V, S, M; Up to 1 minute.
-
-    Up to three creatures of your choice that you can see within range must make charisma saving throws. Whenever a target that fails this saving throw makes an attack roll or a saving throw before the spell ends, the target must roll a d4 and subtract the number rolled from the attack roll or saving throw.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, you can target one additional creature for each slot level above 1st.
-  name: Bane
-  range: 30
-  slot_level: 1
-  source: SRD 5.1 Bane
-  tags:
-  - spell
-  - srd
-  - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
     resource: spell-slot-4
   effects:
   - note: 'Banishment (SRD 5.1, manual): see `manual`.'
@@ -982,36 +879,6 @@ abilities:
   ai:
     role: none
   area:
-    radius: 15
-    shape: cone
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Burning Hands (SRD 5.1, manual): see `manual`.'
-  id: burning-hands
-  manual: |-
-    1 action; Self ; V, S; Instantaneous.
-
-    As you hold your hands with thumbs touching and fingers spread, a thin sheet of flames shoots forth from your outstretched fingertips. Each creature in a 15-foot cone must make a dexterity saving throw. A creature takes 3d6 fire damage on a failed save, or half as much damage on a successful one.
-
-    The fire ignites any flammable objects in the area that aren't being worn or carried.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, the damage increases by 1d6 for each slot level above 1st.
-  name: Burning Hands
-  range: 0
-  slot_level: 1
-  source: SRD 5.1 Burning Hands
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
     radius: 5
     shape: sphere
   concentration: true
@@ -1120,30 +987,6 @@ abilities:
   - spell
   - srd
   - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  effects:
-  - note: 'Chill Touch (SRD 5.1, manual): see `manual`.'
-  id: chill-touch
-  manual: |-
-    1 action; 120 feet ; V, S; 1 round.
-
-    You create a ghostly, skeletal hand in the space of a creature within range. Make a ranged spell attack against the creature to assail it with the chill of the grave. On a hit, the target takes 1d8 necrotic damage, and it can't regain hit points until the start of your next turn. Until then, the hand clings to the target.
-
-    If you hit an undead target, it also has disadvantage on attack rolls against you until the end of your next turn.
-
-    This spell's damage increases by 1d8 when you reach 5th level (2d8), 11th level (3d8), and 17th level (4d8).
-  name: Chill Touch
-  range: 120
-  source: SRD 5.1 Chill Touch
-  tags:
-  - spell
-  - srd
-  - cantrip
-  - necromancy
   target:
     type: self
 - activation: action
@@ -2525,30 +2368,6 @@ abilities:
 - activation: bonus
   ai:
     role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Divine Favor (SRD 5.1, manual): see `manual`.'
-  id: divine-favor
-  manual: |-
-    1 bonus action; Self ; V, S; Up to 1 minute.
-
-    Your prayer empowers you with divine radiance. Until the spell ends, your weapon attacks deal an extra 1d4 radiant damage on a hit.
-  name: Divine Favor
-  range: 0
-  slot_level: 1
-  source: SRD 5.1 Divine Favor
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: bonus
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-7
@@ -2767,26 +2586,6 @@ abilities:
   tags:
   - spell
   - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  effects:
-  - note: 'Eldritch Blast (SRD 5.1, manual): see `manual`.'
-  id: eldritch-blast
-  manual: |-
-    1 action; 120 feet ; V, S; Instantaneous.
-
-    A beam of crackling energy streaks toward a creature within range. Make a ranged spell attack against the target. On a hit, the target takes 1d10 force damage. The spell creates more than one beam when you reach higher levels: two beams at 5th level, three beams at 11th level, and four beams at 17th level. You can direct the beams at the same target or at different ones. Make a separate attack roll for each beam.
-  name: Eldritch Blast
-  range: 120
-  source: SRD 5.1 Eldritch Blast
-  tags:
-  - spell
-  - srd
-  - cantrip
   - evocation
   target:
     type: self
@@ -3029,35 +2828,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 20
-    shape: cube
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Faerie Fire (SRD 5.1, manual): see `manual`.'
-  id: faerie-fire
-  manual: |-
-    1 action; 60 feet ; V; Up to 1 minute.
-
-    Each object in a 20-foot cube within range is outlined in blue, green, or violet light (your choice). Any creature in the area when the spell is cast is also outlined in light if it fails a dexterity saving throw. For the duration, objects and affected creatures shed dim light in a 10-foot radius.
-
-    Any attack roll against an affected creature or object has advantage if the attacker can see it, and the affected creature or object can't benefit from being invisible.
-  name: Faerie Fire
-  range: 60
-  slot_level: 1
-  source: SRD 5.1 Faerie Fire
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-4
@@ -3082,36 +2852,6 @@ abilities:
   - conjuration
   target:
     type: self
-- activation: action
-  ai:
-    role: heal
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - heal:
-      dice: 1d4+4
-  id: false-life
-  manual: |-
-    1 action; Self ; V, S, M; 1 hour.
-
-    Bolstering yourself with a necromantic facsimile of life, you gain 1d4 + 4 temporary hit points for the duration.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, you gain 5 additional temporary hit points for each slot level above 1st.
-  name: False Life
-  range: 0
-  slot_level: 1
-  source: SRD 5.1 False Life
-  tags:
-  - spell
-  - srd
-  - necromancy
-  target:
-    count: 1
-    side: ally
-    type: creature
-  todo:
-  - upcast / cantrip scaling not modelled (lowest level dice used)
 - activation: action
   ai:
     role: none
@@ -3388,36 +3128,6 @@ abilities:
   range: 150
   slot_level: 7
   source: SRD 5.1 Fire Storm
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 20
-    shape: sphere
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Fireball (SRD 5.1, manual): see `manual`.'
-  id: fireball
-  manual: |-
-    1 action; 150 feet ; V, S, M; Instantaneous.
-
-    A bright streak flashes from your pointing finger to a point you choose within range and then blossoms with a low roar into an explosion of flame. Each creature in a 20-foot-radius sphere centered on that point must make a dexterity saving throw. A target takes 8d6 fire damage on a failed save, or half as much damage on a successful one.
-
-    The fire spreads around corners. It ignites flammable objects in the area that aren't being worn or carried.
-
-    At higher levels: When you cast this spell using a spell slot of 4th level or higher, the damage increases by 1d6 for each slot level above 3rd.
-  name: Fireball
-  range: 150
-  slot_level: 3
-  source: SRD 5.1 Fireball
   tags:
   - spell
   - srd
@@ -4201,31 +3911,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Guiding Bolt (SRD 5.1, manual): see `manual`.'
-  id: guiding-bolt
-  manual: |-
-    1 action; 120 feet ; V, S; 1 round.
-
-    A flash of light streaks toward a creature of your choice within range. Make a ranged spell attack against the target. On a hit, the target takes 4d6 radiant damage, and the next attack roll made against this target before the end of your next turn has advantage, thanks to the mystical dim light glittering on the target until then.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, the damage increases by 1d6 for each slot level above 1st.
-  name: Guiding Bolt
-  range: 120
-  slot_level: 1
-  source: SRD 5.1 Guiding Bolt
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   area:
     radius: 60
     shape: line
@@ -4442,31 +4127,6 @@ abilities:
   - transmutation
   target:
     type: self
-- activation: reaction
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Hellish Rebuke (SRD 5.1, manual): see `manual`.'
-  id: hellish-rebuke
-  manual: |-
-    1 reaction; 60 feet ; V, S; Instantaneous.
-
-    You point your finger, and the creature that damaged you is momentarily surrounded by hellish flames. The creature must make a dexterity saving throw. It takes 2d10 fire damage on a failed save, or half as much damage on a successful one.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, the damage increases by 1d10 for each slot level above 1st.
-  name: Hellish Rebuke
-  range: 60
-  slot_level: 1
-  source: SRD 5.1 Hellish Rebuke
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
 - activation: action
   ai:
     role: none
@@ -4562,32 +4222,6 @@ abilities:
   range: 90
   slot_level: 5
   source: SRD 5.1 Hold Monster
-  tags:
-  - spell
-  - srd
-  - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Hold Person (SRD 5.1, manual): see `manual`.'
-  id: hold-person
-  manual: |-
-    1 action; 60 feet ; V, S, M; Up to 1 minute.
-
-    Choose a humanoid that you can see within range. The target must succeed on a wisdom saving throw or be paralyzed for the duration. At the end of each of its turns, the target can make another wisdom saving throw. On a success, the spell ends on the target.
-
-    At higher levels: When you cast this spell using a spell slot of 3rd level or higher, you can target one additional humanoid for each slot level above 2nd. The humanoids must be within 30 feet of each other when you target them.
-  name: Hold Person
-  range: 60
-  slot_level: 2
-  source: SRD 5.1 Hold Person
   tags:
   - spell
   - srd
@@ -4839,31 +4473,6 @@ abilities:
   - spell
   - srd
   - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Inflict Wounds (SRD 5.1, manual): see `manual`.'
-  id: inflict-wounds
-  manual: |-
-    1 action; Touch ; V, S; Instantaneous.
-
-    Make a melee spell attack against a creature you can reach. On a hit, the target takes 3d10 necrotic damage.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, the damage increases by 1d10 for each slot level above 1st.
-  name: Inflict Wounds
-  range: 5
-  slot_level: 1
-  source: SRD 5.1 Inflict Wounds
-  tags:
-  - spell
-  - srd
-  - necromancy
   target:
     type: self
 - activation: action
@@ -5126,37 +4735,6 @@ abilities:
   - spell
   - srd
   - cantrip
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 100
-    shape: line
-    width_ft: 5
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Lightning Bolt (SRD 5.1, manual): see `manual`.'
-  id: lightning-bolt
-  manual: |-
-    1 action; Self ; V, S, M; Instantaneous.
-
-    A stroke of lightning forming a line 100 feet long and 5 feet wide blasts out from you in a direction you choose. Each creature in the line must make a dexterity saving throw. A creature takes 8d6 lightning damage on a failed save, or half as much damage on a successful one.
-
-    The lightning ignites flammable objects in the area that aren't being worn or carried.
-
-    At higher levels: When you cast this spell using a spell slot of 4th level or higher, the damage increases by 1d6 for each slot level above 3rd.
-  name: Lightning Bolt
-  range: 0
-  slot_level: 3
-  source: SRD 5.1 Lightning Bolt
-  tags:
-  - spell
-  - srd
   - evocation
   target:
     type: self
@@ -5513,36 +5091,6 @@ abilities:
     count: 1
     side: ally
     type: creature
-- activation: bonus
-  ai:
-    role: heal
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - heal:
-      dice: 1d4+{spell_mod}
-  id: mass-healing-word
-  manual: |-
-    1 bonus action; 60 feet ; V; Instantaneous.
-
-    As you call out words of restoration, up to six creatures of your choice that you can see within range regain hit points equal to 1d4 + your spellcasting ability modifier. This spell has no effect on undead or constructs.
-
-    At higher levels: When you cast this spell using a spell slot of 4th level or higher, the healing increases by 1d4 for each slot level above 3rd.
-  name: Mass Healing Word
-  range: 60
-  slot_level: 3
-  source: SRD 5.1 Mass Healing Word
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    count: 1
-    side: ally
-    type: creature
-  todo:
-  - upcast / cantrip scaling not modelled (lowest level dice used)
 - activation: action
   ai:
     role: none
@@ -5791,29 +5339,6 @@ abilities:
   - spell
   - srd
   - illusion
-  target:
-    type: self
-- activation: bonus
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Misty Step (SRD 5.1, manual): see `manual`.'
-  id: misty-step
-  manual: |-
-    1 bonus action; Self ; V; Instantaneous.
-
-    Briefly surrounded by silvery mist, you teleport up to 30 feet to an unoccupied space that you can see.
-  name: Misty Step
-  range: 0
-  slot_level: 2
-  source: SRD 5.1 Misty Step
-  tags:
-  - spell
-  - srd
-  - conjuration
   target:
     type: self
 - activation: action
@@ -6163,28 +5688,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  effects:
-  - note: 'Poison Spray (SRD 5.1, manual): see `manual`.'
-  id: poison-spray
-  manual: |-
-    1 action; 10 feet ; V, S; Instantaneous.
-
-    You extend your hand toward a creature you can see within range and project a puff of noxious gas from your palm. The creature must succeed on a constitution saving throw or take 1d12 poison damage.
-
-    This spell's damage increases by 1d12 when you reach 5th level (2d12), 11th level (3d12), and 17th level (4d12).
-  name: Poison Spray
-  range: 10
-  source: SRD 5.1 Poison Spray
-  tags:
-  - spell
-  - srd
-  - cantrip
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   concentration: true
   cost:
     amount: 1
@@ -6460,30 +5963,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  effects:
-  - note: 'Produce Flame (SRD 5.1, manual): see `manual`.'
-  id: produce-flame
-  manual: |-
-    1 action; Self ; V, S; 10 minutes.
-
-    A flickering flame appears in your hand. The flame remains there for the duration and harms neither you nor your equipment. The flame sheds bright light in a 10-foot radius and dim light for an additional 10 feet. The spell ends if you dismiss it as an action or if you cast it again.
-
-    You can also attack with the flame, although doing so ends the spell. When you cast this spell, or as an action on a later turn, you can hurl the flame at a creature within 30 feet of you. Make a ranged spell attack. On a hit, the target takes 1d8 fire damage.
-
-    This spell's damage increases by 1d8 when you reach 5th level (2d8), 11th level (3d8), and 17th level (4d8).
-  name: Produce Flame
-  range: 0
-  source: SRD 5.1 Produce Flame
-  tags:
-  - spell
-  - srd
-  - cantrip
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   area:
     radius: 30
     shape: cube
@@ -6695,28 +6174,6 @@ abilities:
   - spell
   - srd
   - necromancy
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  effects:
-  - note: 'Ray of Frost (SRD 5.1, manual): see `manual`.'
-  id: ray-of-frost
-  manual: |-
-    1 action; 60 feet ; V, S; Instantaneous.
-
-    A frigid beam of blue-white light streaks toward a creature within range. Make a ranged spell attack against the target. On a hit, it takes 1d8 cold damage, and its speed is reduced by 10 feet until the start of your next turn.
-
-    The spell's damage increases by 1d8 when you reach 5th level (2d8), 11th level (3d8), and 17th level (4d8).
-  name: Ray of Frost
-  range: 60
-  source: SRD 5.1 Ray of Frost
-  tags:
-  - spell
-  - srd
-  - cantrip
-  - evocation
   target:
     type: self
 - activation: action
@@ -6947,29 +6404,6 @@ abilities:
     role: none
   cost:
     amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Revivify (SRD 5.1, manual): see `manual`.'
-  id: revivify
-  manual: |-
-    1 action; Touch ; V, S, M; Instantaneous.
-
-    You touch a creature that has died within the last minute. That creature returns to life with 1 hit point. This spell can't return to life a creature that has died of old age, nor can it restore any missing body parts.
-  name: Revivify
-  range: 5
-  slot_level: 3
-  source: SRD 5.1 Revivify
-  tags:
-  - spell
-  - srd
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  cost:
-    amount: 1
     resource: spell-slot-2
   effects:
   - note: 'Rope Trick (SRD 5.1, manual): see `manual`.'
@@ -6992,33 +6426,6 @@ abilities:
   - spell
   - srd
   - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Scorching Ray (SRD 5.1, manual): see `manual`.'
-  id: scorching-ray
-  manual: |-
-    1 action; 120 feet ; V, S; Instantaneous.
-
-    You create three rays of fire and hurl them at targets within range. You can hurl them at one target or several.
-
-    Make a ranged spell attack for each ray. On a hit, the target takes 2d6 fire damage.
-
-    At higher levels: When you cast this spell using a spell slot of 3rd level or higher, you create one additional ray for each slot level above 2nd.
-  name: Scorching Ray
-  range: 120
-  slot_level: 2
-  source: SRD 5.1 Scorching Ray
-  tags:
-  - spell
-  - srd
-  - evocation
   target:
     type: self
 - activation: action
@@ -7235,60 +6642,6 @@ abilities:
   - spell
   - srd
   - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 10
-    shape: sphere
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Shatter (SRD 5.1, manual): see `manual`.'
-  id: shatter
-  manual: |-
-    1 action; 60 feet ; V, S, M; Instantaneous.
-
-    A sudden loud ringing noise, painfully intense, erupts from a point of your choice within range. Each creature in a 10-foot-radius sphere centered on that point must make a Constitution saving throw. A creature takes 3d8 thunder damage on a failed save, or half as much damage on a successful one. A creature made of inorganic material such as stone, crystal, or metal has disadvantage on this saving throw.
-
-    A non-magical item that is not worn or carried also suffers damage if it is in the area of the spell.
-
-    At higher levels: When you cast this spell using a 3 or higher level spell slot, the damage of the spell increases by 1d8 for each level of higher spell slot 2.
-  name: Shatter
-  range: 60
-  slot_level: 2
-  source: SRD 5.1 Shatter
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: bonus
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Shield of Faith (SRD 5.1, manual): see `manual`.'
-  id: shield-of-faith
-  manual: |-
-    1 bonus action; 60 feet ; V, S, M; Up to 10 minutes.
-
-    A shimmering field appears and surrounds a creature of your choice within range, granting it a +2 bonus to AC for the duration.
-  name: Shield of Faith
-  range: 60
-  slot_level: 1
-  source: SRD 5.1 Shield of Faith
-  tags:
-  - spell
-  - srd
-  - abjuration
   target:
     type: self
 - activation: bonus
@@ -7647,35 +7000,6 @@ abilities:
   - spell
   - srd
   - conjuration
-  target:
-    type: self
-- activation: bonus
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Spiritual Weapon (SRD 5.1, manual): see `manual`.'
-  id: spiritual-weapon
-  manual: |-
-    1 bonus action; 60 feet ; V, S; 1 minute.
-
-    You create a floating, spectral weapon within range that lasts for the duration or until you cast this spell again. When you cast the spell, you can make a melee spell attack against a creature within 5 feet of the weapon. On a hit, the target takes force damage equal to 1d8 + your spellcasting ability modifier.
-
-    As a bonus action on your turn, you can move the weapon up to 20 feet and repeat the attack against a creature within 5 feet of it.
-
-    The weapon can take whatever form you choose. Clerics of deities who are associated with a particular weapon (as St. Cuthbert is known for his mace and Thor for his hammer) make this spell's effect resemble that weapon.
-
-    At higher levels: When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d8 for every two slot levels above the 2nd.
-  name: Spiritual Weapon
-  range: 60
-  slot_level: 2
-  source: SRD 5.1 Spiritual Weapon
-  tags:
-  - spell
-  - srd
-  - evocation
   target:
     type: self
 - activation: action
@@ -8132,36 +7456,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 15
-    shape: cube
-  cost:
-    amount: 1
-    resource: spell-slot-1
-  effects:
-  - note: 'Thunderwave (SRD 5.1, manual): see `manual`.'
-  id: thunderwave
-  manual: |-
-    1 action; Self ; V, S; Instantaneous.
-
-    A wave of thunderous force sweeps out from you. Each creature in a 15-foot cube originating from you must make a constitution saving throw. On a failed save, a creature takes 2d8 thunder damage and is pushed 10 feet away from you. On a successful save, the creature takes half as much damage and isn't pushed.
-
-    In addition, unsecured objects that are completely within the area of effect are automatically pushed 10 feet away from you by the spell's effect, and the spell emits a thunderous boom audible out to 300 feet.
-
-    At higher levels: When you cast this spell using a spell slot of 2nd level or higher, the damage increases by 1d8 for each slot level above 1st.
-  name: Thunderwave
-  range: 0
-  slot_level: 1
-  source: SRD 5.1 Thunderwave
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-9
@@ -8455,28 +7749,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  effects:
-  - note: 'Vicious Mockery (SRD 5.1, manual): see `manual`.'
-  id: vicious-mockery
-  manual: |-
-    1 action; 60 feet ; V; Instantaneous.
-
-    You unleash a string of insults laced with subtle enchantments at a creature you can see within range. If the target can hear you (though it need not understand you), it must succeed on a wisdom saving throw or take 1d4 psychic damage and have disadvantage on the next attack roll it makes before the end of its next turn.
-
-    This spell's damage increases by 1d4 when you reach 5th level (2d4), 11th level (3d4), and 17th level (4d4).
-  name: Vicious Mockery
-  range: 60
-  source: SRD 5.1 Vicious Mockery
-  tags:
-  - spell
-  - srd
-  - cantrip
-  - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   concentration: true
   cost:
     amount: 1
@@ -8704,41 +7976,6 @@ abilities:
   - srd
   - ritual
   - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 20
-    shape: cube
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Web (SRD 5.1, manual): see `manual`.'
-  id: web
-  manual: |-
-    1 action; 60 feet ; V, S, M; Up to 1 hour.
-
-    You conjure a mass of thick, sticky webbing at a point of your choice within range. The webs fill a 20-foot cube from that point for the duration. The webs are difficult terrain and lightly obscure their area.
-
-    If the webs aren't anchored between two solid masses (such as walls or trees) or layered across a floor, wall, or ceiling, the conjured web collapses on itself, and the spell ends at the start of your next turn. Webs layered over a flat surface have a depth of 5 feet.
-
-    Each creature that starts its turn in the webs or that enters them during its turn must make a dexterity saving throw. On a failed save, the creature is restrained as long as it remains in the webs or until it breaks free.
-
-    A creature restrained by the webs can use its action to make a Strength check against your spell save DC. If it succeeds, it is no longer restrained.
-
-    The webs are flammable. Any 5-foot cube of webs exposed to fire burns away in 1 round, dealing 2d4 fire damage to any creature that starts its turn in the fire.
-  name: Web
-  range: 60
-  slot_level: 2
-  source: SRD 5.1 Web
-  tags:
-  - spell
-  - srd
-  - conjuration
   target:
     type: self
 - activation: action

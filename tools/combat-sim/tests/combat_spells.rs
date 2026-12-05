@@ -1891,3 +1891,247 @@ fn counterspell_content_check_rejects_all_invalid_configs() {
         );
     }
 }
+
+#[test]
+fn batch1_two_edition_spell_settlement_differences() {
+    fn real_caster_state(ruleset: &str, spell_id: &str, caster_level: u8) -> EncounterState {
+        let manifest = if ruleset == "2014" {
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/rulesets/real-2014.yaml"
+            )
+        } else {
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/rulesets/real-2024.yaml"
+            )
+        };
+        let mut reg = combat_sim::content::ContentSources {
+            campaign: Some(manifest.into()),
+            ..Default::default()
+        }
+        .load()
+        .expect("load real ruleset");
+        let scene: combat_sim::content::schema::Scene = from_value(json!({
+            "id": "b1-arena",
+            "name": "Batch 1 Arena",
+            "zones": [
+                {"id": "alpha", "name": "Alpha"},
+            ]
+        }));
+        reg.scenes.insert(scene.id.clone(), scene, source());
+        insert_creature(
+            &mut reg,
+            json!({
+                "id": "b1-caster", "name": "Caster", "kind": "pc", "side": "party",
+                "level": caster_level, "hp": 40, "ac": 14,
+                "abilities": {"str": 10, "dex": 12, "con": 14, "int": 12, "wis": 16, "cha": 16},
+                "spellcasting": {"ability": "wis", "attack": 5, "dc": 13},
+                "resources": {
+                    "spell-slot-1": {"max": 4, "recharge": "long"},
+                    "spell-slot-2": {"max": 3, "recharge": "long"},
+                    "spell-slot-3": {"max": 2, "recharge": "long"}
+                },
+                "actions": [{"ref": spell_id}]
+            }),
+        );
+        insert_creature(
+            &mut reg,
+            json!({
+                "id": "b1-ally", "name": "Ally", "kind": "pc", "side": "party",
+                "hp": 40, "ac": 14,
+                "abilities": {"str": 10, "dex": 12, "con": 14, "int": 10, "wis": 10, "cha": 10}
+            }),
+        );
+        insert_creature(
+            &mut reg,
+            json!({
+                "id": "b1-foe", "name": "Foe", "kind": "monster", "side": "enemy",
+                "hp": 50, "ac": 12,
+                "abilities": {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+            }),
+        );
+        let enc: Encounter = from_value(json!({
+            "id": "b1-fight",
+            "name": "Batch 1 Fight",
+            "scene": "b1-arena",
+            "party_zone": "alpha",
+            "members": [{"creature": "b1-foe", "zone": "alpha"}]
+        }));
+        reg.encounters.insert(enc.id.clone(), enc, source());
+
+        let mut state = EncounterState::from_encounter(
+            reg,
+            &NewEncounter {
+                encounter: "b1-fight".to_string(),
+                party_zone: Some("alpha".to_string()),
+                party: vec!["b1-caster".to_string(), "b1-ally".to_string()],
+                adds: Vec::new(),
+            },
+        )
+        .expect("batch1 state");
+        let ally = state.find_index("Ally").unwrap();
+        state.combatants[ally].hp = 10;
+        let overrides: Vec<(usize, i32)> = (0..state.combatants.len())
+            .map(|i| (i, 20 - i as i32))
+            .collect();
+        engine::init(
+            &mut state,
+            &overrides,
+            &mut ScriptedRng::new(&[]),
+            &mut Vec::new(),
+        )
+        .unwrap();
+        state
+    }
+
+    // 1. Healing Word: 2014 heals 1d4+3 (roll 4 -> +7) vs 2024 heals 2d4+3 (rolls 4,4 -> +11).
+    let mut s14 = real_caster_state("2014", "healing-word", 3);
+    let ally14 = s14.find_index("Ally").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s14,
+        "Caster",
+        "healing-word",
+        &UseOptions {
+            targets: vec!["Ally".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[4]),
+        &mut logs,
+    )
+    .unwrap();
+    assert_eq!(s14.combatants[ally14].hp, 17);
+
+    let mut s24 = real_caster_state("2024", "healing-word", 3);
+    let ally24 = s24.find_index("Ally").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s24,
+        "Caster",
+        "healing-word",
+        &UseOptions {
+            targets: vec!["Ally".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[4, 4]),
+        &mut logs,
+    )
+    .unwrap();
+    assert_eq!(s24.combatants[ally24].hp, 21);
+
+    // 2. Inflict Wounds: 2014 melee attack 3d10 vs 2024 CON save 2d10 half.
+    let mut s14 = real_caster_state("2014", "inflict-wounds", 3);
+    let foe14 = s14.find_index("Foe").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s14,
+        "Caster",
+        "inflict-wounds",
+        &UseOptions {
+            targets: vec!["Foe".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[15, 5, 5, 5]), // hit 20 >= 12 AC, 3d10=15
+        &mut logs,
+    )
+    .unwrap();
+    assert_eq!(s14.combatants[foe14].hp, 35);
+
+    let mut s24 = real_caster_state("2024", "inflict-wounds", 3);
+    let foe24 = s24.find_index("Foe").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s24,
+        "Caster",
+        "inflict-wounds",
+        &UseOptions {
+            targets: vec!["Foe".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[18, 6, 4]), // CON save 18 >= 13 PASS -> half of 10 = 5
+        &mut logs,
+    )
+    .unwrap();
+    assert_eq!(s24.combatants[foe24].hp, 45);
+
+    // 3. Vicious Mockery: 2014 1d4 vs 2024 1d6 + applies vicious-mockery-dis.
+    let mut s14 = real_caster_state("2014", "vicious-mockery", 1);
+    let foe14 = s14.find_index("Foe").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s14,
+        "Caster",
+        "vicious-mockery",
+        &UseOptions {
+            targets: vec!["Foe".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[5, 4]), // fail WIS save, 1d4=4
+        &mut logs,
+    )
+    .unwrap();
+    assert_eq!(s14.combatants[foe14].hp, 46);
+    assert!(s14.combatants[foe14].has_condition(&s14.content, "vicious-mockery-dis"));
+
+    let mut s24 = real_caster_state("2024", "vicious-mockery", 1);
+    let foe24 = s24.find_index("Foe").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s24,
+        "Caster",
+        "vicious-mockery",
+        &UseOptions {
+            targets: vec!["Foe".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[5, 6]), // fail WIS save, 1d6=6
+        &mut logs,
+    )
+    .unwrap();
+    assert_eq!(s24.combatants[foe24].hp, 44);
+    assert!(s24.combatants[foe24].has_condition(&s24.content, "vicious-mockery-dis"));
+
+    // 4. Shatter upcast at slot 3 -> 4d8 thunder.
+    let mut s24 = real_caster_state("2024", "shatter", 5);
+    let caster24 = s24.find_index("Caster").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s24,
+        "Caster",
+        "shatter",
+        &UseOptions {
+            slot_level: Some(3),
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5]), // CON saves fail, 4d8=20
+        &mut logs,
+    )
+    .unwrap();
+    assert!(s24.combatants[caster24].hp < 40, "{logs:?}");
+    assert!(logs.iter().any(|l| l.contains("4d8")), "{logs:?}");
+    assert_eq!(
+        s24.combatants[caster24].resources["spell-slot-3"].current,
+        1
+    );
+
+    // 5. Hold Person: applies paralyzed + starts concentration.
+    let mut s14 = real_caster_state("2014", "hold-person", 3);
+    let foe14 = s14.find_index("Foe").unwrap();
+    let caster14 = s14.find_index("Caster").unwrap();
+    let mut logs = Vec::new();
+    engine::use_ability(
+        &mut s14,
+        "Caster",
+        "hold-person",
+        &UseOptions {
+            targets: vec!["Foe".to_string()],
+            ..Default::default()
+        },
+        &mut ScriptedRng::new(&[5]), // fail WIS save
+        &mut logs,
+    )
+    .unwrap();
+    assert!(s14.combatants[foe14].has_condition(&s14.content, "paralyzed"));
+    assert!(s14.combatants[caster14].has_condition(&s14.content, "concentrating"));
+}

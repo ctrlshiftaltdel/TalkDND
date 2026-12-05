@@ -682,3 +682,798 @@ abilities:
       classes: [sorcerer, warlock, wizard]
       range_text: "60 feet"
       duration_text: Instantaneous
+  - id: healing-word
+    name: Healing Word
+    tags: [spell, heal]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - heal: {dice: "2d4+{spell_mod}"}
+    ai: {role: heal}
+    source: "SRD 5.2.1 Healing Word: bonus action, 2d4 + spellcasting modifier (abjuration)"
+    spell:
+      level: 1
+      school: abjuration
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [bard, cleric, druid]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The healing increases by 2d4 for each spell slot level above 1."
+        dice_by_level:
+          2: "4d4+{spell_mod}"
+          3: "6d4+{spell_mod}"
+          4: "8d4+{spell_mod}"
+          5: "10d4+{spell_mod}"
+          6: "12d4+{spell_mod}"
+          7: "14d4+{spell_mod}"
+          8: "16d4+{spell_mod}"
+          9: "18d4+{spell_mod}"
+  - id: guidance
+    name: Guidance
+    tags: [spell, cantrip]
+    activation: action
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: true
+    effects:
+      - note: "Guidance (2024): touch a willing creature and choose a skill; until the spell ends, the creature adds 1d4 to any ability check using the chosen skill. Concentration up to 1 minute."
+    ai: {role: buff}
+    source: "SRD 5.2.1 Guidance"
+    spell:
+      level: 0
+      school: divination
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric, druid]
+      range_text: Touch
+      duration_text: "Up to 1 minute"
+  - id: command
+    name: Command
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - note: "Command (2024): on its next turn the target follows a one-word command (Approach, Drop, Flee, Grovel, or Halt). Apply the matching condition/move manually."
+    ai: {role: control}
+    source: "SRD 5.2.1 Command: WIS save, Instantaneous"
+    todo: ["Specific command behaviors are manual", "Upcast affects one additional creature per slot level above 1 (within 30 ft of each other); not a dice table"]
+    spell:
+      level: 1
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [bard, cleric, paladin]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+  - id: mage-armor
+    name: Mage Armor
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - note: "Mage Armor (2024): willing unarmored creature's base AC becomes 13 + Dexterity modifier for 8 hours. Update the creature's AC on the sheet."
+    ai: {role: buff}
+    source: "SRD 5.2.1 Mage Armor"
+    spell:
+      level: 1
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a piece of cured leather"}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: Touch
+      duration_text: "8 hours"
+  - id: eldritch-blast
+    name: Eldritch Blast
+    tags: [spell, cantrip]
+    activation: action
+    range: 120
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack: {to_hit: "{spell_attack}", kind: ranged, damage: [{dice: "1d10", type: force}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Eldritch Blast"
+    todo: ["Creates 2 beams at level 5, 3 beams at level 11, and 4 beams at level 17 (separate attack rolls); resolve additional beams manually."]
+    spell:
+      level: 0
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [warlock]
+      range_text: "120 feet"
+      duration_text: Instantaneous
+  - id: ray-of-frost
+    name: Ray of Frost
+    tags: [spell, cantrip]
+    activation: action
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: ranged
+          damage: [{dice: "1d8", type: cold}]
+          on_hit: [{note: "Ray of Frost: target's Speed is reduced by 10 feet until the start of your next turn."}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Ray of Frost"
+    spell:
+      level: 0
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      cantrip_scaling:
+        text: "Cantrip Upgrade: The damage increases by 1d8 when you reach levels 5 (2d8), 11 (3d8), and 17 (4d8)."
+        dice_by_character_level: {5: "2d8", 11: "3d8", 17: "4d8"}
+  - id: chill-touch
+    name: Chill Touch
+    tags: [spell, cantrip]
+    activation: action
+    range: 5
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: melee
+          damage: [{dice: "1d10", type: necrotic}]
+          on_hit: [{note: "Chill Touch (2024): target can't regain Hit Points until the end of your next turn."}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Chill Touch: melee spell attack, 1d10 necrotic"
+    spell:
+      level: 0
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: Touch
+      duration_text: Instantaneous
+      cantrip_scaling:
+        text: "Cantrip Upgrade: The damage increases by 1d10 when you reach levels 5 (2d10), 11 (3d10), and 17 (4d10)."
+        dice_by_character_level: {5: "2d10", 11: "3d10", 17: "4d10"}
+  - id: vicious-mockery
+    name: Vicious Mockery
+    tags: [spell, cantrip]
+    activation: action
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - damage: {dice: "1d6", type: psychic}
+            - apply_condition: {condition: vicious-mockery-dis, to: target, duration: {until: end_of_target_next_turn}}
+    ai: {role: control}
+    source: "SRD 5.2.1 Vicious Mockery: 1d6 psychic + disadvantage on next attack roll"
+    spell:
+      level: 0
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [bard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      cantrip_scaling:
+        text: "Cantrip Upgrade: The damage increases by 1d6 when you reach levels 5 (2d6), 11 (3d6), and 17 (4d6)."
+        dice_by_character_level: {5: "2d6", 11: "3d6", 17: "4d6"}
+  - id: poison-spray
+    name: Poison Spray
+    tags: [spell, cantrip]
+    activation: action
+    range: 30
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack: {to_hit: "{spell_attack}", kind: ranged, damage: [{dice: "1d12", type: poison}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Poison Spray: 30 ft ranged spell attack, 1d12 poison"
+    spell:
+      level: 0
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [druid, sorcerer, warlock, wizard]
+      range_text: "30 feet"
+      duration_text: Instantaneous
+      cantrip_scaling:
+        text: "Cantrip Upgrade: The damage increases by 1d12 when you reach levels 5 (2d12), 11 (3d12), and 17 (4d12)."
+        dice_by_character_level: {5: "2d12", 11: "3d12", 17: "4d12"}
+  - id: produce-flame
+    name: Produce Flame
+    tags: [spell, cantrip]
+    activation: bonus
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack: {to_hit: "{spell_attack}", kind: ranged, damage: [{dice: "1d8", type: fire}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Produce Flame: bonus action conjure, 60 ft ranged spell attack 1d8 fire"
+    spell:
+      level: 0
+      school: conjuration
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [druid]
+      range_text: Self
+      duration_text: "10 minutes"
+      cantrip_scaling:
+        text: "Cantrip Upgrade: The damage increases by 1d8 when you reach levels 5 (2d8), 11 (3d8), and 17 (4d8)."
+        dice_by_character_level: {5: "2d8", 11: "3d8", 17: "4d8"}
+  - id: acid-splash
+    name: Acid Splash
+    tags: [spell, cantrip]
+    activation: action
+    range: 60
+    target: {type: self}
+    area: {shape: sphere, radius: 5}
+    effects:
+      - save: {ability: dex, dc: "{spell_dc}", on_fail: [{damage: {dice: "1d6", type: acid}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Acid Splash: 5-ft-radius sphere, DEX save 1d6 acid"
+    spell:
+      level: 0
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      cantrip_scaling:
+        text: "Cantrip Upgrade: The damage increases by 1d6 when you reach levels 5 (2d6), 11 (3d6), and 17 (4d6)."
+        dice_by_character_level: {5: "2d6", 11: "3d6", 17: "4d6"}
+  - id: guiding-bolt
+    name: Guiding Bolt
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 120
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: ranged
+          damage: [{dice: "4d6", type: radiant}]
+          on_hit: [{apply_condition: {condition: guiding-bolt-lit, to: target, duration: {until: end_of_source_next_turn}}}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Guiding Bolt"
+    spell:
+      level: 1
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric]
+      range_text: "120 feet"
+      duration_text: "1 round"
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The damage increases by 1d6 for each spell slot level above 1."
+        dice_by_level:
+          2: "5d6"
+          3: "6d6"
+          4: "7d6"
+          5: "8d6"
+          6: "9d6"
+          7: "10d6"
+          8: "11d6"
+          9: "12d6"
+  - id: inflict-wounds
+    name: Inflict Wounds
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "2d10", type: necrotic}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Inflict Wounds: CON save, 2d10 necrotic (half on success)"
+    spell:
+      level: 1
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric]
+      range_text: Touch
+      duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The damage increases by 1d10 for each spell slot level above 1."
+        dice_by_level:
+          2: "3d10"
+          3: "4d10"
+          4: "5d10"
+          5: "6d10"
+          6: "7d10"
+          7: "8d10"
+          8: "9d10"
+          9: "10d10"
+  - id: bane
+    name: Bane
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 30
+    target: {type: creature, side: enemy, count: 3}
+    concentration: true
+    effects:
+      - save:
+          ability: cha
+          dc: "{spell_dc}"
+          on_fail: [{apply_condition: {condition: baned, to: target, duration: {minutes: 1}}}]
+    ai: {role: control}
+    source: "SRD 5.2.1 Bane"
+    todo: ["Upcast targets one additional creature per slot level above 1; not a dice table, higher slots keep three targets"]
+    spell:
+      level: 1
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a drop of blood"}
+      ritual: false
+      classes: [bard, cleric, warlock]
+      range_text: "30 feet"
+      duration_text: "Up to 1 minute"
+  - id: faerie-fire
+    name: Faerie Fire
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: self}
+    area: {shape: cube, radius: 20}
+    concentration: true
+    effects:
+      - save:
+          ability: dex
+          dc: "{spell_dc}"
+          on_fail: [{apply_condition: {condition: faerie-fire, to: target, duration: {minutes: 1}}}]
+    ai: {role: control}
+    source: "SRD 5.2.1 Faerie Fire"
+    spell:
+      level: 1
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [bard, druid]
+      range_text: "60 feet"
+      duration_text: "Up to 1 minute"
+  - id: shield-of-faith
+    name: Shield of Faith
+    tags: [spell, abjuration]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, side: ally, count: 1}
+    concentration: true
+    effects:
+      - apply_condition: {condition: shield-of-faith, to: target, duration: {minutes: 10}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Shield of Faith"
+    spell:
+      level: 1
+      school: abjuration
+      casting_time: {amount: 1, unit: bonus_action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a prayer scroll"}
+      ritual: false
+      classes: [cleric, paladin]
+      range_text: "60 feet"
+      duration_text: "Up to 10 minutes"
+  - id: hellish-rebuke
+    name: Hellish Rebuke
+    tags: [spell, evocation]
+    activation: reaction
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "2d10", type: fire}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Hellish Rebuke"
+    spell:
+      level: 1
+      school: evocation
+      casting_time: {amount: 1, unit: reaction}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [warlock]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The damage increases by 1d10 for each spell slot level above 1."
+        dice_by_level:
+          2: "3d10"
+          3: "4d10"
+          4: "5d10"
+          5: "6d10"
+          6: "7d10"
+          7: "8d10"
+          8: "9d10"
+          9: "10d10"
+  - id: ray-of-sickness
+    name: Ray of Sickness
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: ranged
+          damage: [{dice: "2d8", type: poison}]
+          on_hit: [{apply_condition: {condition: poisoned, to: target, duration: {until: end_of_source_next_turn}}}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Ray of Sickness: poisoned on hit until end of your next turn"
+    spell:
+      level: 1
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The damage increases by 1d8 for each spell slot level above 1."
+        dice_by_level:
+          2: "3d8"
+          3: "4d8"
+          4: "5d8"
+          5: "6d8"
+          6: "7d8"
+          7: "8d8"
+          8: "9d8"
+          9: "10d8"
+  - id: false-life
+    name: False Life
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 0
+    target: {type: self}
+    effects:
+      - note: "False Life (2024): gain 2d4+4 temporary HP (+5 per slot level above 1). Apply with `temp <amount>`."
+    ai: {role: defense}
+    source: "SRD 5.2.1 False Life: 2d4+4 temporary HP"
+    spell:
+      level: 1
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a drop of alcohol"}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: Self
+      duration_text: Instantaneous
+  - id: divine-favor
+    name: Divine Favor
+    tags: [spell, transmutation]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 0
+    target: {type: self}
+    effects:
+      - note: "Divine Favor (2024, no concentration, 1 minute): your attacks with weapons deal an extra 1d4 radiant damage on a hit."
+    ai: {role: buff}
+    source: "SRD 5.2.1 Divine Favor: no concentration, +1d4 radiant on weapon hits"
+    spell:
+      level: 1
+      school: transmutation
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [paladin]
+      range_text: Self
+      duration_text: "1 minute"
+  - id: shatter
+    name: Shatter
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: self}
+    area: {shape: sphere, radius: 10}
+    effects:
+      - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "3d8", type: thunder}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Shatter"
+    spell:
+      level: 2
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a chip of mica"}
+      ritual: false
+      classes: [bard, sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The damage increases by 1d8 for each spell slot level above 2."
+        dice_by_level:
+          3: "4d8"
+          4: "5d8"
+          5: "6d8"
+          6: "7d8"
+          7: "8d8"
+          8: "9d8"
+          9: "10d8"
+  - id: scorching-ray
+    name: Scorching Ray
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 120
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack: {to_hit: "{spell_attack}", kind: ranged, damage: [{dice: "2d6", type: fire}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Scorching Ray"
+    todo: ["Creates 3 rays (+1 ray per slot above 2), each making a separate ranged spell attack for 2d6 fire; resolve additional rays manually."]
+    spell:
+      level: 2
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "120 feet"
+      duration_text: Instantaneous
+  - id: acid-arrow
+    name: Acid Arrow
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 90
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: ranged
+          damage: [{dice: "4d4", type: acid}]
+          on_hit: [{note: "Acid Arrow: target also takes 2d4 acid damage at the end of its next turn (on miss: half initial damage, no later damage)."}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Acid Arrow"
+    todo: ["Upcast increases initial and delayed damage by 1d4 per slot above 2; resolve miss-half and delayed tick manually."]
+    spell:
+      level: 2
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "powdered rhubarb leaf"}
+      ritual: false
+      classes: [wizard]
+      range_text: "90 feet"
+      duration_text: Instantaneous
+  - id: hold-person
+    name: Hold Person
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    concentration: true
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail: [{apply_condition: {condition: paralyzed, to: target, duration: {minutes: 1}}}]
+    ai: {role: control}
+    source: "SRD 5.2.1 Hold Person"
+    todo: ["Humanoid only; target repeats WIS save at the end of each of its turns. Upcast targets +1 humanoid per slot above 2."]
+    spell:
+      level: 2
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a straight piece of iron"}
+      ritual: false
+      classes: [bard, cleric, druid, sorcerer, warlock, wizard]
+      range_text: "60 feet"
+      duration_text: "Up to 1 minute"
+  - id: web
+    name: Web
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: self}
+    area: {shape: cube, radius: 20}
+    concentration: true
+    effects:
+      - save:
+          ability: dex
+          dc: "{spell_dc}"
+          on_fail: [{apply_condition: {condition: restrained, to: target, duration: {minutes: 60}}}]
+    ai: {role: control}
+    source: "SRD 5.2.1 Web"
+    todo: ["Webs are difficult terrain, lightly obscure, and flammable (2d4 fire); restrained creature can use an action to make a STR (Athletics) check vs spell DC."]
+    spell:
+      level: 2
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a bit of spiderweb"}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: "Up to 1 hour"
+  - id: aid
+    name: Aid
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 30
+    target: {type: creature, side: ally, count: 3}
+    effects:
+      - note: "Aid (2024): up to three creatures within 30 ft increase max HP and current HP by 5 (+5 per slot level above 2) for 8 hours."
+    ai: {role: heal}
+    source: "SRD 5.2.1 Aid"
+    spell:
+      level: 2
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a strip of white cloth"}
+      ritual: false
+      classes: [bard, cleric, druid, paladin, ranger]
+      range_text: "30 feet"
+      duration_text: "8 hours"
+  - id: misty-step
+    name: Misty Step
+    tags: [spell, conjuration]
+    activation: bonus
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 0
+    target: {type: self}
+    effects:
+      - note: "Misty Step: teleport up to 30 feet to an unoccupied space you can see."
+    ai: {role: none}
+    source: "SRD 5.2.1 Misty Step"
+    spell:
+      level: 2
+      school: conjuration
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: Self
+      duration_text: Instantaneous
+  - id: spiritual-weapon
+    name: Spiritual Weapon
+    tags: [spell, evocation]
+    activation: bonus
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: self}
+    concentration: true
+    effects:
+      - note: "Spiritual Weapon (2024, concentration up to 1 min): spectral force weapon makes a melee spell attack for 1d8+{spell_mod} force damage (+1d8 per slot level above 2); bonus action on later turns to move 20 ft and attack."
+    ai: {role: damage}
+    source: "SRD 5.2.1 Spiritual Weapon: concentration"
+    spell:
+      level: 2
+      school: evocation
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric]
+      range_text: "60 feet"
+      duration_text: "Up to 1 minute"
+  - id: mass-healing-word
+    name: Mass Healing Word
+    tags: [spell, heal]
+    activation: bonus
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 60
+    target: {type: creature, side: ally, count: 6}
+    effects:
+      - heal: {dice: "2d4+{spell_mod}"}
+    ai: {role: heal}
+    source: "SRD 5.2.1 Mass Healing Word: bonus action, up to 6 creatures regain 2d4 + spellcasting modifier (abjuration)"
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [bard, cleric]
+      range_text: "60 feet"
+      duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: The healing increases by 1d4 for each spell slot level above 3."
+        dice_by_level:
+          4: "3d4+{spell_mod}"
+          5: "4d4+{spell_mod}"
+          6: "5d4+{spell_mod}"
+          7: "6d4+{spell_mod}"
+          8: "7d4+{spell_mod}"
+          9: "8d4+{spell_mod}"
+  - id: revivify
+    name: Revivify
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - note: "Revivify: touch a creature that has died within the last minute; it returns to life with 1 Hit Point (cannot restore missing body parts or revive death by old age)."
+    ai: {role: none}
+    source: "SRD 5.2.1 Revivify"
+    spell:
+      level: 3
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a diamond worth 300+ GP, which the spell consumes", cost_gp: 300, consumed: true}
+      ritual: false
+      classes: [cleric, druid, paladin, ranger]
+      range_text: Touch
+      duration_text: Instantaneous

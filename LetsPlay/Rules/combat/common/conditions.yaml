@@ -93,5 +93,22 @@ conditions:
   - id: net-restrained
     implies: [restrained]
     manual: "Weighted net: action + DC 10 STR check frees self or a creature within reach; net AC 10, 12 HP."
+  - id: baned
+    manual: "Subtract 1d4 from attack rolls and saving throws while under Bane (apply with `roll 1d4`)."
+  - id: faerie-fire
+    modifiers:
+      - {applies: incoming_attack, effect: advantage}
+    manual: "Sheds dim light in 10 ft; cannot benefit from Invisible."
+  - id: shield-of-faith
+    modifiers:
+      - {applies: ac, effect: bonus, value: 2}
+  - id: guiding-bolt-lit
+    modifiers:
+      - {applies: incoming_attack, effect: advantage, consume: true}
+    manual: "Next attack roll made against this target before the end of caster's next turn has advantage."
+  - id: vicious-mockery-dis
+    modifiers:
+      - {applies: attack_roll, effect: disadvantage, consume: true}
+    manual: "Disadvantage on the next attack roll made before the end of its next turn."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).
