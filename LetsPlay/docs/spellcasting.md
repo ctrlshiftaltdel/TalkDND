@@ -18,6 +18,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 - 有环法术默认按基础环结算并扣 `spell-slot-基础环`；`--slot N` 升环扣 `spell-slot-N`（N ≥ 基础环且 ≤ 9）。
 - 魔法飞弹给一个目标时，三枚都射向该目标。分配给多个目标时，按飞弹逐一列出三个名字，可以重复同一名字。比如把两枚分给甲、一枚分给乙，就依次填甲、甲、乙。升环新增的飞弹仍由 DM 手动处理。
 - 两版护盾术都可在角色被攻击命中或被魔法飞弹选为目标时使用。飞弹触发时，在结算任何一枚之前逐个询问可反应的玩家。同一角色确认一次即可挡下该次施法射向自己的全部飞弹，其他目标照常结算。已有遭遇沿用创建时保存的规则内容，新建遭遇加载更新后的法术数据。
+- **两版反制法术（Counterspell）**：满足可见、60 尺内、有可用反应与 ≥3 环法术位时自动提供反制窗口（PC 经 `reaction <ID> take|pass` 确认，NPC 自动反制；支持 LIFO 反制链）。**2014** 对 3 环及以下（或不超过所用反制槽位）自动成功，更高环作施法属性检定（DC = 10 + 法术环级），被反制者仍消耗动作与法术位；**2024** 仅对含 V/S/M 成分的法术触发，由施法者作体质豁免（DC = 反制者法术豁免 DC），失败则法术消散且**退回法术位并清除本回合已用槽记录**（包括 2024 Ready 预付或长施法完成时被反制的情况）。
 - 有逐级骰表时，升环替换主伤害骰或治疗骰。没有骰表时，DM 用 `--confirm-manual` 确认自己处理额外飞弹、多目标或睡眠池等升环效果，程序按所选环级扣槽并结算基础效果。
 - 戏法不能 `--slot`；伤害戏法（Fire Bolt、Shocking Grasp、Sacred Flame）按角色等级 5/11/17 自动换骰。
 - 契约施法者（Warlock）的 ref 已被 `spells sync` 覆盖为契约环，`--slot` 会被拒绝；Mystic Arcanum 消耗 `arcanum-N`，同样拒绝 `--slot`。
@@ -62,6 +63,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 | 治疗 | Cure Wounds、Healing Word（2014） | — |
 | 条件/增益 | Bless、Shield、Sanctuary、Sleep（2024）、Shocking Grasp 免借机 | Guidance、Mage Armor、Command |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
+| 反制法术 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链） | Dispel Magic |
 | 其余 | — | Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending、Moonbeam、Spirit Guardians（持续区域） |
 
 普通 `cast`、`use` 或 `ready --ability` 遇到需手动处理的法术时，会要求 `--confirm-manual`。手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。

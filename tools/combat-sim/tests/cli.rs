@@ -2182,3 +2182,224 @@ fn cast_legacy_ability_keeps_the_old_slot_meaning() {
         "base cost charged"
     );
 }
+
+#[test]
+fn counterspell_pc_window_pass_repeat_refusal_lifo_chain_and_shield_mutex() {
+    let temp = TempState::new("counterspell-cli");
+    let dir = tempfile_tempdir("counterspell-cli-dir");
+    let lib = dir.join("lib.yaml");
+    let campaign = dir.join("campaign.yaml");
+    fs::write(
+        &lib,
+        r#"abilities:
+  - id: counterspell
+    name: Counterspell
+    tags: [spell, abjuration]
+    activation: reaction
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 60
+    target: {type: self}
+    triggers:
+      - on: on_spell_cast
+        reaction: true
+        when: {attacker_within: 60}
+        effects:
+          - interrupt_spell:
+              auto_max_level: 3
+              scale_with_slot: true
+              check: {ability: spellcasting, dc_base: 10, plus_source_level: true}
+              cancel: {refund_slot: false, waste_action: true}
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: reaction}
+      components: {verbal: false, somatic: true}
+  - id: shield
+    name: Shield
+    tags: [spell]
+    activation: reaction
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 0
+    target: {type: self}
+    triggers:
+      - on: on_targeted_spell
+        reaction: true
+        when: {source_has_tag: magic-missile}
+        effects:
+          - apply_condition: {condition: shielded, to: self, duration: {until: start_of_source_next_turn}}
+    spell:
+      level: 1
+      school: abjuration
+      casting_time: {amount: 1, unit: reaction}
+      components: {verbal: true, somatic: true}
+  - id: magic-missile
+    name: Magic Missile
+    tags: [spell, magic-missile]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - damage: {dice: "1d4+1", type: force}
+    spell:
+      level: 1
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+creatures:
+  - id: pc-hero
+    name: PC Hero
+    kind: pc
+    side: party
+    hp: 40
+    ac: 12
+    abilities: {str: 10, dex: 12, con: 12, int: 16, wis: 10, cha: 10}
+    spellcasting: {ability: int, dc: 14, attack: 6}
+    resources:
+      spell-slot-1: {max: 2, recharge: long}
+      spell-slot-3: {max: 2, recharge: long}
+    actions: [{ref: counterspell}, {ref: shield}, {ref: magic-missile}]
+  - id: foe-mage
+    name: Foe Mage
+    kind: monster
+    side: enemy
+    hp: 40
+    ac: 12
+    abilities: {str: 10, dex: 12, con: 12, int: 16, wis: 10, cha: 10}
+    spellcasting: {ability: int, dc: 14, attack: 6}
+    resources:
+      spell-slot-1: {max: 2, recharge: long}
+      spell-slot-3: {max: 2, recharge: long}
+    actions: [{ref: magic-missile}, {ref: counterspell}]
+scenes:
+  - id: arena
+    name: Arena
+    mode: zones
+    zones: [{id: a}, {id: b}]
+    edges: [{a: a, b: b, distance: 10}]
+encounters:
+  - id: duel
+    name: Duel
+    scene: arena
+    party_zone: a
+    members: [{creature: foe-mage, zone: b}]
+"#,
+    )
+    .unwrap();
+    fs::write(
+        &campaign,
+        format!(
+            "name: Counterspell Test\nruleset: \"2014\"\nlibrary:\n  - {}\n",
+            lib.display().to_string().replace('\\', "/")
+        ),
+    )
+    .unwrap();
+
+    let run = |args: &[&str]| run_with_campaign(temp.path(), &campaign, args);
+    assert_success(
+        &run(&["new", "--encounter", "duel", "--party", "pc-hero"]),
+        "new",
+    );
+    assert_success(
+        &run(&["init", "--set", "Foe Mage=20", "--set", "PC Hero=10"]),
+        "init",
+    );
+
+    // S-9 & S-11: Foe Mage casts Magic Missile -> PC Hero gets Counterspell window -> pass -> spell resolves.
+    let cast_out = run(&[
+        "cast",
+        "Foe Mage",
+        "magic-missile",
+        "PC Hero",
+        "--seed",
+        "9",
+    ]);
+    assert_success(&cast_out, "cast opens pending window");
+    let st = run(&["--json", "status"]);
+    let st_json: serde_json::Value = serde_json::from_str(&stdout(&st)).unwrap();
+    let window_id = st_json["pending_reaction"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(st_json["pending_reaction"]["reaction"], "Counterspell");
+
+    // S-10: wrong window id refused without changing state.
+    let before = fs::read(temp.path()).unwrap();
+    let bad_id = run(&["reaction", "wrong-id-1", "take"]);
+    assert!(!bad_id.status.success());
+    assert!(
+        stderr(&bad_id).contains("reaction ID is no longer current"),
+        "{}",
+        stderr(&bad_id)
+    );
+    assert_eq!(fs::read(temp.path()).unwrap(), before);
+
+    // S-9: pass -> Shield is then offered (S-14 mutex check: pass leaves reaction!), pass Shield too -> damage lands.
+    let pass_cs = run(&["reaction", &window_id, "pass"]);
+    assert_success(&pass_cs, "pass counterspell");
+    let st2: serde_json::Value =
+        serde_json::from_str(&stdout(&run(&["--json", "status"]))).unwrap();
+    if let Some(shield_id) = st2["pending_reaction"]["id"].as_str() {
+        assert_eq!(st2["pending_reaction"]["reaction"], "Shield");
+        assert_success(&run(&["reaction", shield_id, "pass"]), "pass shield");
+    }
+
+    // S-10: answering after resolution fails closed.
+    let after_done = run(&["reaction", &window_id, "take"]);
+    assert!(!after_done.status.success());
+    assert!(
+        stderr(&after_done).contains("no player reaction is pending"),
+        "{}",
+        stderr(&after_done)
+    );
+
+    // S-12 (LIFO): next round, Foe Mage casts Magic Missile -> PC Hero takes Counterspell ->
+    // Foe Mage (NPC) auto-counterspells PC Hero's Counterspell -> PC Hero's Counterspell fails -> Magic Missile hits!
+    assert_success(&run(&["next"]), "pc turn");
+    assert_success(&run(&["next"]), "foe turn");
+    let cast2 = run(&[
+        "cast",
+        "Foe Mage",
+        "magic-missile",
+        "PC Hero",
+        "--seed",
+        "11",
+    ]);
+    assert_success(&cast2, "cast round 2");
+    let st3: serde_json::Value =
+        serde_json::from_str(&stdout(&run(&["--json", "status"]))).unwrap();
+    let id2 = st3["pending_reaction"]["id"].as_str().unwrap().to_string();
+    let take_cs = run(&["reaction", &id2, "take"]);
+    assert_success(&take_cs, "take counterspell triggers foe lifo counterspell");
+    let out_txt = stdout(&take_cs);
+    assert!(
+        out_txt.contains("PC Hero uses Counterspell (reaction)"),
+        "{out_txt}"
+    );
+    assert!(
+        out_txt.contains("Foe Mage uses Counterspell (reaction)"),
+        "{out_txt}"
+    );
+    assert!(
+        out_txt.contains("COUNTERSPELL: Foe Mage counters Counterspell"),
+        "{out_txt}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn tempfile_tempdir(prefix: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "combat-sim-{prefix}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}

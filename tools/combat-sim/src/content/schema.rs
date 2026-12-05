@@ -1808,6 +1808,7 @@ pub enum Effect {
     Choice(Vec<Vec<Effect>>),
     Note(String),
     ToggleTrigger(ToggleTriggerEffect),
+    InterruptSpell(InterruptSpellEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -1825,6 +1826,7 @@ const EFFECT_KEYS: &[&str] = &[
     "choice",
     "note",
     "toggle_trigger",
+    "interrupt_spell",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -1868,6 +1870,7 @@ impl<'de> Deserialize<'de> for Effect {
                     "choice" => Effect::Choice(map.next_value()?),
                     "note" => Effect::Note(map.next_value()?),
                     "toggle_trigger" => Effect::ToggleTrigger(map.next_value()?),
+                    "interrupt_spell" => Effect::InterruptSpell(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -1925,6 +1928,48 @@ pub struct DamageEffect {
     pub repeat: u32,
     #[serde(default)]
     pub crit: CritMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InterruptSpellEffect {
+    #[serde(default)]
+    pub auto_max_level: Option<u8>,
+    #[serde(default)]
+    pub scale_with_slot: bool,
+    #[serde(default)]
+    pub check: Option<InterruptSpellCheck>,
+    #[serde(default)]
+    pub save: Option<InterruptSpellSave>,
+    pub cancel: InterruptSpellCancel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InterruptSpellCheck {
+    pub ability: String,
+    #[serde(default)]
+    pub dc_base: Option<i32>,
+    #[serde(default)]
+    pub plus_source_level: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InterruptSpellSave {
+    pub ability: AbilityName,
+    pub dc: ExprValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InterruptSpellCancel {
+    #[serde(default)]
+    pub refund_slot: bool,
+    #[serde(default = "default_true")]
+    pub waste_action: bool,
+    #[serde(default)]
+    pub clear_turn_marker: bool,
 }
 
 fn default_repeat() -> u32 {
@@ -2101,6 +2146,7 @@ pub enum TriggerWhen {
     OnEnterArea,
     OnInteract,
     OnHealCast,
+    OnSpellCast,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2150,6 +2196,7 @@ pub enum Predicate {
     DamageDealt(Flag),
     WouldMissWithAcBonus(i32),
     TargetSizeMax(Size),
+    SourceHasAnyComponent(Flag),
 }
 
 const PREDICATE_KEYS: &[&str] = &[
@@ -2179,6 +2226,7 @@ const PREDICATE_KEYS: &[&str] = &[
     "damage_dealt",
     "would_miss_with_ac_bonus",
     "target_size_max",
+    "source_has_any_component",
 ];
 
 impl<'de> Deserialize<'de> for Predicate {
@@ -2236,6 +2284,9 @@ impl<'de> Deserialize<'de> for Predicate {
                         Predicate::WouldMissWithAcBonus(map.next_value()?)
                     }
                     "target_size_max" => Predicate::TargetSizeMax(map.next_value()?),
+                    "source_has_any_component" => {
+                        Predicate::SourceHasAnyComponent(map.next_value()?)
+                    }
                     _ => return Err(de::Error::unknown_variant(&key, PREDICATE_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {

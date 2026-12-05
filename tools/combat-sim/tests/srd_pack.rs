@@ -882,22 +882,21 @@ fn srd_layer_keeps_the_2014_manual_overlay_and_the_2024_pack_metadata() {
     // runtime entry is the hand-managed manual one. Its metadata stays absent
     // (no cross-edition borrow) and the DM still adjudicates the effect.
     let y2014 = load(&committed_dir(COMMITTED_2014));
-    for id in ["counterspell", "dispel-magic"] {
-        let ability = y2014.abilities.get(id).expect("2014 overlay spell");
-        assert!(
-            ability.spell.is_none() && ability.spell_catalog.is_none(),
-            "2014 `{id}` resolves from the legacy overlay, not the pack"
-        );
-        assert!(matches!(ability.effects[0], Effect::Note(_)));
-        let source = y2014
-            .source_of(ItemKind::Ability, id)
-            .expect("ability source");
-        assert!(
-            source.path.ends_with("srd-spells.yaml"),
-            "{}",
-            source.path.display()
-        );
-    }
+    let id = "dispel-magic";
+    let ability = y2014.abilities.get(id).expect("2014 overlay spell");
+    assert!(
+        ability.spell.is_none() && ability.spell_catalog.is_none(),
+        "2014 `{id}` resolves from the legacy overlay, not the pack"
+    );
+    assert!(matches!(ability.effects[0], Effect::Note(_)));
+    let source = y2014
+        .source_of(ItemKind::Ability, id)
+        .expect("ability source");
+    assert!(
+        source.path.ends_with("srd-spells.yaml"),
+        "{}",
+        source.path.display()
+    );
 
     // 2024: there is no legacy spells overlay, so the pack entry (and its new
     // catalog metadata) is what the runtime sees. The engine still reads only

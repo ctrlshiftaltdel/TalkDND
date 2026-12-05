@@ -1153,6 +1153,8 @@ struct Walker<'a> {
     use_refs: BTreeSet<String>,
     creature_refs: BTreeSet<String>,
     scene_triggers: Option<BTreeSet<String>>,
+    current_ability: Option<&'a Ability>,
+    in_on_spell_cast_reaction: bool,
 }
 
 impl<'a> Walker<'a> {
@@ -1171,6 +1173,8 @@ impl<'a> Walker<'a> {
             use_refs: registry.abilities.ids().map(str::to_string).collect(),
             creature_refs: BTreeSet::new(),
             scene_triggers: None,
+            current_ability: None,
+            in_on_spell_cast_reaction: false,
         }
     }
 
@@ -1188,7 +1192,7 @@ impl<'a> Walker<'a> {
         self.report.warning(self.source.as_ref(), message);
     }
 
-    fn creature(&mut self, creature: &Creature) {
+    fn creature(&mut self, creature: &'a Creature) {
         if let Some(attacks) = &creature.attacks {
             for attack in attacks {
                 self.attack(attack);
@@ -1270,7 +1274,7 @@ impl<'a> Walker<'a> {
         self.effects(&attack.on_hit);
     }
 
-    fn ability_entry(&mut self, entry: &AbilityEntry) {
+    fn ability_entry(&mut self, entry: &'a AbilityEntry) {
         match entry {
             AbilityEntry::Ref(reference) => {
                 let resolved = self.registry.resolve_ability(entry);
@@ -1299,7 +1303,7 @@ impl<'a> Walker<'a> {
         }
     }
 
-    fn ability(&mut self, ability: &Ability) {
+    fn ability(&mut self, ability: &'a Ability) {
         if let Some(cost) = &ability.cost {
             self.cost(cost, &format!("ability `{}`", ability.id));
         }
@@ -1321,11 +1325,13 @@ impl<'a> Walker<'a> {
         if let Err(error) = ability.split_damage() {
             self.error(error);
         }
+        let prev_ability = self.current_ability.replace(ability);
         self.effects(&ability.effects);
         for (index, trigger) in ability.triggers.iter().enumerate() {
             self.trigger(trigger, &format!("trigger #{}", index + 1));
         }
         self.modifiers(&ability.modifiers);
+        self.current_ability = prev_ability;
     }
 
     /// Checks the optional `spell` and `spell_catalog` metadata blocks against
@@ -1506,7 +1512,15 @@ impl<'a> Walker<'a> {
         if let Some(cost) = &trigger.cost {
             self.cost(cost, label);
         }
+        let is_reaction = trigger.reaction
+            || self
+                .current_ability
+                .is_some_and(|ability| ability.activation == Activation::Reaction);
+        let prev = self.in_on_spell_cast_reaction;
+        self.in_on_spell_cast_reaction =
+            trigger.on == super::schema::TriggerWhen::OnSpellCast && is_reaction;
         self.effects(&trigger.effects);
+        self.in_on_spell_cast_reaction = prev;
     }
 
     fn modifiers(&mut self, modifiers: &[Modifier]) {
@@ -1590,6 +1604,65 @@ impl<'a> Walker<'a> {
                     }
                 }
             }
+            Effect::InterruptSpell(interrupt) => {
+                if !self.in_on_spell_cast_reaction {
+                    self.error(
+                        "`interrupt_spell` is only allowed inside an `on: on_spell_cast` reaction trigger",
+                    );
+                }
+                match self
+                    .current_ability
+                    .and_then(|ability| ability.spell.as_ref())
+                {
+                    Some(spell) => {
+                        if spell.casting_time.unit != super::schema::CastingUnit::Reaction
+                            || spell.level < 3
+                        {
+                            self.error(
+                                "`interrupt_spell` ability must have `spell.casting_time.unit: reaction` and `spell.level >= 3`",
+                            );
+                        }
+                    }
+                    None => {
+                        self.error("`interrupt_spell` ability must have a `spell` metadata block");
+                    }
+                }
+                if interrupt.check.is_some() && interrupt.save.is_some() {
+                    self.error("`interrupt_spell` cannot specify both `check` and `save`");
+                }
+                if let Some(check) = &interrupt.check {
+                    let valid_ability = check.ability.eq_ignore_ascii_case("spellcasting")
+                        || matches!(
+                            check.ability.to_ascii_lowercase().as_str(),
+                            "str" | "dex" | "con" | "int" | "wis" | "cha"
+                        );
+                    if !valid_ability {
+                        self.error(format!(
+                            "`interrupt_spell.check.ability` must be `spellcasting` or an ability name; got `{}`",
+                            check.ability
+                        ));
+                    }
+                    if check.plus_source_level && check.dc_base.is_none() {
+                        self.error(
+                            "`interrupt_spell.check.dc_base` is required when `plus_source_level` is true",
+                        );
+                    }
+                }
+                if let Some(save) = &interrupt.save {
+                    self.expression(&save.dc, "interrupt_spell save dc");
+                    let text = save.dc.as_text();
+                    if !text.contains("{spell_dc}") && text.trim().parse::<i32>().is_err() {
+                        self.error(format!(
+                            "`interrupt_spell.save.dc` must reference `{{spell_dc}}` or be a constant; got `{text}`"
+                        ));
+                    }
+                }
+                if interrupt.cancel.refund_slot && !interrupt.cancel.clear_turn_marker {
+                    self.error(
+                        "`interrupt_spell.cancel.refund_slot: true` requires `clear_turn_marker: true`",
+                    );
+                }
+            }
         }
     }
 
@@ -1619,6 +1692,9 @@ impl<'a> Walker<'a> {
             Predicate::Not(child) => self.predicate(child),
             Predicate::TargetHasCondition(condition) | Predicate::SelfHasCondition(condition) => {
                 self.condition_ref(condition)
+            }
+            Predicate::SourceHasAnyComponent(_) if self.registry.ruleset == "2014" => {
+                self.error("`source_has_any_component` is not valid in the 2014 ruleset");
             }
             _ => {}
         }

@@ -219,6 +219,15 @@ pub fn continue_long_cast(
     id: &str,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    continue_long_cast_with_rng(state, id, &mut seeded_rng(0), log)
+}
+
+pub fn continue_long_cast_with_rng(
+    state: &mut EncounterState,
+    id: &str,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
     let (actor, mut cast) = active_long_cast(state, id)?;
     ensure_can_act(state, actor)?;
     if state.current_index() != Some(actor) {
@@ -230,6 +239,32 @@ pub fn continue_long_cast(
     let marker = check_spell_turn(state, actor, &spell.ability, None)?;
     spend_action(state, actor, Activation::Action, log)?;
     record_spell_turn(state, actor, marker);
+    let has_any_component = spell.ability.spell.as_ref().is_some_and(|s| {
+        s.components.verbal || s.components.somatic || s.components.material.is_some()
+    });
+    if try_spell_cast_reactions(
+        state,
+        SpellCastEvent {
+            caster: actor,
+            ability: &spell.ability,
+            slot_level: cast.progress.recipe.slot_level,
+            spent_cost: None,
+            cast_marker: marker,
+            has_any_component,
+        },
+        rng,
+        log,
+    )? {
+        cast.progress.status = crate::long_cast::CastStatus::Interrupted;
+        state
+            .casting
+            .as_mut()
+            .expect("cast is attached")
+            .casts
+            .insert(id.into(), cast);
+        break_concentration(state, actor, log);
+        return Ok(());
+    }
     log.log(format_args!(
         "{} continues `{id}` ({} of {} seconds)",
         state.combatants[actor].name,
@@ -251,6 +286,16 @@ pub fn finish_long_cast(
     confirm_manual: bool,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    finish_long_cast_with_rng(state, id, confirm_manual, &mut seeded_rng(0), log)
+}
+
+pub fn finish_long_cast_with_rng(
+    state: &mut EncounterState,
+    id: &str,
+    confirm_manual: bool,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
     let (actor, mut cast) = active_long_cast(state, id)?;
     ensure_can_act(state, actor)?;
     if state.current_index() != Some(actor) || !cast.progress.ready_to_complete() {
@@ -268,6 +313,32 @@ pub fn finish_long_cast(
         }
     }
     record_spell_turn(state, actor, marker);
+    let has_any_component = resolved.ability.spell.as_ref().is_some_and(|s| {
+        s.components.verbal || s.components.somatic || s.components.material.is_some()
+    });
+    if try_spell_cast_reactions(
+        state,
+        SpellCastEvent {
+            caster: actor,
+            ability: &resolved.ability,
+            slot_level: recipe.slot_level,
+            spent_cost: recipe.cost.as_ref(),
+            cast_marker: marker,
+            has_any_component,
+        },
+        rng,
+        log,
+    )? {
+        cast.progress.status = crate::long_cast::CastStatus::Interrupted;
+        state
+            .casting
+            .as_mut()
+            .expect("cast is attached")
+            .casts
+            .insert(id.into(), cast);
+        break_concentration(state, actor, log);
+        return Ok(());
+    }
     cast.progress.status = crate::long_cast::CastStatus::Completed;
     state
         .casting

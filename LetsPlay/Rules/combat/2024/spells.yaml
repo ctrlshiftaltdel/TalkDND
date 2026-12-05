@@ -650,3 +650,35 @@ abilities:
           7: "8d8"
           8: "9d8"
           9: "10d8"
+  - id: counterspell
+    name: Counterspell
+    tags: [spell, abjuration]
+    activation: reaction
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 60
+    target: {type: self}
+    triggers:
+      - on: on_spell_cast
+        reaction: true
+        when:
+          all:
+            - {attacker_within: 60}
+            - {source_has_any_component: true}
+        effects:
+          - interrupt_spell:
+              auto_max_level: null
+              scale_with_slot: false
+              save: {ability: con, dc: "{spell_dc}"}
+              cancel: {refund_slot: true, waste_action: true, clear_turn_marker: true}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Counterspell"
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: reaction}
+      components: {verbal: false, somatic: true}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "60 feet"
+      duration_text: Instantaneous
