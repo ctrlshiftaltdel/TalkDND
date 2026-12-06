@@ -33,9 +33,16 @@ pub struct StatusResponse {
 /// Project the current encounter status. Never writes.
 pub fn status(ctx: &Context, request: StatusRequest) -> Result<StatusResponse, DomainError> {
     let path = ctx.state_path();
-    let state = EncounterState::load(&path).map_err(|error| DomainError::StateUnavailable {
-        path: path.display().to_string(),
-        detail: format!("{error:#}"),
+    let state = EncounterState::load(&path).map_err(|error| {
+        let mut detail = format!("{error:#}");
+        if let Some(hint) = ctx.missing_state_hint() {
+            detail.push_str("; ");
+            detail.push_str(&hint);
+        }
+        DomainError::StateUnavailable {
+            path: path.display().to_string(),
+            detail,
+        }
     })?;
     if request.json {
         let output = StatusOutput::from_state(&state, request.hide_dc);

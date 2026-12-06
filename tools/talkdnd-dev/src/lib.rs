@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod acceptance;
 pub mod fetch;
 pub mod install;
 pub mod leaks;

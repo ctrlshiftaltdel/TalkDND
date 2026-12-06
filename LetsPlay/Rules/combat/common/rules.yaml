@@ -13,6 +13,8 @@ rules:
     unarmed_strike:
       ability: str
       proficient: true
+      # SRD 5.1 and SRD 5.2.1: 1 + Strength modifier, so the damage is shared.
+      damage: "1+{str}"
       type: bludgeoning
       reach: 5
     grapple:

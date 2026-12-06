@@ -427,6 +427,13 @@ pub(super) fn resolve_attack_inner(
                 result.total,
                 ac_text(current_ac, &current_terms)
             ));
+        } else if current_ac != base_ac {
+            log.log(format_args!(
+                "{} still hits after the reaction's AC bonus: {} vs {} HIT",
+                attacker_name,
+                result.total,
+                ac_text(current_ac, &current_terms)
+            ));
         }
     }
 

@@ -799,7 +799,15 @@ pub(super) fn opportunity_attacks(
         {
             continue;
         }
-        let profile = AttackProfile::from_attack(&attack);
+        let profile = if attack.id.eq_ignore_ascii_case("unarmed")
+            || attack.id.eq_ignore_ascii_case("unarmed-strike")
+        {
+            // A character sheet's `unarmed` entry may carry a flat damage
+            // number; the edition rules own the real unarmed strike profile.
+            super::actions::unarmed_profile(state, hostile)?
+        } else {
+            AttackProfile::from_attack(&attack)
+        };
         state.combatants[hostile].reaction_round = Some(state.round);
         log.log(format_args!(
             "{} makes an opportunity attack against {}",

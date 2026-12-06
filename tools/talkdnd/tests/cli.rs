@@ -172,12 +172,24 @@ fn full_creation_flow() {
     // Companions.
     let out = ok(&r, &["--seed", "9", "npc", "random", "--count", "3"]);
     assert_eq!(out.matches("draft ").count(), 3);
+    // #9: the draft line shows the resolved starting equipment.
+    assert!(out.contains("equipment:"), "{out}");
     let out = ok(&r, &["companion", "sheet", "2", "--name", "Kel"]);
     assert!(out.contains("Characters/kel.md"), "{out}");
     // Companions live in Characters/ next to the player's character.
-    assert!(fs::read_to_string(save.join("Characters/kel.md"))
-        .unwrap()
-        .contains("kind: npc"));
+    let kel = fs::read_to_string(save.join("Characters/kel.md")).unwrap();
+    assert!(kel.contains("kind: npc"));
+    assert!(kel.contains("## 装备"), "{kel}");
+    for marker in [
+        "{simple weapon}",
+        "{martial weapon}",
+        "{simple melee weapon}",
+        "{martial melee weapon}",
+        "{musical instrument}",
+        "{artisan's tools or musical instrument}",
+    ] {
+        assert!(!kel.contains(marker), "placeholder {marker} left:\n{kel}");
+    }
     assert!(!save.join("NPCs/kel.md").exists());
     assert!(fs::read_to_string(save.join("combat/campaign.yaml"))
         .unwrap()
@@ -209,6 +221,80 @@ fn full_creation_flow() {
     assert!(d.contains("combat-sim") || d.contains("missing"));
     assert!(save.join("digest.md").is_file());
     assert!(d.len() < 4096);
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// A small save whose campaign library configures `shove.prone_condition`.
+fn rest_save(name: &str) -> (PathBuf, PathBuf) {
+    let r = root(name);
+    let save = r.join("Saves/2030-02-01-01");
+    fs::create_dir_all(save.join("combat/library")).unwrap();
+    fs::create_dir_all(save.join("Characters")).unwrap();
+    fs::create_dir_all(save.join("sheets")).unwrap();
+    fs::write(
+        save.join("combat/library/rules.yaml"),
+        "rules:\n  dying_conditions: [unconscious]\n  combat_actions:\n    shove:\n      prone_condition: prone\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("combat/campaign.yaml"),
+        "name: Rest Test\nlibrary: [library]\nruleset: \"5.5e-srd\"\nparty: [aria, bram]\n",
+    )
+    .unwrap();
+    for (id, display) in [("aria", "Aria"), ("bram", "Bram")] {
+        fs::write(
+            save.join(format!("Characters/{id}.md")),
+            format!(
+                "# {display}\n\n```combat yaml\nid: {id}\nname: {display}\nkind: pc\nside: party\nac: 10\nhp: 10\n```\n"
+            ),
+        )
+        .unwrap();
+    }
+    (r, save)
+}
+
+fn rest_party_state(save: &Path) {
+    fs::write(
+        save.join("combat/party-state.yaml"),
+        "version: 1\nmembers:\n  aria:\n    name: Aria\n    hp: 5\n    max_hp: 10\n    conditions:\n      - {condition: prone}\n      - {condition: poisoned}\n  bram:\n    name: Bram\n    hp: 4\n    max_hp: 10\n    conditions:\n      - {condition: prone}\n      - {condition: poisoned}\n",
+    )
+    .unwrap();
+}
+
+fn assert_condition(save: &Path, id: &str, condition: &str, present: bool) {
+    let party = combat_sim::party::PartyState::load(&save.join("combat/party-state.yaml")).unwrap();
+    let found = party.members[id]
+        .conditions
+        .iter()
+        .any(|active| active.condition == condition);
+    assert_eq!(found, present, "{id} {condition}: {:?}", party.members[id]);
+}
+
+#[test]
+fn char_rest_clears_prone_for_short_long_and_all() {
+    let (r, save) = rest_save("char-rest-prone");
+
+    rest_party_state(&save);
+    let out = ok(&r, &["char", "aria", "rest", "short", "--hd", "0"]);
+    assert!(out.contains("Aria is no longer prone"), "{out}");
+    assert_condition(&save, "aria", "prone", false);
+    assert_condition(&save, "aria", "poisoned", true);
+
+    rest_party_state(&save);
+    let out = ok(&r, &["char", "aria", "rest", "long"]);
+    assert!(out.contains("Aria is no longer prone"), "{out}");
+    assert_condition(&save, "aria", "prone", false);
+    assert_condition(&save, "aria", "poisoned", true);
+
+    rest_party_state(&save);
+    let out = ok(&r, &["char", "all", "rest", "long"]);
+    assert!(out.contains("Aria is no longer prone"), "{out}");
+    assert!(out.contains("Bram is no longer prone"), "{out}");
+    for id in ["aria", "bram"] {
+        assert_condition(&save, id, "prone", false);
+        assert_condition(&save, id, "poisoned", true);
+    }
+
     let _ = fs::remove_dir_all(&r);
 }
 

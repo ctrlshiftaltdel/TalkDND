@@ -17,7 +17,7 @@ rules:
     unarmed_strike:
       ability: str
       proficient: true
-      damage: "1d3+{str}"   # edition-specific
+      damage: "1+{str}"     # shared: 1 + Strength modifier in both editions
       type: bludgeoning
       reach: 5
     grapple:
