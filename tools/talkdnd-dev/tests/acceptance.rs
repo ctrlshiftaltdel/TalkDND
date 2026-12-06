@@ -658,6 +658,9 @@ fn eu_a2_05(h: &mut Harness) -> R {
     );
     expect_code(&commit, 0)?;
     expect_contains(&commit, "已提交旅行")?;
+    let clock = h.runner.talk(&save, &["time", "show"]);
+    expect_code(&clock, 0)?;
+    expect_contains(&clock, "已过天数：1.")?;
     let rejected = h.runner.talk(
         &save,
         &[
@@ -689,6 +692,8 @@ fn eu_a3_01(h: &mut Harness) -> R {
     expect_code(&out, 0)?;
     expect_contains(&out, "vs DC 15")?;
     expect_contains(&out, "1d20")?;
+    let rolls = read(&h.runner.save_dir(&save).join("rolls.log"))?;
+    expect_text_contains(&rolls, "persuasion")?;
     ok("persuasion check resolved and logged; narrative consequence remains DM M2")
 }
 
