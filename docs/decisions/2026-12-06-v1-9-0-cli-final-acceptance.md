@@ -30,8 +30,8 @@
 | X2 | Cross-platform verification (Windows local + Linux/macOS CI) | **PASS** | Windows x86_64 local 53-EU e2e PASS; GitHub Actions `ubuntu-latest`, `windows-latest`, `macos-15` CI gates (per owner policy, macOS CI suffices) |
 | X3 | Integrity & continuity (fresh-process `start`, `checkpoint restore`, `check`) | **PASS** | `A7-01..A7-04` PASS |
 | X4 | Secrecy & player agency (`guard`, `dm_only`, `player_choice`/`reaction` auto refusal) | **PASS** | `A3-05`, `A8-01..02`, `A10-02`, `A11-01..02` PASS |
-| X5 | Published `v1.9.0` release assets & SHA-256 verification | **PENDING** | Verified after `v1.9.0` tag workflow completes |
-| X6 | Published `v1.9.0` Windows zip 53-EU re-run (`--version == 1.9.0`) | **PENDING** | Re-run against extracted published Windows zip after X5 |
+| X5 | Published `v1.9.0` release assets & SHA-256 verification | **PASS** | [Release `v1.9.0`](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.9.0) (workflow run `47595641871`: Linux/Windows/macOS all succeeded, 6 assets published); `talkdnd-letsplay-v1.9.0-windows-x86_64.zip` SHA-256 verified (`01db9db3a2a4c5c8823f652955823858171cf302a37e878b547dc1c2bff61f05`) |
+| X6 | Published `v1.9.0` Windows zip 53-EU re-run (`--version == 1.9.0`) | **PASS** | Extracted published zip reports `talkdnd 1.9.0` / `combat-sim 1.9.0`; 53-EU re-run exited 0 (`total=53, fails=0, S=95.4738`) |
 
 ## 3. Per-EU Evidence (Local `v1.9.0` Release Binaries, Windows x86_64)
 
