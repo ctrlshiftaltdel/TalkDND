@@ -45,6 +45,7 @@
 - 确认后的角色卡设置子职的 CLI 入口（目前只能改建卡草稿）。
 - `quick` 场景启用空间内核，使移动按速度预算严格结算。
 - 输出接 `head` 等会提前关闭管道的命令时，两支 CLI 会 panic 并打印堆栈提示。
+- `combat-sim` 的 `--save` / `TALKDND_SAVE` 要存档目录而 `talkdnd` 用槽位名；设错且启用世界时钟时只报「the encounter and the campaign clock must belong to the same save」，不显示两边的路径。
 
 ## 6. 验收
 
@@ -53,7 +54,24 @@
 
 ## 7. 发布包证据
 
-（发版后补充：Release 资产 SHA-256、下载包上的 53-EU 汇总行。）
+- **发布**：[Release `v1.9.1`](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.9.1)。附注标签 `v1.9.1` 指向发版合并提交 `7166ccf`；发布工作流 run `47613729955` 的 Linux / macOS / Windows 三个构建任务均成功，共发布 6 个资产（三个包与各自的 `.sha256`）。
+- **资产校验**：下载后逐个与 Release 上的 `.sha256` 比对，三个均一致。
+
+| 资产 | 字节数 | SHA-256 |
+|---|---|---|
+| `talkdnd-letsplay-v1.9.1-linux-x86_64.tar.gz` | 9931577 | `eddc6c0bc30351d162d0eee978ace69905edc61e882ca7be1cc35d774bd7a3e1` |
+| `talkdnd-letsplay-v1.9.1-macos-arm64.tar.gz` | 8793261 | `5fdb63a43461670442cb757f4161e26b4f159abd42f3373e78300ae1a24a8c5b` |
+| `talkdnd-letsplay-v1.9.1-windows-x86_64.zip` | 9099219 | `5705491ea37326a36f07646e3ecae2bc85aae56ef5bc37d3df35e1e9e5d3eab6` |
+
+- **解包检查**（Windows zip，解到全新空目录）：`bin/talkdnd` 与 `bin/combat-sim` 的 `--version` 均为 `1.9.1`；`Saves/` 只有 `README.md`。
+- **53-EU 复跑**（#487 的工具；`TALKDND_ACCEPT_ROOT` 指向解包后的 play root，并给出本地 FULL 包目录，使 A9-04「FULL 已解锁」的另一半也实际运行）：
+
+  ```
+  total=53, fails=0, not_run=0, S=95.4738
+  ```
+
+  48 PASS + 3 M3 + 2 M3.5，与 v1.9.0 基线一致；测试退出码 0，运行后 `Saves/` 恢复为只有 `README.md`。
+- 打标签前，同一工具对发版分支 head（两个二进制均报告 `1.9.1`）的 release 构建也得到相同的汇总行。
 
 ## 8. 回滚
 
