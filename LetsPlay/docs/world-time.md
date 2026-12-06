@@ -25,6 +25,8 @@
 | `time event list [--all]` | 列事件；`due` 等于当前日期且 pending 的标「今天到期」 |
 | `time event done <id>` / `time event skip <id>` | 标记完成/跳过；未知 id 或已是终态时退出码 1 |
 
+长施法：`time casting start <施法者> <法术>` 的施法者可以写角色卡上的**显示名**，与 `char`/`check` 一样大小写不敏感，也接受唯一的名字前缀；优先按 `Characters/`、`NPCs/` 里的角色卡解析，找不到再按战役数据里的精确 creature id 解析，未知名字会列出已知角色。`time casting leave` 的参数形状不变。
+
 可见性（2026-10-25 项目所有者决定）：`time event list` 默认只列非 `dm_only` 事件（玩家视图）；`--all` 是 DM 视图，全部事件都列出，`dm_only` 行首标 `[DM]`。`start` 摘要只提示玩家可见的今天到期事件。`time show` 的事件计数（总数与待发生）也只统计玩家可见事件（不含 dm_only），玩家不能从计数推断隐藏事件的存在；DM 看全部仍用 `time event list --all`。`--all` 的输出是 DM 视图，不要进入玩家可看材料（见 `docs/campaign-continuity.md` §6.2 与 guard）。
 
 ## start 摘要
