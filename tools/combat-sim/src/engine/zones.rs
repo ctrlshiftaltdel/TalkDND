@@ -620,6 +620,14 @@ fn wall_members(
         .collect())
 }
 
+/// F2: whether a hook has killed the mover or displaced it from the cell the
+/// rest of this step's membership was computed against.
+fn move_subject_lost(state: &EncounterState, mover: usize, new_pos: &Position) -> bool {
+    state.combatants[mover].is_dead()
+        || state.combatants[mover].hp <= 0
+        || state.combatants[mover].position() != new_pos.clone()
+}
+
 /// Handles zone entry, per-foot movement triggers, followed-emanation sweeps,
 /// and mid-turn `SpeedHalved` adjustments when `mover` moves from `old_pos`
 /// (`old_z_ft`) to `new_pos` (`new_z_ft`).
@@ -772,6 +780,12 @@ pub(super) fn fire_move(
             apply_effects(state, &context, &scaled, rng, log)?;
         }
 
+        // F2: a lethal/displacing `on_enter` expires `was_in` / `now_in` and
+        // the whole step (including later zones and the speed section).
+        if move_subject_lost(state, mover, new_pos) {
+            return Ok(());
+        }
+
         if now_in && step_ft > 0 {
             if let (Some(accum), Some(on_move)) = (
                 move_accum.as_deref_mut(),
@@ -800,12 +814,14 @@ pub(super) fn fire_move(
                         // S-b: a lethal tick (or one that moves the subject)
                         // ends the remaining per-foot settlements. The unused
                         // remainder stays in the accumulator.
-                        if state.combatants[mover].is_dead()
-                            || state.combatants[mover].hp <= 0
-                            || state.combatants[mover].position() != new_pos.clone()
-                        {
+                        if move_subject_lost(state, mover, new_pos) {
                             break;
                         }
+                    }
+                    // F2: stop the whole step rather than moving on to the next
+                    // zone with stale membership.
+                    if move_subject_lost(state, mover, new_pos) {
+                        return Ok(());
                     }
                 }
             }

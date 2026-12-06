@@ -140,6 +140,13 @@ pub fn move_to_at(
     if combatant.is_dead() || combatant.hp <= 0 {
         bail!("`{}` cannot move", combatant.name);
     }
+    // F1: reject before any path-specific work so the move has zero side effects.
+    if movement_forbidden(state, index) || effective_speed(state, index) <= 0 {
+        bail!(
+            "`{}` cannot move: its Speed is 0 or it is incapacitated",
+            combatant.name
+        );
+    }
     if spatial_query_enabled(state)
         && state
             .space()
