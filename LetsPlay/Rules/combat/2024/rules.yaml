@@ -7,7 +7,6 @@ rules:
   # class pack as ritual_adept.
   spellcasting: {ritual: prepared}
   combat_actions:
-    unarmed_strike: {damage: "1d3+{str}"}
     grapple:
       resolution: save
       save_abilities: [str, dex]

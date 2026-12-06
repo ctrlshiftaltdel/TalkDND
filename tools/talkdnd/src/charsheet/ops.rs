@@ -360,6 +360,22 @@ fn dying_conditions(save_dir: &Path) -> Vec<String> {
     }
 }
 
+/// The save's merged prone condition id, when its rules configure one.
+/// A missing/unreadable manifest or content is a no-op: a rest must not fail
+/// because the combat content cannot be loaded.
+fn prone_condition(save_dir: &Path) -> Option<String> {
+    combat_sim::content::ContentSources {
+        campaign: Some(save_dir.join("combat").join("campaign.yaml")),
+        ..Default::default()
+    }
+    .load()
+    .ok()?
+    .rules
+    .combat_actions?
+    .shove?
+    .prone_condition
+}
+
 /// Keep the party-state conditions in step with HP: dying conditions at 0 HP,
 /// none (and fresh death saves) above 0.
 fn sync_hp_conditions(m: &mut Member, dying: &[String]) -> Result<()> {
@@ -593,13 +609,14 @@ pub(super) fn apply_with_rolls(
             hd,
             food_and_water,
         } => {
+            let prone = prone_condition(save_dir);
             let mut log = Vec::new();
             match kind.as_str() {
                 "short" | "短休" => {
                     if food_and_water {
                         bail!("--food-and-water is only for long rests");
                     }
-                    m.short_rest(hd, rng, &mut log)?;
+                    m.short_rest(hd, prone.as_deref(), rng, &mut log)?;
                     if hd > 0 {
                         for entry in log.iter().filter(|l| l.contains("spends a Hit Die:")) {
                             rolls.push(("短休生命骰", entry.clone()));
@@ -607,7 +624,7 @@ pub(super) fn apply_with_rolls(
                     }
                 }
                 "long" | "长休" => {
-                    m.long_rest_for_edition(&book.rs, &dying, &mut log);
+                    m.long_rest_for_edition(&book.rs, &dying, prone.as_deref(), &mut log);
                     if !m.dead && cf.exhaustion > 0 {
                         if book.rs == "2014" && !food_and_water {
                             log.push(format!(

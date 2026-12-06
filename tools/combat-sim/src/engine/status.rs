@@ -54,6 +54,22 @@ pub(super) fn combatant_status_line(state: &EncounterState, index: usize, curren
     } else {
         format!("{}/{}", combatant.hp, max_hp)
     };
+    // 0 HP has a visible consequence; do not make the `saves:` column the only
+    // clue (monsters there show `-`). A non-lethal knockout is unconscious and
+    // stable, not dead, so it keeps the `stable` word and never shows `dead`.
+    let vital = if combatant.is_dead() {
+        " dead"
+    } else if combatant.hp <= 0 && combatant.knocked_out {
+        " stable"
+    } else if combatant.hp <= 0 && !combatant.makes_death_saves() {
+        " dead"
+    } else if combatant.is_dying() {
+        " dying"
+    } else if combatant.makes_death_saves() && combatant.hp <= 0 {
+        " stable"
+    } else {
+        ""
+    };
     let exhaustion_id = exhaustion_condition_id(state);
     let conditions = if combatant.conditions.is_empty() {
         "none".to_string()
@@ -137,7 +153,7 @@ pub(super) fn combatant_status_line(state: &EncounterState, index: usize, curren
         ""
     };
     format!(
-        "{marker}{initiative} {} {} HP {hp} AC {} {}{dormant}{concentration} | conditions: {conditions} | resources: {resources} | saves: {saves}{ready}{vision}{unseen}",
+        "{marker}{initiative} {} {} HP {hp}{vital} AC {} {}{dormant}{concentration} | conditions: {conditions} | resources: {resources} | saves: {saves}{ready}{vision}{unseen}",
         combatant.name,
         combatant.side.as_str(),
         armor_class(state, index),

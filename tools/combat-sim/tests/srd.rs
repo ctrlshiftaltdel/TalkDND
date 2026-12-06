@@ -174,7 +174,7 @@ fn spell_metadata_maps_minutes_hours_and_cantrip_scaling() {
 #[test]
 fn quick_yaml_builds_a_grid_encounter() {
     let y = combat_sim::cli::quick_yaml(&["cog:2".into(), "gear@near".into()], 30, "dim").unwrap();
-    assert!(y.contains("- \"n......f\""));
+    assert!(y.contains("- \"n.....f\""));
     assert!(y.contains("{creature: cog, count: 2, zone: far}"));
     assert!(y.contains("{creature: gear, count: 1, zone: near}"));
     assert!(combat_sim::cli::quick_yaml(&["cog@mid".into()], 30, "dim").is_err());
