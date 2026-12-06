@@ -797,6 +797,15 @@ pub(super) fn fire_move(
                             dc_override: zone.dc,
                         };
                         apply_effects(state, &context, &scaled, rng, log)?;
+                        // S-b: a lethal tick (or one that moves the subject)
+                        // ends the remaining per-foot settlements. The unused
+                        // remainder stays in the accumulator.
+                        if state.combatants[mover].is_dead()
+                            || state.combatants[mover].hp <= 0
+                            || state.combatants[mover].position() != new_pos.clone()
+                        {
+                            break;
+                        }
                     }
                 }
             }
@@ -1017,6 +1026,68 @@ fn position_in_zone_with_origin(
             size_ft,
             width_ft,
         } => {
+            let grid_scene = state
+                .space()
+                .is_some_and(|space| space.mode() == SceneMode::Grid);
+            // R5: a spatial grid judges membership by the subject's whole body
+            // (footprint x vertical band), the same rule as
+            // `zone_members_by_id` -> `area_members`.
+            if grid_scene && spatial_query_enabled(state) {
+                if let Some(subject) = subject_idx {
+                    let Position::Cell { x, y } = pos else {
+                        return Ok(false);
+                    };
+                    let profile = state.effective_spatial_profile();
+                    let origin_pose =
+                        spatial_pose_for_position(state, &origin_pos, origin_creature)
+                            .map(|mut pose| {
+                                if origin_facing.is_some() {
+                                    pose.facing = origin_facing;
+                                }
+                                pose
+                            })
+                            .unwrap_or(match origin_pos {
+                                Position::Cell { x: ox, y: oy } => SpatialPose {
+                                    cell: CellPos {
+                                        x: ox,
+                                        y: oy,
+                                        z: origin_z_ft,
+                                    },
+                                    footprint: Footprint::ONE,
+                                    facing: origin_facing,
+                                },
+                                Position::Zone { .. } => return Ok(false),
+                            });
+                    let spec = AreaSpecV1 {
+                        shape: *shape,
+                        size_ft: *size_ft,
+                        width_ft: *width_ft,
+                    };
+                    let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+                        .map_err(|error| anyhow!("area shape {shape:?}: {error}"))?;
+                    let Some(subject_body) = spatial_body_for(state, subject) else {
+                        return Ok(false);
+                    };
+                    let mut subject_pose = subject_body.pose;
+                    subject_pose.cell = CellPos {
+                        x: *x,
+                        y: *y,
+                        z: z_ft,
+                    };
+                    let target =
+                        SpatialBody::new(subject_body.id.clone(), subject_pose, subject_body.size)
+                            .with_height(subject_body.height_ft);
+                    let origin_body = SpatialBody::new("area-origin", origin_pose, Size::Medium);
+                    let blockers = spatial_blockers(state, &profile);
+                    return Ok(crate::space::area_intersection(
+                        &area,
+                        &origin_body,
+                        &target,
+                        &blockers,
+                    )
+                    .intersects);
+                }
+            }
             let height_ft = match shape {
                 AreaShape::Cylinder => width_ft.unwrap_or(*size_ft),
                 _ => *size_ft,
@@ -1024,10 +1095,7 @@ fn position_in_zone_with_origin(
             if z_ft < origin_z_ft || z_ft >= origin_z_ft + height_ft.max(5) {
                 return Ok(false);
             }
-            if state
-                .space()
-                .is_some_and(|space| space.mode() == SceneMode::Grid)
-            {
+            if grid_scene {
                 let Position::Cell { x, y } = pos else {
                     return Ok(false);
                 };

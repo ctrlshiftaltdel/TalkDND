@@ -1347,6 +1347,16 @@ impl<'a> Walker<'a> {
                 "ability `{id}` zone with `emanation` shape must set `follow_caster: true`"
             ));
         }
+        if zone.follow_caster
+            && matches!(
+                shape,
+                Some(AreaShape::Cone | AreaShape::Cube | AreaShape::Line)
+            )
+        {
+            self.error(format!(
+                "ability `{id}` zone `follow_caster: true` needs a facing direction and cannot be used with cone, cube, or line shapes"
+            ));
+        }
         if matches!(shape, Some(AreaShape::Line)) {
             match zone.height_ft {
                 Some(height) if height > 0 => {}

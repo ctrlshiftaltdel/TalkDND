@@ -295,6 +295,11 @@ pub fn move_to_at(
             ));
             break;
         }
+        // R4: a zone hook may have removed the mover's ability to move.
+        if movement_forbidden(state, index) {
+            log.log(format_args!("{name} can no longer move and stops"));
+            break;
+        }
         current = step.position;
     }
     if state.combatants[index].speed_left < 0 {
@@ -518,8 +523,18 @@ pub(super) fn spatial_move_to_at(
         .and_then(|space| space.zone_of(&current_position))
         .unwrap_or_else(|| OPEN_ZONE.to_string());
     let mut zone_move_accum = BTreeMap::new();
+    let mut zone_slowed = false;
     for (applied_steps, step) in path.steps.into_iter().enumerate() {
         if state.combatants[index].is_dead() || state.combatants[index].hp <= 0 {
+            break;
+        }
+        // R3: a zone hook may have reduced `speed_left` mid-route. Stop at the
+        // current cell instead of walking the pre-planned path into negatives.
+        if zone_slowed && state.combatants[index].speed_left < step.cost_ft {
+            log.log(format_args!(
+                "{name} stops at ({},{}) after a zone reduced the remaining movement",
+                current_pose.cell.x, current_pose.cell.y
+            ));
             break;
         }
         if !no_oa {
@@ -575,6 +590,7 @@ pub(super) fn spatial_move_to_at(
             fire_enter_triggers(state, index, &Position::cell(x, y), rng, log)?;
             previous_zone = zone;
         }
+        let speed_before_hooks = state.combatants[index].speed_left;
         zones::fire_move(
             state,
             index,
@@ -587,12 +603,20 @@ pub(super) fn spatial_move_to_at(
             rng,
             log,
         )?;
+        if state.combatants[index].speed_left < speed_before_hooks {
+            zone_slowed = true;
+        }
         run_enter_reach_triggers(state, index, &current_position, rng, log);
         let expected = Position::cell(x, y);
         if state.combatants[index].position() != expected {
             log.log(format_args!(
                 "{name}'s movement stops after a readied response moved them"
             ));
+            break;
+        }
+        // R4: a zone hook may have removed the mover's ability to move.
+        if movement_forbidden(state, index) {
+            log.log(format_args!("{name} can no longer move and stops"));
             break;
         }
         current_pose = step.to;
@@ -685,6 +709,10 @@ pub(super) fn spatial_forced_move(
     let mut zone_move_accum = BTreeMap::new();
     let mut prev_z_ft = mover_body.pose.cell.z;
     for step in plan.steps {
+        // S-a: a lethal area hook or a readied response ends the push.
+        if state.combatants[target].is_dead() || state.combatants[target].hp <= 0 {
+            break;
+        }
         let before = state.combatants[target].position();
         let x = step.to.cell.x;
         let y = step.to.cell.y;
@@ -723,6 +751,12 @@ pub(super) fn spatial_forced_move(
         )?;
         prev_z_ft = step.to.cell.z;
         run_enter_reach_triggers(state, target, &before, rng, log);
+        if state.combatants[target].is_dead()
+            || state.combatants[target].hp <= 0
+            || state.combatants[target].position() != Position::cell(x, y)
+        {
+            break;
+        }
     }
     if let Some(reason) = plan.stopped_by {
         log.log(format_args!(
@@ -763,6 +797,12 @@ pub(super) fn roll_climb(
         if success { "PASS" } else { "FAIL" }
     ));
     Ok(success)
+}
+
+/// R4: whether a condition flag forbids further voluntary movement.
+pub(super) fn movement_forbidden(state: &EncounterState, index: usize) -> bool {
+    has_flag(state, index, ConditionFlag::SpeedZero)
+        || has_flag(state, index, ConditionFlag::Incapacitated)
 }
 
 pub(super) fn is_disengaged(state: &EncounterState, index: usize) -> bool {
