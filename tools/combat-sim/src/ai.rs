@@ -84,6 +84,9 @@ struct PlannedAction {
     target_side: Option<TargetSide>,
     target_count: u32,
     area_radius: i32,
+    /// A self-targeted area with real effects: the AI picks a victim as the
+    /// aim anchor instead of aiming at itself.
+    self_source_area: bool,
     /// Effects for ability actions.
     effects: Vec<PlanEffect>,
     /// Shorthand-attack base damage.
@@ -473,7 +476,8 @@ impl Ai {
             if !affordable(state, actor, action) {
                 continue;
             }
-            let target = if action.target_type == TargetType::SelfTarget
+            let target = if (action.target_type == TargetType::SelfTarget
+                && !action.self_source_area)
                 || action.target_side == Some(TargetSide::Ally)
             {
                 actor
@@ -1025,6 +1029,11 @@ impl Ai {
         primary: usize,
     ) -> Vec<usize> {
         if action.target_type == TargetType::SelfTarget {
+            // A self-origin area aims at the chosen victim; the engine turns
+            // that into a facing and never targets the anchor itself.
+            if action.self_source_area && primary != actor {
+                return vec![primary];
+            }
             return vec![actor];
         }
         if action.target_type == TargetType::Zone {

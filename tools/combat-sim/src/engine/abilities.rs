@@ -414,6 +414,196 @@ pub(super) fn replace_main_dice(effects: &[Effect], dice: &str) -> Option<Vec<Ef
     None
 }
 
+/// Whether `ability` is an area whose origin is the caster and that resolves
+/// creature effects. A self-targeted area whose effects are only manual notes
+/// keeps the plain self path.
+pub(super) fn is_self_source_area(ability: &Ability) -> bool {
+    ability.target.as_ref().map(|target| target.target_type) == Some(TargetType::SelfTarget)
+        && ability.area.is_some()
+        && !ability.effects.is_empty()
+        && !ability
+            .effects
+            .iter()
+            .all(|effect| matches!(effect, Effect::Note(_)))
+}
+
+fn area_shape_label(shape: AreaShape) -> &'static str {
+    match shape {
+        AreaShape::Sphere => "sphere",
+        AreaShape::Cone => "cone",
+        AreaShape::Cube => "cube",
+        AreaShape::Cylinder => "cylinder",
+        AreaShape::Line => "line",
+        AreaShape::Emanation => "emanation",
+    }
+}
+
+fn facing_label(facing: Facing) -> &'static str {
+    match facing {
+        Facing::North => "north",
+        Facing::East => "east",
+        Facing::South => "south",
+        Facing::West => "west",
+    }
+}
+
+fn self_area_direction_hint(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+    shape: AreaShape,
+) -> String {
+    format!(
+        "`{}` is a {} from the caster: name a creature to aim at — `cast {} {} \"<creature>\"`",
+        ability.display_name(),
+        area_shape_label(shape),
+        state.combatants[actor].name,
+        ability.id
+    )
+}
+
+/// Living creatures whose body intersects an area result.
+fn area_members(
+    state: &EncounterState,
+    area: &crate::space::AreaResult,
+    origin_pose: &SpatialPose,
+    exclude: Option<usize>,
+) -> Vec<usize> {
+    let profile = state.effective_spatial_profile();
+    let origin = SpatialBody::new("area-origin", *origin_pose, Size::Medium);
+    let blockers = spatial_blockers(state, &profile);
+    state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(index, combatant)| {
+            Some(*index) != exclude && !combatant.dormant && !combatant.is_dead()
+        })
+        .filter(|(index, _)| {
+            spatial_body_for(state, *index).is_some_and(|target| {
+                crate::space::area_intersection(area, &origin, &target, &blockers).intersects
+            })
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// Members of an area that originates from the caster himself. The caster is
+/// never a member. Directional shapes need a facing; in a grid scene the
+/// template (not the radius) decides who is caught.
+fn self_source_area_members(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+    facing: Option<Facing>,
+    log: &mut dyn LogSink,
+) -> Result<Vec<usize>> {
+    let area_spec = ability
+        .area
+        .as_ref()
+        .expect("self-source area always has an area spec");
+    let shape = area_spec.shape.unwrap_or(AreaShape::Sphere);
+    let directional = matches!(shape, AreaShape::Cone | AreaShape::Line | AreaShape::Cube);
+    let grid_scene = state
+        .space()
+        .is_some_and(|space| space.mode() == SceneMode::Grid);
+    let profile = state.effective_spatial_profile();
+    let spec = AreaSpecV1 {
+        shape,
+        size_ft: area_spec.radius,
+        width_ft: area_spec.width_ft,
+    };
+    if grid_scene {
+        if spatial_query_enabled(state) {
+            if let Some(mut pose) = spatial_body_for(state, actor).map(|body| body.pose) {
+                if directional && facing.is_none() {
+                    bail!("{}", self_area_direction_hint(state, actor, ability, shape));
+                }
+                if facing.is_some() {
+                    pose.facing = facing;
+                }
+                let area = crate::space::area_cells(&spec, &pose, &profile)
+                    .map_err(|error| anyhow!("area shape {shape:?}: {error}"))?;
+                return Ok(area_members(state, &area, &pose, Some(actor)));
+            }
+        }
+        // Legacy grid scene: synthesize a one-cell pose at the caster and use
+        // the same template. z is ignored because legacy cells carry no height.
+        if let Position::Cell { x, y } = state.combatants[actor].position() {
+            if directional && facing.is_none() {
+                bail!("{}", self_area_direction_hint(state, actor, ability, shape));
+            }
+            let pose = SpatialPose {
+                cell: CellPos { x, y, z: 0 },
+                footprint: Footprint::ONE,
+                facing,
+            };
+            let area = crate::space::area_cells(&spec, &pose, &profile)
+                .map_err(|error| anyhow!("area shape {shape:?}: {error}"))?;
+            let cells: BTreeSet<(i32, i32)> =
+                area.cells.iter().map(|cell| (cell.x, cell.y)).collect();
+            return Ok(state
+                .combatants
+                .iter()
+                .enumerate()
+                .filter(|(index, combatant)| {
+                    *index != actor && !combatant.dormant && !combatant.is_dead()
+                })
+                .filter(|(_, combatant)| {
+                    matches!(
+                        combatant.position(),
+                        Position::Cell { x, y } if cells.contains(&(x, y))
+                    )
+                })
+                .map(|(index, _)| index)
+                .collect());
+        }
+    }
+    // Zone-only scene: the graph cannot express a shape, so keep the radius
+    // fallback and say so.
+    log.log(format_args!(
+        "`{}` — a zone scene cannot express the {}: using the radius",
+        ability.display_name(),
+        area_shape_label(shape)
+    ));
+    let members = area_targets(
+        state,
+        &state.combatants[actor].position(),
+        Some(actor),
+        Some(area_spec),
+        None,
+    )?;
+    Ok(members
+        .into_iter()
+        .filter(|index| *index != actor)
+        .collect())
+}
+
+/// Default facing for a point-centred directional shape: point from the caster
+/// at the centre when the centre has no stored facing.
+fn zone_area_facing(
+    state: &EncounterState,
+    actor: usize,
+    center: &Position,
+    creature: Option<usize>,
+    area: Option<&crate::content::schema::AreaSpec>,
+) -> Option<Facing> {
+    let shape = area.and_then(|area| area.shape)?;
+    if !matches!(shape, AreaShape::Cone | AreaShape::Line | AreaShape::Cube) {
+        return None;
+    }
+    let has_facing = spatial_pose_for_position(state, center, creature)
+        .and_then(|pose| pose.facing)
+        .is_some();
+    if has_facing {
+        return None;
+    }
+    match creature {
+        Some(creature) => resolve_area_facing(state, actor, Some(creature)),
+        None => facing_towards_position(state, actor, center),
+    }
+}
+
 pub(super) fn use_resolved_ability(
     state: &mut EncounterState,
     actor: usize,
@@ -431,8 +621,10 @@ pub(super) fn use_resolved_ability(
     let ability = &resolved.ability;
     ensure_can_act(state, actor)?;
     let target_spec = ability.target.clone().unwrap_or_default();
+    let self_area = is_self_source_area(ability);
     let split_damage = ability.split_damage().map_err(anyhow::Error::msg)?;
     let mut effective_targets: Vec<usize> = targets.to_vec();
+    let mut self_area_facing = None;
     match target_spec.target_type {
         TargetType::Zone => {
             let center = zone_center.cloned().unwrap_or_else(|| {
@@ -472,12 +664,31 @@ pub(super) fn use_resolved_ability(
                     }
                 }
             }
+            let facing = zone_area_facing(
+                state,
+                actor,
+                &center_position,
+                center.creature,
+                ability.area.as_ref(),
+            );
             effective_targets = area_targets(
                 state,
                 &center_position,
                 center.creature,
                 ability.area.as_ref(),
+                facing,
             )?;
+        }
+        TargetType::SelfTarget if self_area => {
+            if targets.len() > 1 {
+                bail!(
+                    "`{}` is an area from the caster: name at most one creature to aim at",
+                    ability.display_name()
+                );
+            }
+            self_area_facing = resolve_area_facing(state, actor, targets.first().copied());
+            effective_targets =
+                self_source_area_members(state, actor, ability, self_area_facing, log)?;
         }
         TargetType::SelfTarget => {
             if !targets.is_empty() && targets.iter().any(|target| *target != actor) {
@@ -655,6 +866,38 @@ pub(super) fn use_resolved_ability(
     for note in plan.iter().flat_map(|plan| plan.notes.iter()) {
         log.log(format_args!("{note}"));
     }
+    if self_area {
+        let area_spec = ability
+            .area
+            .as_ref()
+            .expect("self-source area always has an area spec");
+        let shape = area_spec.shape.unwrap_or(AreaShape::Sphere);
+        let direction = self_area_facing
+            .map(|facing| format!(" facing {}", facing_label(facing)))
+            .unwrap_or_default();
+        if effective_targets.is_empty() {
+            log.log(format_args!(
+                "`{}` — {} {} ft{}: no other creature in the area (the caster is excluded)",
+                ability.display_name(),
+                area_shape_label(shape),
+                area_spec.radius,
+                direction
+            ));
+        } else {
+            let names = effective_targets
+                .iter()
+                .map(|index| state.combatants[*index].name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            log.log(format_args!(
+                "`{}` — {} {} ft{} hits {names} (the caster is excluded)",
+                ability.display_name(),
+                area_shape_label(shape),
+                area_spec.radius,
+                direction
+            ));
+        }
+    }
     // Upcast/cantrip scaling replaces the main damage/heal dice only; the
     // effect list itself never changes shape (v1.6 invariant).
     let effects: std::borrow::Cow<[Effect]> =
@@ -687,6 +930,15 @@ pub(super) fn use_resolved_ability(
         }
     }
     match target_spec.target_type {
+        TargetType::SelfTarget if self_area => {
+            for target in &effective_targets {
+                let context = EffectContext {
+                    target: Some(*target),
+                    ..context_base.clone()
+                };
+                apply_effects(state, &context, &effects, rng, log)?;
+            }
+        }
         TargetType::SelfTarget => {
             let context = EffectContext {
                 target: Some(actor),
@@ -757,6 +1009,7 @@ pub(super) fn area_targets(
     center: &Position,
     center_creature: Option<usize>,
     area_spec: Option<&crate::content::schema::AreaSpec>,
+    facing: Option<Facing>,
 ) -> Result<Vec<usize>> {
     let radius = area_spec.map(|spec| spec.radius).unwrap_or(0);
     if spatial_query_enabled(state)
@@ -765,7 +1018,10 @@ pub(super) fn area_targets(
             .space()
             .is_some_and(|space| space.mode() == SceneMode::Grid)
     {
-        if let Some(origin_pose) = spatial_pose_for_position(state, center, center_creature) {
+        if let Some(mut origin_pose) = spatial_pose_for_position(state, center, center_creature) {
+            if facing.is_some() {
+                origin_pose.facing = facing;
+            }
             let profile = state.effective_spatial_profile();
             let spec = AreaSpecV1 {
                 shape: area_spec
@@ -776,21 +1032,7 @@ pub(super) fn area_targets(
             };
             let area = crate::space::area_cells(&spec, &origin_pose, &profile)
                 .map_err(|error| anyhow!("area shape {:?}: {error}", spec.shape))?;
-            let origin = SpatialBody::new("area-origin", origin_pose, Size::Medium);
-            let blockers = spatial_blockers(state, &profile);
-            return Ok(state
-                .combatants
-                .iter()
-                .enumerate()
-                .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
-                .filter(|(index, _)| {
-                    spatial_body_for(state, *index).is_some_and(|target| {
-                        crate::space::area_intersection(&area, &origin, &target, &blockers)
-                            .intersects
-                    })
-                })
-                .map(|(index, _)| index)
-                .collect());
+            return Ok(area_members(state, &area, &origin_pose, None));
         }
     }
     let Some(space) = state.space() else {
@@ -863,9 +1105,13 @@ pub(crate) fn use_ability_with_manual_confirmation(
             targets.push(index);
         }
     }
-    let damaging = effects_have_damage(&resolved.ability.effects);
-    for target in &targets {
-        ensure_not_charmed_target(state, actor, *target, damaging)?;
+    // An aim anchor for a self-origin area is not a target: being charmed by
+    // the creature it points at does not block the spell.
+    if !is_self_source_area(&resolved.ability) {
+        let damaging = effects_have_damage(&resolved.ability.effects);
+        for target in &targets {
+            ensure_not_charmed_target(state, actor, *target, damaging)?;
+        }
     }
     let attack_options = AttackOptions {
         advantage: options.advantage,
