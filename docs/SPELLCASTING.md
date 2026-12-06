@@ -1768,6 +1768,14 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 **创建钩子拿得到的数据（修订）。** 插入点在 `use_resolved_ability` 结尾：`apply_effects` 的 match 之后、`fire_ends_on(OwnSpell)` 与 `run_ready_triggers` 之前。那里 `slot_level` 仍可用，但 `effect_source` 已被 move 进各效果分支，需要在构造 `EffectContext` 之前留一份副本，`create_zone` 才能拿到 `cast_level`、DC 与专注标记。被 Counterspell 反制的施法在更早处已经返回，不会走到这里。
 
+**as-built 注（B2a-2b，2026-12-07）。**
+
+- **`on_leave` 的结算。** `zones::fire_on_leave` 用固定的 `seeded_rng(0)` 替身：`on_leave` 只接受 `remove_condition` 与 `note`（`content check` 报 error），本身不掷骰，所以不消耗也不改变 `--seed` 的骰值序列。它不写 `fired`，同一回合离开两次就触发两次。
+- **不处理的位置变化。** 传送等不经过移动入口的位置变化不补发 `on_leave`，也不为「同一步里被钩子从落点挪走」补发——与上面「`on_move` 累计」里的提前返回是同一条规则。移动者离开的区域在同一段 `fire_move` 里先于它进入 / 穿过的区域结算（预扫描按 `id` 升序，见「触发顺序」）。
+- **`end_concentration_zones` 不回调 `remove_zone`。** 它本来就在 `break_concentration` 里运行，回调会互相递归；它只在自己移除每个区域之前对当前成员触发 `on_leave`，日志仍带 `(concentration ended)`。
+- **移除与专注。** `zones::remove_zone` 是持续时间到期、未锚定崩塌与 `zone remove`（B2a-4a）的统一入口：先对当前成员触发 `on_leave`，再移除并写 `ZONE EXPIRED: {id} ({ability}) ({reason})`，随后仅当该区域正是其来源当前的专注来源（`state.concentration[来源名].ability == zone.ability`）时结束该来源的专注。到期集合先收集再逐个移除，因为 `remove_zone` 可能经 `break_concentration` 改动 `state.zones`。
+- **触发失败留痕。** `start_turn` 与两个到期函数在区域触发 / 移除返回 `Err` 时写 `ZONE TRIGGER ERROR: {error}`；`start_turn` 仍返回 `bool`，命令本身照常成功。
+
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
@@ -1885,7 +1893,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）与 B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）已完成。B2a-2b、B2a-4a、B2a-4b、B2a-5 与 B2b 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）与 B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）已完成。B2a-4a、B2a-4b、B2a-5 与 B2b 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
