@@ -764,3 +764,98 @@ fn z42_turn_start_trigger_error_is_logged_and_later_zones_stop() {
         "the next command must still advance the turn"
     );
 }
+
+// Z-42 (also Z-39 removal): a bad geometry makes membership judgement fail, but
+// the zone still expires. The trigger error is logged before `ZONE EXPIRED`.
+#[test]
+fn z42_bad_geometry_expiry_logs_error_and_still_removes() {
+    let mut state = default_state(false);
+    state.zones.push(ActiveZone {
+        id: "test-bad-geom".into(),
+        ability: "test-leave-field".into(),
+        source: Some("Caster".into()),
+        cast_level: None,
+        geometry: ZoneGeometry::Area {
+            shape: AreaShape::Cone,
+            size_ft: 15,
+            width_ft: None,
+        },
+        origin: ZoneOrigin::Fixed {
+            position: Position::Cell { x: 5, y: 5 },
+            facing: None,
+        },
+        follow_caster: false,
+        tags: vec![],
+        dc: Some(15),
+        remaining_rounds: Some(1),
+        concentration: false,
+        fired: BTreeMap::new(),
+        created_round: 1,
+        side: None,
+        anchored: true,
+        immune: vec![],
+        manual: None,
+    });
+
+    let mut rng = seeded_rng(53);
+    let mut log = Vec::new();
+    for _ in 0..3 {
+        engine::next_turn(&mut state, &mut rng, &mut log).unwrap();
+    }
+    assert!(
+        !state.zones.iter().any(|zone| zone.id == "test-bad-geom"),
+        "a trigger error must not block removal: {log:?}"
+    );
+    let error = line_index(&log, "ZONE TRIGGER ERROR:")
+        .unwrap_or_else(|| panic!("missing trigger error: {log:?}"));
+    let expired = line_index(
+        &log,
+        "ZONE EXPIRED: test-bad-geom (test-leave-field) (duration)",
+    )
+    .unwrap_or_else(|| panic!("missing expiry line: {log:?}"));
+    assert!(
+        error < expired,
+        "the trigger error must be logged before the expiry line: {log:?}"
+    );
+
+    // It does not come back on later rounds.
+    for _ in 0..3 {
+        engine::next_turn(&mut state, &mut rng, &mut log).unwrap();
+    }
+    assert!(!state.zones.iter().any(|zone| zone.id == "test-bad-geom"));
+}
+
+// Z-40: the legacy forced-move loop (`apply_forced_move`) is another
+// `zones::fire_move` caller; being pushed out must clear the condition there too.
+#[test]
+fn z40_forced_push_out_clears_condition_on_legacy_grid() {
+    let mut state = default_state(false);
+    cast_fixed(&mut state, "test-leave-field", "5,5");
+    give(&mut state, 1, "snared");
+    assert!(has_condition(&state, 1, "snared"));
+    state.combatants[0].action_used = false;
+
+    let mut rng = seeded_rng(57);
+    let mut log = Vec::new();
+    engine::use_ability(
+        &mut state,
+        "Caster",
+        "test-shove-wave",
+        &UseOptions {
+            targets: vec!["Runner".into()],
+            ..UseOptions::default()
+        },
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        !has_condition(&state, 1, "snared"),
+        "legacy forced move out of the zone must clear the condition: {log:?}"
+    );
+    assert_eq!(
+        state.combatants[1].position(),
+        Position::Cell { x: 8, y: 5 },
+        "Runner must be pushed 15 ft east"
+    );
+}

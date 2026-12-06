@@ -175,19 +175,25 @@ pub(super) fn expire_caster_zones(state: &mut EncounterState, actor: usize, log:
 /// Decrements `remaining_rounds` for sourceless zones (or zones whose caster is
 /// absent/dead/dormant) when the round advances.
 pub(super) fn expire_sourceless_zones(state: &mut EncounterState, log: &mut dyn LogSink) {
-    let active_sources: BTreeSet<String> = state
-        .combatants
+    // Resolve source presence with `find_index` (exact or unique-prefix name)
+    // before the mutable pass, so the matching semantics stay unchanged.
+    let inactive: Vec<bool> = state
+        .zones
         .iter()
-        .filter(|combatant| !combatant.dormant && !combatant.is_dead())
-        .map(|combatant| combatant.name.to_lowercase())
+        .map(|zone| {
+            let caster_active = zone
+                .source
+                .as_deref()
+                .and_then(|name| state.find_index(name).ok())
+                .is_some_and(|idx| {
+                    !state.combatants[idx].dormant && !state.combatants[idx].is_dead()
+                });
+            !caster_active
+        })
         .collect();
     let mut expired: Vec<(String, String)> = Vec::new();
-    for zone in state.zones.iter_mut() {
-        let caster_active = zone
-            .source
-            .as_deref()
-            .is_some_and(|name| active_sources.contains(&name.to_lowercase()));
-        if !caster_active {
+    for (zone, inactive) in state.zones.iter_mut().zip(inactive) {
+        if inactive {
             if let Some(remaining) = zone.remaining_rounds.as_mut() {
                 if *remaining <= 1 {
                     expired.push((zone.id.clone(), expire_reason(zone)));
@@ -259,9 +265,18 @@ pub(super) fn remove_zone(
     let Some(zone) = state.zones.iter().find(|zone| zone.id == id).cloned() else {
         return Ok(false);
     };
+    // Membership judgement or a member's `on_leave` can fail; a trigger error is
+    // logged and never blocks the removal (matching `end_concentration_zones`).
     if zone_has_on_leave(state, &zone) {
-        for member in zone_members_by_id(state, id, log)? {
-            fire_on_leave(state, &zone, member, log)?;
+        match zone_members_by_id(state, id, log) {
+            Ok(members) => {
+                for member in members {
+                    if let Err(error) = fire_on_leave(state, &zone, member, log) {
+                        log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+                    }
+                }
+            }
+            Err(error) => log.log(format_args!("ZONE TRIGGER ERROR: {error}")),
         }
     }
     let Some(index) = state.zones.iter().position(|zone| zone.id == id) else {

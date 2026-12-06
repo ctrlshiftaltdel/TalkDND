@@ -1774,7 +1774,8 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **不处理的位置变化。** 传送等不经过移动入口的位置变化不补发 `on_leave`，也不为「同一步里被钩子从落点挪走」补发——与上面「`on_move` 累计」里的提前返回是同一条规则。移动者离开的区域在同一段 `fire_move` 里先于它进入 / 穿过的区域结算（预扫描按 `id` 升序，见「触发顺序」）。
 - **`end_concentration_zones` 不回调 `remove_zone`。** 它本来就在 `break_concentration` 里运行，回调会互相递归；它只在自己移除每个区域之前对当前成员触发 `on_leave`，日志仍带 `(concentration ended)`。
 - **移除与专注。** `zones::remove_zone` 是持续时间到期、未锚定崩塌与 `zone remove`（B2a-4a）的统一入口：先对当前成员触发 `on_leave`，再移除并写 `ZONE EXPIRED: {id} ({ability}) ({reason})`，随后仅当该区域正是其来源当前的专注来源（`state.concentration[来源名].ability == zone.ability`）时结束该来源的专注。到期集合先收集再逐个移除，因为 `remove_zone` 可能经 `break_concentration` 改动 `state.zones`。
-- **触发失败留痕。** `start_turn` 与两个到期函数在区域触发 / 移除返回 `Err` 时写 `ZONE TRIGGER ERROR: {error}`；`start_turn` 仍返回 `bool`，命令本身照常成功。
+- **触发失败留痕。** `start_turn`、两个到期函数与 `end_concentration_zones` 在区域触发 / 移除返回 `Err` 时写 `ZONE TRIGGER ERROR: {error}`；`start_turn` 仍返回 `bool`，命令本身照常成功。成员判定或某个成员的 `on_leave` 失败不阻止移除：`remove_zone` 记录错误后照常移除、写 `ZONE EXPIRED` 并执行专注规则（`end_concentration_zones` 行为相同）。
+- **`remove_condition` 不按来源过滤（已知近似）。** `Effect::RemoveCondition` 的 `from` 只选「谁的条件」（目标 / 自己），不区分施加者：`on_leave` 会移除目标身上同名的全部条件，不管是谁施加的（`engine/effects.rs` → `remove_condition_from`）。Web 数据（B2b-3）要把这一点考虑进去。
 
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
