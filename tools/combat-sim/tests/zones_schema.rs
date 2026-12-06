@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use combat_sim::content::check::check;
-use combat_sim::content::schema::{Ability, Rules};
+use combat_sim::content::schema::{Ability, ConditionDef, Rules};
 use combat_sim::content::{ContentRegistry, ContentSource};
 use combat_sim::space::{AreaShape, Position};
 use combat_sim::state::{ActiveZone, EncounterState, ZoneGeometry, ZoneOrigin};
@@ -19,6 +19,10 @@ fn minimal_registry() -> ContentRegistry {
     let mut registry = ContentRegistry::default();
     let rules: Rules = serde_json::from_value(json!({})).unwrap();
     registry.rules = rules;
+    let snared: ConditionDef = serde_json::from_value(json!({"id": "snared"})).unwrap();
+    registry
+        .conditions
+        .insert(snared.id.clone(), snared, source());
     registry
 }
 
@@ -300,4 +304,44 @@ fn content_check_rejects_invalid_zone_specs() {
         let (err, text) = check_ability_value(obs);
         assert!(err > 0 && text.contains("B2a-5"), "{tag}: {text}");
     }
+}
+
+#[test]
+fn z41_on_leave_whitelist_and_legacy_round_trip() {
+    // Positive: deterministic effects pass.
+    let mut allowed = valid_zone_ability();
+    allowed["zone"]["triggers"]["on_leave"] = json!([
+        {"remove_condition": {"condition": "snared"}},
+        {"note": "the web dissolves"}
+    ]);
+    let (errors, text) = check_ability_value(allowed);
+    assert_eq!(errors, 0, "remove_condition and note pass: {text}");
+
+    // Negative: every rolling effect is rejected.
+    for effect in [
+        json!({"save": {"ability": "dex", "dc": "{spell_dc}"}}),
+        json!({"damage": {"dice": "1d6", "type": "fire"}}),
+        json!({"check": {"skill": "athletics", "dc": 10}}),
+    ] {
+        let mut rejected = valid_zone_ability();
+        rejected["zone"]["triggers"]["on_leave"] = json!([effect]);
+        let (err, text) = check_ability_value(rejected);
+        assert!(
+            err > 0 && text.contains("on_leave") && text.contains("cannot roll dice"),
+            "rolling effect must be rejected: {text}"
+        );
+    }
+
+    // Legacy content without `on_leave` still loads and round-trips unchanged.
+    let legacy = valid_zone_ability();
+    assert!(legacy["zone"]["triggers"].get("on_leave").is_none());
+    let ability: Ability = serde_json::from_value(legacy).expect("legacy ability loads");
+    let serialized = serde_json::to_value(&ability).expect("serialize");
+    assert!(
+        serialized["zone"]["triggers"].get("on_leave").is_none(),
+        "empty on_leave must not be serialized: {serialized}"
+    );
+    let reloaded: Ability = serde_json::from_value(serialized.clone()).expect("reload");
+    assert_eq!(ability, reloaded);
+    assert_eq!(serde_json::to_value(&reloaded).unwrap(), serialized);
 }

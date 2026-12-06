@@ -1411,6 +1411,16 @@ impl<'a> Walker<'a> {
         }
         self.effects(&zone.triggers.on_appear);
         self.effects(&zone.triggers.on_enter);
+        // DEC-B2-15: `on_leave` runs from `break_concentration`, which has no
+        // rng, so only effects that cannot roll dice are allowed.
+        for effect in &zone.triggers.on_leave {
+            match effect {
+                Effect::RemoveCondition(_) | Effect::Note(_) => self.effect(effect),
+                _ => self.error(format!(
+                    "ability `{id}` zone `on_leave` only accepts effects that cannot roll dice (`remove_condition`, `note`)"
+                )),
+            }
+        }
         self.effects(&zone.triggers.on_turn_start);
         self.effects(&zone.triggers.on_turn_end);
     }

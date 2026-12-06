@@ -151,46 +151,64 @@ pub(super) fn fire_turn_end(
 /// Decrements `remaining_rounds` for zones owned by `actor` at the start of their turn.
 pub(super) fn expire_caster_zones(state: &mut EncounterState, actor: usize, log: &mut dyn LogSink) {
     let caster_name = state.combatants[actor].name.clone();
-    let drained = std::mem::take(&mut state.zones);
-    let mut kept = Vec::with_capacity(drained.len());
-    for mut zone in drained {
+    let mut expired: Vec<(String, String)> = Vec::new();
+    for zone in state.zones.iter_mut() {
         if zone.source.as_deref() == Some(caster_name.as_str()) {
             if let Some(remaining) = zone.remaining_rounds.as_mut() {
                 if *remaining <= 1 {
-                    log.log(format_args!("ZONE EXPIRED: {} ({})", zone.id, zone.ability));
+                    expired.push((zone.id.clone(), expire_reason(zone)));
                     continue;
                 }
                 *remaining -= 1;
             }
         }
-        kept.push(zone);
     }
-    state.zones = kept;
+    // DEC-B2-18: collect first, then remove. `remove_zone` may change
+    // `state.zones` through `break_concentration`.
+    for (id, reason) in expired {
+        if let Err(error) = remove_zone(state, &id, &reason, log) {
+            log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+        }
+    }
 }
 
 /// Decrements `remaining_rounds` for sourceless zones (or zones whose caster is
 /// absent/dead/dormant) when the round advances.
 pub(super) fn expire_sourceless_zones(state: &mut EncounterState, log: &mut dyn LogSink) {
-    let drained = std::mem::take(&mut state.zones);
-    let mut kept = Vec::with_capacity(drained.len());
-    for mut zone in drained {
-        let caster_active = zone
-            .source
-            .as_deref()
-            .and_then(|name| state.find_index(name).ok())
-            .is_some_and(|idx| !state.combatants[idx].dormant && !state.combatants[idx].is_dead());
-        if !caster_active {
+    // Resolve source presence with `find_index` (exact or unique-prefix name)
+    // before the mutable pass, so the matching semantics stay unchanged.
+    let inactive: Vec<bool> = state
+        .zones
+        .iter()
+        .map(|zone| {
+            let caster_active = zone
+                .source
+                .as_deref()
+                .and_then(|name| state.find_index(name).ok())
+                .is_some_and(|idx| {
+                    !state.combatants[idx].dormant && !state.combatants[idx].is_dead()
+                });
+            !caster_active
+        })
+        .collect();
+    let mut expired: Vec<(String, String)> = Vec::new();
+    for (zone, inactive) in state.zones.iter_mut().zip(inactive) {
+        if inactive {
             if let Some(remaining) = zone.remaining_rounds.as_mut() {
                 if *remaining <= 1 {
-                    log.log(format_args!("ZONE EXPIRED: {} ({})", zone.id, zone.ability));
+                    expired.push((zone.id.clone(), expire_reason(zone)));
                     continue;
                 }
                 *remaining -= 1;
             }
         }
-        kept.push(zone);
     }
-    state.zones = kept;
+    // DEC-B2-18: collect first, then remove (see `expire_caster_zones`).
+    for (id, reason) in expired {
+        if let Err(error) = remove_zone(state, &id, &reason, log) {
+            log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+        }
+    }
 }
 
 /// Removes all concentration zones belonging to `caster_name`.
@@ -199,18 +217,153 @@ pub(super) fn end_concentration_zones(
     caster_name: &str,
     log: &mut dyn LogSink,
 ) {
-    let mut kept = Vec::with_capacity(state.zones.len());
-    for zone in state.zones.drain(..) {
-        if zone.concentration && zone.source.as_deref() == Some(caster_name) {
-            log.log(format_args!(
-                "ZONE EXPIRED: {} ({}) (concentration ended)",
-                zone.id, zone.ability
-            ));
+    // DEC-B2-15: fire `on_leave` for current members before each removal. This
+    // function must not call `remove_zone`: it already runs inside
+    // `break_concentration`, and the callback would recurse.
+    let ids: Vec<String> = state
+        .zones
+        .iter()
+        .filter(|zone| zone.concentration && zone.source.as_deref() == Some(caster_name))
+        .map(|zone| zone.id.clone())
+        .collect();
+    for id in ids {
+        let Some(zone) = state.zones.iter().find(|zone| zone.id == id).cloned() else {
             continue;
+        };
+        if zone_has_on_leave(state, &zone) {
+            match zone_members_by_id(state, &id, log) {
+                Ok(members) => {
+                    for member in members {
+                        if let Err(error) = fire_on_leave(state, &zone, member, log) {
+                            log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+                        }
+                    }
+                }
+                Err(error) => log.log(format_args!("ZONE TRIGGER ERROR: {error}")),
+            }
         }
-        kept.push(zone);
+        let Some(index) = state.zones.iter().position(|zone| zone.id == id) else {
+            continue;
+        };
+        let removed = state.zones.remove(index);
+        log.log(format_args!(
+            "ZONE EXPIRED: {} ({}) (concentration ended)",
+            removed.id, removed.ability
+        ));
     }
-    state.zones = kept;
+}
+
+/// DEC-B2-18: unified removal entry. Fires `on_leave` for current members,
+/// removes the zone, writes `ZONE EXPIRED: {id} ({ability}) ({reason})`, and
+/// ends the source's concentration when this zone backed it.
+pub(super) fn remove_zone(
+    state: &mut EncounterState,
+    id: &str,
+    reason: &str,
+    log: &mut dyn LogSink,
+) -> Result<bool> {
+    let Some(zone) = state.zones.iter().find(|zone| zone.id == id).cloned() else {
+        return Ok(false);
+    };
+    // Membership judgement or a member's `on_leave` can fail; a trigger error is
+    // logged and never blocks the removal (matching `end_concentration_zones`).
+    if zone_has_on_leave(state, &zone) {
+        match zone_members_by_id(state, id, log) {
+            Ok(members) => {
+                for member in members {
+                    if let Err(error) = fire_on_leave(state, &zone, member, log) {
+                        log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+                    }
+                }
+            }
+            Err(error) => log.log(format_args!("ZONE TRIGGER ERROR: {error}")),
+        }
+    }
+    let Some(index) = state.zones.iter().position(|zone| zone.id == id) else {
+        return Ok(false);
+    };
+    let removed = state.zones.remove(index);
+    log.log(format_args!(
+        "ZONE EXPIRED: {} ({}) ({reason})",
+        removed.id, removed.ability
+    ));
+    if removed.concentration {
+        if let Some(source_name) = removed.source.clone() {
+            if let Ok(source_idx) = state.find_index(&source_name) {
+                let caster_name = state.combatants[source_idx].name.clone();
+                let focus = state
+                    .concentration
+                    .get(&caster_name)
+                    .and_then(|focus| focus.ability.as_deref());
+                if focus == Some(removed.ability.as_str()) {
+                    concentration::break_concentration(state, source_idx, log);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn expire_reason(zone: &ActiveZone) -> String {
+    if zone.anchored {
+        "duration".to_string()
+    } else {
+        "collapsed: not anchored".to_string()
+    }
+}
+
+fn zone_has_on_leave(state: &EncounterState, zone: &ActiveZone) -> bool {
+    state
+        .content
+        .abilities
+        .get(&zone.ability)
+        .and_then(|ability| ability.zone.as_ref())
+        .is_some_and(|spec| !spec.triggers.on_leave.is_empty())
+}
+
+/// DEC-B2-15: fires `on_leave` for `member`. `on_leave` only accepts effects
+/// that cannot roll dice (enforced by `content check`), so it settles against a
+/// fixed stand-in rng and never writes `fired`.
+pub(super) fn fire_on_leave(
+    state: &mut EncounterState,
+    zone: &ActiveZone,
+    member: usize,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(ability) = state.content.abilities.get(&zone.ability).cloned() else {
+        return Ok(());
+    };
+    let Some(zone_spec) = ability.zone.as_ref() else {
+        return Ok(());
+    };
+    if zone_spec.triggers.on_leave.is_empty() {
+        return Ok(());
+    }
+    let scaled = scale_zone_effects(&ability, zone.cast_level, &zone_spec.triggers.on_leave);
+    let actor = zone
+        .source
+        .as_deref()
+        .and_then(|name| state.find_index(name).ok())
+        .unwrap_or(member);
+    let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
+    if let Some(level) = zone.cast_level {
+        effect_source.slot_level = Some(level as i32);
+    }
+    let context = EffectContext {
+        actor,
+        target: Some(member),
+        source: Some(effect_source),
+        attack: None,
+        option: None,
+        crit: false,
+        damage_dealt: 0,
+        damage_scale: 1.0,
+        has_advantage: false,
+        has_disadvantage: false,
+        dc_override: zone.dc,
+    };
+    let mut rng = seeded_rng(0);
+    apply_effects(state, &context, &scaled, &mut rng, log)
 }
 
 /// Whether `ability.zone` has at least one scalable main damage/heal dice.
@@ -670,7 +823,7 @@ pub(super) fn fire_move(
         let Some(zone_spec) = ability.zone.as_ref() else {
             continue;
         };
-        if zone_spec.triggers.on_enter.is_empty() {
+        if zone_spec.triggers.on_enter.is_empty() && zone_spec.triggers.on_leave.is_empty() {
             continue;
         }
         let scaled = scale_zone_effects(&ability, zone.cast_level, &zone_spec.triggers.on_enter);
@@ -721,6 +874,29 @@ pub(super) fn fire_move(
                 };
                 apply_effects(state, &context, &scaled, rng, log)?;
             }
+            // DEC-B2-15: a creature swept out of the emanation leaves the zone.
+            // `on_leave` is not bound by `fired`.
+            if was_in && !now_in {
+                fire_on_leave(state, &zone, other, log)?;
+            }
+        }
+    }
+
+    // 2a. Zones the mover just left: settle `on_leave` before this step's
+    // `on_enter` / `on_move` (DEC-B2-15; order is part of the contract).
+    for zone_id in &zone_ids {
+        let Some(zone) = state.zones.iter().find(|z| z.id == *zone_id).cloned() else {
+            continue;
+        };
+        if is_immune(&zone, &mover_name) || !zone_has_on_leave(state, &zone) {
+            continue;
+        }
+        let was_in =
+            position_in_zone_with_origin(state, &zone, old_pos, old_z_ft, Some(mover), None)?;
+        let now_in =
+            position_in_zone_with_origin(state, &zone, new_pos, new_z_ft, Some(mover), None)?;
+        if was_in && !now_in {
+            fire_on_leave(state, &zone, mover, log)?;
         }
     }
 

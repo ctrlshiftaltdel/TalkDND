@@ -1566,6 +1566,8 @@ pub struct ZoneTriggers {
     pub on_appear: Vec<Effect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_enter: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_leave: Vec<Effect>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_move: Option<ZoneMoveDamage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
