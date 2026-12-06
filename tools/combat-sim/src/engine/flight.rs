@@ -191,6 +191,11 @@ pub fn apply_fall(
     let index = state
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
+    let old_pos = state.combatants[index].position();
+    let old_z_ft = state.combatants[index]
+        .pose
+        .map(|pose| pose.cell.z)
+        .unwrap_or_else(|| state.combatants[index].vertical_state().altitude_ft);
     // Mark the fall before damage/landing conditions are applied. A nested
     // condition (Prone) must not re-trigger the flight check.
     let mut falling = state.combatants[index].vertical_state();
@@ -285,6 +290,11 @@ pub fn apply_fall(
         *x = resolution.landing.cell.x;
         *y = resolution.landing.cell.y;
     }
+    let new_pos = state.combatants[index].position();
+    let new_z_ft = resolution.landing.cell.z;
+    zones::fire_move(
+        state, index, &old_pos, old_z_ft, &new_pos, new_z_ft, 0, None, rng, log,
+    )?;
     Ok(Some(FallReport {
         resolution,
         damage_rolled,
