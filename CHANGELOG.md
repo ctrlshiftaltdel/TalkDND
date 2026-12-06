@@ -4,6 +4,35 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.9.0 — 2026-12-06
+
+### 新功能
+
+- **两版 `Counterspell` 自动与交互结算（#473）**：新增 `on_spell_cast` 触发时机、`source_has_any_component` 谓词与 `interrupt_spell` 效果；支持 NPC 自动反制、PC 通过 `reaction <ID> take|pass` 确认、LIFO 反制链，以及 2014 施法属性检定（不退槽）与 2024 体质豁免（失败法术消散并退还法术位、清除本回合已用槽记录，含 2024 Ready 预付与长施法中断）。
+- **旅行步速与地形（#415，#474）**：新增 `talkdnd travel plan|commit`，严格隔离 2014（SRD 5.1 p.84-85 困难地形减半，拒绝 `--good-road`）与 2024（SRD 5.2.1 p.12/p.192 地形最高步速钳制、`--good-road` 提高一档、拒绝 `waterborne`），区分小时列（4/3/2）与日列（30/24/18），>8 小时仅提示强制行军体质豁免 DC，提交一次推进 v2 精确世界时钟并写入结构化旅行日志。
+- **社交态度、PC 关系与 2024 Influence 检定辅助（#421，#474）**：`entity add --attitude` 与 `entity attitude` 记录 NPC 态度（`friendly|indifferent|hostile`）；`relation` / `knowledge` / 跨引用审计支持 `char:<id>` 角色卡端点并保持 `dm_only` 隐藏；`talkdnd check` 新增 2024 专用 `--attitude` / `--npc` 优劣势映射（2014 严格拒绝）。
+- **法术结算第一批（#475）**：手写战斗法术层扩充至 **2014 共 51 个**、**2024 共 54 个** L0–3 法术（补齐两版对齐缺口与高频战斗法术，严格区分两版规则差异并新增辅助状态），同步移除 `2014/srd/srd-spells.yaml` 中 29 条被手写层覆盖的旧条目。
+
+### 变更
+
+- **`start` 摘要与文档补充**：v2 精确时钟存档在 `start` 摘要新增 `已过秒数` 与 `最近旅行`；新增 `LetsPlay/docs/travel.md` 与 `LetsPlay/docs/social.md`，`LetsPlay/AGENTS.md` 保持 150 行上限。
+- **53-EU 体验验收基线**：完成 `#435` 53 单元 / 11 轴跑团体验验收与本地四规则集验证（见 `docs/decisions/2026-12-06-v1-9-0-cli-final-acceptance.md`）。
+
+### 修复
+
+- **Windows 调试构建启动栈稳定性**：装箱 `talkdnd` CLI 大体积子命令，消除调试构建下 `enum Cmd` 导致的栈溢出风险。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.9.0` 发布包覆盖到现有游玩目录，存档目录原样保留。本版无存档 schema 变更（仍为 schema 10；已启用成长协议的 Linux ext4 存档仍为 schema 11）。
+- 四 crate 版本同步从 `1.8.1` 升至 `1.9.0`。
+
+### 已知限制
+
+- 未进入第一批的复杂叙事/召唤/变形/幻术法术及 `dispel-magic` 保持 M3 手动裁定。
+- Windows / macOS 的受保护成长提交保持冻结，采用角色卡维护 + `integrity accept --reason` 留痕（M3.5）。
+- 天气、觅食、群体社交与 Downtime 仍由 DM 裁定；macOS 实机未手工实测（以 GitHub Actions `macos-15` CI 与发布构建为准）。
+
 ## v1.8.1 — 2026-12-05
 
 ### 新功能
