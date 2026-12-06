@@ -1264,7 +1264,7 @@ DEC-A..DEC-F 需要在 CS-1/CS-3/CS-4 启动前由项目所有者或 Master 落�
 | 6 | 驱散者的花费 | 1 个动作 + 1 个 3 环或更高法术位 | 同左 | 既有 `plan_spell_cast` / `spend_cost` / `spend_action`；`--slot` 升环 | 两版 `manual`；§4.1 |
 | 7 | 被驱散法术的花费 | 法术已发动：动作与法术位都消耗，只是效果结束（失败关闭，不退费） | 同左 | `DispelMagicEffect` 只移除条件/专注，不触碰目标法术施法者的资源 | 两版文本均未给退款条款 |
 | 8 | 目标是专注者 | 结束目标身上的法术；该法术在其**所有**目标上的效果随之结束 | 同左 | 调 `break_concentration`（`engine/concentration.rs:370`），它清除所有 `concentration && source == 目标` 的条件 | 两版文本 + 既有专注模型 |
-| 9 | 目标是他人专注法术的受益者 | 只结束该目标身上的这一项；施法者继续专注，其他受益者保留 | 同左 | 只删除目标 `conditions` 中同一分组键的条件，不动 `state.concentration` | 两版文本 “on the target” |
+| 9 | 目标是他人专注法术的受益者 | 只结束该目标身上的这一项；施法者继续专注，其他受益者保留（规则解释，见 DEC-B1-11） | 同左 | 只删除目标 `conditions` 中同一分组键的条件，不动 `state.concentration` | 两版文本 “on the target”；DEC-B1-11 |
 | 10 | 与 Counterspell | 可被反制；反制成功则驱散不产生效果 | 同左 | 走 §9 的 `on_spell_cast` 钩子；被反制后不进入 `apply_effects`（`engine/abilities.rs:859` 的早返回） | §9；章程 2026-12-05 条目 |
 | 11 | 与 Ready / 长施法 | 走正常施法路径；Ready 预付与长施法完成回合同样会产生 `on_spell_cast` 事件 | 同左 | `engine/ready.rs:92`、`long_cast.rs` 的 `CastRecipe`；不新增状态机 | §9.1 第 11–12 行 |
 | 12 | 同回合限制 | 附赠动作法术后不能再施法（1 动作戏法除外）；驱散是 1 action，通常不受限 | 每回合至多消耗一个法术位；驱散消耗槽，故同回合第二次用槽施法会被拒 | 复用 `check_spell_turn`（`engine/abilities.rs:19`）与 `check_slot_spell_turn`（`:74`） | 章程 2026-11-25 条目 |
@@ -1291,17 +1291,19 @@ pub cast_level: Option<u32>,
 1. `use_resolved_ability` 在 `abilities.rs:845`–`:851` 计算本次有效环位 `slot_level`（`--slot` 优先，其次契约槽、奥术、`ability.slot_level`）。
 2. `abilities.rs:887`–`:890` 把它写进 `effect_source.slot_level`；`apply_effects` → `apply_condition_internal`（`engine/effects.rs:122`）在创建条件时把 `context.source.slot_level` 转成 `u32` 写入 `cast_level`。非法术能力没有 `source.slot_level`，保持 `None`。
 3. `begin_concentration`（`engine/concentration.rs:7`）增加一个 `cast_level: Option<u32>` 参数，写入 `ConcentrationState.cast_level`（`:18`–`:24`）与专注条件（`:27`–`:41`）。调用点共 4 处：`abilities.rs:882`（普通施法）、`concentration.rs:189`/`:350`（长施法与完成）、`ready.rs:92`（Ready 预付）。普通施法与 Ready 传 `slot_level`；长施法传 `CastRecipe.slot_level`。
-4. 只记录 `> 0` 的环位；戏法与无槽能力保持 `None`。`ActiveCondition` 的 `created_by`（`:883`）仍是能力 id，`source`（`:871`）仍是施法者名，二者不替代 `cast_level`。
+4. 只记录 `> 0` 的环位；戏法与无槽能力保持 `None`。`ActiveCondition` 的 `created_by`（`:883`）仍是能力 id，`source`（`:871`）仍是施法者名，二者不替代 `cast_level`。**存储口径与解析口径不同**：戏法的 `cast_level` 是 `None`（没有消耗环位），但解析环级时不能因此跳过；`SpellMeta.level` 是必填字段（`content/schema.rs:1490`–`:1493`），合法内容总能得到环级，戏法得到 `0`。
 
 **分组键（D-B3）。** 对目标 `T`，收集其 `conditions` 中满足以下全部条件的实例：
 
 - `created_by = Some(id)`，且 `state.content.abilities.get(id)` 存在并带 `spell: Some(_)`（证明它是法术，而不是普通特性）；
 - `source = Some(name)`，且该名字能解析到现存战斗者；
-- 环级 `level = cast_level.or(ability.slot_level)` 存在且 `> 0`。
+- 环级 `level = cast_level.or(ability.slot_level).or(spell.level)` 存在且 `>= 0`。
+
+`spell.level` 是**兜底来源**，不是可选项：`SpellMeta.level` 必填，所以只要能力带 `spell` 块，环级就一定可知。戏法的 `cast_level` 为 `None`、`ability.slot_level` 也可能为 `None`，但 `spell.level = 0`，因此 `level = 0`；两版文本都是 “Any spell of 3rd level or lower”，0 环戏法应被自动驱散。
 
 分组键为 **`(source, created_by, level)`**，每组视为目标身上的一项法术。同一施法者的同一法术对同一目标只可能有一份实例：`apply_condition_internal` 以 `condition` id 查找并整体替换（`conditions.rs:89`–`:100`），因此刷新会保留最新 `cast_level`，不会并发两份。若一次施法施加多个不同条件（例如同时 `charmed` 与 `incapacitated`），它们共享同一 `source/created_by/cast_level`，会归入同一项并一起结束，符合“一项法术”的语义。
 
-**目标自己是专注者。** 若 `state.concentration[T].ability = Some(id)` 且该 id 是带 `spell` 的能力，而目标的条件中还没有该项（例如只影响他人的法术），把它补成一项：`source = T`、`level = ConcentrationState.cast_level.or(ability.slot_level)`。解除这一项时调 `break_concentration(T)`（`concentration.rs:370`），由它把 `concentration && source == T` 的条件从所有战斗者身上移除；这与既有“死亡/失能结束专注”的清理路径一致。
+**目标自己是专注者。** 若 `state.concentration[T].ability = Some(id)` 且该 id 是带 `spell` 的能力，而目标的条件中还没有该项（例如只影响他人的法术），把它补成一项：`source = T`、`level = ConcentrationState.cast_level.or(ability.slot_level).or(spell.level)`。解除这一项时调 `break_concentration(T)`（`concentration.rs:370`），由它把 `concentration && source == T` 的条件从所有战斗者身上移除；这与既有“死亡/失能结束专注”的清理路径一致。
 
 **歧义与处理。** 以下情形不在 B1 猜测，逐条失败关闭或写日志：
 
@@ -1310,7 +1312,7 @@ pub cast_level: Option<u32>,
 | `created_by` 缺失或解析不到能力 | 不算一项法术，跳过；不写日志（普通条件） |
 | 能力存在但没有 `spell` 块 | 不算法术，跳过；普通法术来源不完整时由 `content check` 报警 |
 | `source` 缺失或解析不到施法者 | 不算一项法术，跳过并写 `DISPEL SKIP: <condition> (unknown source)` |
-| 环级缺失（旧状态没有 `cast_level` 且能力没有 `slot_level`） | 不猜；写 `DISPEL SKIP: <spell> (unknown level)`，该目标继续保留 |
+| 环级缺失（能力带 `spell` 块却仍拿不到 `cast_level`/`slot_level`/`spell.level`） | 只可能来自手改或损坏状态；合法内容不可达（`SpellMeta.level` 必填）。不猜；写 `DISPEL SKIP: <spell> (unknown level)`，该目标继续保留 |
 | 同一 `(source, created_by)` 出现两个不同 `level` | 理论上只可能来自手改状态；按 `level` 各算一项，逐项结算，日志逐项写 |
 | 目标身上有多个同名条件的重复实例 | 引擎按 id 替换，正常不会出现；若手改状态出现重复，先按 `condition` 去重，取第一条的 `cast_level` |
 
@@ -1432,14 +1434,14 @@ pub struct DispelMagicCheck {
 | D-4 | 2014 | 4 环法术 + 用 4 环槽驱散 | 自动结束（`scale_with_slot` 把上限抬到 4）；日志 `level 4` |
 | D-5 | 两版 | 目标同时有 2 环与 5 环两项法术；检定成功 | 两项都结束；日志顺序固定（2 环在前，5 环在后）；只投 1 个 d20 |
 | D-6 | 两版 | 目标自己是专注者，其专注法术还影响第三个生物 | `DISPEL CONCENTRATION:`；目标专注清空；第三个生物身上的该法术条件同时消失 |
-| D-7 | 两版 | 目标身上有他人施加的专注法术（如祝福），施法者仍在专注 | 只删目标身上的条件；施法者 `concentrating` 仍为真；其他受益者保留 |
+| D-7 | 两版 | 目标身上有他人施加的专注法术（如祝福），施法者仍在专注 | 按 DEC-B1-11 选项 A：只删目标身上的条件；施法者 `concentrating` 仍为真；其他受益者保留 |
 | D-8 | 两版 | 目标身上有非法术条件（`created_by: null`） | 不被误删；日志无该项 |
-| D-9 | 两版 | 目标身上只有戏法施加的条件（`cast_level: None`） | 写 `DISPEL SKIP: ... (unknown level)`；不猜环级；不删条件 |
+| D-9 | 两版 | 目标身上只有戏法施加的条件（`cast_level: None`，`spell.level = 0`） | 视为 0 环，自动结束；`DISPEL: ... (level 0)`；不写 `DISPEL SKIP` |
 | D-10 | 两版 | 目标身上没有任何可驱散法术 | `DISPEL NONE:`；动作与槽仍消耗 |
 | D-11 | 两版 | 驱散者没有 `spellcasting` 属性 | 扣费前失败；退出码非零；槽、动作、目标状态零变化 |
 | D-12 | 两版 | 目标不是生物（对象或区域） | B1 在数据/参数层拒绝；零消耗；错误行给出“B2a 后按区域 id 解除”的提示 |
 | D-13 | 2024 | 同 D-1 | 与 2014 逐字相同的结果与日志（两版无机械差异） |
-| D-14 | 两版 | 载入没有 `cast_level` 的旧状态 | 正常加载；有 `slot_level` 的法术按能力环级回退；没有则 `DISPEL SKIP` |
+| D-14 | 两版 | 载入没有 `cast_level` 的旧状态 | 正常加载；先按能力 `slot_level` 回退，再按 `spell.level` 回退；两者都没有才 `DISPEL SKIP`（合法内容不可达） |
 | D-15 | 两版 | `--slot 2` 低于基础 3 环 | 既有 `plan_spell_cast` 拒绝；零消耗 |
 | D-16 | 两版 | `--slot 9` 驱散 9 环法术 | 自动结束（上限 9）；日志 `level 9` |
 | D-17 | 2014 | `content check` 两版内容 | 旧 `srd-spells.yaml` 占位已删；`dispel-magic` 来源是 `2014/spells.yaml`；无“spell tag without metadata”错误/警告 |
@@ -1470,7 +1472,7 @@ pub struct DispelMagicCheck {
 
 | ID | 问题 | 选项 | 建议 | 未定前的实现边界 |
 |----|------|------|------|------------------|
-| DEC-B1-1 | 分组键是否就是 `(source, created_by, cast_level)` | A：是；B：加上 `applied_round`；C：只按 `concentration` 分组 | A。`applied_round` 会被刷新（`conditions.rs:86`），不能做稳定键；`concentration` 会漏掉非专注法术 | 只实现 A；其余情形写 `DISPEL SKIP` |
+| DEC-B1-1 | 分组键是否就是 `(source, created_by, level)`，`level` 由 `cast_level`/`slot_level`/`spell.level` 依次回退 | A：是；B：加上 `applied_round`；C：只按 `concentration` 分组 | A。`applied_round` 会被刷新（`conditions.rs:86`），不能做稳定键；`concentration` 会漏掉非专注法术；`spell.level` 必填，戏法得到 0 | 只实现 A；其余情形写 `DISPEL SKIP` |
 | DEC-B1-2 | 升环但无骰的法术如何绕过 `plan_spell_cast` 的 bail/confirm | A：新增 `UpcastSpec.dice_unchanged: bool`；B：给 `dispel-magic` 写一个空 `upcast` 并对 `Effect::DispelMagic` 特判；C：要求 `--confirm-manual` | A。B 是引擎对具体效果的特判，违反“唯一执行器”；C 把已建模的升环误报成 manual | 不实现 `--slot > 3`；B1 只支持 3 环 |
 | DEC-B1-3 | 一次驱散结束目标身上**所有**合格法术，还是只选一项 | A：全部；B：一项（需 `--target-spell` 选择） | A，两版文本都是 “Any spell ... For each spell”。B 需要新的目标参数与窗口 | 只按 A 实现；若需 B 另立契约 |
 | DEC-B1-4 | B1 是否覆盖“对象/魔法效果” | A：只做生物，区域留给 B2a；B：同时做对象；C：同时做区域 | A。对象在遭遇状态里没有独立实体；区域 id 在 B2a 才存在 | `target: zone` 数据在 `content check` 直接报错 |
@@ -1480,6 +1482,7 @@ pub struct DispelMagicCheck {
 | DEC-B1-8 | 目标自己的专注法术是否总是整条结束（含其他目标） | A：是；B：只结束目标身上的条件 | A，按 §10.1 第 8 行 | 由 `break_concentration` 实现 |
 | DEC-B1-9 | 日志措辞是否冻结为 §10.3 的 6 行 | A：冻结；B：允许后续调整 | A（与 CS-1 同口径） | 测试逐字断言 |
 | DEC-B1-10 | 2014 旧占位删除是否算“行为变化”需要章程条目 | A：是，随 B1-3 在章程记录；B：只算数据清理 | A，因为 `content check` 警告与运行时来源都变了 | B1-3 未合并前保留旧占位 |
+| DEC-B1-11 | 对多目标法术的**一名受益者**驱散时，效果范围是“该目标身上的这一项”还是“整条法术” | A：只结束该目标身上的效果，施法者继续专注、其他受益者保留；B：整条法术对所有目标结束 | A。贴两版 “on the target ends” 的字面；想达成 B 的 DM 仍可再驱散专注者或手动结束专注 | 只实现 A；B 需要显式 UI/命令另立契约 |
 
 ### 10.8 未验证假设
 
@@ -1698,7 +1701,11 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **触发列表是既有 `Effect` 列表**，不发明第二套结算器；`Save`、`Damage`、`ApplyCondition`、`Check`、`ForcedMove`、`Note` 全部复用。
 - **2014/2024 差异全部由数据表达**：`on_appear` 的有无、`on_turn_end` 的有无、`tags`、`move.activation`、`immune` 的默认值，都不写 edition 分支。
 - **豁免 DC 定格**：创建 zone 时把 `{spell_dc}` 求值成 `ActiveZone.dc`；触发时 `Save` 的 `dc` 优先使用 `EffectContext.dc_override`（新增字段），没有则按原表达式求值。这样施法者之后被减益/增益不会改变已存在区域的 DC（D-B10）。
-- **升环骰**：`plan_spell_cast` 的 `replace_main_dice` 目前只看 `ability.effects`（`abilities.rs:378`）。B2a 把它改成接受 `&Ability`，按固定顺序扫描 `effects` 与 `zone.triggers`（`on_appear` → `on_enter` → `on_move` → `on_turn_start` → `on_turn_end`），替换**第一个**主伤害/治疗；`content check` 要求升环骰恰好落在其中一个主效果上，否则 error（避免“升环后无骰可换”）。
+- **升环骰（区域 vs 瞬时）**：`plan_spell_cast` 的 `replace_main_dice` 目前只看 `ability.effects`（`abilities.rs:378`），且只替换**第一个**主伤害/治疗。瞬时法术维持这个语义不变；带 `zone` 的能力必须替换**全部**主伤害/治疗实例：
+  1. 扫描 `Ability.effects` 与 `zone.triggers` 的每个触发列表（`on_appear` → `on_enter` → `on_move.effects` → `on_turn_start` → `on_turn_end`）。
+  2. 对每个 `Attack.damage[0]`、`Save.on_fail` 中的 `Damage`、`Heal`，若其基础骰表达式等于该能力的“基础主骰”（数据声明的那个，或全部主实例一致的表达式），就把该级 `upcast.dice_by_level` 替换进去；若有多个不同表达式的主实例，数据必须用显式标记（如 `Damage.main: true`）说明哪些随升环增长，`content check` 拒绝未标记且无法判定的情况。
+  3. Wall of Fire 是验收样本：出现时、首次进入墙内或回合结束时在墙内、选定一侧 10 尺内回合结束，三处都是 5d8 火焰；升到 5 环后**三处都变成 6d8**，不能只换第一处。
+  4. `content check` 对带 `zone` 且带 `upcast` 的能力要求：至少有一个主伤害/治疗实例可被替换；每个声明为主实例的骰都能被同一张 `dice_by_level` 覆盖；否则 error（避免“升环后部分伤害不涨”）。若需要显式标记，给 `DamageEffect` 加 additive `main: bool`（默认按表达式判定）。瞬时法术仍按“主效果恰好一个”的既有规则检查。
 - **`on_move` 的每 5 尺**：`on_move` 触发的 `Damage` 需要一个 `per_feet` 口径。建议在 `ZoneTriggers` 上用 `on_move: { per_feet: 5, effects: [...] }`（而不是裸 `Vec<Effect>`），由 `content check` 要求 `per_feet > 0`；见 §11.8 DEC-B2-2。
 - **`immune`** 是运行时字段，不写入数据；`cast ... --exempt <name>`（可重复）在创建时解析为战斗者名。若某个法术没有指定能力，`content check` 不给默认值。
 - **`side`** 只给 Wall of Fire 一类；`content check` 要求 `side` 只出现在线性/环形几何上。
@@ -1791,7 +1798,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-20 | 同一 `--seed` 重放同一命令 | 触发顺序、骰值、日志逐字一致 |
 | Z-21 | Web：进入/开始回合、挣脱、未锚定 | DEX 豁免失败被束缚；`zone escape` 成功后移除；未锚定在施法者下回合开始消失 |
 | Z-22 | Spike Growth：每移动 5 尺 | 按实际位移结算整数个 5 尺；`on_enter` 不重复收“每 5 尺” |
-| Z-23 | Wall of Fire：出现、选定侧、另一侧 | `on_appear` 全员 DEX；选定侧在 `on_turn_end` 受伤；另一侧不受伤 |
+| Z-23 | Wall of Fire：出现、选定侧、另一侧；基础 4 环 vs 升环 5 环 | `on_appear` 全员 DEX；选定侧在 `on_turn_end` 受伤；另一侧不受伤；**升环断言：三处伤害实例（出现、墙内/首次进入、选定侧 10 尺内回合结束）都从 5d8 变为 6d8** |
 | Z-24 | Moonbeam：2014 vs 2024 触发差异 | 2024 多 `on_appear` 与 `on_turn_end`；2014 没有；两版数据不同、引擎同一条路径 |
 | Z-25 | 区域内同时有 `immune` 生物 | 该生物不触发任何 `Save`/`Damage`；日志不出现其名字 |
 
@@ -1845,47 +1852,48 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 ## 12. Batch 2 候选清单与分类（设计，未实现）
 
 > 状态：**设计，未实现。** 本节只给候选、分类、两版差异与 SRD 出处；不写数据、不改测试。分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
+> **文本可信度口径：** 随包 `manual` 字段不是全部逐字原文；`hold-monster` 的 2014 文本已发现明显是转述（如 “make a saving throw of Wisdom or be paralyzed for the duration of the spell”、“a level 6 or higher location”）。因此 **凡两版差异依赖非逐字措辞的行，一律标「待用官方 SRD 5.1 / 5.2.1 PDF 复核」**，不得仅凭 pack 文本进入数据。`差异依据` 列区分三种状态：`Master 抽查`（已由评审抽查）、`pack 对照`（两版 pack 文本直接对照、未见机械差异）、`待 PDF 复核`（差异结论依赖可能被转述的措辞或数值，必须先复核）。
 > 数量上限：首批（B3a + B3b）不超过 20 个；区域类（Z）不与首批混在同一 PR，等 B2a/B2b 内核稳定后单开。所有候选都只来自随包 SRD（CC-BY-4.0），不引入非 SRD 数据。
 
 ### 12.1 结构化候选（S / X）
 
-| 法术 | 环 | 2014 vs 2024 差异（以 `manual` 为准） | 分类 | 用到的效果 | SRD 出处 |
-|------|----|--------------------------------------|------|------------|----------|
-| `cone-of-cold` | 5 | 机制相同：60 尺锥、CON 豁免、8d8 冷冻半伤；升环 6 环起 +1d8 | S | `Save` + `Damage`；`self` + `area: cone` | SRD 5.1/5.2.1「Cone of Cold」 |
-| `flame-strike` | 5 | 2014 4d6 火焰 + 4d6 光耀；2024 5d6 + 5d6；2014 升环只加其中一种，2024 两种都加 | X | `Save` + 两个 `Damage`；`target: zone` + cylinder | SRD 5.1/5.2.1「Flame Strike」 |
-| `hold-monster` | 5 | 2014 每**轮**结束重复豁免；2024 在其**回合**结束重复；2014 升环额外目标须彼此 30 尺内，2024 无此句 | X | `Save` + `ApplyCondition(paralyzed)` + `save_ends`；2014 的 `end_of_round` 需要新增 `SaveEndsAt` 值或显式近似为回合结束 | SRD 5.1/5.2.1「Hold Monster」 |
-| `greater-invisibility` | 4 | 文本几乎相同：触及、1 分钟、专注、隐形；2024 直接给 Invisible 条件 | S | `ApplyCondition(invisible)` + `duration` + `concentration` | SRD 5.1/5.2.1「Greater Invisibility」 |
-| `protection-from-energy` | 3 | 机制相同：触及、1 小时、选一种伤害类型给抗性 | S | `Choice` + `ApplyCondition`（带 `ModifierEffect::Resistance` 的辅助条件） | SRD 5.1/5.2.1「Protection from Energy」 |
-| `beacon-of-hope` | 3 | 机制相同：30 尺内任意数量、1 分钟、WIS/死亡豁免优势、治疗取满 | X | `ApplyCondition` + 辅助条件的 `modifiers`；死亡豁免优势与“治疗取满”超出既有 `ModifierApplies`，需要一个小扩展 | SRD 5.1/5.2.1「Beacon of Hope」 |
-| `fear` | 3 | 文本几乎相同：30 尺锥、WIS 豁免、Frightened、Dash 远离；结束回合时无视线可再豁免 | X | `Save` + `ApplyCondition(frightened)`；`self` + `area: cone`；重复豁免用 `save_ends` 近似 | SRD 5.1/5.2.1「Fear」 |
-| `hypnotic-pattern` | 3 | 机制相同：30 尺立方、看见者 WIS 豁免、Charmed + Incapacitated + Speed 0、受伤结束 | X | `target: zone` + `area: cube` + `Save` + 两个 `ApplyCondition`；`ends_on: DamageTaken` | SRD 5.1/5.2.1「Hypnotic Pattern」 |
-| `blight` | 4 | 2014 植物生物豁免带劣势且受最大伤害；2024 植物生物自动失败；升环相同 | X | `Save` + `Damage`；植物条款用 `Note` 或 `Save.auto_fail_when` 小扩展 | SRD 5.1/5.2.1「Blight」 |
-| `slow` | 3 | 2014 施法延迟：d20 11+ 推迟到下一回合；2024 有姿势成分时 25% 失败 | X | `Save` + `ApplyCondition` + AC/速度/反应/攻击的 `modifiers`；施法干扰用 `Note` | SRD 5.1/5.2.1「Slow」 |
-| `stoneskin` | 4 | 2014 抗非魔法钝击/穿刺/斩击；2024 抗钝击/穿刺/斩击（不再限定非魔法） | X | `ApplyCondition` + `ModifierEffect::Resistance`；需要 `ModifierFilter.magical` | SRD 5.1/5.2.1「Stoneskin」 |
-| `death-ward` | 4 | 机制相同：8 小时、首次降到 0 改为 1、即刻死亡效果被抵消 | X | 需要新的“避免倒地”效果或状态；B3 单独立项 | SRD 5.1/5.2.1「Death Ward」 |
-| `mass-cure-wounds` | 5 | 2014 3d8+mod；2024 5d8+mod；都是 30 尺半径、至多 6 个生物 | X | `target: creature, count: 6` + `Heal`；半径分组用 `target: zone` 近似或新 `target` 口径 | SRD 5.1/5.2.1「Mass Cure Wounds」 |
-| `greater-restoration` | 5 | 2014 可减一级力竭或结束列举效果；2024 同样列举，措辞更新 | X | `Choice` + `RemoveCondition`；力竭减一级需要新的 `exhaustion_delta` | SRD 5.1/5.2.1「Greater Restoration」 |
-| `remove-curse` | 3 | 机制相同：触及、结束一个生物/对象上的诅咒；魔法物品只断同调 | X | `RemoveCondition`（若诅咒被建模为条件）；否则 M3 | SRD 5.1/5.2.1「Remove Curse」 |
-| `vampiric-touch` | 3 | 2014 每回合用 action 再次攻击；2024 用 Magic action，可换目标 | X | `Attack` + 治疗“伤害的一半”；需要 `{damage_dealt}` 表达式变量或新 `HealFromDamage` | SRD 5.1/5.2.1「Vampiric Touch」 |
+| 法术 | 环 | 2014 vs 2024 差异（以 `manual` 为准） | 分类 | 用到的效果 | SRD 出处 | 差异依据 |
+|------|----|--------------------------------------|------|------------|----------|----------|
+| `cone-of-cold` | 5 | 机制相同：60 尺锥、CON 豁免、8d8 冷冻半伤；升环 6 环起 +1d8 | S | `Save` + `Damage`；`self` + `area: cone` | SRD 5.1/5.2.1「Cone of Cold」 | Master 抽查 |
+| `flame-strike` | 5 | 2014 4d6 火焰 + 4d6 光耀；2024 5d6 + 5d6；2014 升环只加其中一种，2024 两种都加 | X | `Save` + 两个 `Damage`；`target: zone` + cylinder | SRD 5.1/5.2.1「Flame Strike」 | Master 抽查 |
+| `hold-monster` | 5 | 2014 每**轮**结束重复豁免；2024 在其**回合**结束重复；2014 升环额外目标须彼此 30 尺内，2024 无此句。**2014 pack 文本已确认是转述** | X | `Save` + `ApplyCondition(paralyzed)` + `save_ends`；2014 的 `end_of_round` 需要新增 `SaveEndsAt` 值或显式近似为回合结束 | SRD 5.1/5.2.1「Hold Monster」 | **待 PDF 复核** |
+| `greater-invisibility` | 4 | 文本几乎相同：触及、1 分钟、专注、隐形；2024 直接给 Invisible 条件 | S | `ApplyCondition(invisible)` + `duration` + `concentration` | SRD 5.1/5.2.1「Greater Invisibility」 | pack 对照（措辞差异，机械同） |
+| `protection-from-energy` | 3 | 机制相同：触及、1 小时、选一种伤害类型给抗性 | S | `Choice` + `ApplyCondition`（带 `ModifierEffect::Resistance` 的辅助条件） | SRD 5.1/5.2.1「Protection from Energy」 | pack 对照 |
+| `beacon-of-hope` | 3 | 机制相同：30 尺内任意数量、1 分钟、WIS/死亡豁免优势、治疗取满 | X | `ApplyCondition` + 辅助条件的 `modifiers`；死亡豁免优势与“治疗取满”超出既有 `ModifierApplies`，需要一个小扩展 | SRD 5.1/5.2.1「Beacon of Hope」 | pack 对照 |
+| `fear` | 3 | 文本几乎相同：30 尺锥、WIS 豁免、Frightened、Dash 远离；结束回合时无视线可再豁免 | X | `Save` + `ApplyCondition(frightened)`；`self` + `area: cone`；重复豁免用 `save_ends` 近似 | SRD 5.1/5.2.1「Fear」 | pack 对照 |
+| `hypnotic-pattern` | 3 | 机制相同：30 尺立方、看见者 WIS 豁免、Charmed + Incapacitated + Speed 0、受伤结束 | X | `target: zone` + `area: cube` + `Save` + 两个 `ApplyCondition`；`ends_on: DamageTaken` | SRD 5.1/5.2.1「Hypnotic Pattern」 | pack 对照 |
+| `blight` | 4 | 2014 植物生物豁免带劣势且受最大伤害；2024 植物生物自动失败；升环相同 | X | `Save` + `Damage`；植物条款用 `Note` 或 `Save.auto_fail_when` 小扩展 | SRD 5.1/5.2.1「Blight」 | **待 PDF 复核** |
+| `slow` | 3 | 2014 施法延迟：d20 11+ 推迟到下一回合；2024 有姿势成分时 25% 失败 | X | `Save` + `ApplyCondition` + AC/速度/反应/攻击的 `modifiers`；施法干扰用 `Note` | SRD 5.1/5.2.1「Slow」 | **待 PDF 复核** |
+| `stoneskin` | 4 | 2014 抗非魔法钝击/穿刺/斩击；2024 抗钝击/穿刺/斩击（不再限定非魔法） | X | `ApplyCondition` + `ModifierEffect::Resistance`；需要 `ModifierFilter.magical` | SRD 5.1/5.2.1「Stoneskin」 | **待 PDF 复核** |
+| `death-ward` | 4 | 机制相同：8 小时、首次降到 0 改为 1、即刻死亡效果被抵消 | X | 需要新的“避免倒地”效果或状态；B3 单独立项 | SRD 5.1/5.2.1「Death Ward」 | pack 对照 |
+| `mass-cure-wounds` | 5 | 2014 3d8+mod；2024 5d8+mod；都是 30 尺半径、至多 6 个生物 | X | `target: creature, count: 6` + `Heal`；半径分组用 `target: zone` 近似或新 `target` 口径 | SRD 5.1/5.2.1「Mass Cure Wounds」 | **待 PDF 复核（数值差异）** |
+| `greater-restoration` | 5 | 2014 可减一级力竭或结束列举效果；2024 同样列举，措辞更新 | X | `Choice` + `RemoveCondition`；力竭减一级需要新的 `exhaustion_delta` | SRD 5.1/5.2.1「Greater Restoration」 | pack 对照 |
+| `remove-curse` | 3 | 机制相同：触及、结束一个生物/对象上的诅咒；魔法物品只断同调 | X | `RemoveCondition`（若诅咒被建模为条件）；否则 M3 | SRD 5.1/5.2.1「Remove Curse」 | pack 对照 |
+| `vampiric-touch` | 3 | 2014 每回合用 action 再次攻击；2024 用 Magic action，可换目标 | X | `Attack` + 治疗“伤害的一半”；需要 `{damage_dealt}` 表达式变量或新 `HealFromDamage` | SRD 5.1/5.2.1「Vampiric Touch」 | **待 PDF 复核（术语/措辞差异）** |
 
-**S/X 的取舍**：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` 是最稳的首批；`fear`、`hypnotic-pattern`、`blight`、`slow` 依赖“视线/植物/施法干扰”的近似，必须用 `Note` 明确未自动化部分；`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`death-ward`、`greater-restoration`、`remove-curse`、`beacon-of-hope` 各需要一个小扩展，适合放在第二批。
+**S/X 的取舍**：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` 是最稳的首批；`fear`、`hypnotic-pattern`、`blight`、`slow` 依赖“视线/植物/施法干扰”的近似，必须用 `Note` 明确未自动化部分；`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`death-ward`、`greater-restoration`、`remove-curse`、`beacon-of-hope` 各需要一个小扩展，适合放在第二批。**标 `待 PDF 复核` 的行不进入 B3a/B3b 的数据实现，直到官方 PDF 复核完成。**
 
 ### 12.2 持续区域候选（Z，B2b 之外）
 
-| 法术 | 环 | 两版差异（摘要） | 区域标签/触发 | SRD 出处 |
-|------|----|------------------|----------------|----------|
-| `stinking-cloud` | 3 | 2014 开始回合 CON 豁免失败“花动作干呕”；2024 失败给 Poisoned（不能动作/附赠）直到当前回合结束 | `HeavilyObscured`；`on_turn_start` | SRD 5.1/5.2.1「Stinking Cloud」 |
-| `sleet-storm` | 3 | 2014 半径 40、高 20；2024 半径 20、高 40；2024 失败同时失去专注 | `DifficultTerrain` + `HeavilyObscured`；`on_enter` + `on_turn_start` | SRD 5.1/5.2.1「Sleet Storm」 |
-| `plant-growth` | 3 | 2014 半径 100、瞬时；2024 同样，另分 8 小时 enrichment | `DifficultTerrain`（4 尺/1 尺）；无专注、无豁免 | SRD 5.1/5.2.1「Plant Growth」 |
-| `black-tentacles` | 4 | 2014 进入/开始回合 DEX 豁免，失败束缚 + 3d6；2024 失败同样，但“每回合一次”且挣脱用 STR (Athletics) | `DifficultTerrain`；`on_enter` + `on_turn_start`/`on_turn_end` | SRD 5.1/5.2.1「Black Tentacles」 |
-| `cloudkill` | 5 | 2014 进入/开始回合 CON；2024 出现/区域移入/进入/结束回合，每回合一次；两版都每施法者回合移动 10 尺 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end`；`zone move` 每回合自动 10 尺 | SRD 5.1/5.2.1「Cloudkill」 |
-| `insect-plague` | 5 | 2014 20 尺球、CON、4d10 穿刺半伤；2024 同样，区域移动/回合口径更新 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end` | SRD 5.1/5.2.1「Insect Plague」 |
-| `ice-storm` | 4 | 2014 2d8 钝击 + 4d6 冷冻；2024 2d10 钝击 + 4d6 冷冻；都是 20 尺半径、40 尺高圆柱；冰雹使地面困难地形到你的下回合结束 | `DifficultTerrain`；`on_appear`；瞬时法术，用一个剩余 1 回合的地形 zone 表达 | SRD 5.1/5.2.1「Ice Storm」 |
-| `guardian-of-faith` | 4 | 2014 8 小时，敌对生物一回合内首次移动到 10 尺内 DEX 豁免；2024 敌人移动或在其回合开始位于 10 尺内都触发 | `on_enter` + `on_turn_start`；无专注、8 小时 | SRD 5.1/5.2.1「Guardian of Faith」 |
-| `wind-wall` | 3 | 2014 3d8 钝击；2024 4d8 钝击；都是 50 尺长、15 尺高、1 尺厚 | `on_appear` + `on_enter` + `on_turn_start` | SRD 5.1/5.2.1「Wind Wall」 |
-| `wall-of-force` | 5 | 2014 十块 10 尺面板或半球/球；2024 同样；不可被 Dispel Magic 驱散 | 阻挡几何，不做伤害；`Opaque` 否（隐形） | SRD 5.1/5.2.1「Wall of Force」 |
-| `wall-of-stone` | 5 | 2014 石墙面板，可被破坏；2024 同样 | 阻挡几何 + 结构 HP；比 B2b 范围大，单列 | SRD 5.1/5.2.1「Wall of Stone」 |
-| `antilife-shell` | 5 | 2014 以你为中心 10 尺半径、随你移动；2024 10 尺 Emanation | 阻挡几何；`Opaque` 否；`follow_caster: true` | SRD 5.1/5.2.1「Antilife Shell」 |
+| 法术 | 环 | 两版差异（摘要） | 区域标签/触发 | SRD 出处 | 差异依据 |
+|------|----|------------------|----------------|----------|----------|
+| `stinking-cloud` | 3 | 2014 开始回合 CON 豁免失败“花动作干呕”；2024 失败给 Poisoned（不能动作/附赠）直到当前回合结束 | `HeavilyObscured`；`on_turn_start` | SRD 5.1/5.2.1「Stinking Cloud」 | **待 PDF 复核** |
+| `sleet-storm` | 3 | 2014 半径 40、高 20；2024 半径 20、高 40；2024 失败同时失去专注 | `DifficultTerrain` + `HeavilyObscured`；`on_enter` + `on_turn_start` | SRD 5.1/5.2.1「Sleet Storm」 | **待 PDF 复核（尺寸差异）** |
+| `plant-growth` | 3 | 2014 半径 100、瞬时；2024 同样，另分 8 小时 enrichment | `DifficultTerrain`（4 尺/1 尺）；无专注、无豁免 | SRD 5.1/5.2.1「Plant Growth」 | pack 对照 |
+| `black-tentacles` | 4 | 2014 进入/开始回合 DEX 豁免，失败束缚 + 3d6；2024 失败同样，但“每回合一次”且挣脱用 STR (Athletics) | `DifficultTerrain`；`on_enter` + `on_turn_start`/`on_turn_end` | SRD 5.1/5.2.1「Black Tentacles」 | **待 PDF 复核** |
+| `cloudkill` | 5 | 2014 进入/开始回合 CON；2024 出现/区域移入/进入/结束回合，每回合一次；两版都每施法者回合移动 10 尺 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end`；`zone move` 每回合自动 10 尺 | SRD 5.1/5.2.1「Cloudkill」 | **待 PDF 复核** |
+| `insect-plague` | 5 | 2014 20 尺球、CON、4d10 穿刺半伤；2024 同样，区域移动/回合口径更新 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end` | SRD 5.1/5.2.1「Insect Plague」 | **待 PDF 复核** |
+| `ice-storm` | 4 | 2014 2d8 钝击 + 4d6 冷冻；2024 2d10 钝击 + 4d6 冷冻；都是 20 尺半径、40 尺高圆柱；冰雹使地面困难地形到你的下回合结束 | `DifficultTerrain`；`on_appear`；瞬时法术，用一个剩余 1 回合的地形 zone 表达 | SRD 5.1/5.2.1「Ice Storm」 | **待 PDF 复核（数值差异）** |
+| `guardian-of-faith` | 4 | 2014 8 小时，敌对生物一回合内首次移动到 10 尺内 DEX 豁免；2024 敌人移动或在其回合开始位于 10 尺内都触发 | `on_enter` + `on_turn_start`；无专注、8 小时 | SRD 5.1/5.2.1「Guardian of Faith」 | **待 PDF 复核** |
+| `wind-wall` | 3 | 2014 3d8 钝击；2024 4d8 钝击；都是 50 尺长、15 尺高、1 尺厚 | `on_appear` + `on_enter` + `on_turn_start` | SRD 5.1/5.2.1「Wind Wall」 | **待 PDF 复核（数值差异）** |
+| `wall-of-force` | 5 | 2014 十块 10 尺面板或半球/球；2024 同样；不可被 Dispel Magic 驱散 | 阻挡几何，不做伤害；`Opaque` 否（隐形） | SRD 5.1/5.2.1「Wall of Force」 | pack 对照 |
+| `wall-of-stone` | 5 | 2014 石墙面板，可被破坏；2024 同样 | 阻挡几何 + 结构 HP；比 B2b 范围大，单列 | SRD 5.1/5.2.1「Wall of Stone」 | pack 对照 |
+| `antilife-shell` | 5 | 2014 以你为中心 10 尺半径、随你移动；2024 10 尺 Emanation | 阻挡几何；`Opaque` 否；`follow_caster: true` | SRD 5.1/5.2.1「Antilife Shell」 | **待 PDF 复核（措辞差异）** |
 
 **Z 的取舍**：`stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith` 与 B2b 内核高度同构，优先；`plant-growth` 是瞬时区域，不需要专注，适合作为“无专注 zone”的第一个样本；`wall-of-force`/`wall-of-stone`/`antilife-shell` 需要阻挡几何与结构 HP，放在 Z 的最后或单列。
 
@@ -1909,7 +1917,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | 批次 | 内容 | 数量 | 前置 | 备注 |
 |------|------|------|------|------|
 | B3a | S 类中风险最低的 3 个：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` | 3 | B1/B2 不阻塞 | 纯数据 + 契约测试；两版同形或差异只在骰表 |
-| B3b | S/X 的 13 个：`fear`、`hypnotic-pattern`、`blight`、`slow`、`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`greater-restoration`、`remove-curse`、`death-ward`、`beacon-of-hope` | 13 | B3a | 每个都必须写明哪条子句仍 manual；`hold-monster`/`death-ward`/`vampiric-touch`/`beacon-of-hope` 若小扩展未批准则退回 M3 |
+| B3b | S/X 的 13 个：`fear`、`hypnotic-pattern`、`blight`、`slow`、`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`greater-restoration`、`remove-curse`、`death-ward`、`beacon-of-hope` | 13 | B3a | 每个都必须写明哪条子句仍 manual；`hold-monster`/`death-ward`/`vampiric-touch`/`beacon-of-hope` 若小扩展未批准则退回 M3；**`hold-monster` 进批前必须先用官方 SRD PDF 确认 2014“每轮”/2024“每回合”的重复豁免差异；无法确认则按 2024 口径并标 manual 近似，或退回 M3** |
 | B3c | Z 类第一批 7 个：`stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith` | 7 | B2a/B2b 合并且稳定 | 与 B2b 同内核；不改变 B2a 契约 |
 | B3d | Z 类第二批：`plant-growth`、`wind-wall`、`wall-of-force`、`wall-of-stone`、`antilife-shell` | 5 | B3c | 阻挡几何/结构 HP 单独立项 |
 
@@ -1917,6 +1925,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 
 - **`content check`**：两版各跑一次；新增条目必须有 `spell` 块；升环骰必须落在主伤害/治疗；2014/2024 差异必须能在数据里逐字看出，不能靠引擎分支。
 - **契约测试**：每个法术至少 2 个正例（基础施放、升环/多目标）和 2 个负例（非法目标、缺槽、材料、同回合）；持续区域另加 Z 场景的触发/生命周期用例。
+- **实现前文本复核**：每个法术的两版 `manual` 全文必须对照官方 SRD 5.1 / 5.2.1 PDF；差异必须能逐字指出（条目名 + 句子），否则该行不得进入数据，退回 `待 PDF 复核` 或 M3。§12.1/§12.2 的 `差异依据` 列是入口条件，不是可选备注。
 - **不弱化测试**：不删断言、不加 `#[ignore]`、不改既有期望来迁就新数据。
 - **文档**：玩家文档 `LetsPlay/docs/spellcasting.md` 在实现 PR 里更新；本设计文档只在契约变化时更新。
 - **版本与章程**：改变规则支持或行为时，同一 PR 更新 `docs/PROJECT-CHARTER.md` 的 Decision Log；版本号按 `docs/versioning.md`，本任务不改。
