@@ -1,0 +1,17 @@
+# Synthetic scene/encounter used by the real-SRD unarmed regression test.
+# It references only creatures from LetsPlay/Rules/combat, so the merged rules
+# under test stay the committed SRD data.
+scenes:
+  - id: srd-unarmed-scene
+    name: SRD Unarmed Scene
+    mode: zones
+    zones:
+      - {id: alpha}
+
+encounters:
+  - id: srd-unarmed-duel
+    name: SRD Unarmed Duel
+    scene: srd-unarmed-scene
+    party_zone: alpha
+    members:
+      - {creature: mimic, zone: alpha}

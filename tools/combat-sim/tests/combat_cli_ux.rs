@@ -84,12 +84,9 @@ impl DiceRng for ScriptedRng {
     }
 }
 
-fn content_yaml(edition: &str) -> String {
-    let damage = if edition == "2014" {
-        "1+{str}"
-    } else {
-        "1d3+{str}"
-    };
+fn content_yaml(_edition: &str) -> String {
+    // Both SRD editions use 1 + Strength modifier for an unarmed strike.
+    let damage = "1+{str}";
     format!(
         r#"rules:
   dying_conditions: [unconscious]
@@ -666,11 +663,8 @@ fn opportunity_attacks_use_the_edition_unarmed_strike() {
     for edition in ["2014", "2024"] {
         let mut state = state_for(edition, "duel", &["hero"], &[("puncher", "alpha")]);
         let mut log = Vec::new();
-        let mut rng = if edition == "2014" {
-            ScriptedRng::new(&[15])
-        } else {
-            ScriptedRng::new(&[15, 2])
-        };
+        // Both editions resolve 1 + STR (4 here); only the attack d20 is rolled.
+        let mut rng = ScriptedRng::new(&[15]);
         engine::move_to(
             &mut state,
             "Hero",
@@ -686,11 +680,7 @@ fn opportunity_attacks_use_the_edition_unarmed_strike() {
             "{edition}: {log:?}"
         );
 
-        let expected = if edition == "2014" {
-            "4 bludgeoning (4)"
-        } else {
-            "1d3(2)+3=5"
-        };
+        let expected = "4 bludgeoning (4)";
         assert!(
             log.iter().any(|line| line.contains(expected)),
             "{edition} opportunity attack damage: {log:?}"
@@ -698,11 +688,7 @@ fn opportunity_attacks_use_the_edition_unarmed_strike() {
 
         let mut direct = state_for(edition, "melee-fight", &["hero"], &[]);
         let mut direct_log = Vec::new();
-        let mut direct_rng = if edition == "2014" {
-            ScriptedRng::new(&[15])
-        } else {
-            ScriptedRng::new(&[15, 2])
-        };
+        let mut direct_rng = ScriptedRng::new(&[15]);
         engine::attack_unarmed(
             &mut direct,
             "Hero",

@@ -173,7 +173,7 @@ pub enum Command {
         /// Knock out instead of kill if a melee attack drops the target to 0 HP (2024 PHB).
         #[arg(long)]
         nonlethal: bool,
-        /// Unarmed Strike: 1 + STR (2014) or 1d3 + STR (2024), bludgeoning,
+        /// Unarmed Strike: 1 + STR in both 2014 and 2024, bludgeoning,
         /// without weapon properties or masteries.
         #[arg(long, conflicts_with = "offhand")]
         unarmed: bool,

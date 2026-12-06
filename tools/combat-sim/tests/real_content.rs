@@ -12,7 +12,8 @@ use combat_sim::ai::Ai;
 use combat_sim::content::schema::{Ability, AbilityName, AreaSpec, Creature, Direction, Effect};
 use combat_sim::content::{self, ContentSources, ItemKind};
 use combat_sim::dice;
-use combat_sim::engine::NullSink;
+use combat_sim::dice::DiceRng;
+use combat_sim::engine::{self, NullSink, UnarmedOptions};
 use combat_sim::sim;
 use combat_sim::space::AreaShape;
 use combat_sim::state::{EncounterState, NewEncounter};
@@ -525,5 +526,91 @@ fn real_campaign_loads_checks_and_simulates_once() {
         let mut rng = dice::seeded_rng(20261019);
         sim::play(state, &ai, &mut rng, 100, &mut NullSink)
             .unwrap_or_else(|error| panic!("simulation of `{encounter}` failed: {error:#}"));
+    }
+}
+
+/// One scripted attack roll; any further roll means a damage die was consumed.
+struct OneRollRng {
+    value: u32,
+    rolls: usize,
+}
+
+impl OneRollRng {
+    fn new(value: u32) -> Self {
+        Self { value, rolls: 0 }
+    }
+}
+
+impl DiceRng for OneRollRng {
+    fn roll_die(&mut self, sides: u32) -> u32 {
+        assert_eq!(
+            self.rolls, 0,
+            "an unarmed strike of 1 + STR must not roll a damage die"
+        );
+        self.rolls += 1;
+        assert!(
+            self.value <= sides,
+            "scripted value {} does not fit on d{sides}",
+            self.value
+        );
+        self.value
+    }
+}
+
+/// Guards the committed SRD data: SRD 5.1 and SRD 5.2.1 both say an unarmed
+/// strike deals `1 + Strength modifier`, so a hit rolls only the attack d20.
+#[test]
+fn srd_unarmed_strike_is_one_plus_strength_in_both_editions() {
+    const SCENE_LIB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/srd-unarmed");
+    for (edition, manifest) in [("2014", RULES_2014), ("2024", RULES_2024)] {
+        let registry = load_ruleset(manifest);
+        let damage = registry
+            .rules
+            .combat_actions
+            .as_ref()
+            .and_then(|actions| actions.unarmed_strike.as_ref())
+            .and_then(|rule| rule.damage.as_ref())
+            .unwrap_or_else(|| panic!("{edition} merged rules lost unarmed strike damage"))
+            .as_text();
+        assert_eq!(damage, "1+{str}", "{edition} merged unarmed damage");
+
+        let sources = ContentSources {
+            campaign: Some(manifest.into()),
+            libraries: vec![SCENE_LIB.into()],
+            ..ContentSources::default()
+        };
+        let content = Arc::new(
+            sources
+                .load()
+                .expect("SRD content plus the unarmed regression scene should load"),
+        );
+        let mut state = EncounterState::from_encounter_shared(
+            content,
+            &NewEncounter {
+                encounter: "srd-unarmed-duel".to_string(),
+                party: vec!["guard".to_string()],
+                party_zone: None,
+                adds: Vec::new(),
+            },
+        )
+        .expect("the SRD unarmed duel should build");
+        let mimic = state.find_index("Mimic").expect("mimic present");
+        let before = state.combatants[mimic].hp;
+        let mut log = Vec::new();
+        engine::attack_unarmed(
+            &mut state,
+            "Guard",
+            "Mimic",
+            &UnarmedOptions::default(),
+            &mut OneRollRng::new(15),
+            &mut log,
+        )
+        .expect("the unarmed strike should resolve");
+        // Guard STR 13 is +1, so a hit deals exactly 1 + 1 = 2.
+        assert_eq!(before - state.combatants[mimic].hp, 2, "{edition}: {log:?}");
+        assert!(
+            log.iter().any(|line| line.contains("2 bludgeoning (2)")),
+            "{edition}: {log:?}"
+        );
     }
 }

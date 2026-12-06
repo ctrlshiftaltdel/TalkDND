@@ -1640,12 +1640,7 @@ fn real_edition_files_merge_the_expected_combat_action_data() {
             ActionResolution::Contest,
             "1+{str}",
         ),
-        (
-            "2024",
-            "real-2024.yaml",
-            ActionResolution::Save,
-            "1d3+{str}",
-        ),
+        ("2024", "real-2024.yaml", ActionResolution::Save, "1+{str}"),
     ];
     for (edition, manifest, resolution, damage) in cases {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
