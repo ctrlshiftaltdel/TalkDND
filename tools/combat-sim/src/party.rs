@@ -501,9 +501,10 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
-    // Split so the content-name guard does not flag the fixtures below.
-    const PRONE_ID: &str = concat!("pr", "one");
-    const POISONED_ID: &str = concat!("poi", "soned");
+    // Synthetic ids: these tests only check that the configured id is cleared
+    // and other conditions stay, so no real condition name is needed.
+    const TEST_POSTURE: &str = "test-posture";
+    const TEST_LINGERING: &str = "test-lingering";
 
     fn member(hp: i32) -> Member {
         Member {
@@ -620,36 +621,41 @@ mod tests {
     }
 
     #[test]
-    fn short_rest_clears_prone_and_keeps_other_conditions() {
+    fn short_rest_clears_the_configured_condition_and_keeps_others() {
         let mut member = member(4);
-        member.conditions = vec![unlimited(PRONE_ID), unlimited(POISONED_ID)];
+        member.conditions = vec![unlimited(TEST_POSTURE), unlimited(TEST_LINGERING)];
         let mut log = Vec::new();
         member
-            .short_rest(0, Some(PRONE_ID), &mut crate::dice::seeded_rng(1), &mut log)
+            .short_rest(
+                0,
+                Some(TEST_POSTURE),
+                &mut crate::dice::seeded_rng(1),
+                &mut log,
+            )
             .unwrap();
         assert_eq!(member.conditions.len(), 1, "{log:?}");
-        assert_eq!(member.conditions[0].condition, POISONED_ID);
-        let expected = format!("T is no longer {PRONE_ID}");
+        assert_eq!(member.conditions[0].condition, TEST_LINGERING);
+        let expected = format!("T is no longer {TEST_POSTURE}");
         assert!(log.iter().any(|line| line.contains(&expected)), "{log:?}");
     }
 
     #[test]
-    fn long_rest_clears_prone_and_keeps_other_conditions() {
+    fn long_rest_clears_the_configured_condition_and_keeps_others() {
         let mut member = member(4);
-        member.conditions = vec![unlimited(PRONE_ID), unlimited(POISONED_ID)];
+        member.conditions = vec![unlimited(TEST_POSTURE), unlimited(TEST_LINGERING)];
         let mut log = Vec::new();
-        member.long_rest(&[], Some(PRONE_ID), &mut log);
+        member.long_rest(&[], Some(TEST_POSTURE), &mut log);
         assert_eq!(member.hp, 20);
         assert_eq!(member.conditions.len(), 1, "{log:?}");
-        assert_eq!(member.conditions[0].condition, POISONED_ID);
-        let expected = format!("T is no longer {PRONE_ID}");
+        assert_eq!(member.conditions[0].condition, TEST_LINGERING);
+        let expected = format!("T is no longer {TEST_POSTURE}");
         assert!(log.iter().any(|line| line.contains(&expected)), "{log:?}");
     }
 
     #[test]
-    fn rest_without_a_prone_condition_leaves_conditions_untouched() {
+    fn rest_without_a_configured_condition_leaves_conditions_untouched() {
         let mut member = member(4);
-        member.conditions = vec![unlimited(PRONE_ID)];
+        member.conditions = vec![unlimited(TEST_POSTURE)];
         let mut log = Vec::new();
         member
             .short_rest(0, None, &mut crate::dice::seeded_rng(1), &mut log)
@@ -657,6 +663,6 @@ mod tests {
         assert_eq!(member.conditions.len(), 1);
         member.long_rest(&[], None, &mut log);
         assert_eq!(member.conditions.len(), 1);
-        assert_eq!(member.conditions[0].condition, PRONE_ID);
+        assert_eq!(member.conditions[0].condition, TEST_POSTURE);
     }
 }
