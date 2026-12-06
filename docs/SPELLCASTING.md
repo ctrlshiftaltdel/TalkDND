@@ -1734,7 +1734,8 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 | `on_enter` / `on_move`（旧网格移动） | `engine/movement.rs::move_to_at` 每步位置更新之后（`fire_enter_triggers` 调用点旁） | 新函数 `zones::fire_move(state, mover, old, new, rng, log)`，**每步都调**；进入判定只用“旧位置不在、新位置在”，不看格子的区域标签是否变化 |
 | `on_enter` / `on_move`（空间移动） | `engine/movement.rs::spatial_move_to_at` 每步位置更新之后 | 同上。**不能**复用 `fire_enter_triggers`（修订）：它只处理 `scene.triggers` 的 `OnEnterArea`，而且空间路径只在格子的区域标签变化时才调它 |
 | `on_enter` / `on_move`（强制移动） | `engine/movement.rs::spatial_forced_move` 每步之后 | 同上；强制移动也算“移动”，计入每 5 尺 |
-| `on_enter`（坠落落地） | `engine/flight.rs` 写入落点格之后 | 调 `zones::fire_move`；落地只触发进入，不计“每 5 尺”。起飞与改高度只改同一格的 z，不触发（B2 的区域都从地面向上延伸；DEC-B2-13） |
+| `on_enter` / `on_move`（旧版强制移动） | `engine/effects.rs::apply_forced_move` 的遗留循环（旧网格与纯区域图） | 每步也调 `zones::fire_move`；位移按格长（网格）或这条边的距离（区域图）计。目标死亡 / 0 HP 或被钩子挪离本步落点后停止后续步（与空间强制移动同一规则） |
+| `on_enter`（坠落落地） | `engine/flight.rs` 写入落点格之后 | 调 `zones::fire_move`；落地只触发进入，不计“每 5 尺”。起飞与改高度只改同一格的 z，不调 `fire_move`（DEC-B2-13） |
 | `on_move`（每 5 尺） | 与上面各移动循环同一批调用，按**实际位移**（尺）累计 | 每累计满 `per_feet` 结算一次；困难地形让步进成本翻倍，但位移仍按 5 尺计 |
 | `on_turn_start` | `engine/turns.rs::start_turn` 在 `run_owned_triggers(StartOfTurn)` 之后 | `zones::fire_turn_start(state, index, ...)`；只对“当前位于区域内”的生物触发 |
 | `on_turn_end` | `engine/turns.rs::end_turn` 在 `run_owned_triggers(EndOfTurn)` 之后、`expire_conditions` 之前 | `zones::fire_turn_end(state, index, ...)` |
@@ -1745,6 +1746,15 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 | 困难地形 | 空间路径：`engine/movement.rs::spatial_movement_map` 里每格的 `movement.difficult`（现在是 `cell.difficult && !flying`）；旧网格与纯区域图：`space/grid.rs` 的 `movement_cost` / `zone_edge_cost` | 目标格落在 `DifficultTerrain` zone 内时，步进成本翻倍；飞行不受影响（沿用现有判定） |
 | 速度减半 | `engine/spatial.rs::effective_speed_from`（回合开始与突进是它仅有的调用点）+ 移动循环里的进入 / 离开钩子 | 回合开始时位于减速区域内 → 速度减半，与条件造成的减半合并为**一次**；移动中进入 → `speed_left` 减去当前速度的一半（最低 0）并写日志；离开全部减速区域 → 加回。见 DEC-B2-6 |
 | 遮蔽 | **延后（修订，DEC-B2-12）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，不看格子 | 感知接入之前 `content check` 拒绝遮蔽类标签；随第一个遮蔽类场域法术所在的分包一起实现（B2a-5） |
+
+**as-built 注（2026-12-06，PR #503 第 1 轮修订）。**
+
+- **成员判定。** 移动钩子（`fire_move` 的进入与每 5 尺）与回合钩子（`zone_members_by_id`）在**启用空间查询的网格场景**里统一为「目标足迹 × 目标垂直带」与区域的相交：带主体下标的 `position_in_zone_with_origin` 对 `ZoneGeometry::Area` 用该主体的 `Footprint` 与身高在给定位置 / 高度构造 `SpatialBody`，再与 `area_cells` 的结果做 `area_intersection(...).intersects`；判定「旧位置是否在区域内」时用同一足迹构造旧位置的身体。跟随型 emanation 的扫掠与 `any_speed_halved_at` 自动沿用这一判定，没有第二套实现。`ZoneGeometry::Wall` 两条钩子都只看锚点格与底部高度（已知近似，未在本次统一）；遗留网格按格、纯区域图按半径近似，`position_is_zone_difficult` 与 `difficult_zone_cells`（无主体下标）保持原口径。
+- **垂直语义。** `Area` 形状不是「从地面向上无限延伸」：它是 `area_cells` 生成的三维格子（`Sphere` / `Emanation` 以原点为中心向 ±半径展开，`Cylinder` 从原点层向上 `width_ft`），成员判定用目标的身体垂直带（脚部高度到身高）与这些格子相交。因此同一格改变高度可能改变 `Sphere` / `Cylinder` 的成员关系；但起飞与只改高度仍不调 `fire_move`，只有坠落落地触发进入（DEC-B2-13）。
+- **`on_move` 累计。** 单次移动命令内累计（`zone_move_accum` 由调用方持有），按「落点在该区域内」的步计位移：网格每步 5 尺，区域图按这条边的 `edge_distance`（不是被困难地形翻倍后的 `cost`）。跨命令不累计。每累计满 `per_feet` 结算一次；若某次结算让移动者死亡 / 0 HP 或被效果挪离落点，立即停止后续结算，**未用完的余数保留在累加器里**（S-b）。若 `on_enter` 结算后移动者已死亡 / 0 HP 或被挪离 `new_pos`，同一步不再结算 `on_move`，也不再处理后续区域或第 3 段速度调整（`was_in` / `now_in` 已过期）。
+- **空间路径按剩余预算截停。** `spatial_move_to_at` 的预规划只用一次预算；若本次移动中区域减速（`fire_move` 第 3 段）减少过该移动者的 `speed_left`，之后每一步在应用前检查余额是否付得起 `step.cost_ft`，付不起就停在当前格并写一行日志（含名字与坐标），正常返回 `Ok`；`speed_left` 不会为负。遗留路径维持「超出速度只提示不截停」，这是刻意边界：空间路径已按预算规划，遗留网格 / 区域图沿用 `move_to` 的既有口径（非区域原因造成的超支仍只提示）。
+- **无法移动即停。** `move_to_at` 在休眠 / 死亡检查之后、空间分派之前先做一次前置检查：带 `ConditionFlag::SpeedZero` / `ConditionFlag::Incapacitated` 或 `effective_speed <= 0` 时直接 `bail!`，**零副作用**（不改位置、不扣移动、不写移动日志）；两条路径共用这一入口。移动过程中区域钩子跑完（含 `run_enter_reach_triggers` 与被挪走检查）后，若移动者带上这两个标志，完成当前这一步即停止本次移动并写日志。
+- **U-B2-2（已用探针实测）。** 遗留网格的点中心瞬时区域（`area_targets` → `space.area_positions`，切比雪夫方块）与区域模板（`area_cells`）的成员集合**不一致**。以半径 10 尺、中心 `(7,5)` 为样本：点中心集合是 5×5 = 25 格；`Sphere` 模板 13 格、`Cylinder` 模板 13 格、`Cube` 模板 4 格（含原点 2×2），`Emanation` 在 xy 视图上与 `Sphere` 同为 13 格。两侧各自口径：瞬时区域沿用 `Space::area_positions` 的半径近似，zone 钩子按 `area_cells` 的形状模板 + 锚点格判定。本次不为了让二者一致而修改任一侧。
 
 **“每回合每个生物至多一次”。** 规则文本的口径是“a creature makes this save only once per turn”。实现用 `ActiveZone.fired[name] = (state.round, state.turn)`：同一 `(round, turn)` 内重复触发直接跳过；下一次任何生物的新回合都会得到新的 `turn` 值。`state.turn` 在 `next_turn` 中先更新再调 `start_turn`（`turns.rs:147`），因此回合开始/结束与移动触发共享同一键。
 
@@ -1823,10 +1833,20 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-26 | 速度 60 的生物在移动中途进入并穿过 `SpeedHalved` 区域（修订，DEC-B2-6） | 进入时 `speed_left` 减去 30（最低 0）并写日志；离开全部减速区域时加回 30；回合开始就在区域内时 `effective_speed` 为 30；条件减半与区域减半合计只减半一次 |
 | Z-27 | 生物坠落到区域内（修订，DEC-B2-13） | 落地后触发一次 `on_enter`；不计 `on_move`；起飞 / 改高度不触发 |
 | Z-28 | 飞行生物位于 `Wall` 区域上方（修订，U-B2-1） | 占用高度低于 `height_ft` → 在区域内；高于 `height_ft` → 不在区域内；`content check` 拒绝没有 `height_ft` 的 `line`，也拒绝带 `height_ft` 的其它形状 |
+| Z-29 | 遗留网格（无 `cell_height_ft` / 无 pose）场景：进入 `on_enter` 一次、同回合再进入不重复、下回合重新触发；区域内 3 格花费 30 尺并写困难地形提示；场景困难地形与区域困难地形重叠的格子只花 10 尺（不是 15） | 与空间路径同一触发口径；困难地形提示行 `moves through difficult terrain (+N ft)` 只在遗留路径出现 |
+| Z-30 | 纯区域图（`SceneMode::Zones`）固定原点 sphere：从半径外区域移动进原点区域 | `on_enter` 一次；区域困难地形让这条边花费翻倍；`on_move` 按边距离结算（15 尺 = 3 次），不按翻倍后的花费 |
+| Z-31 | 遗留网格 cube 的成员（Z-16 修订） | 场景不带 `cell_height_ft`；`zone_members_by_id` 走遗留分支，合成一格 pose，按模板取成员 |
+| Z-32 | 旧版强制移动（`apply_forced_move` 遗留循环）推进 / 推过区域 | 旧网格与区域图都会触发 `on_enter`；`on_move` 按格长或边距离每 5 尺结算；目标死亡 / 0 HP 或被挪走后停止后续步 |
+| Z-33 | 空间路径进入 `SpeedHalved` 区域后按剩余预算截停（Z-26 细化） | 速度 60 穿过半径 20 尺减速球：进入先扣 30，之后只能再走 10 尺，停在最后付得起的格子；`speed_left` 为 0 且不为负；写停止日志 |
+| Z-34 | 区域 `on_enter` 使移动者 `SpeedZero` / `Incapacitated`；以及移动开始前已带 `SpeedZero` / `Incapacitated` 或速度为 0 | 移动中：完成进入该步后立即停止；旧网格与空间路径各一例。出发前：`move` 直接 `bail!`，位置、`speed_left` 与日志均不变（零副作用）；旧网格与空间各一例 |
+| Z-35 | 巨型生物移动使身体压入固定球体 | 启用空间查询的网格场景里，移动钩子按足迹 × 垂直带判定，`on_enter` 触发一次（与回合钩子一致） |
+| Z-36 | 悬停生物位于球心正上方、仍在球体高度范围内（含 z=4 与 `cell_height_ft: 15` / z=10 两个回归） | 回合钩子判定在区域内（`on_turn_start` 触发）；落地时移动钩子认定「本来就在区域内」，不再触发 `on_enter`。z=10、半径 10 的球体中心上方正是旧高度带口径会误判 `was_in = false` 的位置 |
+| Z-37 | 空间强制移动 / `on_move` 连续结算遇到致死或挪离 | 区域 `on_enter` 把被推者打到 0 HP 后停止后续强制步；一次 15 尺区域移动的致死 `on_move` 结算后停止余下次数（余数保留） |
+| Z-38 | `follow_caster: true` 配 cube / cone / line | `content check` 报 error（`ZoneOrigin::Caster` 不保存朝向）；sphere / emanation / cylinder 通过 |
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-06）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）与 B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）已完成。B2a-3 及之后待实现。
+**实现进度（2026-12-06）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）与 B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定）已完成。B2a-4 及之后待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
@@ -1863,7 +1883,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | DEC-B2-10 | 旧二进制读到 `zones` 的真实行为 | A：如实写“保留在 `extra`、忽略、不拒绝”；B：新增 `state_features` 标记 + 旧二进制仍忽略；C：升 `STATE_SCHEMA_VERSION` 让旧二进制拒绝 | A 必须先写进更新说明。C 违背本阶段“schema 保持 1”的边界；B 可后续加 | 文档按 A 写，不得写“拒绝” |
 | DEC-B2-11 | Spirit Guardians 的“指定不受影响”入口 | A：`cast --exempt`；B：DM 手动 `condition`；C：不做 | A。规则明确要求施放时指定；不做会让友军误伤 | 只实现 A |
 | DEC-B2-12 | 区域是否参与 `can_see` 的遮蔽（修订） | A：是；B：只显示标签、不影响判定 | A，但**不并入内核分包**：核对后确认 `obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，接入要同时改这两处。五个法术里只有 Web 产生轻度遮蔽，所以接入随 Web 所在的 B2b-3 一起做（B2a-5），不阻塞 B2a-1 → B2a-4 | B2a-5 之前 `content check` 拒绝遮蔽标签（不做 B，避免显示与判定不一致） |
-| DEC-B2-13 | 不经过移动入口的位置变化（修订） | A：坠落落地触发 `on_enter`，起飞 / 改高度不触发；B：都触发；C：都不触发 | A。落地改变了水平位置，应当算“进入”；B2 的区域都从地面向上延伸，同格改高度不改变成员关系。落地不计“每 5 尺” | 只实现 A |
+| DEC-B2-13 | 不经过移动入口的位置变化（修订） | A：坠落落地触发 `on_enter`，起飞 / 改高度不触发；B：都触发；C：都不触发 | A。落地改变了水平位置，应当算“进入”；垂直语义按 `area_cells` 的三维格子与目标垂直带相交判定，不是「区域从地面向上无限延伸」，所以同格改高度**可能**改变 `Sphere` / `Cylinder` 的成员关系，但起飞 / 改高度仍不进 `fire_move`（as-built 注见 §11.4）。落地不计“每 5 尺” | 只实现 A |
 | DEC-B2-14 | `on_enter` 的判定口径（修订） | A：每个移动步都调 `zones::fire_move`，按“旧位置不在、新位置在”判定；B：复用 `fire_enter_triggers` | A。核对后确认 `fire_enter_triggers` 只处理 `scene.triggers`，且空间路径只在格子的区域标签变化时才调它 | 只实现 A |
 
 ### 11.9 未验证假设
@@ -1871,7 +1891,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | ID | 假设 / 未知 | 怎么验证 | 影响 |
 |----|-------------|----------|------|
 | U-B2-1 | `space::area_cells` 能表达 40 尺高圆柱与 20 尺高墙 | **已核对，部分不成立（修订）**：Cylinder 可以（`size_ft` 是半径、`width_ft` 是高度，从原点层向上）；`AreaShape::Line` 没有高度轴，`AreaSpecV1` 也没有 `height` 字段。结论见「墙的高度」与 DEC-B2-3 | 矩阵第 2 行；Z-16、Z-28 |
-| U-B2-2 | 旧网格合成 pose 与 #484 的瞬时区域完全一致 | 复用 `abilities.rs:576`–`:603` 的路径；加对照测试 | Z-16 |
+| U-B2-2 | 旧网格合成 pose 与 #484 的瞬时区域完全一致 | **已实测，不成立（2026-12-06）**：点中心瞬时区域（`area_targets` → `space.area_positions`）是切比雪夫方块，radius 10 → 25 格；区域模板（`area_cells`）radius 10 → `Sphere` / `Cylinder` 13 格、`Cube` 4 格。两侧口径不同，本次不改任一侧，详见 §11.4 as-built 注 | Z-16 |
 | U-B2-3 | `effective_speed` 在所有移动入口都被使用 | **已核对，不成立（修订）**：它只在回合开始（`turns.rs`）与突进（`effects.rs`）被调用；移动路径只消费回合开始写好的 `speed_left`，没有路径直接读 `base_speed`。结论见 DEC-B2-6 | DEC-B2-6 |
 | U-B2-4 | `obscurement_at` 的所有调用者都接受 zone 遮蔽 | **已核对，不成立（修订）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读 `scene.obscured`。结论见 DEC-B2-12（延后到 B2a-5）。设计引用的 `combat_senses.rs` 是 `tests/` 下的测试文件，不在 `src` | DEC-B2-12 |
 | U-B2-5 | 触发顺序固定后 `--seed` 可复现 | 合成 Z-20，跑两次比较日志与状态 | 契约测试 |

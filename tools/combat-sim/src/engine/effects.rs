@@ -719,7 +719,7 @@ pub(super) fn apply_forced_move(
     let source = state.combatants[context.actor].position();
     let start = state.combatants[target].position();
     let max_distance = effect.distance.max(0);
-    let steps: Vec<Position> = match space.mode() {
+    let steps: Vec<(Position, i32)> = match space.mode() {
         SceneMode::Zones => {
             let mut candidates = Vec::new();
             for step in space.neighbours(&start) {
@@ -729,14 +729,18 @@ pub(super) fn apply_forced_move(
                 let Some(distance) = space.distance(&source, &step.position) else {
                     continue;
                 };
-                candidates.push((step.position, distance));
+                candidates.push((step.position, distance, step.edge_distance));
             }
             let chosen = match effect.direction {
-                Direction::Away => candidates.into_iter().max_by_key(|(_, distance)| *distance),
-                Direction::Toward => candidates.into_iter().min_by_key(|(_, distance)| *distance),
+                Direction::Away => candidates
+                    .into_iter()
+                    .max_by_key(|(_, distance, _)| *distance),
+                Direction::Toward => candidates
+                    .into_iter()
+                    .min_by_key(|(_, distance, _)| *distance),
             };
             chosen
-                .map(|(position, _)| vec![position])
+                .map(|(position, _, displacement)| vec![(position, displacement)])
                 .unwrap_or_default()
         }
         SceneMode::Grid => {
@@ -778,7 +782,7 @@ pub(super) fn apply_forced_move(
                 if !adjacent || occupied.contains(&(nx, ny)) {
                     break;
                 }
-                positions.push(next);
+                positions.push((next, cell_size));
                 x = nx;
                 y = ny;
             }
@@ -786,7 +790,11 @@ pub(super) fn apply_forced_move(
         }
     };
     drop(space);
-    for position in steps {
+    let mut zone_move_accum = BTreeMap::new();
+    for (position, displacement_ft) in steps {
+        if state.combatants[target].is_dead() || state.combatants[target].hp <= 0 {
+            break;
+        }
         let before = state.combatants[target].position();
         let display = state
             .space()
@@ -799,7 +807,25 @@ pub(super) fn apply_forced_move(
         let name = state.combatants[target].name.clone();
         log.log(format_args!("{name} is moved to {display}"));
         fire_enter_triggers(state, target, &position, rng, log)?;
+        zones::fire_move(
+            state,
+            target,
+            &before,
+            0,
+            &position,
+            0,
+            displacement_ft,
+            Some(&mut zone_move_accum),
+            rng,
+            log,
+        )?;
         run_enter_reach_triggers(state, target, &before, rng, log);
+        if state.combatants[target].is_dead()
+            || state.combatants[target].hp <= 0
+            || state.combatants[target].position() != position
+        {
+            break;
+        }
     }
     Ok(())
 }

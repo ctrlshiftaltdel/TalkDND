@@ -1,5 +1,5 @@
 use super::*;
-use crate::content::schema::{AreaSpec, ZoneSpec};
+use crate::content::schema::{AreaSpec, ZoneSpec, ZoneTag};
 use crate::state::{ActiveZone, ZoneGeometry, ZoneOrigin};
 
 /// Creates a persistent zone from `ability` + `zone_spec` and fires `on_appear`.
@@ -560,12 +560,7 @@ fn wall_members(
             }
         });
     let cell_size_ft = 5;
-    let cell_height_ft = state
-        .scene
-        .as_ref()
-        .and_then(|scene| scene.cell_height_ft)
-        .unwrap_or(5);
-    let origin_z_ft = origin_pose.cell.z * cell_height_ft;
+    let origin_z_ft = origin_pose.cell.z;
     if ring {
         let radius_ft = (length_ft / 2).max(cell_size_ft);
         let min_r = (radius_ft - cell_size_ft).max(0);
@@ -579,8 +574,8 @@ fn wall_members(
                 let Some(body) = spatial_body_for(state, *index) else {
                     return false;
                 };
-                let body_z_ft = body.pose.cell.z * cell_height_ft;
-                if body_z_ft >= origin_z_ft + height_ft {
+                let body_z_ft = body.pose.cell.z;
+                if body_z_ft < origin_z_ft || body_z_ft >= origin_z_ft + height_ft {
                     return false;
                 }
                 let dx = (body.pose.cell.x - origin_pose.cell.x).abs() * cell_size_ft;
@@ -611,9 +606,9 @@ fn wall_members(
         .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
         .filter(|(index, combatant)| {
             let z_ft = spatial_body_for(state, *index)
-                .map(|body| body.pose.cell.z * cell_height_ft)
+                .map(|body| body.pose.cell.z)
                 .unwrap_or(0);
-            if z_ft >= origin_z_ft + height_ft {
+            if z_ft < origin_z_ft || z_ft >= origin_z_ft + height_ft {
                 return false;
             }
             matches!(
@@ -623,4 +618,588 @@ fn wall_members(
         })
         .map(|(index, _)| index)
         .collect())
+}
+
+/// F2: whether a hook has killed the mover or displaced it from the cell the
+/// rest of this step's membership was computed against.
+fn move_subject_lost(state: &EncounterState, mover: usize, new_pos: &Position) -> bool {
+    state.combatants[mover].is_dead()
+        || state.combatants[mover].hp <= 0
+        || state.combatants[mover].position() != new_pos.clone()
+}
+
+/// Handles zone entry, per-foot movement triggers, followed-emanation sweeps,
+/// and mid-turn `SpeedHalved` adjustments when `mover` moves from `old_pos`
+/// (`old_z_ft`) to `new_pos` (`new_z_ft`).
+pub(super) fn fire_move(
+    state: &mut EncounterState,
+    mover: usize,
+    old_pos: &Position,
+    old_z_ft: i32,
+    new_pos: &Position,
+    new_z_ft: i32,
+    step_ft: i32,
+    mut move_accum: Option<&mut BTreeMap<String, i32>>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if state.zones.is_empty()
+        || state.combatants[mover].dormant
+        || state.combatants[mover].is_dead()
+    {
+        return Ok(());
+    }
+
+    let mover_name = state.combatants[mover].name.clone();
+    let mut zone_ids: Vec<String> = state.zones.iter().map(|zone| zone.id.clone()).collect();
+    zone_ids.sort();
+
+    // 1. Followed emanations carried by `mover`: sweep newly covered creatures.
+    for zone_id in &zone_ids {
+        let Some(zone) = state.zones.iter().find(|z| z.id == *zone_id).cloned() else {
+            continue;
+        };
+        if !zone.follow_caster
+            || !matches!(&zone.origin, ZoneOrigin::Caster { name } if name.eq_ignore_ascii_case(&mover_name))
+        {
+            continue;
+        }
+        let Some(ability) = state.content.abilities.get(&zone.ability).cloned() else {
+            continue;
+        };
+        let Some(zone_spec) = ability.zone.as_ref() else {
+            continue;
+        };
+        if zone_spec.triggers.on_enter.is_empty() {
+            continue;
+        }
+        let scaled = scale_zone_effects(&ability, zone.cast_level, &zone_spec.triggers.on_enter);
+        let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
+        if let Some(level) = zone.cast_level {
+            effect_source.slot_level = Some(level as i32);
+        }
+        let candidate_count = state.combatants.len();
+        for other in 0..candidate_count {
+            if other == mover
+                || state.combatants[other].dormant
+                || state.combatants[other].is_dead()
+                || is_immune(&zone, &state.combatants[other].name)
+            {
+                continue;
+            }
+            let other_pos = state.combatants[other].position();
+            let other_z_ft = combatant_z_ft(state, other);
+            let was_in = position_in_zone_with_origin(
+                state,
+                &zone,
+                &other_pos,
+                other_z_ft,
+                Some(other),
+                Some((old_pos, old_z_ft, None)),
+            )?;
+            let now_in = position_in_zone_with_origin(
+                state,
+                &zone,
+                &other_pos,
+                other_z_ft,
+                Some(other),
+                Some((new_pos, new_z_ft, None)),
+            )?;
+            if !was_in && now_in && mark_fired_if_new(state, zone_id, other) {
+                let context = EffectContext {
+                    actor: mover,
+                    target: Some(other),
+                    source: Some(effect_source.clone()),
+                    attack: None,
+                    option: None,
+                    crit: false,
+                    damage_dealt: 0,
+                    damage_scale: 1.0,
+                    has_advantage: false,
+                    has_disadvantage: false,
+                    dc_override: zone.dc,
+                };
+                apply_effects(state, &context, &scaled, rng, log)?;
+            }
+        }
+    }
+
+    // 2. Zones that `mover` enters or moves through.
+    for zone_id in &zone_ids {
+        let Some(zone) = state.zones.iter().find(|z| z.id == *zone_id).cloned() else {
+            continue;
+        };
+        if is_immune(&zone, &mover_name) {
+            continue;
+        }
+        if zone.follow_caster
+            && matches!(&zone.origin, ZoneOrigin::Caster { name } if name.eq_ignore_ascii_case(&mover_name))
+        {
+            continue;
+        }
+        let Some(ability) = state.content.abilities.get(&zone.ability).cloned() else {
+            continue;
+        };
+        let Some(zone_spec) = ability.zone.as_ref() else {
+            continue;
+        };
+        let was_in =
+            position_in_zone_with_origin(state, &zone, old_pos, old_z_ft, Some(mover), None)?;
+        let now_in =
+            position_in_zone_with_origin(state, &zone, new_pos, new_z_ft, Some(mover), None)?;
+        let source_actor = zone
+            .source
+            .as_deref()
+            .and_then(|name| state.find_index(name).ok())
+            .unwrap_or(mover);
+        let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
+        if let Some(level) = zone.cast_level {
+            effect_source.slot_level = Some(level as i32);
+        }
+
+        if !was_in
+            && now_in
+            && !zone_spec.triggers.on_enter.is_empty()
+            && mark_fired_if_new(state, zone_id, mover)
+        {
+            let scaled =
+                scale_zone_effects(&ability, zone.cast_level, &zone_spec.triggers.on_enter);
+            let context = EffectContext {
+                actor: source_actor,
+                target: Some(mover),
+                source: Some(effect_source.clone()),
+                attack: None,
+                option: None,
+                crit: false,
+                damage_dealt: 0,
+                damage_scale: 1.0,
+                has_advantage: false,
+                has_disadvantage: false,
+                dc_override: zone.dc,
+            };
+            apply_effects(state, &context, &scaled, rng, log)?;
+        }
+
+        // F2: a lethal/displacing `on_enter` expires `was_in` / `now_in` and
+        // the whole step (including later zones and the speed section).
+        if move_subject_lost(state, mover, new_pos) {
+            return Ok(());
+        }
+
+        if now_in && step_ft > 0 {
+            if let (Some(accum), Some(on_move)) = (
+                move_accum.as_deref_mut(),
+                zone_spec.triggers.on_move.as_ref(),
+            ) {
+                let entry = accum.entry(zone_id.clone()).or_insert(0);
+                *entry += step_ft;
+                if on_move.per_feet > 0 && !on_move.effects.is_empty() {
+                    let scaled = scale_zone_effects(&ability, zone.cast_level, &on_move.effects);
+                    while *entry >= on_move.per_feet {
+                        *entry -= on_move.per_feet;
+                        let context = EffectContext {
+                            actor: source_actor,
+                            target: Some(mover),
+                            source: Some(effect_source.clone()),
+                            attack: None,
+                            option: None,
+                            crit: false,
+                            damage_dealt: 0,
+                            damage_scale: 1.0,
+                            has_advantage: false,
+                            has_disadvantage: false,
+                            dc_override: zone.dc,
+                        };
+                        apply_effects(state, &context, &scaled, rng, log)?;
+                        // S-b: a lethal tick (or one that moves the subject)
+                        // ends the remaining per-foot settlements. The unused
+                        // remainder stays in the accumulator.
+                        if move_subject_lost(state, mover, new_pos) {
+                            break;
+                        }
+                    }
+                    // F2: stop the whole step rather than moving on to the next
+                    // zone with stale membership.
+                    if move_subject_lost(state, mover, new_pos) {
+                        return Ok(());
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Mid-turn SpeedHalved adjustment (DEC-B2-6).
+    if !has_non_zone_speed_halved(state, mover) {
+        let was_slowed = any_speed_halved_at(state, mover, &mover_name, old_pos, old_z_ft)?;
+        let now_slowed = any_speed_halved_at(state, mover, &mover_name, new_pos, new_z_ft)?;
+        let delta = unhalved_effective_speed(state, mover) / 2;
+        if delta > 0 {
+            if !was_slowed && now_slowed {
+                let next_left = (state.combatants[mover].speed_left - delta).max(0);
+                state.combatants[mover].speed_left = next_left;
+                log.log(format_args!(
+                    "{mover_name} enters a speed-halving zone (-{delta} ft remaining movement)"
+                ));
+            } else if was_slowed && !now_slowed {
+                state.combatants[mover].speed_left += delta;
+                log.log(format_args!(
+                    "{mover_name} leaves speed-halving zone (+{delta} ft remaining movement)"
+                ));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Grid cells covered by any active zone tagged `DifficultTerrain`.
+pub(super) fn difficult_zone_cells(state: &EncounterState, grid: &GridMap) -> BTreeSet<(i32, i32)> {
+    let mut cells = BTreeSet::new();
+    for zone in &state.zones {
+        if !zone.tags.contains(&ZoneTag::DifficultTerrain) {
+            continue;
+        }
+        let Ok(zone_cells) = zone_grid_cells(state, zone) else {
+            continue;
+        };
+        for (x, y) in zone_cells {
+            if x >= 0 && y >= 0 && x < grid.width && y < grid.height {
+                cells.insert((x, y));
+            }
+        }
+    }
+    cells
+}
+
+/// Whether `pos` lies inside any active zone tagged `DifficultTerrain`.
+pub(super) fn position_is_zone_difficult(state: &EncounterState, pos: &Position) -> bool {
+    state.zones.iter().any(|zone| {
+        zone.tags.contains(&ZoneTag::DifficultTerrain)
+            && position_in_zone_with_origin(state, zone, pos, 0, None, None).unwrap_or(false)
+    })
+}
+
+/// Whether combatant `index` is currently inside a non-immune `SpeedHalved` zone.
+pub(super) fn in_speed_halved_zone(state: &EncounterState, index: usize) -> bool {
+    let combatant = &state.combatants[index];
+    if combatant.dormant || combatant.is_dead() {
+        return false;
+    }
+    let pos = combatant.position();
+    let z_ft = combatant_z_ft(state, index);
+    any_speed_halved_at(state, index, &combatant.name, &pos, z_ft).unwrap_or(false)
+}
+
+fn any_speed_halved_at(
+    state: &EncounterState,
+    subject_idx: usize,
+    subject_name: &str,
+    pos: &Position,
+    z_ft: i32,
+) -> Result<bool> {
+    for zone in &state.zones {
+        if !zone.tags.contains(&ZoneTag::SpeedHalved) || is_immune(zone, subject_name) {
+            continue;
+        }
+        if position_in_zone_with_origin(state, zone, pos, z_ft, Some(subject_idx), None)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn combatant_z_ft(state: &EncounterState, index: usize) -> i32 {
+    state.combatants[index]
+        .pose
+        .map(|pose| pose.cell.z)
+        .unwrap_or_else(|| state.combatants[index].vertical_state().altitude_ft)
+}
+
+fn zone_grid_cells(state: &EncounterState, zone: &ActiveZone) -> Result<BTreeSet<(i32, i32)>> {
+    let Some((origin_pos, origin_z_ft, origin_facing, origin_creature, _)) =
+        resolve_zone_origin(state, zone, None)
+    else {
+        return Ok(BTreeSet::new());
+    };
+    let profile = state.effective_spatial_profile();
+    let origin_pose = spatial_pose_for_position(state, &origin_pos, origin_creature)
+        .map(|mut pose| {
+            if origin_facing.is_some() {
+                pose.facing = origin_facing;
+            }
+            pose
+        })
+        .unwrap_or(match origin_pos {
+            Position::Cell { x, y } => SpatialPose {
+                cell: CellPos {
+                    x,
+                    y,
+                    z: origin_z_ft,
+                },
+                footprint: Footprint::ONE,
+                facing: origin_facing,
+            },
+            Position::Zone { .. } => return Ok(BTreeSet::new()),
+        });
+
+    match &zone.geometry {
+        ZoneGeometry::Area {
+            shape,
+            size_ft,
+            width_ft,
+        } => {
+            let spec = AreaSpecV1 {
+                shape: *shape,
+                size_ft: *size_ft,
+                width_ft: *width_ft,
+            };
+            let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+                .map_err(|error| anyhow!("zone grid area {shape:?}: {error}"))?;
+            Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
+        }
+        ZoneGeometry::Wall {
+            length_ft, ring, ..
+        } => {
+            let cell_size_ft = 5;
+            if *ring {
+                let radius_ft = (length_ft / 2).max(cell_size_ft);
+                let min_r = (radius_ft - cell_size_ft).max(0);
+                let max_r = radius_ft;
+                let max_cells = max_r / cell_size_ft + 1;
+                let mut cells = BTreeSet::new();
+                for dy in -max_cells..=max_cells {
+                    for dx in -max_cells..=max_cells {
+                        let dist = dx.abs().max(dy.abs()) * cell_size_ft;
+                        if dist >= min_r && dist <= max_r {
+                            cells.insert((origin_pose.cell.x + dx, origin_pose.cell.y + dy));
+                        }
+                    }
+                }
+                return Ok(cells);
+            }
+            let spec = AreaSpecV1 {
+                shape: AreaShape::Line,
+                size_ft: *length_ft,
+                width_ft: Some(cell_size_ft),
+            };
+            let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+                .map_err(|error| anyhow!("zone grid wall: {error}"))?;
+            Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
+        }
+    }
+}
+
+fn resolve_zone_origin(
+    state: &EncounterState,
+    zone: &ActiveZone,
+    origin_override: Option<(&Position, i32, Option<Facing>)>,
+) -> Option<(Position, i32, Option<Facing>, Option<usize>, Option<usize>)> {
+    if let Some((pos, z_ft, facing)) = origin_override {
+        let exclude = match &zone.origin {
+            ZoneOrigin::Caster { name } if zone.follow_caster => state.find_index(name).ok(),
+            _ => None,
+        };
+        return Some((pos.clone(), z_ft, facing, None, exclude));
+    }
+    match &zone.origin {
+        ZoneOrigin::Caster { name } => {
+            let caster_idx = state.find_index(name).ok()?;
+            let pos = state.combatants[caster_idx].position();
+            let z_ft = combatant_z_ft(state, caster_idx);
+            let facing =
+                spatial_pose_for_position(state, &pos, Some(caster_idx)).and_then(|p| p.facing);
+            let exclude = if zone.follow_caster {
+                Some(caster_idx)
+            } else {
+                None
+            };
+            Some((pos, z_ft, facing, Some(caster_idx), exclude))
+        }
+        ZoneOrigin::Fixed { position, facing } => Some((position.clone(), 0, *facing, None, None)),
+    }
+}
+
+fn position_in_zone_with_origin(
+    state: &EncounterState,
+    zone: &ActiveZone,
+    pos: &Position,
+    z_ft: i32,
+    subject_idx: Option<usize>,
+    origin_override: Option<(&Position, i32, Option<Facing>)>,
+) -> Result<bool> {
+    let Some((origin_pos, origin_z_ft, origin_facing, origin_creature, exclude)) =
+        resolve_zone_origin(state, zone, origin_override)
+    else {
+        return Ok(false);
+    };
+    if subject_idx.is_some() && subject_idx == exclude {
+        return Ok(false);
+    }
+
+    match &zone.geometry {
+        ZoneGeometry::Area {
+            shape,
+            size_ft,
+            width_ft,
+        } => {
+            let grid_scene = state
+                .space()
+                .is_some_and(|space| space.mode() == SceneMode::Grid);
+            // R5: a spatial grid judges membership by the subject's whole body
+            // (footprint x vertical band), the same rule as
+            // `zone_members_by_id` -> `area_members`.
+            if grid_scene && spatial_query_enabled(state) {
+                if let Some(subject) = subject_idx {
+                    let Position::Cell { x, y } = pos else {
+                        return Ok(false);
+                    };
+                    let profile = state.effective_spatial_profile();
+                    let origin_pose =
+                        spatial_pose_for_position(state, &origin_pos, origin_creature)
+                            .map(|mut pose| {
+                                if origin_facing.is_some() {
+                                    pose.facing = origin_facing;
+                                }
+                                pose
+                            })
+                            .unwrap_or(match origin_pos {
+                                Position::Cell { x: ox, y: oy } => SpatialPose {
+                                    cell: CellPos {
+                                        x: ox,
+                                        y: oy,
+                                        z: origin_z_ft,
+                                    },
+                                    footprint: Footprint::ONE,
+                                    facing: origin_facing,
+                                },
+                                Position::Zone { .. } => return Ok(false),
+                            });
+                    let spec = AreaSpecV1 {
+                        shape: *shape,
+                        size_ft: *size_ft,
+                        width_ft: *width_ft,
+                    };
+                    let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+                        .map_err(|error| anyhow!("area shape {shape:?}: {error}"))?;
+                    let Some(subject_body) = spatial_body_for(state, subject) else {
+                        return Ok(false);
+                    };
+                    let mut subject_pose = subject_body.pose;
+                    subject_pose.cell = CellPos {
+                        x: *x,
+                        y: *y,
+                        z: z_ft,
+                    };
+                    let target =
+                        SpatialBody::new(subject_body.id.clone(), subject_pose, subject_body.size)
+                            .with_height(subject_body.height_ft);
+                    let origin_body = SpatialBody::new("area-origin", origin_pose, Size::Medium);
+                    let blockers = spatial_blockers(state, &profile);
+                    return Ok(crate::space::area_intersection(
+                        &area,
+                        &origin_body,
+                        &target,
+                        &blockers,
+                    )
+                    .intersects);
+                }
+            }
+            let height_ft = match shape {
+                AreaShape::Cylinder => width_ft.unwrap_or(*size_ft),
+                _ => *size_ft,
+            };
+            if z_ft < origin_z_ft || z_ft >= origin_z_ft + height_ft.max(5) {
+                return Ok(false);
+            }
+            if grid_scene {
+                let Position::Cell { x, y } = pos else {
+                    return Ok(false);
+                };
+                let profile = state.effective_spatial_profile();
+                let origin_pose = spatial_pose_for_position(state, &origin_pos, origin_creature)
+                    .map(|mut pose| {
+                        if origin_facing.is_some() {
+                            pose.facing = origin_facing;
+                        }
+                        pose
+                    })
+                    .unwrap_or(match origin_pos {
+                        Position::Cell { x: ox, y: oy } => SpatialPose {
+                            cell: CellPos {
+                                x: ox,
+                                y: oy,
+                                z: origin_z_ft,
+                            },
+                            footprint: Footprint::ONE,
+                            facing: origin_facing,
+                        },
+                        Position::Zone { .. } => return Ok(false),
+                    });
+                let spec = AreaSpecV1 {
+                    shape: *shape,
+                    size_ft: *size_ft,
+                    width_ft: *width_ft,
+                };
+                let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+                    .map_err(|error| anyhow!("area shape {shape:?}: {error}"))?;
+                return Ok(area.cells.iter().any(|cell| cell.x == *x && cell.y == *y));
+            }
+            let Some(space) = state.space() else {
+                return Ok(false);
+            };
+            let positions = space.area_positions(&origin_pos, *size_ft);
+            Ok(positions.contains(pos))
+        }
+        ZoneGeometry::Wall {
+            length_ft,
+            height_ft,
+            ring,
+        } => {
+            if z_ft < origin_z_ft || z_ft >= origin_z_ft + *height_ft {
+                return Ok(false);
+            }
+            let Position::Cell { x, y } = pos else {
+                let Some(space) = state.space() else {
+                    return Ok(false);
+                };
+                return Ok(space.area_positions(&origin_pos, *length_ft).contains(pos));
+            };
+            let cell_size_ft = 5;
+            let origin_pose = spatial_pose_for_position(state, &origin_pos, origin_creature)
+                .unwrap_or(match origin_pos {
+                    Position::Cell { x: ox, y: oy } => SpatialPose {
+                        cell: CellPos {
+                            x: ox,
+                            y: oy,
+                            z: origin_z_ft,
+                        },
+                        footprint: Footprint::ONE,
+                        facing: origin_facing,
+                    },
+                    Position::Zone { .. } => return Ok(false),
+                });
+            if *ring {
+                let radius_ft = (length_ft / 2).max(cell_size_ft);
+                let min_r = (radius_ft - cell_size_ft).max(0);
+                let max_r = radius_ft;
+                let dx = (*x - origin_pose.cell.x).abs() * cell_size_ft;
+                let dy = (*y - origin_pose.cell.y).abs() * cell_size_ft;
+                let dist = dx.max(dy);
+                return Ok(dist >= min_r && dist <= max_r);
+            }
+            let mut pose = origin_pose;
+            if origin_facing.is_some() {
+                pose.facing = origin_facing;
+            }
+            let profile = state.effective_spatial_profile();
+            let spec = AreaSpecV1 {
+                shape: AreaShape::Line,
+                size_ft: *length_ft,
+                width_ft: Some(cell_size_ft),
+            };
+            let area = crate::space::area_cells(&spec, &pose, &profile)
+                .map_err(|error| anyhow!("wall line: {error}"))?;
+            Ok(area.cells.iter().any(|cell| cell.x == *x && cell.y == *y))
+        }
+    }
 }
