@@ -401,12 +401,20 @@ fn chargen_validate_prefers_structured_lists() {
         "{:?}",
         r.errors
     );
-    // wis 14 + level 1 allows 3 prepared; 2 chosen → a count warning.
+    // wis 14 + level 1 allows 3 prepared; 2 chosen. Before the sheet exists
+    // `char prepare` is unavailable, so this is not a creation-stage warning;
+    // after `chargen sheet`/`confirm` the shortfall is reported.
     assert!(
         !r.errors.iter().any(|e| e.contains("可准备法术")),
         "{:?}",
         r.errors
     );
+    assert!(
+        !r.warnings.iter().any(|w| w.contains("可准备法术")),
+        "{:?}",
+        r.warnings
+    );
+    let r = chargen::validate_with(&c, true);
     assert!(
         r.warnings.iter().any(|w| w.contains("可准备法术: 2 of")),
         "{:?}",

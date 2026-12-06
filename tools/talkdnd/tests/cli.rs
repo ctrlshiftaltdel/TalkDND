@@ -172,12 +172,24 @@ fn full_creation_flow() {
     // Companions.
     let out = ok(&r, &["--seed", "9", "npc", "random", "--count", "3"]);
     assert_eq!(out.matches("draft ").count(), 3);
+    // #9: the draft line shows the resolved starting equipment.
+    assert!(out.contains("equipment:"), "{out}");
     let out = ok(&r, &["companion", "sheet", "2", "--name", "Kel"]);
     assert!(out.contains("Characters/kel.md"), "{out}");
     // Companions live in Characters/ next to the player's character.
-    assert!(fs::read_to_string(save.join("Characters/kel.md"))
-        .unwrap()
-        .contains("kind: npc"));
+    let kel = fs::read_to_string(save.join("Characters/kel.md")).unwrap();
+    assert!(kel.contains("kind: npc"));
+    assert!(kel.contains("## 装备"), "{kel}");
+    for marker in [
+        "{simple weapon}",
+        "{martial weapon}",
+        "{simple melee weapon}",
+        "{martial melee weapon}",
+        "{musical instrument}",
+        "{artisan's tools or musical instrument}",
+    ] {
+        assert!(!kel.contains(marker), "placeholder {marker} left:\n{kel}");
+    }
     assert!(!save.join("NPCs/kel.md").exists());
     assert!(fs::read_to_string(save.join("combat/campaign.yaml"))
         .unwrap()

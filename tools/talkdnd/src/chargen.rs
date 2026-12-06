@@ -56,6 +56,11 @@ pub const STEPS: &[(&str, &str)] = &[
 pub struct Creation {
     pub ruleset: Option<String>,
     pub adventure: Option<String>,
+    /// Set when the table explicitly plays without an adventure book
+    /// (`chargen set adventure none`): no folder, no digest book section, but
+    /// the creation step counts as answered.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub adventure_none: bool,
     pub species: Option<String>,
     pub class: Option<String>,
     /// Subclass id (SRD or local data); needed once the class level reaches it.
@@ -171,6 +176,10 @@ fn one() -> i32 {
     1
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 pub fn state_path(save: &Path) -> PathBuf {
     save.join("chargen.json")
 }
@@ -232,7 +241,7 @@ impl Creation {
     pub fn done(&self, step: &str) -> bool {
         match step {
             "ruleset" => self.ruleset.is_some(),
-            "adventure" => self.adventure.is_some(),
+            "adventure" => self.adventure.is_some() || self.adventure_none,
             "species" => self.species.is_some(),
             "class" => self.class.is_some(),
             "level" => self.level_done,
@@ -375,7 +384,13 @@ impl Creation {
 
     /// Slug of the chosen adventure (used for the start-level data lookup).
     pub fn adventure_slug(&self) -> Option<String> {
-        self.adventure.as_deref().map(slug)
+        if self.adventure_none {
+            return None;
+        }
+        self.adventure
+            .as_deref()
+            .map(slug)
+            .filter(|s| !s.is_empty() && s != "none")
     }
 
     /// Level at which the chosen class grants its subclass (from class data).
@@ -577,6 +592,52 @@ fn weapon_fits(pick: WeaponPick, w: &crate::classdata::Weapon) -> bool {
     }
 }
 
+/// Replace one starting-equipment placeholder (`{simple weapon}` and friends)
+/// with a concrete item, chosen with the supplied RNG so random companions are
+/// reproducible. Weapons are restricted to the class's proficiencies when the
+/// class is known. Non-weapon placeholders (instruments/tools) resolve to a
+/// generic concrete item; anything else stays unresolved.
+pub fn resolve_placeholder(
+    text: &str,
+    cls: Option<&crate::classdata::ClassDef>,
+    book: &crate::classdata::Book,
+    rng: &mut dyn DiceRng,
+) -> Option<String> {
+    if let Some(pick) = weapon_pick(text) {
+        let mut candidates: Vec<&crate::classdata::Weapon> = book
+            .weapons
+            .iter()
+            .filter(|w| weapon_fits(pick, w))
+            .filter(|w| cls.is_none_or(|c| crate::classdata::proficient(Some(c), w)))
+            .collect();
+        if candidates.is_empty() {
+            candidates = book
+                .weapons
+                .iter()
+                .filter(|w| weapon_fits(pick, w))
+                .collect();
+        }
+        if candidates.is_empty() {
+            return None;
+        }
+        let i = (rng.roll_die(candidates.len() as u32) - 1) as usize;
+        return Some(candidates[i].name.clone());
+    }
+    let inner = text
+        .trim()
+        .trim_start_matches('{')
+        .trim_end_matches('}')
+        .trim()
+        .to_lowercase();
+    match inner.as_str() {
+        "musical instrument" => Some("lute".into()),
+        "artisan's tools or musical instrument" | "artisans tools or musical instrument" => {
+            Some("smith's tools".into())
+        }
+        _ => None,
+    }
+}
+
 /// Chinese weapon aliases accepted in `chargen set equipment`. Mirrors
 /// `classdata::ZH` (private to that module); the free-text scan there is
 /// substring-based, while a placeholder needs a complete name. A test keeps
@@ -745,7 +806,16 @@ fn unresolved_placeholders(c: &Creation) -> Vec<String> {
         .collect()
 }
 
+/// Validation before the character sheet exists (the creation draft stage).
 pub fn validate(c: &Creation) -> Report {
+    validate_with(c, false)
+}
+
+/// `sheet_ready` is true once `Characters/<id>.md` exists (after `chargen
+/// sheet`/`confirm`). Some warnings only make sense then: a prepared-spell
+/// shortfall reads as "creation incomplete" while `char <id> prepare` cannot
+/// run yet, so it is held back until the sheet exists.
+pub fn validate_with(c: &Creation, sheet_ready: bool) -> Report {
     let mut e = Vec::new();
     let mut w = Vec::new();
     let rs = c.rs().to_string();
@@ -882,7 +952,10 @@ pub fn validate(c: &Creation) -> Report {
             }
         }
         // A chosen skill already granted by the background or species is a
-        // duplicate pick: say so explicitly.
+        // duplicate pick. Report it together with the remaining count in one
+        // self-consistent sentence: the old separate lines said "1 chosen
+        // skills, may pick 3" right after saying one pick was already granted,
+        // which read as if two still had to be chosen.
         let bg_skills: Vec<String> = c
             .background
             .as_deref()
@@ -892,15 +965,18 @@ pub fn validate(c: &Creation) -> Report {
         let sp_skills: Vec<String> = sp
             .map(|s| s.skills.iter().map(|x| x.to_string()).collect())
             .unwrap_or_default();
+        let mut duplicates: Vec<String> = Vec::new();
         for s in &c.skills {
             if bg_skills.contains(s) {
-                w.push(format!(
-                    "skill `{s}` is already granted by the background; pick another"
-                ));
+                let text = format!("`{s}` 与背景已给重复");
+                if !duplicates.contains(&text) {
+                    duplicates.push(text);
+                }
             } else if sp_skills.contains(s) {
-                w.push(format!(
-                    "skill `{s}` is already granted by the species; pick another"
-                ));
+                let text = format!("`{s}` 与种族已给重复");
+                if !duplicates.contains(&text) {
+                    duplicates.push(text);
+                }
             }
         }
         let granted = c.granted_skills();
@@ -922,10 +998,34 @@ pub fn validate(c: &Creation) -> Report {
                     cls.skill_count,
                     extra
                 ));
+                if !duplicates.is_empty() {
+                    e.push(format!("skills already granted: {}", duplicates.join("、")));
+                }
             } else if chosen.len() < allowed {
+                if duplicates.is_empty() {
+                    w.push(format!(
+                        "{} chosen skills, may pick {allowed}",
+                        chosen.len()
+                    ));
+                } else {
+                    w.push(format!(
+                        "已选 {} 项，其中 {} 需更换；有效 {} 项，应选 {} 项（{} 职业 {} + 种族 {}）",
+                        c.skills.len(),
+                        duplicates.join("、"),
+                        chosen.len(),
+                        allowed,
+                        cls.id,
+                        cls.skill_count,
+                        extra
+                    ));
+                }
+            } else if !duplicates.is_empty() {
                 w.push(format!(
-                    "{} chosen skills, may pick {allowed}",
-                    chosen.len()
+                    "已选 {} 项，其中 {} 需更换；有效 {} 项，应选 {} 项",
+                    c.skills.len(),
+                    duplicates.join("、"),
+                    chosen.len(),
+                    allowed
                 ));
             }
             if !cls.skills.is_empty() {
@@ -1092,7 +1192,9 @@ pub fn validate(c: &Creation) -> Report {
         if let Some((_, exp)) = g.spells {
             if leveled > exp {
                 e.push(format!("too many {kind}: {leveled} (allowed {exp})"));
-            } else if leveled < exp {
+            } else if leveled < exp && (kind != "可准备法术" || sheet_ready) {
+                // Before the sheet exists `char <id> prepare` is unavailable;
+                // "可准备法术: 0 of 4" there looks like unfinished creation.
                 w.push(format!("{kind}: {leveled} of {exp}"));
             }
         }
@@ -1902,7 +2004,8 @@ mod tests {
         assert!(r
             .warnings
             .iter()
-            .any(|w| w.contains("already granted by the background")));
+            .any(|w| w.contains("与背景已给重复") && w.contains("应选 2 项")));
+        assert!(!r.warnings.iter().any(|w| w.contains("may pick")));
         // High elf grants perception.
         c.species = Some("high-elf".into());
         c.skills = vec!["perception".into(), "medicine".into()];
@@ -1911,7 +2014,7 @@ mod tests {
         assert!(r
             .warnings
             .iter()
-            .any(|w| w.contains("already granted by the species")));
+            .any(|w| w.contains("与种族已给重复") && w.contains("应选 2 项")));
     }
 
     #[test]
@@ -2071,10 +2174,13 @@ mod tests {
             "resistance".into(),
             "cure-wounds".into(),
         ];
-        assert!(validate(&c)
-            .warnings
-            .iter()
-            .any(|w| w.contains("可准备法术")));
+        // Creation stage: no prepared-count warning because `char prepare`
+        // is not available until the sheet exists.
+        let r = validate(&c);
+        assert!(!r.warnings.iter().any(|w| w.contains("可准备法术")));
+        // After the sheet exists the shortfall is a real next step.
+        let r = validate_with(&c, true);
+        assert!(r.warnings.iter().any(|w| w.contains("可准备法术")));
         c.spells = vec![
             "sacred-flame".into(),
             "guidance".into(),

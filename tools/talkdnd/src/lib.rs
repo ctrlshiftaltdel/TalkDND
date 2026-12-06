@@ -2630,6 +2630,10 @@ fn log_rolls(save: &Path, who: &str, texts: &[String], seeded: bool) -> Result<(
 
 fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool) -> Result<()> {
     let mut c = chargen::load(save)?;
+    let sheet_ready = |c: &chargen::Creation| {
+        c.draft_id()
+            .is_some_and(|id| save.join("Characters").join(format!("{id}.md")).is_file())
+    };
     match cmd {
         ChargenCmd::Status => {
             for (step, label) in chargen::STEPS {
@@ -2706,6 +2710,7 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
         }
         ChargenCmd::Set { field, value } => {
             let v = value.join(" ").trim().to_string();
+            let before = c.clone();
             let list = || {
                 v.split([',', ' '])
                     .map(|s| s.trim().to_lowercase())
@@ -2726,17 +2731,37 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
                     c.ruleset = Some(parsed.value().to_string());
                 }
                 "adventure" => {
-                    let mut s = chargen::slug(&v);
-                    if let Some(root) = save.parent().and_then(|p| p.parent()) {
-                        s = library::adventure_folder_name(root, &v);
-                        fs::create_dir_all(root.join("Adventures").join(&s).join("combat"))?;
+                    // "none"/empty is a real answer: the table plays without a
+                    // book. Creating a ghost `Adventures/none/` folder made the
+                    // digest advertise a book that does not exist.
+                    if v.is_empty() || v.eq_ignore_ascii_case("none") || v == "无" {
+                        c.adventure = None;
+                        c.adventure_none = true;
+                        set_campaign_line(save, "adventures", "[]")?;
+                        println!(
+                            "本档不使用冒险书：未创建 Adventures/ 目录，`talkdnd start` 摘要不会再出现冒险书一节；无冒险时 `adventure section` 不可用。之后想用冒险书，把 PDF 放进 Adventures/ 后执行 `chargen set adventure \"<书名>\"`。"
+                        );
+                    } else {
+                        let mut s = chargen::slug(&v);
+                        if let Some(root) = save.parent().and_then(|p| p.parent()) {
+                            s = library::adventure_folder_name(root, &v);
+                            let book_dir = root.join("Adventures").join(&s);
+                            let existed = book_dir.exists();
+                            fs::create_dir_all(book_dir.join("combat"))?;
+                            if !existed {
+                                println!(
+                                    "新建了空书夹 Adventures/{s}/：把这本书的 PDF 放进 Adventures/ 后 `talkdnd start` 会自动整理；没有这本书请改用 `chargen set adventure none`。"
+                                );
+                            }
+                        }
+                        set_campaign_line(
+                            save,
+                            "adventures",
+                            &format!("[../../../Adventures/{s}/combat]"),
+                        )?;
+                        c.adventure = Some(v);
+                        c.adventure_none = false;
                     }
-                    set_campaign_line(
-                        save,
-                        "adventures",
-                        &format!("[../../../Adventures/{s}/combat]"),
-                    )?;
-                    c.adventure = Some(v);
                 }
                 "species" | "race" => c.species = Some(chargen::slug(&v)),
                 "class" => {
@@ -2862,17 +2887,28 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
                     c.class_gold = r.gold;
                 }
                 "background-equipment" => {
-                    c.background_equipment = Some(v.to_uppercase());
-                    let r = c.background_pack(
-                        classdata::Book::load(c.rs(), save.parent().and_then(|p| p.parent()))
-                            .ok()
-                            .as_ref(),
-                    );
-                    println!(
-                        "background equipment: {} + {} gp",
-                        r.items.join(", "),
-                        r.gold
-                    );
+                    let book =
+                        classdata::Book::load(c.rs(), save.parent().and_then(|p| p.parent())).ok();
+                    let bg = c
+                        .background_def(book.as_ref())
+                        .context("set background first (`chargen set background <id>`)")?;
+                    let choice = if v.is_empty() { None } else { Some(v.as_str()) };
+                    // A background with A/B options must not be recorded as an
+                    // empty pack: `background_pack` used to swallow the
+                    // "choose an option" error and print "+ 0 gp" while marking
+                    // the step done.
+                    let r = options::background_equipment(&bg, choice)?;
+                    c.background_equipment = choice.map(str::to_uppercase);
+                    let items = if r.items.is_empty() {
+                        "—".to_string()
+                    } else {
+                        r.items.join(", ")
+                    };
+                    if r.gold > 0 {
+                        println!("background equipment: {items} + {} gp", r.gold);
+                    } else {
+                        println!("background equipment: {items}");
+                    }
                 }
                 "level" => {
                     c.level = v.parse().context("level must be a number")?;
@@ -2880,9 +2916,23 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
                 }
                 other => bail!("unknown field `{other}`"),
             }
+            // The save has one draft that is reused for the next character.
+            // After a confirmation, a `set` that changes a field looks like it
+            // edited the confirmed character, but only this draft changes.
+            if c != before && c.confirmed_for.is_some() && c.confirmed_for_current() {
+                let id = c.confirmed_for.clone().unwrap_or_default();
+                println!(
+                    "注意：建卡草稿已为角色 {id} 确认；本次 `set {field}` 只改动建卡草稿，不会改动已确认角色 {id} 的角色卡。角色数据请用 `talkdnd char {id} …`；要建下一名角色，继续用 `chargen set name \"<新名字>\"` 覆盖字段。"
+                );
+                if field == "subclass" {
+                    println!(
+                        "注意：当前版本没有在确认后给角色卡设置子职的 CLI 命令（`chargen set subclass` 只改建卡草稿）；子职由 DM 与玩家确定并记录在会话日志/`dm-note`，程序效果手动处理。"
+                    );
+                }
+            }
         }
         ChargenCmd::Validate => {
-            let r = chargen::validate(&c);
+            let r = chargen::validate_with(&c, sheet_ready(&c));
             report(&c, &r);
             if !r.errors.is_empty() {
                 bail!("{} error(s)", r.errors.len());
@@ -2890,7 +2940,7 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
             return Ok(());
         }
         ChargenCmd::Sheet { player, overwrite } => {
-            let r = chargen::validate(&c);
+            let r = chargen::validate_with(&c, sheet_ready(&c));
             report(&c, &r);
             if !r.errors.is_empty() {
                 bail!("fix {} error(s) before writing the sheet", r.errors.len());
@@ -2924,7 +2974,7 @@ Set a different name (`chargen set name \"<name>\"`), or run `chargen sheet --ov
             return Ok(());
         }
         ChargenCmd::Confirm => {
-            let r = chargen::validate(&c);
+            let r = chargen::validate_with(&c, sheet_ready(&c));
             if !r.errors.is_empty() {
                 report(&c, &r);
                 bail!("cannot confirm with errors");
@@ -2976,7 +3026,7 @@ Set a different name (`chargen set name \"<name>\"`), or run `chargen sheet --ov
         }
     }
     chargen::store(save, &c)?;
-    let r = chargen::validate(&c);
+    let r = chargen::validate_with(&c, sheet_ready(&c));
     for w in &r.errors {
         println!("error: {w}");
     }
@@ -3048,8 +3098,9 @@ fn npc_cmd(
                     start_n += 1;
                 }
             }
+            let book = classdata::Book::load(&rs, Some(root))?;
             for i in 0..count {
-                let n = npc::random(&rs, level, rng)?;
+                let n = npc::random(&rs, level, &book, rng)?;
                 let num = start_n + i;
                 println!("draft {num}: {}", npc::summary(&n));
                 if let (Some(d), Some(s)) = (&drafts, &save) {
