@@ -773,7 +773,7 @@ const EXPECTED_2014: &[Expectation] = &[
     Expectation {
         id: "revivify",
         level: 3,
-        school: CONJURATION,
+        school: NECROMANCY,
         unit: ACTION,
         verbal: true,
         somatic: true,
