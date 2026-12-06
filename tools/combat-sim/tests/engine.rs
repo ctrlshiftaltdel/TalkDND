@@ -2361,6 +2361,7 @@ fn long_rest_ends_concentration() {
         combat_sim::state::ConcentrationState {
             ability: None,
             round: 1,
+            cast_level: None,
         },
     );
     let mut rng = ScriptedRng::new(&[]);

@@ -1305,6 +1305,7 @@ fn concentration_ready_ends_only_its_own_concentration_on_clear() {
         ConcentrationState {
             ability: Some("unrelated-spell".to_string()),
             round: 1,
+            cast_level: None,
         },
     );
     assert!(engine::clear_ready(&mut state, "Hero", "stale clear", &mut log).unwrap());
