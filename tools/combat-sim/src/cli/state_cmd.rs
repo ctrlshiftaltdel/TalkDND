@@ -82,6 +82,7 @@ pub(super) fn run_encounter_lifecycle(
             bail!("reconcile the campaign clock before changing this encounter's registration");
         }
     }
+    let mut confirmation = None;
     match action {
         EncounterCmd::Register => {
             if state.registration.is_some() {
@@ -98,11 +99,23 @@ pub(super) fn run_encounter_lifecycle(
             }
             let entry = state.registration.get_or_insert_with(Registration::open);
             entry.close(&reason)?;
+            confirmation = Some(if player {
+                format!("closed {}", entry.id)
+            } else {
+                format!(
+                    "closed {} — {}",
+                    entry.id,
+                    entry.closed_reason.as_deref().unwrap_or(reason.as_str())
+                )
+            });
         }
         EncounterCmd::Status => unreachable!("status returned above"),
     }
     state.refresh_schema_version();
     state.save(path)?;
+    if let Some(line) = confirmation {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -198,9 +211,16 @@ pub(super) fn run_party(
             }
         }
         PartyCommand::Sync { from_state } => {
+            let implicit = from_state.is_none() && requested.is_none();
             let state_file = state_path(sources, from_state.as_deref().or(requested));
+            let hint = if implicit && !state_file.is_file() {
+                "; no state name given: pass --from-state <name> or --state <name> \
+                 (names: `combat-sim --state <name> status`)"
+            } else {
+                ""
+            };
             let state = EncounterState::load(&state_file)
-                .with_context(|| format!("failed to load state {}", state_file.display()))?;
+                .with_context(|| format!("failed to load state {}{hint}", state_file.display()))?;
             require_encounter_open(&state)?;
             require_no_pending(&state)?;
             if state.registration.is_some()
