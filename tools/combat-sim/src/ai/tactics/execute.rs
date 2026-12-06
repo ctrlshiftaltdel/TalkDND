@@ -429,6 +429,7 @@ pub(in crate::ai::tactics) fn unsupported_effects(action: &PlannedAction) -> Opt
                 Effect::Note(_) => support.unsupported.push("note"),
                 Effect::ToggleTrigger(_) => support.unsupported.push("toggle_trigger"),
                 Effect::InterruptSpell(_) => support.unsupported.push("interrupt_spell"),
+                Effect::DispelMagic(_) => support.unsupported.push("dispel_magic"),
             }
         }
     }

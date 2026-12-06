@@ -50,6 +50,11 @@ pub(crate) fn ready_with_manual_confirmation(
     let description = normalize_ready_description(&options.description)?;
     validate_ready_response(state, index, &options.response)?;
     let ready_ability = ready_ability(state, index, &options.response)?;
+    if let Some(resolved) = &ready_ability {
+        // Ready prepays the cast; run the same pre-cost `dispel_magic` check
+        // the normal cast path runs so a failure spends nothing.
+        super::abilities::ensure_dispel_caster_has_spellcasting(state, index, &resolved.ability)?;
+    }
     let manual_confirmed = match &ready_ability {
         Some(resolved) => check_manual_spell_cast(&resolved.ability, false, manual_confirmation)?,
         None => false,

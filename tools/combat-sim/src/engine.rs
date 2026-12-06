@@ -242,6 +242,7 @@ mod attack;
 mod concentration;
 mod conditions;
 mod damage;
+mod dispel;
 mod effects;
 mod flight;
 mod helpers;

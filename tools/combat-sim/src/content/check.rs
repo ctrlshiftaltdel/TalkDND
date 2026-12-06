@@ -1663,6 +1663,53 @@ impl<'a> Walker<'a> {
                     );
                 }
             }
+            Effect::DispelMagic(dispel) => {
+                match self.current_ability {
+                    Some(ability) => {
+                        if ability.spell.is_none() {
+                            self.error("`dispel_magic` ability must have a `spell` metadata block");
+                        }
+                        let target_type = ability
+                            .target
+                            .as_ref()
+                            .map(|target| target.target_type)
+                            .unwrap_or_default();
+                        if target_type != super::schema::TargetType::Creature {
+                            self.error(
+                                "`dispel_magic` only supports creature targets; objects and ongoing areas are not modeled yet",
+                            );
+                        }
+                    }
+                    None => self.error("`dispel_magic` must be an ability effect"),
+                }
+                if dispel.check.dc_base <= 0 {
+                    self.error(format!(
+                        "`dispel_magic.check.dc_base` must be a positive number; got {}",
+                        dispel.check.dc_base
+                    ));
+                }
+                let valid_ability = dispel.check.ability.eq_ignore_ascii_case("spellcasting")
+                    || matches!(
+                        dispel.check.ability.to_ascii_lowercase().as_str(),
+                        "str" | "dex" | "con" | "int" | "wis" | "cha"
+                    );
+                if !valid_ability {
+                    self.error(format!(
+                        "`dispel_magic.check.ability` must be `spellcasting` or an ability name; got `{}`",
+                        dispel.check.ability
+                    ));
+                }
+                if !dispel.check.plus_spell_level {
+                    self.error(
+                        "`dispel_magic.check.plus_spell_level` must be true; without it the DC cannot track the target spell's level",
+                    );
+                }
+                if dispel.auto_max_level == 0 && !dispel.scale_with_slot {
+                    self.error(
+                        "`dispel_magic` has `auto_max_level: 0` and `scale_with_slot: false`; every spell would require a check",
+                    );
+                }
+            }
         }
     }
 

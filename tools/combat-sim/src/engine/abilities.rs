@@ -149,6 +149,49 @@ pub(super) fn check_manual_spell_cast(
     Ok(requires_confirmation)
 }
 
+/// A `dispel_magic` effect whose `check.ability` is `spellcasting` needs the
+/// caster's own spellcasting attribute. This is a pre-cost check so a failure
+/// leaves the action, slot and target state untouched (DEC-B1-7 option A).
+pub(super) fn ensure_dispel_caster_has_spellcasting(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+) -> Result<()> {
+    if state.combatants[actor].creature.spellcasting.is_some() {
+        return Ok(());
+    }
+    if effects_need_spellcasting_modifier(&ability.effects) {
+        bail!(
+            "`{}` checks the caster's spellcasting ability, but {} has no spellcasting attribute",
+            ability.display_name(),
+            state.combatants[actor].name
+        );
+    }
+    Ok(())
+}
+
+fn effects_need_spellcasting_modifier(effects: &[Effect]) -> bool {
+    effects.iter().any(|effect| match effect {
+        Effect::DispelMagic(dispel) => dispel.check.ability.eq_ignore_ascii_case("spellcasting"),
+        Effect::Save(save) => {
+            effects_need_spellcasting_modifier(&save.on_fail)
+                || effects_need_spellcasting_modifier(&save.on_success)
+        }
+        Effect::Attack(attack) => {
+            effects_need_spellcasting_modifier(&attack.on_hit)
+                || effects_need_spellcasting_modifier(&attack.on_miss)
+        }
+        Effect::Check(check) => {
+            effects_need_spellcasting_modifier(&check.on_success)
+                || effects_need_spellcasting_modifier(&check.on_fail)
+        }
+        Effect::Choice(options) => options
+            .iter()
+            .any(|branch| effects_need_spellcasting_modifier(branch)),
+        _ => false,
+    })
+}
+
 /// Validates one spell cast against its spell metadata and computes the
 /// effective cost, slot context and main-dice replacement (v1.6 T4).
 ///
@@ -169,6 +212,10 @@ pub(super) fn plan_spell_cast(
         .as_ref()
         .expect("plan_spell_cast is only called for spell abilities");
     let base_level = i32::from(spell.level);
+
+    // A `dispel_magic` check that reads the caster's own spellcasting ability
+    // cannot resolve without one; fail before any cost or state change.
+    ensure_dispel_caster_has_spellcasting(state, actor, ability)?;
 
     // Minute/hour casting uses the campaign handoff and its own action path.
     let unit_name = match spell.casting_time.unit {
