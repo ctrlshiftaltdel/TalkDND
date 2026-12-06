@@ -1220,7 +1220,7 @@ abilities:
           9: "7d4+{spell_mod}"
   - id: revivify
     name: Revivify
-    tags: [spell, conjuration]
+    tags: [spell, necromancy]
     activation: action
     cost: {resource: spell-slot-3, amount: 1}
     slot_level: 3
@@ -1232,7 +1232,7 @@ abilities:
     source: "SRD 5.1 Revivify"
     spell:
       level: 3
-      school: conjuration
+      school: necromancy
       casting_time: {amount: 1, unit: action}
       components:
         verbal: true
