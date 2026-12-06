@@ -968,12 +968,12 @@ pub fn validate_with(c: &Creation, sheet_ready: bool) -> Report {
         let mut duplicates: Vec<String> = Vec::new();
         for s in &c.skills {
             if bg_skills.contains(s) {
-                let text = format!("`{s}` 与背景已给重复");
+                let text = format!("`{s}` (background)");
                 if !duplicates.contains(&text) {
                     duplicates.push(text);
                 }
             } else if sp_skills.contains(s) {
-                let text = format!("`{s}` 与种族已给重复");
+                let text = format!("`{s}` (species)");
                 if !duplicates.contains(&text) {
                     duplicates.push(text);
                 }
@@ -992,15 +992,18 @@ pub fn validate_with(c: &Creation, sheet_ready: bool) -> Report {
             let allowed = cls.skill_count + extra;
             if chosen.len() > allowed {
                 e.push(format!(
-                    "{} chosen skills, allowed {} ({} class + {} species)",
+                    "{} chosen skills, {} valid, allowed {} ({} class + {} species){}",
+                    c.skills.len(),
                     chosen.len(),
                     allowed,
                     cls.skill_count,
-                    extra
+                    extra,
+                    if duplicates.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; already granted: {}", duplicates.join(", "))
+                    }
                 ));
-                if !duplicates.is_empty() {
-                    e.push(format!("skills already granted: {}", duplicates.join("、")));
-                }
             } else if chosen.len() < allowed {
                 if duplicates.is_empty() {
                     w.push(format!(
@@ -1009,23 +1012,22 @@ pub fn validate_with(c: &Creation, sheet_ready: bool) -> Report {
                     ));
                 } else {
                     w.push(format!(
-                        "已选 {} 项，其中 {} 需更换；有效 {} 项，应选 {} 项（{} 职业 {} + 种族 {}）",
+                        "{} chosen skills, {} valid, may pick {} ({} class + {} species); already granted: {}",
                         c.skills.len(),
-                        duplicates.join("、"),
                         chosen.len(),
                         allowed,
-                        cls.id,
                         cls.skill_count,
-                        extra
+                        extra,
+                        duplicates.join(", ")
                     ));
                 }
             } else if !duplicates.is_empty() {
                 w.push(format!(
-                    "已选 {} 项，其中 {} 需更换；有效 {} 项，应选 {} 项",
+                    "{} chosen skills, {} valid, allowed {}; already granted: {}",
                     c.skills.len(),
-                    duplicates.join("、"),
                     chosen.len(),
-                    allowed
+                    allowed,
+                    duplicates.join(", ")
                 ));
             }
             if !cls.skills.is_empty() {
@@ -2004,8 +2006,12 @@ mod tests {
         assert!(r
             .warnings
             .iter()
-            .any(|w| w.contains("与背景已给重复") && w.contains("应选 2 项")));
-        assert!(!r.warnings.iter().any(|w| w.contains("may pick")));
+            .any(|w| w.contains("`insight` (background)")
+                && w.contains("2 chosen skills, 1 valid, may pick 2")));
+        assert!(!r
+            .warnings
+            .iter()
+            .any(|w| w.contains("may pick") && !w.contains("already granted")));
         // High elf grants perception.
         c.species = Some("high-elf".into());
         c.skills = vec!["perception".into(), "medicine".into()];
@@ -2014,7 +2020,8 @@ mod tests {
         assert!(r
             .warnings
             .iter()
-            .any(|w| w.contains("与种族已给重复") && w.contains("应选 2 项")));
+            .any(|w| w.contains("`perception` (species)")
+                && w.contains("2 chosen skills, 1 valid, may pick 2")));
     }
 
     #[test]
