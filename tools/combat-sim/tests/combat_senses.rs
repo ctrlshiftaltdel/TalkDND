@@ -357,6 +357,7 @@ fn active_condition(condition: &str) -> ActiveCondition {
         save_ends: None,
         ends_on: Vec::new(),
         created_by: None,
+        cast_level: None,
         concentration: false,
         applied_round: 0,
         notes: None,

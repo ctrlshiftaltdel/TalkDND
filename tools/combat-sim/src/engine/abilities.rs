@@ -847,6 +847,9 @@ pub(super) fn use_resolved_ability(
         .and_then(|plan| plan.slot_level)
         .or(cast.slot_level)
         .or(ability.slot_level);
+    let cast_level = slot_level
+        .filter(|level| *level > 0)
+        .map(|level| level as u32);
     let has_any_component = ability.spell.as_ref().is_some_and(|s| {
         s.components.verbal || s.components.somatic || s.components.material.is_some()
     });
@@ -879,7 +882,7 @@ pub(super) fn use_resolved_ability(
         log.log(format_args!("MANUAL CONFIRMED: {}", ability.display_name()));
     }
     if ability.concentration && !settlement.concentration_started {
-        begin_concentration(state, actor, ability, log);
+        begin_concentration(state, actor, ability, cast_level, log);
     }
     if let Some(manual) = &ability.manual {
         log.log(format_args!("MANUAL: {manual}"));

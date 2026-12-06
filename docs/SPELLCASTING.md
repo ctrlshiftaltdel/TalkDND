@@ -1290,7 +1290,7 @@ pub cast_level: Option<u32>,
 
 1. `use_resolved_ability` 在 `abilities.rs:845`–`:851` 计算本次有效环位 `slot_level`（`--slot` 优先，其次契约槽、奥术、`ability.slot_level`）。
 2. `abilities.rs:887`–`:890` 把它写进 `effect_source.slot_level`；`apply_effects` → `apply_condition_internal`（`engine/effects.rs:122`）在创建条件时把 `context.source.slot_level` 转成 `u32` 写入 `cast_level`。非法术能力没有 `source.slot_level`，保持 `None`。
-3. `begin_concentration`（`engine/concentration.rs:7`）增加一个 `cast_level: Option<u32>` 参数，写入 `ConcentrationState.cast_level`（`:18`–`:24`）与专注条件（`:27`–`:41`）。调用点共 4 处：`abilities.rs:882`（普通施法）、`concentration.rs:189`/`:350`（长施法与完成）、`ready.rs:92`（Ready 预付）。普通施法与 Ready 传 `slot_level`；长施法传 `CastRecipe.slot_level`。
+3. `begin_concentration`（`engine/concentration.rs:7`）增加一个 `cast_level: Option<u32>` 参数，写入 `ConcentrationState.cast_level`（`:18`–`:24`）与专注条件（`:27`–`:41`）。调用点共 4 处：`abilities.rs:882`（普通施法）、`concentration.rs:189`/`:350`（长施法与完成）、`ready.rs:92`（Ready 预付）。普通施法传第 1 步的 `slot_level`；长施法传 `CastRecipe.slot_level`。Ready 没有升环入口（`ReadyOptions` 没有 `--slot`），触发时 `plan` 与 `cast.slot_level` 均为空，所以预付时记 `ability.slot_level`，与触发时效果管线记录的值一致（B1-1 实现时确认，修正了本节原先「Ready 传 `slot_level`」的写法）。
 4. 只记录 `> 0` 的环位；戏法与无槽能力保持 `None`。`ActiveCondition` 的 `created_by`（`:883`）仍是能力 id，`source`（`:871`）仍是施法者名，二者不替代 `cast_level`。**存储口径与解析口径不同**：戏法的 `cast_level` 是 `None`（没有消耗环位），但解析环级时不能因此跳过；`SpellMeta.level` 是必填字段（`content/schema.rs:1490`–`:1493`），合法内容总能得到环级，戏法得到 `0`。
 
 **分组键（D-B3）。** 对目标 `T`，收集其 `conditions` 中满足以下全部条件的实例：
@@ -1450,6 +1450,8 @@ pub struct DispelMagicCheck {
 | D-20 | 两版 | 目标身上同一法术施加了两个不同条件 | 两个条件归为同一项，一起结束；日志只出现一次 `DISPEL:` |
 
 ### 10.6 实现分包（B1）与门禁
+
+**实现进度（2026-12-06）**：B1-1 已实现并合并——`cast_level` 只在值大于 0 时写入，戏法、非法术能力与旧状态保持 `None`，旧状态保存后逐字节不变；已发布的 `v1.9.1` 二进制读到带该字段的状态时静默忽略（DEC-B1-6 已用发布包实测）。B1-2 及之后尚未实现，本节其余内容仍是设计。
 
 四个子任务，B1-1 是纯 additive 状态，B1-2 才引入行为。B1-2 与 B1-4 都动 `schema.rs`/`abilities.rs`，必须按 **B1-1 → B1-2 → B1-4 → B1-3** 的顺序串行合并；否则 B1-3 数据里的 `UpcastSpec.dice_unchanged` 会被 `deny_unknown_fields` 拒绝。每个子任务都必须带正负用例，且不得降低既有测试强度。
 

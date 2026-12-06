@@ -283,6 +283,10 @@ pub struct ConcentrationState {
     pub ability: Option<String>,
     #[serde(default)]
     pub round: u32,
+    /// Effective spell slot level paid when concentration began. Additive:
+    /// absent for legacy states and for non-spell ability use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_level: Option<u32>,
 }
 
 /// Runtime state for a scene trigger.
@@ -881,6 +885,10 @@ pub struct ActiveCondition {
     /// Ability/attack id that created this instance.
     #[serde(default)]
     pub created_by: Option<String>,
+    /// Effective spell slot level paid for this instance. Additive: absent for
+    /// legacy states, cantrips, and non-spell abilities.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_level: Option<u32>,
     #[serde(default)]
     pub concentration: bool,
     #[serde(default)]
@@ -1289,6 +1297,7 @@ impl EncounterState {
                 save_ends: None,
                 ends_on: Vec::new(),
                 created_by: None,
+                cast_level: None,
                 concentration: false,
                 applied_round: round,
                 notes: None,

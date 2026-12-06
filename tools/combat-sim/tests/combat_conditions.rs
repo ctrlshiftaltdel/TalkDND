@@ -412,6 +412,7 @@ fn active_condition(
         save_ends: None,
         ends_on: Vec::new(),
         created_by: None,
+        cast_level: None,
         concentration,
         applied_round: 0,
         notes: None,
@@ -943,6 +944,7 @@ fn exhaustion_death_runs_the_normal_death_cleanup_once() {
             ConcentrationState {
                 ability: Some("test-spell".to_string()),
                 round: 1,
+                cast_level: None,
             },
         );
 
@@ -1292,6 +1294,7 @@ fn frightened_disadvantage_requires_the_source_to_be_in_line_of_sight() {
             save_ends: None,
             ends_on: Vec::new(),
             created_by: None,
+            cast_level: None,
             concentration: false,
             applied_round: 0,
             notes: None,
@@ -1379,6 +1382,7 @@ fn frightened_willing_movement_stays_blocked_when_the_source_is_unseen() {
                         save_ends: None,
                         ends_on: Vec::new(),
                         created_by: None,
+                        cast_level: None,
                         concentration: false,
                         applied_round: 0,
                         notes: None,
