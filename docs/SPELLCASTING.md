@@ -1617,7 +1617,7 @@ pub zones: Vec<ActiveZone>,
 | `source` | `Option<String>` | 施法者名；场景危险区可为 `None` |
 | `cast_level` | `Option<u32>` | 与 §10.2 同一语义；用于升环与驱散 |
 | `geometry` | `ZoneGeometry` | `Area(AreaShape, size_ft, width_ft)`：Sphere / Emanation / Cylinder / Cube / Cone，直接复用 `space::area_cells`（Cylinder 的 `size_ft` 是半径、`width_ft` 是高度，从原点层向上）；`Wall { length_ft, height_ft, ring }`：直墙或环形墙，是 zone 自己的几何，不进入 `space::AreaShape`（见下方「墙的高度」） |
-| `origin` | `ZoneOrigin` | `Fixed { position, facing }` 或 `Caster(String)`；`follow_caster` 为真时每次触发按名字解析 |
+| `origin` | `ZoneOrigin` | `Fixed { position, facing }` 或 `Caster { name }`；`follow_caster` 为真时每次触发按名字解析 |
 | `follow_caster` | `bool` | emanation 必为真；`content check` 校验 |
 | `tags` | `Vec<ZoneTag>` | `DifficultTerrain`、`SpeedHalved`。遮蔽类标签（`LightlyObscured` / `HeavilyObscured` / `Opaque`）在感知接入之前由 `content check` 拒绝（DEC-B2-12 延后） |
 | `dc` | `Option<i32>` | 施放时定格的豁免 DC（`score_context(caster).spell_dc`），见 D-B10 |
@@ -1825,6 +1825,8 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-28 | 飞行生物位于 `Wall` 区域上方（修订，U-B2-1） | 占用高度低于 `height_ft` → 在区域内；高于 `height_ft` → 不在区域内；`content check` 拒绝没有 `height_ft` 的 `line`，也拒绝带 `height_ft` 的其它形状 |
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
+
+**实现进度（2026-12-06）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）已完成。B2a-2 及之后待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|

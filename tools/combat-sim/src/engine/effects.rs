@@ -307,6 +307,7 @@ impl AttackProfile {
             description: None,
             spell: None,
             spell_catalog: None,
+            zone: None,
         }
     }
 }

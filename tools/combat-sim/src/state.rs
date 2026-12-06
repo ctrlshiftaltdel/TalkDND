@@ -18,13 +18,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::schema::{
     AbilityName, AiAssignment, ConditionDef, Creature, CreatureKind, Duration, DurationUntil,
-    EndsOn, ResourceDef, Rules, SaveEndsAt, Scene, SceneMode, SceneTrigger, Side, Speed,
+    EndsOn, ResourceDef, Rules, SaveEndsAt, Scene, SceneMode, SceneTrigger, Side, Speed, ZoneSide,
+    ZoneTag,
 };
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{D20Roll, DiceRng, RollMode};
 use crate::space::{
-    Footprint, GridMap, GridSpace, Position, SpaceCache, SpaceView, SpatialPose, SpatialProfile,
-    TerrainVolume, VerticalState, ZoneGraph, MAX_VOLUME_HEIGHT_FT,
+    AreaShape, Facing, Footprint, GridMap, GridSpace, Position, SpaceCache, SpaceView, SpatialPose,
+    SpatialProfile, TerrainVolume, VerticalState, ZoneGraph, MAX_VOLUME_HEIGHT_FT,
 };
 
 /// State file used when no `--state` is supplied.
@@ -91,6 +92,9 @@ pub struct EncounterState {
     pub casting: Option<crate::long_cast::EncounterCasting>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registration: Option<crate::encounter_lifecycle::Registration>,
+    /// Active persistent zones in the encounter (`docs/SPELLCASTING.md` §11.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zones: Vec<ActiveZone>,
     #[serde(skip)]
     pub(crate) reaction_replay: Option<crate::reactions::ReactionReplay>,
     /// Unknown top-level fields from compatible extensions, preserved on save
@@ -141,8 +145,76 @@ impl PartialEq for EncounterState {
             && self.pending_command == other.pending_command
             && self.casting == other.casting
             && self.registration == other.registration
+            && self.zones == other.zones
             && self.extra == other.extra
     }
+}
+
+/// Persistent zone geometry (`docs/SPELLCASTING.md` §11.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ZoneGeometry {
+    Area {
+        shape: AreaShape,
+        size_ft: i32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width_ft: Option<i32>,
+    },
+    Wall {
+        length_ft: i32,
+        height_ft: i32,
+        #[serde(default)]
+        ring: bool,
+    },
+}
+
+/// Persistent zone origin: fixed map coordinate/zone or following a caster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ZoneOrigin {
+    Fixed {
+        position: Position,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facing: Option<Facing>,
+    },
+    Caster {
+        name: String,
+    },
+}
+
+/// One active persistent zone in an encounter (`docs/SPELLCASTING.md` §11.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveZone {
+    pub id: String,
+    pub ability: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cast_level: Option<u32>,
+    pub geometry: ZoneGeometry,
+    pub origin: ZoneOrigin,
+    #[serde(default)]
+    pub follow_caster: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<ZoneTag>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dc: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remaining_rounds: Option<u32>,
+    #[serde(default)]
+    pub concentration: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fired: BTreeMap<String, (u32, usize)>,
+    #[serde(default)]
+    pub created_round: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<ZoneSide>,
+    #[serde(default)]
+    pub anchored: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immune: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manual: Option<String>,
 }
 
 /// Cached lowercase combatant names, parallel to `combatants`.
@@ -1251,6 +1323,7 @@ impl EncounterState {
             pending_command: None,
             casting: None,
             registration: None,
+            zones: Vec::new(),
             reaction_replay: None,
         };
         state.refresh_initial_conditions()?;

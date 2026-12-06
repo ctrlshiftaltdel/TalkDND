@@ -1,0 +1,281 @@
+//! B2a-1: Persistent zone schema, state persistence, `PartialEq`, and `content check`.
+//!
+//! Synthetic content only (`docs/SPELLCASTING.md` §11.2, §11.7).
+
+use std::collections::BTreeMap;
+
+use combat_sim::content::check::check;
+use combat_sim::content::schema::{Ability, Rules};
+use combat_sim::content::{ContentRegistry, ContentSource};
+use combat_sim::space::{AreaShape, Position};
+use combat_sim::state::{ActiveZone, EncounterState, ZoneGeometry, ZoneOrigin};
+use serde_json::{json, Value};
+
+fn source() -> ContentSource {
+    ContentSource::new("synthetic-zones-schema", None)
+}
+
+fn minimal_registry() -> ContentRegistry {
+    let mut registry = ContentRegistry::default();
+    let rules: Rules = serde_json::from_value(json!({})).unwrap();
+    registry.rules = rules;
+    registry
+}
+
+fn valid_zone_ability() -> Value {
+    json!({
+        "id": "test-aura",
+        "name": "Test Aura",
+        "tags": ["spell"],
+        "activation": "action",
+        "cost": {"resource": "spell-slot-3", "amount": 1},
+        "slot_level": 3,
+        "range": 0,
+        "target": {"type": "self"},
+        "area": {"shape": "emanation", "radius": 15},
+        "concentration": true,
+        "duration": {"minutes": 10},
+        "effects": [],
+        "zone": {
+            "area": {"shape": "emanation", "radius": 15},
+            "follow_caster": true,
+            "tags": ["difficult_terrain", "speed_halved"],
+            "triggers": {
+                "on_appear": [{
+                    "save": {
+                        "ability": "wis",
+                        "dc": "{spell_dc}",
+                        "half": true,
+                        "on_fail": [{"damage": {"dice": "3d8", "type": "radiant"}}]
+                    }
+                }],
+                "on_turn_start": [{
+                    "save": {
+                        "ability": "wis",
+                        "dc": "{spell_dc}",
+                        "half": true,
+                        "on_fail": [{"damage": {"dice": "3d8", "type": "radiant"}}]
+                    }
+                }]
+            }
+        },
+        "spell": {
+            "level": 3,
+            "school": "conjuration",
+            "casting_time": {"amount": 1, "unit": "action"},
+            "components": {"verbal": true},
+            "upcast": {
+                "text": "Damage increases.",
+                "dice_by_level": {"4": "4d8"}
+            }
+        }
+    })
+}
+
+fn check_ability_value(value: Value) -> (usize, String) {
+    let mut registry = minimal_registry();
+    let ability: Ability = serde_json::from_value(value).expect("valid YAML/JSON shape");
+    registry
+        .abilities
+        .insert(ability.id.clone(), ability, source());
+    let report = check(&registry);
+    let errors = report.errors().count();
+    let text = report
+        .issues
+        .iter()
+        .map(|issue| format!("{:?}: {}", issue.severity, issue.message))
+        .collect::<Vec<_>>()
+        .join("\n");
+    (errors, text)
+}
+
+#[test]
+fn z17_legacy_state_without_zones_round_trips_byte_identical() {
+    let legacy_json = json!({
+        "schema_version": 1,
+        "combatants": [],
+        "initiative": [],
+        "turn": 0,
+        "round": 0,
+        "log": []
+    });
+    let state: EncounterState = serde_json::from_value(legacy_json).expect("legacy state loads");
+    assert!(state.zones.is_empty());
+
+    let serialized = serde_json::to_string(&state).expect("serialize");
+    assert!(
+        !serialized.contains("\"zones\""),
+        "empty zones must not be serialized: {serialized}"
+    );
+    let round_tripped: EncounterState = serde_json::from_str(&serialized).expect("reload");
+    assert_eq!(state, round_tripped);
+    assert_eq!(
+        serde_json::to_string(&round_tripped).unwrap(),
+        serialized,
+        "byte-identical round-trip"
+    );
+}
+
+#[test]
+fn populated_zones_round_trip_and_participate_in_partial_eq() {
+    let empty_json = json!({
+        "schema_version": 1,
+        "combatants": [],
+        "initiative": [],
+        "turn": 0,
+        "round": 0,
+        "log": []
+    });
+    let mut a: EncounterState = serde_json::from_value(empty_json).expect("empty state loads");
+    let mut b = a.clone();
+    assert_eq!(a, b);
+
+    b.zones.push(ActiveZone {
+        id: "zone-1".into(),
+        ability: "test-aura".into(),
+        source: Some("Adept".into()),
+        cast_level: Some(3),
+        geometry: ZoneGeometry::Area {
+            shape: AreaShape::Emanation,
+            size_ft: 15,
+            width_ft: None,
+        },
+        origin: ZoneOrigin::Caster {
+            name: "Adept".into(),
+        },
+        follow_caster: true,
+        tags: vec![],
+        dc: Some(15),
+        remaining_rounds: Some(10),
+        concentration: true,
+        fired: BTreeMap::from([("Goblin".into(), (1, 0))]),
+        created_round: 1,
+        side: None,
+        anchored: false,
+        immune: vec!["Ally".into()],
+        manual: None,
+    });
+    assert_ne!(a, b, "EncounterState PartialEq must compare zones");
+
+    let json = serde_json::to_string(&b).expect("serialize");
+    let reloaded: EncounterState = serde_json::from_str(&json).expect("reload");
+    assert_eq!(b, reloaded);
+    assert_eq!(reloaded.zones.len(), 1);
+    assert_eq!(reloaded.zones[0].id, "zone-1");
+
+    a.zones.push(ActiveZone {
+        id: "zone-2".into(),
+        ability: "test-wall".into(),
+        source: None,
+        cast_level: None,
+        geometry: ZoneGeometry::Wall {
+            length_ft: 60,
+            height_ft: 20,
+            ring: true,
+        },
+        origin: ZoneOrigin::Fixed {
+            position: Position::Cell { x: 2, y: 3 },
+            facing: None,
+        },
+        follow_caster: false,
+        tags: vec![],
+        dc: None,
+        remaining_rounds: None,
+        concentration: false,
+        fired: BTreeMap::new(),
+        created_round: 0,
+        side: None,
+        anchored: false,
+        immune: vec![],
+        manual: Some("Manual burn".into()),
+    });
+    assert_ne!(a, reloaded);
+}
+
+#[test]
+fn valid_zone_spec_passes_content_check() {
+    let (errors, text) = check_ability_value(valid_zone_ability());
+    assert_eq!(errors, 0, "{text}");
+}
+
+#[test]
+fn content_check_rejects_invalid_zone_specs() {
+    // 1. Emanation without follow_caster.
+    let mut no_follow = valid_zone_ability();
+    no_follow["zone"]["follow_caster"] = json!(false);
+    let (err, text) = check_ability_value(no_follow);
+    assert!(err > 0 && text.contains("follow_caster: true"), "{text}");
+
+    // 2. Line without height_ft.
+    let mut line_no_h = valid_zone_ability();
+    line_no_h["area"] = json!({"shape": "line", "radius": 60, "width_ft": 1});
+    line_no_h["zone"]["area"] = json!({"shape": "line", "radius": 60, "width_ft": 1});
+    line_no_h["zone"]["follow_caster"] = json!(false);
+    let (err, text) = check_ability_value(line_no_h);
+    assert!(
+        err > 0 && text.contains("requires a positive `height_ft`"),
+        "{text}"
+    );
+
+    // 3. Line with non-positive height_ft.
+    let mut line_zero_h = valid_zone_ability();
+    line_zero_h["area"] = json!({"shape": "line", "radius": 60, "width_ft": 1});
+    line_zero_h["zone"]["area"] = json!({"shape": "line", "radius": 60, "width_ft": 1});
+    line_zero_h["zone"]["follow_caster"] = json!(false);
+    line_zero_h["zone"]["height_ft"] = json!(0);
+    let (err, text) = check_ability_value(line_zero_h);
+    assert!(
+        err > 0 && text.contains("height_ft must be positive"),
+        "{text}"
+    );
+
+    // 4. Non-line with height_ft.
+    let mut sphere_h = valid_zone_ability();
+    sphere_h["area"] = json!({"shape": "sphere", "radius": 20});
+    sphere_h["zone"]["area"] = json!({"shape": "sphere", "radius": 20});
+    sphere_h["zone"]["follow_caster"] = json!(false);
+    sphere_h["zone"]["height_ft"] = json!(20);
+    let (err, text) = check_ability_value(sphere_h);
+    assert!(
+        err > 0 && text.contains("only valid on `line` shapes"),
+        "{text}"
+    );
+
+    // 5. ring: true on non-line.
+    let mut ring_sphere = valid_zone_ability();
+    ring_sphere["area"] = json!({"shape": "sphere", "radius": 20});
+    ring_sphere["zone"]["area"] = json!({"shape": "sphere", "radius": 20});
+    ring_sphere["zone"]["follow_caster"] = json!(false);
+    ring_sphere["zone"]["ring"] = json!(true);
+    let (err, text) = check_ability_value(ring_sphere);
+    assert!(err > 0 && text.contains("ring: true"), "{text}");
+
+    // 6. side on non-line.
+    let mut side_sphere = valid_zone_ability();
+    side_sphere["area"] = json!({"shape": "sphere", "radius": 20});
+    side_sphere["zone"]["area"] = json!({"shape": "sphere", "radius": 20});
+    side_sphere["zone"]["follow_caster"] = json!(false);
+    side_sphere["zone"]["side"] = json!("near");
+    let (err, text) = check_ability_value(side_sphere);
+    assert!(err > 0 && text.contains("`side` is only valid"), "{text}");
+
+    // 7. on_move.per_feet <= 0.
+    let mut bad_move_dmg = valid_zone_ability();
+    bad_move_dmg["zone"]["triggers"]["on_move"] = json!({"per_feet": 0, "effects": []});
+    let (err, text) = check_ability_value(bad_move_dmg);
+    assert!(err > 0 && text.contains("on_move.per_feet"), "{text}");
+
+    // 8. move.max_ft <= 0.
+    let mut bad_move = valid_zone_ability();
+    bad_move["zone"]["move"] = json!({"activation": "action", "max_ft": 0});
+    let (err, text) = check_ability_value(bad_move);
+    assert!(err > 0 && text.contains("move.max_ft"), "{text}");
+
+    // 9. Obscurement tags rejected until B2a-5.
+    for tag in ["lightly_obscured", "heavily_obscured", "opaque"] {
+        let mut obs = valid_zone_ability();
+        obs["zone"]["tags"] = json!([tag]);
+        let (err, text) = check_ability_value(obs);
+        assert!(err > 0 && text.contains("B2a-5"), "{tag}: {text}");
+    }
+}
