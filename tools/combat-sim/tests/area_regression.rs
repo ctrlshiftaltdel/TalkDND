@@ -1,10 +1,14 @@
-//! Regression guard for self-origin area spells on the real handwritten data.
+//! Regression guard for hand-written area spells on the real data.
 //!
-//! For every hand-written `target: {type: self}` ability that carries an
-//! `area` and resolves real effects (note-only manual areas are excluded), the
-//! test builds a synthetic grid fight, puts one non-caster creature inside the
-//! shape, and casts it. The area must affect that creature and must never
-//! damage the caster.
+//! For every hand-written ability that carries an `area` and resolves real
+//! effects (note-only manual areas are excluded), the test builds a synthetic
+//! grid fight and casts it once:
+//!
+//! * `target: self` aims at a creature five feet away (inside the template);
+//! * `target: zone` centres on a creature thirty feet away, so the caster sits
+//!   outside the sphere/cube while staying inside the spell's range.
+//!
+//! The area must affect the creature and must never damage the caster.
 
 use combat_sim::content::schema::{Ability, Creature, Effect, Encounter, Scene, TargetType};
 use combat_sim::content::{ContentRegistry, ContentSource, ContentSources};
@@ -44,26 +48,40 @@ fn load(manifest: &str) -> ContentRegistry {
     .expect("ruleset content should load")
 }
 
-/// Hand-written abilities with `target: self`, an `area` and at least one
-/// non-note effect.
-fn self_area_ids(registry: &ContentRegistry) -> Vec<String> {
+/// Every hand-written ability with an `area` and at least one non-note effect,
+/// paired with the target type that decides where the area originates.
+///
+/// Only `<edition>/spells.yaml` counts as the hand-written layer: the SRD base
+/// files also carry a few areas (e.g. `mass-cure-wounds` is a heal aimed at
+/// creatures), and those are not the data this guard protects.
+fn area_abilities(registry: &ContentRegistry) -> Vec<(String, TargetType)> {
     registry
         .abilities
         .iter()
-        .filter(|(_, ability)| is_self_area(ability))
-        .map(|(id, _)| id.to_string())
+        .filter(|(id, _)| is_handwritten_spell(registry, id))
+        .filter(|(_, ability)| has_area_effects(ability))
+        .map(|(id, ability)| {
+            let target_type = ability
+                .target
+                .as_ref()
+                .map(|target| target.target_type)
+                .unwrap_or_default();
+            (id.to_string(), target_type)
+        })
         .collect()
 }
 
-fn is_self_area(ability: &Ability) -> bool {
-    let self_target = ability
-        .target
-        .as_ref()
-        .map(|target| target.target_type)
-        .unwrap_or_default()
-        == TargetType::SelfTarget;
-    self_target
-        && ability.area.is_some()
+fn is_handwritten_spell(registry: &ContentRegistry, id: &str) -> bool {
+    registry
+        .abilities
+        .source(id)
+        .and_then(|source| source.path.file_name())
+        .and_then(|name| name.to_str())
+        == Some("spells.yaml")
+}
+
+fn has_area_effects(ability: &Ability) -> bool {
+    ability.area.is_some()
         && !ability.effects.is_empty()
         && !ability
             .effects
@@ -71,7 +89,7 @@ fn is_self_area(ability: &Ability) -> bool {
             .all(|effect| matches!(effect, Effect::Note(_)))
 }
 
-fn grid_state(registry: &ContentRegistry, ability_id: &str) -> EncounterState {
+fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) -> EncounterState {
     let mut registry = registry.clone();
     let scene: Scene = serde_json::from_value(json!({
         "id": "guard-grid",
@@ -129,23 +147,48 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str) -> EncounterState {
     .expect("regression state");
     let caster = state.find_index("Caster").unwrap();
     let foe = state.find_index("Foe").unwrap();
-    // Caster at the origin. The foe sits one cell east: inside a 15-ft cone,
-    // cube or line aimed east and inside every 5-ft-or-larger sphere/emanation.
+    // Caster at the origin, foe on the same row.
+    // Self-origin: one cell east, inside a 15-ft cone/cube/line aimed east and
+    // inside every 5-ft-or-larger sphere/emanation.
+    // Point-centred: thirty feet east, so the foe is the centre while the
+    // caster stays outside a 20-ft sphere/cube (the largest handwritten one).
+    let foe_x = if zone_centred { 7 } else { 2 };
     state.combatants[caster].set_cell(1, 1, "floor");
-    state.combatants[foe].set_cell(2, 1, "floor");
+    state.combatants[foe].set_cell(foe_x, 1, "floor");
     state.rebuild_caches();
     state
 }
 
-fn assert_self_area_catches_a_creature(manifest: &str, edition: &str) {
+fn assert_area_catches_a_creature(manifest: &str, edition: &str) {
     let registry = load(manifest);
-    let ids = self_area_ids(&registry);
+    let areas = area_abilities(&registry);
     assert!(
-        !ids.is_empty(),
-        "{edition}: the handwritten data must keep at least one self-origin area"
+        !areas.is_empty(),
+        "{edition}: the handwritten data must keep at least one area spell"
     );
-    for id in ids {
-        let mut state = grid_state(&registry, &id);
+    let self_areas = areas
+        .iter()
+        .filter(|(_, target)| *target == TargetType::SelfTarget)
+        .count();
+    let zone_areas = areas
+        .iter()
+        .filter(|(_, target)| *target == TargetType::Zone)
+        .count();
+    assert!(
+        self_areas > 0,
+        "{edition}: the guard must keep covering self-origin areas"
+    );
+    assert!(
+        zone_areas > 0,
+        "{edition}: the guard must keep covering point-centred areas"
+    );
+    for (id, target_type) in areas {
+        let zone_centred = match target_type {
+            TargetType::SelfTarget => false,
+            TargetType::Zone => true,
+            other => panic!("{edition} `{id}`: unexpected area target type {other:?}"),
+        };
+        let mut state = grid_state(&registry, &id, zone_centred);
         let caster = state.find_index("Caster").unwrap();
         let foe = state.find_index("Foe").unwrap();
         let caster_hp = state.combatants[caster].hp;
@@ -178,13 +221,13 @@ fn assert_self_area_catches_a_creature(manifest: &str, edition: &str) {
 }
 
 #[test]
-fn real_self_origin_areas_affect_others_not_the_caster_2014() {
-    assert_self_area_catches_a_creature(RULES_2014, "2014");
+fn real_area_spells_affect_others_not_the_caster_2014() {
+    assert_area_catches_a_creature(RULES_2014, "2014");
 }
 
 #[test]
-fn real_self_origin_areas_affect_others_not_the_caster_2024() {
-    assert_self_area_catches_a_creature(RULES_2024, "2024");
+fn real_area_spells_affect_others_not_the_caster_2024() {
+    assert_area_catches_a_creature(RULES_2024, "2024");
 }
 
 /// Point-centred spells are `zone` now; the guard also checks that the data
