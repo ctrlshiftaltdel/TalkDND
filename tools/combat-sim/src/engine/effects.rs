@@ -16,6 +16,7 @@ pub(super) struct EffectContext {
     pub(super) damage_scale: f64,
     pub(super) has_advantage: bool,
     pub(super) has_disadvantage: bool,
+    pub(super) dc_override: Option<i32>,
 }
 
 pub(super) fn apply_effects(
@@ -105,8 +106,14 @@ pub(super) fn apply_effect(
                         attack_mod,
                         context.source.as_ref().and_then(|source| source.slot_level),
                     );
-                    let (_, dc) = evaluate_value(&expr_context, &save_ends.dc)?;
-                    Ok::<_, anyhow::Error>((save_ends.ability, dc.modifier, save_ends.at))
+                    let dc_value = match context.dc_override {
+                        Some(dc) => dc,
+                        None => {
+                            let (_, dc) = evaluate_value(&expr_context, &save_ends.dc)?;
+                            dc.modifier
+                        }
+                    };
+                    Ok::<_, anyhow::Error>((save_ends.ability, dc_value, save_ends.at))
                 })
                 .transpose()?;
             let duration = effect.duration.clone().or_else(|| {
@@ -333,8 +340,13 @@ pub(super) fn apply_save_effect(
         attack_mod,
         context.source.as_ref().and_then(|source| source.slot_level),
     );
-    let (_, dc) = evaluate_value(&expr_context, &effect.dc)?;
-    let dc = dc.modifier;
+    let dc = match context.dc_override {
+        Some(dc) => dc,
+        None => {
+            let (_, dc) = evaluate_value(&expr_context, &effect.dc)?;
+            dc.modifier
+        }
+    };
     let (mode, mut bonuses, adv_sources, dis_sources, auto_fail) =
         save_modifiers(state, target, effect.ability, &expr_context, rng)?;
     if effect.ability == AbilityName::Dex && !effect.ignore_cover && target != context.actor {
@@ -816,8 +828,13 @@ pub(super) fn apply_check_effect(
         bail!("check effect needs `skill` or `ability`");
     };
     let expr_context = score_context(&state.combatants[context.actor]);
-    let (_, dc) = evaluate_value(&expr_context, &effect.dc)?;
-    let dc = dc.modifier;
+    let dc = match context.dc_override {
+        Some(dc) => dc,
+        None => {
+            let (_, dc) = evaluate_value(&expr_context, &effect.dc)?;
+            dc.modifier
+        }
+    };
     let (mode, advantages, disadvantages) = check_modifiers(state, who, effect.ability, &label);
     let result = roll_d20(
         state,

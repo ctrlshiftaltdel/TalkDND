@@ -460,6 +460,7 @@ pub(super) fn resolve_attack_inner(
             damage_scale: 1.0,
             has_advantage: result.mode == RollMode::Advantage,
             has_disadvantage: result.mode == RollMode::Disadvantage,
+            dc_override: None,
         };
         attack_context.damage_dealt =
             apply_attack_damage_parts(state, &attack_context, &profile.damage, rng, log)?;
@@ -496,6 +497,7 @@ pub(super) fn resolve_attack_inner(
             damage_scale: 1.0,
             has_advantage: result.mode == RollMode::Advantage,
             has_disadvantage: result.mode == RollMode::Disadvantage,
+            dc_override: None,
         };
         run_mastery_triggers(
             state,

@@ -1826,7 +1826,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-06）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）已完成。B2a-2 及之后待实现。
+**实现进度（2026-12-06）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）与 B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）已完成。B2a-3 及之后待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|

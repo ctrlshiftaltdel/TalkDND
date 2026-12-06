@@ -173,6 +173,7 @@ pub(super) fn reset_round_state(
     for index in 0..state.combatants.len() {
         recharge_resources(state, index, RechargePhase::Round, rng, log);
     }
+    zones::expire_sourceless_zones(state, log);
 }
 
 pub(super) fn start_turn(
@@ -225,6 +226,8 @@ pub(super) fn start_turn(
         return false;
     }
     run_owned_triggers(state, index, TriggerWhen::StartOfTurn, None, rng, log);
+    zones::expire_caster_zones(state, index, log);
+    let _ = zones::fire_turn_start(state, index, rng, log);
     true
 }
 
@@ -246,6 +249,7 @@ pub(super) fn end_turn(
         break_concentration(state, index, log);
     }
     run_owned_triggers(state, index, TriggerWhen::EndOfTurn, None, rng, log);
+    zones::fire_turn_end(state, index, rng, log)?;
     expire_conditions(state, index, rng, log)?;
     expire_subject_conditions(state, index, UntilPhase::End, log);
     Ok(())

@@ -194,6 +194,7 @@ pub(super) fn try_defensive_reaction(
                 damage_scale: 1.0,
                 has_advantage: false,
                 has_disadvantage: false,
+                dc_override: None,
             };
             apply_effects(state, &effect_context, &trigger.effects, rng, log)?;
             return Ok(true);
@@ -524,6 +525,7 @@ pub(super) fn try_spell_cast_reactions(
                         damage_scale: 1.0,
                         has_advantage: false,
                         has_disadvantage: false,
+                        dc_override: None,
                     };
                     apply_effects(state, &effect_context, &trigger.effects, rng, log)?;
                 }
@@ -957,6 +959,7 @@ pub(super) fn run_owned_triggers(
                 damage_scale: 1.0,
                 has_advantage: false,
                 has_disadvantage: false,
+                dc_override: None,
             };
             let _ = apply_effects(state, &effect_context, &trigger.effects, rng, log);
         }

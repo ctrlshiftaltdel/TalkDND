@@ -353,6 +353,7 @@ pub(super) fn run_damage_taken_triggers(
                 damage_scale: 1.0,
                 has_advantage: false,
                 has_disadvantage: false,
+                dc_override: None,
             };
             let _ = apply_effects(state, &effect_context, &trigger.effects, rng, log);
         }

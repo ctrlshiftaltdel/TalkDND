@@ -675,6 +675,7 @@ pub fn shove(
                 damage_scale: 1.0,
                 has_advantage: false,
                 has_disadvantage: false,
+                dc_override: None,
             };
             apply_forced_move(
                 state,
