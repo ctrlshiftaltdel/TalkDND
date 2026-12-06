@@ -313,8 +313,10 @@ impl Member {
             return Ok(());
         }
         // Validate the Hit Dice before changing any resource: a failed rest
-        // must not restore short-rest pools.
-        let die = if hd == 0 {
+        // must not restore short-rest pools. A member already at full HP has
+        // nothing to regain, so no Hit Die is spent.
+        let at_full_hp = self.hp >= self.max_hp;
+        let die = if hd == 0 || at_full_hp {
             None
         } else {
             let left = self
@@ -339,6 +341,9 @@ impl Member {
             }
         }
         log.push(format!("{} takes a short rest", self.name));
+        if hd > 0 && at_full_hp {
+            log.push(format!("{} is at full HP; no Hit Die spent", self.name));
+        }
         let Some(die) = die else {
             return Ok(());
         };
@@ -522,7 +527,7 @@ mod tests {
         );
         let mut member = Member {
             name: "T".into(),
-            hp: 5,
+            hp: 4,
             max_hp: 5,
             resources,
             hit_die: Some(0),
@@ -533,7 +538,7 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(err.contains("die size"), "{err}");
-        assert_eq!(member.hp, 5);
+        assert_eq!(member.hp, 4);
         assert_eq!(member.resources["hit-dice"].current, 1);
     }
 
@@ -560,7 +565,7 @@ mod tests {
         );
         let mut member = Member {
             name: "T".into(),
-            hp: 5,
+            hp: 4,
             max_hp: 5,
             resources,
             hit_die: Some(8),
