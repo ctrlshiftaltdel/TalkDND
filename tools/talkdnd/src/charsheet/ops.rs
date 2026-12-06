@@ -599,7 +599,7 @@ pub(super) fn apply_with_rolls(
                     if food_and_water {
                         bail!("--food-and-water is only for long rests");
                     }
-                    m.short_rest(hd, rng, &mut log)?;
+                    m.short_rest(hd, None, rng, &mut log)?;
                     if hd > 0 {
                         for entry in log.iter().filter(|l| l.contains("spends a Hit Die:")) {
                             rolls.push(("短休生命骰", entry.clone()));
@@ -607,7 +607,7 @@ pub(super) fn apply_with_rolls(
                     }
                 }
                 "long" | "长休" => {
-                    m.long_rest_for_edition(&book.rs, &dying, &mut log);
+                    m.long_rest_for_edition(&book.rs, &dying, None, &mut log);
                     if !m.dead && cf.exhaustion > 0 {
                         if book.rs == "2014" && !food_and_water {
                             log.push(format!(

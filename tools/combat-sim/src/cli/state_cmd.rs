@@ -148,6 +148,16 @@ pub(super) fn run_party(
         .as_ref()
         .and_then(|content| content.rules.dying_conditions.clone())
         .unwrap_or_else(|| vec![crate::party::DEFAULT_DYING_CONDITION.to_string()]);
+    // Rests clear the edition's prone condition only; other unlimited
+    // conditions stay for the DM. Missing configuration is a no-op.
+    let prone_condition = content.as_ref().and_then(|content| {
+        content
+            .rules
+            .combat_actions
+            .as_ref()
+            .and_then(|actions| actions.shove.as_ref())
+            .and_then(|shove| shove.prone_condition.clone())
+    });
     let mut lines = Vec::new();
     let pick = |party: &PartyState, who: &str| -> Result<Vec<String>> {
         if who.eq_ignore_ascii_case("all") {
@@ -188,14 +198,22 @@ pub(super) fn run_party(
             for id in ids {
                 let member = party.members.get_mut(&id).expect("picked");
                 match kind {
-                    RestKindArg::Short => {
-                        member.short_rest(hd.unwrap_or(0), rng.as_mut(), &mut lines)?
-                    }
+                    RestKindArg::Short => member.short_rest(
+                        hd.unwrap_or(0),
+                        prone_condition.as_deref(),
+                        rng.as_mut(),
+                        &mut lines,
+                    )?,
                     RestKindArg::Long => {
                         if hd.is_some() {
                             bail!("--hd is only for short rests");
                         }
-                        member.long_rest_for_edition(edition, &dying_conditions, &mut lines)
+                        member.long_rest_for_edition(
+                            edition,
+                            &dying_conditions,
+                            prone_condition.as_deref(),
+                            &mut lines,
+                        )
                     }
                 }
             }

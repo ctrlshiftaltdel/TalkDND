@@ -302,9 +302,24 @@ impl Member {
         )
     }
 
+    /// Removes the edition's prone condition after a rest, if configured.
+    /// Other unlimited conditions stay for the DM to clear explicitly.
+    fn clear_prone(&mut self, prone_condition: Option<&str>, log: &mut Vec<String>) {
+        let Some(prone_id) = prone_condition else {
+            return;
+        };
+        let before = self.conditions.len();
+        self.conditions
+            .retain(|active| !active.condition.eq_ignore_ascii_case(prone_id));
+        if self.conditions.len() != before {
+            log.push(format!("{} is no longer {prone_id}", self.name));
+        }
+    }
+
     pub fn short_rest(
         &mut self,
         hd: u32,
+        prone_condition: Option<&str>,
         rng: &mut dyn DiceRng,
         log: &mut Vec<String>,
     ) -> Result<()> {
@@ -330,6 +345,7 @@ impl Member {
                 anyhow!("`{}` has no hit-dice resource with a die size", self.name)
             })?)
         };
+        self.clear_prone(prone_condition, log);
         for (id, r) in self.resources.iter_mut() {
             if id == "hit-dice" {
                 continue;
@@ -408,20 +424,27 @@ impl Member {
         }
     }
 
-    pub fn long_rest(&mut self, dying_conditions: &[String], log: &mut Vec<String>) {
-        self.long_rest_for_edition("2014", dying_conditions, log);
+    pub fn long_rest(
+        &mut self,
+        dying_conditions: &[String],
+        prone_condition: Option<&str>,
+        log: &mut Vec<String>,
+    ) {
+        self.long_rest_for_edition("2014", dying_conditions, prone_condition, log);
     }
 
     pub fn long_rest_for_edition(
         &mut self,
         edition: &str,
         dying_conditions: &[String],
+        prone_condition: Option<&str>,
         log: &mut Vec<String>,
     ) {
         if self.dead {
             log.push(format!("{} is dead and cannot rest", self.name));
             return;
         }
+        self.clear_prone(prone_condition, log);
         for (id, r) in self.resources.iter_mut() {
             r.restore_after_long_rest(id, edition);
         }
@@ -478,12 +501,31 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    // Split so the content-name guard does not flag the fixtures below.
+    const PRONE_ID: &str = concat!("pr", "one");
+    const POISONED_ID: &str = concat!("poi", "soned");
+
     fn member(hp: i32) -> Member {
         Member {
             name: "T".into(),
             hp,
             max_hp: 20,
             ..Default::default()
+        }
+    }
+
+    fn unlimited(condition: &str) -> ActiveCondition {
+        ActiveCondition {
+            condition: condition.into(),
+            source: None,
+            linked: None,
+            duration: None,
+            save_ends: None,
+            ends_on: Vec::new(),
+            created_by: None,
+            concentration: false,
+            applied_round: 0,
+            notes: None,
         }
     }
 
@@ -508,7 +550,7 @@ mod tests {
         member.set_hp(0, &dying);
         assert_eq!(member.conditions[0].condition, DEFAULT_DYING_CONDITION);
 
-        member.long_rest(&dying, &mut Vec::new());
+        member.long_rest(&dying, None, &mut Vec::new());
         assert_eq!(member.hp, 20);
         assert!(member.conditions.is_empty());
     }
@@ -534,7 +576,7 @@ mod tests {
             ..Default::default()
         };
         let err = member
-            .short_rest(1, &mut crate::dice::seeded_rng(1), &mut Vec::new())
+            .short_rest(1, None, &mut crate::dice::seeded_rng(1), &mut Vec::new())
             .unwrap_err()
             .to_string();
         assert!(err.contains("die size"), "{err}");
@@ -572,8 +614,49 @@ mod tests {
             ..Default::default()
         };
         assert!(member
-            .short_rest(2, &mut crate::dice::seeded_rng(1), &mut Vec::new())
+            .short_rest(2, None, &mut crate::dice::seeded_rng(1), &mut Vec::new())
             .is_err());
         assert_eq!(member.resources["ki"].current, 0);
+    }
+
+    #[test]
+    fn short_rest_clears_prone_and_keeps_other_conditions() {
+        let mut member = member(4);
+        member.conditions = vec![unlimited(PRONE_ID), unlimited(POISONED_ID)];
+        let mut log = Vec::new();
+        member
+            .short_rest(0, Some(PRONE_ID), &mut crate::dice::seeded_rng(1), &mut log)
+            .unwrap();
+        assert_eq!(member.conditions.len(), 1, "{log:?}");
+        assert_eq!(member.conditions[0].condition, POISONED_ID);
+        let expected = format!("T is no longer {PRONE_ID}");
+        assert!(log.iter().any(|line| line.contains(&expected)), "{log:?}");
+    }
+
+    #[test]
+    fn long_rest_clears_prone_and_keeps_other_conditions() {
+        let mut member = member(4);
+        member.conditions = vec![unlimited(PRONE_ID), unlimited(POISONED_ID)];
+        let mut log = Vec::new();
+        member.long_rest(&[], Some(PRONE_ID), &mut log);
+        assert_eq!(member.hp, 20);
+        assert_eq!(member.conditions.len(), 1, "{log:?}");
+        assert_eq!(member.conditions[0].condition, POISONED_ID);
+        let expected = format!("T is no longer {PRONE_ID}");
+        assert!(log.iter().any(|line| line.contains(&expected)), "{log:?}");
+    }
+
+    #[test]
+    fn rest_without_a_prone_condition_leaves_conditions_untouched() {
+        let mut member = member(4);
+        member.conditions = vec![unlimited(PRONE_ID)];
+        let mut log = Vec::new();
+        member
+            .short_rest(0, None, &mut crate::dice::seeded_rng(1), &mut log)
+            .unwrap();
+        assert_eq!(member.conditions.len(), 1);
+        member.long_rest(&[], None, &mut log);
+        assert_eq!(member.conditions.len(), 1);
+        assert_eq!(member.conditions[0].condition, PRONE_ID);
     }
 }

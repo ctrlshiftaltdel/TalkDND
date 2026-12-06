@@ -13,7 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use combat_sim::content::schema::Recharge;
 use combat_sim::content::ContentSources;
 use combat_sim::dice::DiceRng;
-use combat_sim::engine::{self, AttackOptions, MoveTarget, UnarmedOptions};
+use combat_sim::engine::{
+    self, AddConditionOptions, AttackOptions, MoveTarget, RestKind, UnarmedOptions,
+};
 use combat_sim::party::Member;
 use combat_sim::state::{AddSpec, EncounterState, NewEncounter, ResourceState};
 
@@ -100,6 +102,7 @@ fn content_yaml(_edition: &str) -> String {
 
 conditions:
   - id: unconscious
+  - id: prone
   - id: guarded-ux
     modifiers:
       - {{applies: ac, effect: bonus, value: 2}}
@@ -626,7 +629,7 @@ fn short_rest_at_full_hp_spends_no_hit_die() {
     let mut member = member_with_hit_dice(8, 8, 2);
     let mut log = Vec::new();
     member
-        .short_rest(1, &mut ScriptedRng::new(&[]), &mut log)
+        .short_rest(1, None, &mut ScriptedRng::new(&[]), &mut log)
         .unwrap();
     assert!(
         log.iter()
@@ -646,7 +649,7 @@ fn short_rest_below_full_hp_still_spends_a_hit_die() {
     let mut member = member_with_hit_dice(5, 8, 2);
     let mut log = Vec::new();
     member
-        .short_rest(1, &mut ScriptedRng::new(&[4]), &mut log)
+        .short_rest(1, None, &mut ScriptedRng::new(&[4]), &mut log)
         .unwrap();
     assert!(
         log.iter().any(|line| line.contains("spends a Hit Die")),
@@ -740,4 +743,44 @@ fn opportunity_attacks_use_the_edition_unarmed_strike() {
             "{edition} attack --unarmed damage: {direct_log:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// 9. Rests clear prone only when the rules configure it
+// ---------------------------------------------------------------------------
+
+#[test]
+fn rest_without_a_configured_prone_condition_is_a_no_op() {
+    // This fixture intentionally has no `combat_actions.shove.prone_condition`.
+    let mut state = state_for("2024", "zones-fight", &["hero"], &[]);
+    let mut rng = combat_sim::dice::seeded_rng(7);
+    engine::add_condition(
+        &mut state,
+        "Hero",
+        "prone",
+        &AddConditionOptions::default(),
+        &mut rng,
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    let mut log = Vec::new();
+    engine::rest(
+        &mut state,
+        RestKind::Short,
+        Some("Hero"),
+        Some(0),
+        &mut rng,
+        &mut log,
+    )
+    .expect("a missing prone condition configuration must not fail the rest");
+
+    let hero = index(&state, "Hero");
+    assert!(
+        state.combatants[hero]
+            .conditions
+            .iter()
+            .any(|active| active.condition == "prone"),
+        "{log:?}"
+    );
 }

@@ -12,7 +12,8 @@ use combat_sim::content::schema::{ActionResolution, Size};
 use combat_sim::content::{self, ContentRegistry, ContentSources};
 use combat_sim::dice::DiceRng;
 use combat_sim::engine::{
-    self, AttackOptions, GrappleOptions, ShoveMode, ShoveOptions, UnarmedOptions, UseOptions,
+    self, AttackOptions, GrappleOptions, RestKind, ShoveMode, ShoveOptions, UnarmedOptions,
+    UseOptions,
 };
 use combat_sim::state::{EncounterState, NewEncounter, STATE_SCHEMA_VERSION};
 
@@ -1680,6 +1681,77 @@ fn real_edition_files_merge_the_expected_combat_action_data() {
             "{edition}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Rests clear the edition's prone condition
+// ---------------------------------------------------------------------------
+
+fn add_unlimited(state: &mut EncounterState, who: &str, condition: &str) {
+    let mut rng = combat_sim::dice::seeded_rng(1);
+    engine::add_condition(
+        state,
+        who,
+        condition,
+        &Default::default(),
+        &mut rng,
+        &mut Vec::new(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn short_rest_clears_prone_and_keeps_other_unlimited_conditions() {
+    let mut state = state("2024", "zones-fight", &["grappler"]);
+    add_unlimited(&mut state, "Grappler", "prone");
+    add_unlimited(&mut state, "Grappler", "grappled");
+
+    let mut rng = combat_sim::dice::seeded_rng(2);
+    let mut log = Vec::new();
+    engine::rest(
+        &mut state,
+        RestKind::Short,
+        Some("Grappler"),
+        Some(0),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+
+    assert!(!has_condition(&state, "Grappler", "prone"), "{log:?}");
+    assert!(has_condition(&state, "Grappler", "grappled"), "{log:?}");
+    assert!(
+        log.iter()
+            .any(|line| line.contains("Grappler is no longer prone")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn long_rest_clears_prone_and_keeps_other_unlimited_conditions() {
+    let mut state = state("2024", "zones-fight", &["grappler"]);
+    add_unlimited(&mut state, "Grappler", "prone");
+    add_unlimited(&mut state, "Grappler", "grappled");
+
+    let mut rng = combat_sim::dice::seeded_rng(3);
+    let mut log = Vec::new();
+    engine::rest(
+        &mut state,
+        RestKind::Long,
+        Some("Grappler"),
+        None,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+
+    assert!(!has_condition(&state, "Grappler", "prone"), "{log:?}");
+    assert!(has_condition(&state, "Grappler", "grappled"), "{log:?}");
+    assert!(
+        log.iter()
+            .any(|line| line.contains("Grappler is no longer prone")),
+        "{log:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

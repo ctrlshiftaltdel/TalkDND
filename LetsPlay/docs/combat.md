@@ -38,7 +38,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 - `simulate` 只有一方时会报错；清单里没写 `party:` 时必须传 `--party`。
 - 非致命：只有**近战**可以击昏；要击昏就加 `--nonlethal`（或生物数据带 `tags: [nonlethal]`）。不加就是致死。
 - 越回合的行动：`attack`、`cast`、`use` **直接报错**，先 `next`；`cast`/`use` 的反应能力照常执行。准备动作或 DM 裁定时给 `attack`/`cast`/`use` 加 `--force`（会打印 WARNING 审计行并写入战斗日志）。`move`、`interact` 不消耗行动，越回合仍只警告。`damage` 是 DM 命令，没有行动者，不受轮次限制也不消耗行动。没有显式空间字段的遗留网格/区域场景里，超出剩余速度的移动不会被截停，只会提示 `has used N ft more than the remaining movement`；需要严格按速度预算的移动请使用带空间字段的场景。
-- `rest short <名字|all> [--hd N]` 花 N 个生命骰恢复 HP，每次掷骰加体质调整值；当前 HP 已满的成员不消耗生命骰，只记一行 `<名字> is at full HP; no Hit Die spent`。`rest long <名字|all>` 回满 HP 和资源并结束专注。2014 长休恢复生命骰总数的一半（向下取整，至少 1），2024 恢复所有已花费的生命骰。`all` 只包括 party 一方活着的角色。2014 长休降低力竭时，DM 用 `--food-and-water` 确认本次指定的角色均已进食和饮水。
+- `rest short <名字|all> [--hd N]` 花 N 个生命骰恢复 HP，每次掷骰加体质调整值；当前 HP 已满的成员不消耗生命骰，只记一行 `<名字> is at full HP; no Hit Die spent`。`rest long <名字|all>` 回满 HP 和资源并结束专注。2014 长休恢复生命骰总数的一半（向下取整，至少 1），2024 恢复所有已花费的生命骰。`all` 只包括 party 一方活着的角色。2014 长休降低力竭时，DM 用 `--food-and-water` 确认本次指定的角色均已进食和饮水。休息会清除倒地（`prone`）；其他无时限条件（如被擒抱、束缚、中毒）不会自动清除，需 DM 用 `condition remove` 处理。
 - 同伴（`Characters/` 里 `controller: dm` 的队友；战斗块 `side: party`，`kind` 可以是 `pc` 或 `npc`）和 PC 一样在 0 HP 时倒地并做死亡豁免（`deathsave`）。
 - `status` 的文本行会在 0 HP 生物的血量后标记 `dead`（怪物死亡或豁免失败致死）、`dying`（会做死亡豁免且未稳定）或 `stable`；`--player` 视图同样显示。`--json` 字段语义不变。
 - 睡眠术（2024 第二次豁免；2014 的 HP 池整个是手动）、冒险书的特殊机关、增援到场时机等是**手动**的：用 `save`、`condition add`、`activate`。
@@ -56,7 +56,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 - `combat-sim new`（状态放在存档的 `combat/` 里时）自动读取它，所以新战斗不再满血满位；之后每条战斗命令都会把 party 的数值写回。放在别处的临时 state 不会读写它。
 - 战斗外：
   - `combat-sim party show`：看当前值（`talkdnd start` 的摘要里也会显示）。
-  - `combat-sim party rest short <id|all> --hd N` / `party rest long all`：战斗外休息。
+  - `combat-sim party rest short <id|all> --hd N` / `party rest long all`：战斗外休息；同样会清除倒地，其他无时限条件仍需 `condition remove`。
   - `combat-sim party set-hp <id> N`：战斗外治疗或 DM 修正。
   - `combat-sim party sync --from-state <名字>`：手动从某场战斗写回。
 - 升级或改角色卡后，maxHP 和资源上限以角色卡为准，当前值会被夹到新上限以内。
