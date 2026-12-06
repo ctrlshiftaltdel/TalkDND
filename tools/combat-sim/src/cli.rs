@@ -329,6 +329,10 @@ pub enum Command {
         /// Act outside your turn with a non-reaction ability (readied action, DM ruling).
         #[arg(long)]
         force: bool,
+        /// Creature the new persistent zone never affects (repeatable).
+        #[arg(long = "exempt", value_name = "NAME")]
+        #[serde(default)]
+        exempt: Vec<String>,
     },
 
     /// Use an owned ability or a creature attack.
@@ -389,6 +393,12 @@ pub enum Command {
         /// Skip opportunity attacks from creatures being left.
         #[arg(long)]
         no_oa: bool,
+    },
+
+    /// Inspect or remove active persistent zones.
+    Zone {
+        #[command(subcommand)]
+        command: ZoneCommand,
     },
 
     /// Prepare one response to a perceivable trigger (Ready action).
@@ -746,6 +756,15 @@ pub enum ConditionCommand {
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Remove { who: String, condition: String },
+}
+
+#[derive(Debug, Subcommand, Serialize, Deserialize)]
+pub enum ZoneCommand {
+    /// Print every active persistent zone (text, or JSON with `--json`).
+    List,
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Remove { id: String },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum, Serialize, Deserialize)]

@@ -471,6 +471,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         disadvantage: dis,
                         no_reactions,
                         nonlethal,
+                        zone: crate::engine::ZoneCastOptions::default(),
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_entry_with_manual_confirmation(
@@ -556,6 +557,26 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                     |state, _rng, lines| {
                         let who = canonical_name(state, &who)?;
                         engine::remove_condition(state, &who, &condition, lines)
+                    },
+                )
+            }
+        },
+        Command::Zone { command } => match command {
+            ZoneCommand::List => {
+                unreachable!("zone list is handled by the service layer before the CLI preflight")
+            }
+            ZoneCommand::Remove { id } => {
+                let path = state_path(&sources, state.as_deref());
+                run_state_command(
+                    &path,
+                    save.as_deref(),
+                    seed,
+                    &invocation,
+                    |state, _rng, lines| {
+                        if !crate::engine::remove_zone(state, &id, "removed", lines)? {
+                            return Err(anyhow!("unknown zone `{id}`; run `zone list`"));
+                        }
+                        Ok(())
                     },
                 )
             }
@@ -965,6 +986,12 @@ fn run_service_command(
             print_status(ctx, json, *hide_dc)?;
             Ok(true)
         }
+        Command::Zone {
+            command: ZoneCommand::List,
+        } => {
+            print_zone_list(ctx, json)?;
+            Ok(true)
+        }
         Command::Roll {
             expression,
             adv,
@@ -1038,6 +1065,7 @@ fn run_service_command(
             no_reactions,
             nonlethal,
             force,
+            exempt,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1053,6 +1081,7 @@ fn run_service_command(
                 no_reactions: *no_reactions,
                 nonlethal: *nonlethal,
                 force: *force,
+                exempt: exempt.clone(),
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

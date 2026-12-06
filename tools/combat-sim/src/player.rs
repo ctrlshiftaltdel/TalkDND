@@ -364,6 +364,30 @@ pub fn mask_status_json(value: &mut serde_json::Value, state: &EncounterState, m
             }
         }
     }
+    if let Some(zones) = value.get_mut("zones") {
+        mask_zone_origins(zones, state, mask);
+    }
+}
+
+/// Mask the caster name in `origin` for every zone projection in `value`
+/// (an array, used by both `status --json` and `zone list --json`).
+///
+/// `origin` is only a caster name for `Caster` origins; `(x,y)` and scene-zone
+/// origins cannot match a replacement, so the shared line replacement is safe.
+pub fn mask_zone_origins(value: &mut serde_json::Value, state: &EncounterState, mask: &PlayerMask) {
+    let replacements = mask.replacements(state);
+    let Some(zones) = value.as_array_mut() else {
+        return;
+    };
+    for zone in zones {
+        if let Some(origin) = zone
+            .get("origin")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+        {
+            zone["origin"] = serde_json::Value::String(mask.line(&origin, &replacements));
+        }
+    }
 }
 
 #[cfg(test)]

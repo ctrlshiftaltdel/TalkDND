@@ -196,6 +196,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         no_reactions: false,
         nonlethal: false,
         force: false,
+        exempt: Vec::new(),
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -211,12 +212,37 @@ fn request_json_matches_the_cli_reaction_protocol() {
         no_reactions: cast.no_reactions,
         nonlethal: cast.nonlethal,
         force: cast.force,
+        exempt: cast.exempt.clone(),
     };
     assert_eq!(
         cast.to_command_json(),
         serde_json::to_value(&cli).expect("serialize CLI command"),
         "a service Cast must store the same pending command as the CLI"
     );
+}
+
+/// Pending files written before `--exempt` existed must keep loading: the new
+/// `CastRequest` field is `#[serde(default)]`.
+#[test]
+fn old_pending_cast_json_without_exempt_still_parses() {
+    let json = serde_json::json!({
+        "who": "Caster C",
+        "ability": "focus-spell",
+        "targets": ["Brute A"],
+        "option": null,
+        "slot": 1,
+        "material": null,
+        "ignore_components": false,
+        "confirm_manual": null,
+        "adv": false,
+        "dis": false,
+        "no_reactions": false,
+        "nonlethal": false,
+        "force": false
+    });
+    let request: CastRequest =
+        serde_json::from_value(json).expect("old pending cast JSON without `exempt` must parse");
+    assert!(request.exempt.is_empty());
 }
 
 #[test]
@@ -410,6 +436,7 @@ fn cast_goes_through_the_service_layer() {
             no_reactions: false,
             nonlethal: false,
             force: false,
+            exempt: Vec::new(),
         },
     )
     .expect("cast resolves");
@@ -456,6 +483,7 @@ fn player_projection_and_response_fields_are_explicit() {
         "outcome",
         "combatants",
         "pending_reaction",
+        "zones",
     ];
     for key in &top {
         assert!(allowed_top.contains(key), "unexpected status field {key}");

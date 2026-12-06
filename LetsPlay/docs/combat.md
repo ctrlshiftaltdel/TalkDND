@@ -16,11 +16,14 @@ $CS content check                                   # 改了数据后必跑，�
 $CS --state v13 new --encounter v13-gemstone-guards  # 省略 --party 时用清单里的 party
 $CS --state v13 init --surprised "Museum Guard 1"   # 2024：先攻劣势；2014：失去第一回合（引擎按 ruleset 自动处理）
 $CS --state v13 add --creature "museum-guard:2@far" --side enemy   # 战斗进行中增援（--initiative N 指定先攻）
-$CS --state v13 status                              # 当前回合、HP、状态、资源
+$CS --state v13 status                              # 当前回合、HP、状态、资源；末尾追加持续区域行
+$CS --state v13 zone list [--json]                  # 只读列出持续区域（与 status 的区域行同源）
+$CS --state v13 zone remove <区域 id>               # DM 移除区域；未知 id 报错且不写文件
 $CS --state v13 scene                               # 区域、距离、高度、可交互物
 $CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal]
 $CS --state v13 cast Sera cure-wounds Sera          # 施法自动扣法术位
 $CS --state v13 cast Milo sleep "Museum Guard 3"    # 新专注自动结束旧专注
+$CS --state v13 cast Milo <带区域的技能> --exempt "Milo"  # 区域内不受影响的生物（可重复）
 $CS --state v13 move Will tables                    # 高度差自动加攀爬消耗
 $CS --state v13 condition add Will carrying --permanent   # 扛人：速度减半
 $CS --state v13 save "Museum Guard 3" wis 13

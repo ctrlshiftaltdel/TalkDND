@@ -133,6 +133,9 @@ pub struct CastRequest {
     pub nonlethal: bool,
     #[serde(default)]
     pub force: bool,
+    /// Creatures the new persistent zone never affects (`cast --exempt`).
+    #[serde(default)]
+    pub exempt: Vec<String>,
 }
 
 /// Answer to a pending reaction.
@@ -262,6 +265,7 @@ impl CastRequest {
                 "no_reactions": self.no_reactions,
                 "nonlethal": self.nonlethal,
                 "force": self.force,
+                "exempt": self.exempt,
             }
         })
     }
@@ -472,6 +476,9 @@ fn run_cast(
                 disadvantage: request.dis,
                 no_reactions: request.no_reactions,
                 nonlethal: request.nonlethal,
+                zone: crate::engine::ZoneCastOptions {
+                    exempt: request.exempt.clone(),
+                },
             };
             state.nonlethal_request = request.nonlethal;
             engine::use_ability_with_manual_confirmation(

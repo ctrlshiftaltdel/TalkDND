@@ -45,4 +45,4 @@ pub use combat::{
 };
 pub use context::{read_manifest, state_path, Context};
 pub use errors::DomainError;
-pub use status::{status, StatusRequest, StatusResponse};
+pub use status::{status, zone_list, StatusRequest, StatusResponse, ZoneListResponse};

@@ -175,6 +175,16 @@ const TURN_BONUS_SPELL: &str = "casting-turn:bonus-spell";
 const TURN_OTHER_SPELL: &str = "casting-turn:other-spell";
 const TURN_SLOT_SPELL: &str = "casting-turn:slot-spell";
 
+/// Persistent-zone cast options threaded through `use`/`cast`.
+///
+/// A struct (not loose fields on [`UseOptions`] / [`CastParams`]) so later
+/// packages can add zone-only options without touching every literal.
+#[derive(Debug, Clone, Default)]
+pub struct ZoneCastOptions {
+    /// Creatures the new zone's persistent triggers never affect.
+    pub exempt: Vec<String>,
+}
+
 /// Ability/use command options.
 #[derive(Debug, Clone, Default)]
 pub struct UseOptions {
@@ -193,6 +203,8 @@ pub struct UseOptions {
     /// DM override that skips component declarations; logged as
     /// `COMPONENTS IGNORED` (v1.6 D-4).
     pub ignore_components: bool,
+    /// Persistent-zone options (`cast --exempt`).
+    pub zone: ZoneCastOptions,
 }
 
 /// Spell-cast parameters carried into the shared executor
@@ -205,6 +217,8 @@ pub struct CastParams {
     pub material: Option<String>,
     pub ignore_components: bool,
     pub manual_confirmation: Option<bool>,
+    /// Persistent-zone options resolved for this cast.
+    pub zone: ZoneCastOptions,
 }
 
 /// A character's condition-duration override supplied by the CLI.
@@ -282,3 +296,4 @@ use spatial::*;
 pub use status::*;
 pub use triggers::*;
 pub use turns::*;
+pub use zones::{remove_zone, zone_status, zone_status_line, ZoneStatus};

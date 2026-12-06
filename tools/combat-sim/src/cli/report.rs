@@ -23,6 +23,16 @@ pub(super) fn print_status(ctx: &crate::service::Context, json: bool, hide_dc: b
     Ok(())
 }
 
+/// Render the read-only `zone list` projection: JSON array or text lines.
+pub(super) fn print_zone_list(ctx: &crate::service::Context, json: bool) -> Result<()> {
+    let response = crate::service::zone_list(ctx, json)?;
+    match response.json {
+        Some(value) => println!("{}", serde_json::to_string_pretty(&value)?),
+        None => print_lines(&response.lines),
+    }
+    Ok(())
+}
+
 pub(super) fn print_log(
     state_path: &Path,
     tail: Option<usize>,
