@@ -55,8 +55,13 @@ pub(super) fn combatant_status_line(state: &EncounterState, index: usize, curren
         format!("{}/{}", combatant.hp, max_hp)
     };
     // 0 HP has a visible consequence; do not make the `saves:` column the only
-    // clue (monsters there show `-`).
-    let vital = if combatant.is_dead() || (combatant.hp <= 0 && !combatant.makes_death_saves()) {
+    // clue (monsters there show `-`). A non-lethal knockout is unconscious and
+    // stable, not dead, so it keeps the `stable` word and never shows `dead`.
+    let vital = if combatant.is_dead() {
+        " dead"
+    } else if combatant.hp <= 0 && combatant.knocked_out {
+        " stable"
+    } else if combatant.hp <= 0 && !combatant.makes_death_saves() {
         " dead"
     } else if combatant.is_dying() {
         " dying"

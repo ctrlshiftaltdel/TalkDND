@@ -498,6 +498,43 @@ fn player_status_keeps_vitality_markers() {
     assert!(text.contains("HP 0/12 dying"), "{text}");
 }
 
+#[test]
+fn status_marks_knocked_out_combatants_stable_not_dead() {
+    let mut state = state_for("2024", "zones-fight", &["hero"], &[]);
+    for name in ["Dummy", "Hero"] {
+        let index = index(&state, name);
+        state.combatants[index].hp = 0;
+        state.combatants[index].knocked_out = true;
+        state.combatants[index].death_saves.stable = true;
+    }
+
+    let lines = engine::status_lines(&state);
+    for (name, hp) in [("Dummy", "HP 0/11"), ("Hero", "HP 0/12")] {
+        let line = lines.iter().find(|line| line.contains(name)).unwrap();
+        assert!(line.contains(&format!("{hp} stable")), "{line}");
+        assert!(!line.contains(" dead"), "{line}");
+        assert!(!line.contains(" dying"), "{line}");
+    }
+}
+
+#[test]
+fn player_status_shows_a_knocked_out_creature_as_stable() {
+    let scratch = campaign("2024");
+    let state_path = scratch.dir.join("knockout.state.json");
+    let mut state = state_for("2024", "zones-fight", &["hero"], &[]);
+    let dummy = index(&state, "Dummy");
+    state.combatants[dummy].hp = 0;
+    state.combatants[dummy].knocked_out = true;
+    state.combatants[dummy].death_saves.stable = true;
+    state.save(&state_path).expect("save the knockout state");
+
+    let player = run(&scratch.manifest(), &state_path, &["--player", "status"]);
+    assert_success(&player, "player status");
+    let text = stdout(&player);
+    assert!(text.contains("HP 0/11 stable"), "{text}");
+    assert!(!text.contains("HP 0/11 dead"), "{text}");
+}
+
 // ---------------------------------------------------------------------------
 // 4. Missing campaign manifest hint
 // ---------------------------------------------------------------------------
