@@ -108,6 +108,7 @@ pub(super) fn build_plan(state: &EncounterState, actor: usize) -> CombatantPlan 
                 .and_then(|target| target.count)
                 .unwrap_or(1),
             area_radius: ability.area.as_ref().map(|area| area.radius).unwrap_or(0),
+            self_source_area: engine::is_self_source_area(ability),
             effects,
             damage_parts: Vec::new(),
             on_hit: Vec::new(),
@@ -225,6 +226,7 @@ pub(super) fn planned_attack(
         target_side: Some(TargetSide::Enemy),
         target_count: 1,
         area_radius: 0,
+        self_source_area: false,
         effects: Vec::new(),
         damage_parts,
         on_hit,
