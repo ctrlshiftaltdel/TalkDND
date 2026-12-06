@@ -56,12 +56,40 @@ impl Context {
     pub fn require_state_path(&self) -> Result<PathBuf, DomainError> {
         let path = self.state_path();
         if !path.is_file() {
+            let mut detail = "encounter state does not exist".to_string();
+            if let Some(hint) = self.missing_state_hint() {
+                detail.push_str("; ");
+                detail.push_str(&hint);
+            }
             return Err(DomainError::StateUnavailable {
                 path: path.display().to_string(),
-                detail: "encounter state does not exist".to_string(),
+                detail,
             });
         }
         Ok(path)
+    }
+
+    /// Extra guidance for a bare `--state` name that resolved to a missing
+    /// file while no campaign manifest is configured. `None` in every other
+    /// case (an existing file, a path with separators, or a configured
+    /// campaign whose state file is genuinely missing).
+    pub fn missing_state_hint(&self) -> Option<String> {
+        if self.sources.campaign_path().is_some() {
+            return None;
+        }
+        let requested = self.state.as_deref()?;
+        let text = requested.to_string_lossy();
+        if text.is_empty() || text.contains('/') || text.contains('\\') {
+            return None;
+        }
+        if self.state_path().is_file() {
+            return None;
+        }
+        Some(
+            "no campaign manifest is configured; pass --campaign <file> or set \
+             COMBAT_SIM_CAMPAIGN=<save>/combat/campaign.yaml (see docs/combat.md)"
+                .to_string(),
+        )
     }
 
     /// Load the content registry, mapping failures to `MissingContent`.
