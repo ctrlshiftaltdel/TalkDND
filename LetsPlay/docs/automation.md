@@ -35,7 +35,7 @@
 2. **场景覆盖**：只对某个场景 id 生效。
 3. **遭遇覆盖**：只对某个遭遇 id 生效。
 
-生效顺序是 **遭遇 > 场景 > 存档默认**。覆盖只写你改的那几个类别，其余仍继承上一层。场景/遭遇 id 来自当前场景、战斗状态和冒险的 `combat/` 数据；不认识的 id 会被拒绝。
+生效顺序是 **遭遇 > 场景 > 存档默认**。覆盖只写你改的那几个类别，其余仍继承上一层。场景/遭遇 id 来自当前场景、战斗状态和冒险的 `combat/` 数据：**冒险遭遇用内容 id**；`combat-sim quick` 等临时遭遇用 `--state <名字>` 的**状态名**（显示名不是 id）；不认识的 id 会被拒绝。
 
 ## 命令
 
@@ -43,6 +43,7 @@
 $T settings automation                         # 看存档默认 + 所有覆盖
 $T settings automation show --scene crypt-entry
 $T settings automation show --encounter goblin-ambush
+$T settings automation show --encounter <状态名>    # combat-sim --state <状态名> 的临时遭遇
 $T settings automation set npc manual --scene crypt-entry --reason "本场景玩家自己演 NPC"
 $T settings automation set combat assisted --encounter goblin-ambush --reason "怪物回合先问战术"
 $T settings automation reset npc --scene crypt-entry --reason "改回默认"
