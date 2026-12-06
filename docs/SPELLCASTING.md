@@ -1740,7 +1740,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 | `on_enter` / `on_move`（旧版强制移动） | `engine/effects.rs::apply_forced_move` 的遗留循环（旧网格与纯区域图） | 每步也调 `zones::fire_move`；位移按格长（网格）或这条边的距离（区域图）计。目标死亡 / 0 HP 或被钩子挪离本步落点后停止后续步（与空间强制移动同一规则） |
 | `on_enter`（坠落落地） | `engine/flight.rs` 写入落点格之后 | 调 `zones::fire_move`；落地只触发进入，不计“每 5 尺”。起飞与改高度只改同一格的 z，不调 `fire_move`（DEC-B2-13） |
 | `on_move`（每 5 尺） | 与上面各移动循环同一批调用，按**实际位移**（尺）累计 | 每累计满 `per_feet` 结算一次；困难地形让步进成本翻倍，但位移仍按 5 尺计 |
-| `on_leave`（修订，B2a-2b，DEC-B2-15） | `engine/zones.rs::fire_move`（移动者「上一步在区域内、这一步不在」，在同一步的 `on_enter` / `on_move` 之后）；跟随型 emanation 的扫掠（`fire_move` 第 1 段：按旧原点在区域内、按新原点不在的生物）；`zones::remove_zone` 与 `end_concentration_zones`（区域被移除时的当前成员） | 生物「不再位于区域内」时触发，**不受 `fired` 约束**（同一回合离开两次就触发两次）。只接受不掷骰的效果（`content check` 报 error）：`break_concentration` 没有 `rng` 参数，这条触发用固定的替身 rng，带骰的效果会破坏 `--seed` 重放。`EffectContext` 与其它触发一致（`actor` = 区域来源、`target` = 该生物、`dc_override` = `zone.dc`）。不处理传送等不经过移动入口的位置变化；被同一步的钩子挪离本步落点时也不再补发（与 as-built 注「`on_move` 累计」里的提前返回是同一条规则） |
+| `on_leave`（修订，B2a-2b，DEC-B2-15） | `engine/zones.rs::fire_move`（移动者「上一步在区域内、这一步不在」；在同一步的 `on_enter` / `on_move` **之前**结算，见下方「触发顺序」）；跟随型 emanation 的扫掠（`fire_move` 第 1 段：按旧原点在区域内、按新原点不在的生物）；`zones::remove_zone` 与 `end_concentration_zones`（区域被移除时的当前成员） | 生物「不再位于区域内」时触发，**不受 `fired` 约束**（同一回合离开两次就触发两次）。只接受不掷骰的效果（`content check` 报 error）：`break_concentration` 没有 `rng` 参数，这条触发用固定的替身 rng，带骰的效果会破坏 `--seed` 重放。`EffectContext` 与其它触发一致（`actor` = 区域来源、`target` = 该生物、`dc_override` = `zone.dc`）。不处理传送等不经过移动入口的位置变化，也不为「同一步里被钩子从落点挪走」补发（与 as-built 注「`on_move` 累计」里的提前返回是同一条规则） |
 | `on_turn_start` | `engine/turns.rs::start_turn` 在 `run_owned_triggers(StartOfTurn)` 之后 | `zones::fire_turn_start(state, index, ...)`；只对“当前位于区域内”的生物触发 |
 | `on_turn_end` | `engine/turns.rs::end_turn` 在 `run_owned_triggers(EndOfTurn)` 之后、`expire_conditions` 之前 | `zones::fire_turn_end(state, index, ...)` |
 | 持续时间到期 | `engine/turns.rs::start_turn`，当前生物是区域来源时 | 对 `source == 当前生物` 的 zone 递减 `remaining_rounds`；到 0 移除并写日志。来源不在场（场景危险区、施法者已离场）时改在跨轮（`state.round` 递增）时递减。**注意（修订）**：这与条件的口径不同——条件的 `Rounds` / `Minutes` 是在被影响者自己的 `end_turn` 递减（DEC-B2-4）。**到 0 的移除（修订，B2a-2b，DEC-B2-18）**：经统一入口 `zones::remove_zone(state, id, reason, log)`——先对当前成员触发 `on_leave`，再移除并写 `ZONE EXPIRED: {id} ({ability}) ({reason})`（`reason` = `duration`），该区域若是其来源当前的专注来源则接着结束该施法者的专注 |
@@ -1762,7 +1762,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 **“每回合每个生物至多一次”。** 规则文本的口径是“a creature makes this save only once per turn”。实现用 `ActiveZone.fired[name] = (state.round, state.turn)`：同一 `(round, turn)` 内重复触发直接跳过；下一次任何生物的新回合都会得到新的 `turn` 值。`state.turn` 在 `next_turn` 中先更新再调 `start_turn`（`turns.rs:147`），因此回合开始/结束与移动触发共享同一键。
 
-**触发顺序。** 同一时刻多个 zone：按 `ActiveZone.id` 升序；同一 zone 内按 `on_appear` → `on_enter` → `on_move` → `on_turn_start` → `on_turn_end`；`on_leave` 排在最后（修订，B2a-2b）：同一步里先结算完 `on_enter` / `on_move`，移动者确实离开后才结算 `on_leave`；它不掷骰，所以不改变骰值序列。这个顺序是契约的一部分，因为每个 `Save` 都会消耗 d20；不稳定会让 `--seed` 重放失败。
+**触发顺序。** 同一时刻多个 zone：按 `ActiveZone.id` 升序；同一 zone 内按 `on_appear` → `on_enter` → `on_move` → `on_turn_start` → `on_turn_end`；跨区域的同一步里 **`on_leave` 先结算**（修订，B2a-2b）：移动者离开的区域先触发 `on_leave`，然后才是它进入或穿过的区域的 `on_enter` / `on_move`——它这一步结束时已经不在原区域里，原区域带来的条件要先解除（例如被推出束缚区域后直接进入另一个要求 DEX 豁免的区域，那次豁免不再带着束缚的劣势）。`on_leave` 不掷骰，所以不改变骰值序列。这个顺序是契约的一部分，因为每个 `Save` 都会消耗 d20；不稳定会让 `--seed` 重放失败。
 
 **DC 定格。** `ActiveZone.dc` 在创建时由 `score_context(caster)` 的 `spell_dc` 写入（`engine/helpers.rs`）。触发时 `EffectContext` 增加 `dc_override: Option<i32>`；两个豁免 DC 求值点（`apply_save_effect` 与 `ApplyCondition.save_ends.dc`）都优先使用它（修订）。这样同一个区域在施法者被 `bane`/`bless` 影响后仍使用原 DC。
 
@@ -1872,7 +1872,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 | Z-37 | 空间强制移动 / `on_move` 连续结算遇到致死或挪离 | 区域 `on_enter` 把被推者打到 0 HP 后停止后续强制步；一次 15 尺区域移动的致死 `on_move` 结算后停止余下次数（余数保留） |
 | Z-38 | `follow_caster: true` 配 cube / cone / line | `content check` 报 error（`ZoneOrigin::Caster` 不保存朝向）；sphere / emanation / cylinder 通过 |
 | Z-39 | 专注区域持续时间到期（修订，B2a-2b，DEC-B2-18） | 到期那一轮：`state.concentration` 不再含该施法者、`concentrating` 条件消失，日志依次出现 `ZONE EXPIRED: {id} ({ability}) (duration)` 与 `{caster}'s concentration ends`；到期前的每一轮都不结束专注；非专注区域到期不影响专注；来源不在场的区域到期时没有专注可结束 |
-| Z-40 | `on_leave`（修订，B2a-2b，DEC-B2-15） | 带 `on_leave: [remove_condition]` 的区域，五种离开途径下该生物的条件都消失：自己走出、被强制推出、跟随型 emanation 被施法者带走、区域到期、专注被打断。同一回合离开两次触发两次（不受 `fired` 约束）；一直留在区域内的生物不触发 |
+| Z-40 | `on_leave`（修订，B2a-2b，DEC-B2-15） | 带 `on_leave: [remove_condition]` 的区域，五种离开途径下该生物的条件都消失：自己走出、被强制推出、跟随型 emanation 被施法者带走、区域到期、专注被打断。同一回合离开两次触发两次（不受 `fired` 约束）；一直留在区域内的生物不触发；同一步里离开 A、进入 B 时，日志里 A 的 `on_leave` 先于 B 的 `on_enter` |
 | Z-41 | `on_leave` 只接受确定性效果（修订） | `content check` 对 `on_leave` 里的 `save` / `damage` / `check` 报 error；`remove_condition` 与 `note` 通过；不带 `on_leave` 的旧内容照常加载 |
 | Z-42 | 触发失败留痕（修订，B2a-2b） | `start_turn` 不返回错误：`on_turn_start` 结算失败时，日志出现 `ZONE TRIGGER ERROR: ...`，命令本身照常成功；同一次调用里排在后面的区域不再触发（既有 `?` 提前返回不变） |
 | Z-43 | `cast --exempt` 的负例（B2a-4a） | 能力没有 `zone` 时报错；名字解析不到战斗者时报错；都在扣槽位之前失败且零副作用；重复名字只存一次；`--exempt` 不影响 `Ability.effects` 的瞬时结算；旧的待决反应 JSON（没有该字段）照常解析 |
