@@ -787,6 +787,21 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "dispel-magic",
+        level: 3,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &[
+            "bard", "cleric", "druid", "paladin", "sorcerer", "warlock", "wizard",
+        ],
+        range_text: "120 feet",
+        duration_text: "Instantaneous",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -1444,6 +1459,21 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "dispel-magic",
+        level: 3,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &[
+            "bard", "cleric", "druid", "paladin", "ranger", "sorcerer", "warlock", "wizard",
+        ],
+        range_text: "120 feet",
+        duration_text: "Instantaneous",
+    },
 ];
 
 #[test]
@@ -1480,10 +1510,19 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
     expected.sort();
     assert_eq!(with_meta, expected, "2014 metadata set");
     let id = "dispel-magic";
-    let ability = y2014.abilities.get(id).expect("2014 overlay spell");
+    let ability = y2014.abilities.get(id).expect("2014 handwritten spell");
     assert!(
-        ability.spell.is_none() && ability.spell_catalog.is_none(),
-        "2014 `{id}` is shadowed by the hand-written overlay"
+        ability.spell.is_some() && ability.spell_catalog.is_none(),
+        "2014 `{id}` now resolves from handwritten `spells.yaml` with `spell` metadata (D-17)"
+    );
+    assert!(matches!(ability.effects[0], Effect::DispelMagic(_)));
+    let source14 = y2014
+        .source_of(combat_sim::content::ItemKind::Ability, id)
+        .unwrap_or_else(|| panic!("{id} source"));
+    assert!(
+        source14.path.ends_with("2014/spells.yaml") || source14.path.ends_with("2014\\spells.yaml"),
+        "2014 `{id}` should come from 2014/spells.yaml: {}",
+        source14.path.display()
     );
 
     // 2024: the settlement `spell` block belongs to the handwritten entries
@@ -1554,13 +1593,28 @@ fn metadata_set_is_exactly_the_handwritten_spells() {
         );
     }
     let id = "dispel-magic";
-    let source = y2024
+    let ability24 = y2024.abilities.get(id).expect("2024 handwritten spell");
+    assert!(
+        ability24.spell.is_some() && ability24.spell_catalog.is_none(),
+        "2024 `{id}` now resolves from handwritten `spells.yaml` with `spell` metadata (D-17)"
+    );
+    assert!(matches!(ability24.effects[0], Effect::DispelMagic(_)));
+    let source24 = y2024
         .source_of(combat_sim::content::ItemKind::Ability, id)
         .unwrap_or_else(|| panic!("{id} source"));
     assert!(
-        source.path.ends_with("srd-5.2.1-spells.pack.json"),
-        "{id} sample comes from the tracked pack: {}",
-        source.path.display()
+        source24.path.ends_with("2024/spells.yaml") || source24.path.ends_with("2024\\spells.yaml"),
+        "2024 `{id}` should come from 2024/spells.yaml: {}",
+        source24.path.display()
+    );
+    let pack_sample = "alarm";
+    let sample_src = y2024
+        .source_of(combat_sim::content::ItemKind::Ability, pack_sample)
+        .unwrap_or_else(|| panic!("{pack_sample} source"));
+    assert!(
+        sample_src.path.ends_with("srd-5.2.1-spells.pack.json"),
+        "{pack_sample} comes from the tracked pack: {}",
+        sample_src.path.display()
     );
 }
 
@@ -1952,4 +2006,31 @@ fn edition_differences_live_in_data_not_the_engine() {
     assert_eq!(material_2014.cost_gp, None);
     assert_eq!(material_2024.text, "a Holy Symbol worth 5+ GP");
     assert_eq!(material_2024.cost_gp, Some(5));
+}
+
+#[test]
+fn dispel_magic_resolves_identically_across_editions() {
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+    let d14 = ability(&y2014, "dispel-magic");
+    let d24 = ability(&y2024, "dispel-magic");
+    assert_eq!(d14.effects, d24.effects);
+    assert!(
+        d14.spell
+            .as_ref()
+            .unwrap()
+            .upcast
+            .as_ref()
+            .unwrap()
+            .dice_unchanged
+    );
+    assert!(
+        d24.spell
+            .as_ref()
+            .unwrap()
+            .upcast
+            .as_ref()
+            .unwrap()
+            .dice_unchanged
+    );
 }

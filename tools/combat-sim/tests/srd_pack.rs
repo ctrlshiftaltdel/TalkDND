@@ -878,22 +878,22 @@ fn pack_spell_catalog_covers_every_spell_and_never_settles() {
 fn srd_layer_keeps_the_2014_manual_overlay_and_the_2024_pack_metadata() {
     use combat_sim::content::schema::{CastingUnit, Effect, SpellSchool};
 
-    // 2014: `srd-spells.yaml` still loads after the pack and wins by id, so the
-    // runtime entry is the hand-managed manual one. Its metadata stays absent
-    // (no cross-edition borrow) and the DM still adjudicates the effect.
+    // 2014: `dispel-magic` was moved from `srd-spells.yaml` to the handwritten
+    // `2014/spells.yaml` layer (B1-3), so loading `2014/srd` alone resolves it
+    // from the tracked pack with `spell_catalog` metadata and no `spell` block.
     let y2014 = load(&committed_dir(COMMITTED_2014));
     let id = "dispel-magic";
-    let ability = y2014.abilities.get(id).expect("2014 overlay spell");
+    let ability = y2014.abilities.get(id).expect("2014 pack spell");
     assert!(
-        ability.spell.is_none() && ability.spell_catalog.is_none(),
-        "2014 `{id}` resolves from the legacy overlay, not the pack"
+        ability.spell.is_none() && ability.spell_catalog.is_some(),
+        "2014 `{id}` in `2014/srd` resolves from the tracked pack"
     );
     assert!(matches!(ability.effects[0], Effect::Note(_)));
     let source = y2014
         .source_of(ItemKind::Ability, id)
         .expect("ability source");
     assert!(
-        source.path.ends_with("srd-spells.yaml"),
+        source.path.ends_with("srd-5.1-spells.pack.json"),
         "{}",
         source.path.display()
     );

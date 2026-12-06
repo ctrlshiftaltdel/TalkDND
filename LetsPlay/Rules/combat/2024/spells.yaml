@@ -1477,3 +1477,28 @@ abilities:
       classes: [cleric, druid, paladin, ranger]
       range_text: Touch
       duration_text: Instantaneous
+  - id: dispel-magic
+    name: Dispel Magic
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 120
+    target: {type: creature}
+    effects:
+      - dispel_magic:
+          auto_max_level: 3
+          scale_with_slot: true
+          check: {ability: spellcasting, dc_base: 10, plus_spell_level: true}
+    ai: {role: none}
+    source: "SRD 5.2.1 Dispel Magic"
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, cleric, druid, paladin, ranger, sorcerer, warlock, wizard]
+      range_text: "120 feet"
+      duration_text: Instantaneous
+      upcast: {text: "A higher slot raises the automatic ceiling.", dice_unchanged: true}
