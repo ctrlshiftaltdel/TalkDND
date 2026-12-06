@@ -66,7 +66,7 @@
 CLI 是一款独立的 D&D 跑团游戏。先把影响实际游玩的规则内容与功能缺口逐步补齐，让游戏覆盖约 90% 的典型跑团体验，完成并发布 CLI 最终版。百分比指典型跑团体验的覆盖度，不按规则条目数计算，也不单独证明可以发布。
 
 - **体验验收方向。** 用可复验的跑团场景衡量覆盖度，覆盖安装/开局与建卡、探索与时间、交涉与线索、战斗/施法/反应、成长与跨场恢复、长战役连贯性；每项区分已有实测、人工 DM 裁定、缺失与未验。任何加权都不能掩盖阻断游玩的缺口，可接受的人工裁定与打断体验的缺口须分别说明。
-- **证据入口与提案边界。** [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) 已 VERIFIED，其基于合成跑团的 CLI 可玩性审计报告已随 PR #409 合并交付：[CLI 最终版 · 典型跑团可玩性审计](decisions/2026-12-01-cli-final-playability-audit.md)。报告给出 53 个体验单元、11 条轴、拟议权重与不可加权掩盖的阻断项，当前不宣布官方百分比。体验权重、通过门槛、首批缺口的采纳范围和 CLI 最终版发布号仍是**提案**，待复核与所有者批准，不构成已批准范围。
+- **验收达成与后续演进。** 2026-12-05 所有者批准采纳 `#435` 53-EU / 11 轴验收口径（基于 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) / [CLI 最终版 · 典型跑团可玩性审计](decisions/2026-12-01-cli-final-playability-audit.md)）；2026-12-06 **`v1.9.0`** 完成全部 53-EU 实测与 X1–X6 发布包闭环验收（`S = 95.4738 >= 90.00`，`FAIL = 0`，详见 [v1.9.0 验收报告](decisions/2026-12-06-v1-9-0-cli-final-acceptance.md) 与 [Release v1.9.0](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.9.0)），Epic `#183` 已正式结项。`v1.9.0` 之后的 CLI 增量打磨与可选增强见 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md)。
 - **工程基线。** 四个 Rust crate 共用根 Cargo Workspace 维护版本、依赖锁和检查入口（#369）；持续保持模块边界清晰（#370）、类型化服务边界（#371）、`panic`/`unsafe`/`unwrap` 安全边界（#374）与两版 SRD 法术目录元数据覆盖（#373）。Web RPG 方向已独立拆分为单独的 `WebDND` 项目。
 
 ## 推进顺序
@@ -82,7 +82,7 @@ CLI 是一款独立的 D&D 跑团游戏。先把影响实际游玩的规则内�
 
 先取得可用的只读体验，写入只覆盖有证据支持的边界。高级法术、怪物与遭遇、探索与危险、社交和经济、可选规则沿 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183) 的主题推进，每组以具体场景和实测覆盖定发布范围。该 Epic 的旧版本编号和多职业范围需与后续决定对齐。当前成长以[首阶段计划](ADVANCEMENT-PHASE-1-PLAN.md)和章程为准。
 
-体验覆盖口径、缺口排序与发布号由 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) 提出、复核后确立（当前为提案，不预先冻结）。
+体验覆盖口径、缺口排序与发布号已由 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) / `#435` 确立并在 **`v1.9.0`** 验收闭环（`S = 95.4738`）；后续 CLI 增量打磨与可选规则增强按 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) 推进。
 
 ### 两版规则核对后的实施顺序
 
