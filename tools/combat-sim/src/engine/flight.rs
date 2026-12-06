@@ -1175,11 +1175,29 @@ pub fn rest_with_options(
     if food_and_water && kind == RestKind::Short {
         bail!("--food-and-water is only for long rests");
     }
+    // Rests clear only the edition's prone condition; other unlimited
+    // conditions stay for the DM. Missing configuration is a no-op.
+    let prone_condition = state
+        .content
+        .rules
+        .combat_actions
+        .as_ref()
+        .and_then(|actions| actions.shove.as_ref())
+        .and_then(|shove| shove.prone_condition.clone());
     for index in targets {
         let name = state.combatants[index].name.clone();
         if state.combatants[index].is_dead() {
             log.log(format_args!("{name} is dead and cannot rest"));
             continue;
+        }
+        if let Some(prone_id) = &prone_condition {
+            let before = state.combatants[index].conditions.len();
+            state.combatants[index]
+                .conditions
+                .retain(|condition| !condition.condition.eq_ignore_ascii_case(prone_id));
+            if state.combatants[index].conditions.len() != before {
+                log.log(format_args!("{name} is no longer {prone_id}"));
+            }
         }
         match kind {
             RestKind::Short => {

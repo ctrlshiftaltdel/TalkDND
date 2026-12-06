@@ -7,7 +7,6 @@ rules:
   # classes.<id>.ritual). Warlock rituals via invocations are out of scope.
   spellcasting: {ritual: per-class}
   combat_actions:
-    unarmed_strike: {damage: "1+{str}"}
     grapple:
       resolution: contest
       attacker_skill: athletics

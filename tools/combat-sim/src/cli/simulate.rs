@@ -40,9 +40,10 @@ pub fn quick_yaml(foes: &[String], distance: i32, light: &str) -> Result<String>
         ));
     }
     // A grid so creatures really close the distance: 5 rows, the party in
-    // the left column (`n`), foes in the right one (`f`).
-    let cols = (distance / 5).max(1) as usize + 1;
-    let row = format!("n{}f", ".".repeat(cols - 1));
+    // the left column (`n`), foes in `f` exactly `distance` ft away (rounded
+    // down to a 5 ft cell, at least one cell apart).
+    let gap = (distance / 5).max(1) as usize;
+    let row = format!("n{}f", ".".repeat(gap - 1));
     let rows: String = (0..5).map(|_| format!("        - \"{row}\"\n")).collect();
     Ok(format!(
         "scenes:\n  - id: quick-scene\n    name: Quick encounter\n    mode: grid\n    light: {light}\n    grid:\n      cell: 5\n      legend:\n        \".\": {{}}\n        \"n\": {{zone: near}}\n        \"f\": {{zone: far}}\n      rows:\n{rows}encounters:\n  - id: quick\n    name: Quick encounter\n    scene: quick-scene\n    party_zone: near\n    members:\n{members}"

@@ -82,6 +82,7 @@ pub(super) fn run_encounter_lifecycle(
             bail!("reconcile the campaign clock before changing this encounter's registration");
         }
     }
+    let mut confirmation = None;
     match action {
         EncounterCmd::Register => {
             if state.registration.is_some() {
@@ -98,11 +99,23 @@ pub(super) fn run_encounter_lifecycle(
             }
             let entry = state.registration.get_or_insert_with(Registration::open);
             entry.close(&reason)?;
+            confirmation = Some(if player {
+                format!("closed {}", entry.id)
+            } else {
+                format!(
+                    "closed {} — {}",
+                    entry.id,
+                    entry.closed_reason.as_deref().unwrap_or(reason.as_str())
+                )
+            });
         }
         EncounterCmd::Status => unreachable!("status returned above"),
     }
     state.refresh_schema_version();
     state.save(path)?;
+    if let Some(line) = confirmation {
+        println!("{line}");
+    }
     Ok(())
 }
 
@@ -135,6 +148,16 @@ pub(super) fn run_party(
         .as_ref()
         .and_then(|content| content.rules.dying_conditions.clone())
         .unwrap_or_else(|| vec![crate::party::DEFAULT_DYING_CONDITION.to_string()]);
+    // Rests clear the edition's prone condition only; other unlimited
+    // conditions stay for the DM. Missing configuration is a no-op.
+    let prone_condition = content.as_ref().and_then(|content| {
+        content
+            .rules
+            .combat_actions
+            .as_ref()
+            .and_then(|actions| actions.shove.as_ref())
+            .and_then(|shove| shove.prone_condition.clone())
+    });
     let mut lines = Vec::new();
     let pick = |party: &PartyState, who: &str| -> Result<Vec<String>> {
         if who.eq_ignore_ascii_case("all") {
@@ -175,14 +198,22 @@ pub(super) fn run_party(
             for id in ids {
                 let member = party.members.get_mut(&id).expect("picked");
                 match kind {
-                    RestKindArg::Short => {
-                        member.short_rest(hd.unwrap_or(0), rng.as_mut(), &mut lines)?
-                    }
+                    RestKindArg::Short => member.short_rest(
+                        hd.unwrap_or(0),
+                        prone_condition.as_deref(),
+                        rng.as_mut(),
+                        &mut lines,
+                    )?,
                     RestKindArg::Long => {
                         if hd.is_some() {
                             bail!("--hd is only for short rests");
                         }
-                        member.long_rest_for_edition(edition, &dying_conditions, &mut lines)
+                        member.long_rest_for_edition(
+                            edition,
+                            &dying_conditions,
+                            prone_condition.as_deref(),
+                            &mut lines,
+                        )
                     }
                 }
             }
@@ -198,9 +229,16 @@ pub(super) fn run_party(
             }
         }
         PartyCommand::Sync { from_state } => {
+            let implicit = from_state.is_none() && requested.is_none();
             let state_file = state_path(sources, from_state.as_deref().or(requested));
+            let hint = if implicit && !state_file.is_file() {
+                "; no state name given: pass --from-state <name> or --state <name> \
+                 (names: `combat-sim --state <name> status`)"
+            } else {
+                ""
+            };
             let state = EncounterState::load(&state_file)
-                .with_context(|| format!("failed to load state {}", state_file.display()))?;
+                .with_context(|| format!("failed to load state {}{hint}", state_file.display()))?;
             require_encounter_open(&state)?;
             require_no_pending(&state)?;
             if state.registration.is_some()
