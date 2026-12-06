@@ -240,7 +240,11 @@ fn counterspell_cost(
     None
 }
 
-fn spellcasting_check_modifier(state: &EncounterState, observer: usize, ability: &str) -> i32 {
+pub(super) fn spellcasting_check_modifier(
+    state: &EncounterState,
+    observer: usize,
+    ability: &str,
+) -> i32 {
     let creature = &state.combatants[observer].creature;
     let parsed = match ability.to_ascii_lowercase().as_str() {
         "str" => Some(AbilityName::Str),
@@ -254,7 +258,7 @@ fn spellcasting_check_modifier(state: &EncounterState, observer: usize, ability:
     parsed.map(|ab| creature.ability_modifier(ab)).unwrap_or(0)
 }
 
-fn format_signed_term(value: i32) -> String {
+pub(super) fn format_signed_term(value: i32) -> String {
     if value >= 0 {
         format!("+ {value}")
     } else {

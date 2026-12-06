@@ -1303,7 +1303,7 @@ pub cast_level: Option<u32>,
 
 分组键为 **`(source, created_by, level)`**，每组视为目标身上的一项法术。同一施法者的同一法术对同一目标只可能有一份实例：`apply_condition_internal` 以 `condition` id 查找并整体替换（`conditions.rs:89`–`:100`），因此刷新会保留最新 `cast_level`，不会并发两份。若一次施法施加多个不同条件（例如同时 `charmed` 与 `incapacitated`），它们共享同一 `source/created_by/cast_level`，会归入同一项并一起结束，符合“一项法术”的语义。
 
-**目标自己是专注者。** 若 `state.concentration[T].ability = Some(id)` 且该 id 是带 `spell` 的能力，而目标的条件中还没有该项（例如只影响他人的法术），把它补成一项：`source = T`、`level = ConcentrationState.cast_level.or(ability.slot_level).or(spell.level)`。解除这一项时调 `break_concentration(T)`（`concentration.rs:370`），由它把 `concentration && source == T` 的条件从所有战斗者身上移除；这与既有“死亡/失能结束专注”的清理路径一致。
+**目标自己是专注者。** 若 `state.concentration[T].ability = Some(id)` 且该 id 是带 `spell` 的能力，而目标的条件中还没有该项（例如只影响他人的法术），把它补成一项：`source = T`、`level = ConcentrationState.cast_level.or(ability.slot_level).or(spell.level)`。解除这一项时调 `break_concentration(T)`（`concentration.rs:370`），由它把 `concentration && source == T` 的条件从所有战斗者身上移除；这与既有“死亡/失能结束专注”的清理路径一致。**长施法进行中**（B1-2 实现时确认），这个字段是 `"long-cast:<cast id>"` 标记（`long_cast.rs` 的 `CONCENTRATION_PREFIX`），既不是能力 id 也不是已发动的法术：不算一项，目标身上没有其它法术时得到 `DISPEL NONE`。
 
 **歧义与处理。** 以下情形不在 B1 猜测，逐条失败关闭或写日志：
 
@@ -1316,7 +1316,7 @@ pub cast_level: Option<u32>,
 | 同一 `(source, created_by)` 出现两个不同 `level` | 理论上只可能来自手改状态；按 `level` 各算一项，逐项结算，日志逐项写 |
 | 目标身上有多个同名条件的重复实例 | 引擎按 id 替换，正常不会出现；若手改状态出现重复，先按 `condition` 去重，取第一条的 `cast_level` |
 
-**结算顺序。** 分组后按 `(level, created_by, source)` 升序稳定排序，再逐项判定。排序是契约的一部分：每个高于阈值的项消耗一个 d20，顺序不稳定会让 `--seed` 重放对不上，也会让日志不可断言。
+**结算顺序。** 分组后按 `(level, created_by, source)` 升序稳定排序，再逐项判定。排序是契约的一部分：每个高于阈值的项消耗一个 d20，顺序不稳定会让 `--seed` 重放对不上，也会让日志不可断言。逐项结算时每结束一项后要重新核对剩余项（B1-2 实现时确认）：`break_concentration` 可能把后面某项的条件一并移除，已不存在的项不写 `DISPEL:` 行、也不再为它投骰。
 
 ### 10.3 数据形状：一个新效果，零 edition 分支（D-B5）
 
@@ -1383,9 +1383,9 @@ pub struct DispelMagicCheck {
 |------|------|
 | `dispel_magic` 出现在没有 `spell` 块的能力上 | 环级与施法属性都无从判定 |
 | B1 中 `target.type` 不是 `creature`（`self`/`zone`） | B1 只做生物；对象与区域必须在后续场景显式开启 |
-| `check.dc_base` 缺失或为负 | DC 无法计算 |
+| `check.dc_base` 缺失或非正 | 缺失时反序列化失败（该字段必填——`content check` 的错误在加载时不强制，给缺省值会让漏写的数据静默运行；B1-2 确认）；非正由 `content check` 报 error。DC 无法计算 |
 | `check.ability` 既不是 `spellcasting` 也不是六属性之一 | 投骰修正无法解析 |
-| `plus_spell_level: false` 且没有其它 DC 来源 | 高环法术会永远用错 DC |
+| `plus_spell_level: false`（结构里没有其它 DC 来源，所以一律报 error；B1-2 确认） | 高环法术会永远用错 DC |
 | `auto_max_level == 0` 且 `scale_with_slot: false` | 任何法术都要检定；若确实如此应显式写 `check`，不要用 0 表示 |
 | `dice_unchanged: true` 但 `dice_by_level` 非空 | 数据自相矛盾 |
 | 同时出现 `upcast.dice_by_level` 的某项会替换主伤害，但能力没有任何 `Attack`/`Save`/`Damage`/`Heal` | 升环骰无处落地 |
@@ -1408,7 +1408,7 @@ pub struct DispelMagicCheck {
 - `DISPEL NONE: <target> has no dispellable spell`
 - `DISPEL SKIP: <spell> (unknown level)` / `DISPEL SKIP: <condition> (unknown source)`
 
-日志不输出未识别生物的名字；`--hide-dc` 继续由 `player::hide_dcs` 处理，`DISPEL CHECK ... DC` 行与既有豁免行同一口径。
+日志不输出未识别生物的名字；`--hide-dc` 继续由 `player::hide_dcs` 处理，`DISPEL CHECK ... DC` 行与既有豁免行同一口径。`DISPEL CHECK` 的修正项用 `format_signed_term`（`+ 2` / `- 1`），与 `COUNTERSPELL CHECK` 行同一格式。目标自己的专注法术被结束时，`DISPEL:` 行与 `DISPEL CONCENTRATION:` 行都写，`DISPEL:` 在前；目标身上只有来源无法解析的条件时，先写 `DISPEL SKIP` 行、再写 `DISPEL NONE:`。以上三条是 B1-2 实现时确认的口径。
 
 ### 10.4 日志、重放与断线续档（D-B4）
 
@@ -1448,17 +1448,25 @@ pub struct DispelMagicCheck {
 | D-18 | 两版 | 同一命令连续执行两次 | 第二次 `DISPEL NONE`；再次消耗动作与槽（若可用）；状态可判定 |
 | D-19 | 两版 | 驱散被 Counterspell 反制 | 走 §9；驱散零效果；驱散者槽按 §9 规则处理；不产生 `DISPEL:` 行 |
 | D-20 | 两版 | 目标身上同一法术施加了两个不同条件 | 两个条件归为同一项，一起结束；日志只出现一次 `DISPEL:` |
+| D-21 | 两版 | 目标是队友（`side: party`），身上有敌人施加的法术条件（B1-2 新增） | `creature` 目标没写 `side` 时可以选任意一方；条件被结束 |
+| D-22 | 两版 | 目标正在长施法（`concentration.ability` 是 `"long-cast:<id>"` 标记）（B1-2 新增） | `DISPEL NONE:`；长施法不受影响 |
+| D-23 | 两版 | 同一 `--seed`、同一初始状态，同一命令运行两次（B1-2 新增） | 日志与状态逐字相同 |
+| D-24 | 两版 | `rules.concentration_condition` 为空，目标自己的专注法术只靠 `state.concentration` 可见（B1-2 新增） | 仍被补成一项并结束；第三生物身上的该法术条件同时消失 |
+| D-25 | 两版 | 自然 1（+9，DC 10）与自然 20（-2，DC 19）（B1-2 新增） | 属性检定不自动失败，也不自动成功 |
+| D-26 | 两版 | 目标身上只有 `source` 缺失或解析不到的条件（B1-2 新增） | `DISPEL SKIP: <condition> (unknown source)`；条件保留；随后 `DISPEL NONE:` |
+| D-27 | 两版 | 目标的专注法术结束时顺带移除了后面一项的条件（B1-2 新增） | 该项不写 `DISPEL:` 行，也不投骰 |
+| D-28 | 两版 | 没有施法属性的生物对驱散执行 Ready 预付（B1-2 新增） | 失败，零消耗，不存 Ready 记录 |
 
 ### 10.6 实现分包（B1）与门禁
 
-**实现进度（2026-12-06）**：B1-1 已实现并合并——`cast_level` 只在值大于 0 时写入，戏法、非法术能力与旧状态保持 `None`，旧状态保存后逐字节不变；已发布的 `v1.9.1` 二进制读到带该字段的状态时静默忽略（DEC-B1-6 已用发布包实测）。B1-2 及之后尚未实现，本节其余内容仍是设计。
+**实现进度（2026-12-06）**：B1-1 已实现并合并——`cast_level` 只在值大于 0 时写入，戏法、非法术能力与旧状态保持 `None`，旧状态保存后逐字节不变；已发布的 `v1.9.1` 二进制读到带该字段的状态时静默忽略（DEC-B1-6 已用发布包实测）。B1-2 已实现并合并：数据形状、结算（`engine/dispel.rs`）、扣费前校验（贯通 `plan_spell_cast` 与 Ready 预付）与 6 条 `content check` 规则落地，测试在 `tools/combat-sim/tests/dispel_magic.rs`（35 个用例，全部合成内容）。升环（`dice_unchanged`）与两版真实数据尚未实现，B1-4、B1-3 仍是设计。
 
 四个子任务，B1-1 是纯 additive 状态，B1-2 才引入行为。B1-2 与 B1-4 都动 `schema.rs`/`abilities.rs`，必须按 **B1-1 → B1-2 → B1-4 → B1-3** 的顺序串行合并；否则 B1-3 数据里的 `UpcastSpec.dice_unchanged` 会被 `deny_unknown_fields` 拒绝。每个子任务都必须带正负用例，且不得降低既有测试强度。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
 | B1-1 | `cast_level` additive 字段 + 4 个写入点；旧状态字节不变 | 无 | `tools/combat-sim/src/state.rs`、`engine/{abilities,conditions,concentration,effects,ready}.rs`、`tools/combat-sim/tests/combat_spells.rs` | D-14；旧状态加载与保存 round-trip；非法术能力 `cast_level: None` |
-| B1-2 | `Effect::DispelMagic` + 分组 + 检定 + 稳定日志（合成内容） | B1-1 | `content/{schema,check}.rs`、`engine/{effects,abilities}.rs`、`tools/combat-sim/tests/combat_spells.rs` | D-1..D-10、D-19、D-20；`content check` 8 条 error 各一例 |
+| B1-2 | `Effect::DispelMagic` + 分组 + 检定 + 稳定日志（合成内容） | B1-1 | `content/{schema,check}.rs`、`engine/{effects,abilities,ready,triggers,dispel}.rs`、`tools/combat-sim/tests/dispel_magic.rs`（按实际落地修订） | D-1..D-10、D-19..D-28；`content check` 6 条 error 各一例（另 2 条属于 B1-4） |
 | B1-3 | 两版真实数据 + 删除 2014 占位 + 玩家文档 | B1-2、B1-4 | `LetsPlay/Rules/combat/{2014/srd/srd-spells.yaml,2014/spells.yaml,2024/spells.yaml}`、`LetsPlay/docs/spellcasting.md`、`tools/combat-sim/tests/{spell_data,real_content}.rs` | D-13、D-17；两版 `content check` 全绿；未改其它条目 id/顺序 |
 | B1-4 | `UpcastSpec.dice_unchanged` + 升环校验 + 兼容/重放 | B1-2 | `content/schema.rs`、`content/check.rs`、`engine/abilities.rs`、`tools/combat-sim/tests/combat_spells.rs` | D-4、D-15、D-16、D-18；`--seed` 重放逐字一致 |
 
@@ -1491,10 +1499,10 @@ pub struct DispelMagicCheck {
 | ID | 假设 / 未知 | 怎么验证 | 影响 |
 |----|-------------|----------|------|
 | U-B1-1 | 两版除 “ongoing” 外没有机械差异 | 对照两版 `manual` 全文；已在 2026-12-06 读取，但仍建议在 B1-3 用真实 SRD PDF 复核一次 | 第 3、4 行；两版数据同形 |
-| U-B1-2 | 所有由法术施加的条件都会写 `created_by` 与 `source` | 读 `apply_condition_internal` 的 9 个调用点；`effects.rs:122` 写 `created_by`，`damage.rs`/`actions.rs` 的非法术路径可能为 `None` | 分组键；D-8 |
-| U-B1-3 | 同一 `(source, created_by)` 不会并发两份 | 读 `conditions.rs:89`–`:100` 的替换逻辑；手改状态除外 | 分组键；D-20 |
+| U-B1-2 | 所有由法术施加的条件都会写 `created_by` 与 `source` | **已核对**：效果管线这一处写 `created_by` 与 `source`，其余 8 个调用点（非法术路径）都是 `None`，会被静默跳过 | 分组键；D-8 |
+| U-B1-3 | 同一 `(source, created_by)` 不会并发两份 | **已核对**：按 `condition` id 整体替换；手改状态除外 | 分组键；D-20 |
 | U-B1-4 | 施法属性检定不加熟练，`spellcasting_check_modifier` 正是这个语义 | 读 `engine/triggers.rs:243`–`:255`；与 SRD 第 4 行对照 | DC 与投骰修正 |
-| U-B1-5 | `break_concentration` 不会误删另一项专注法术的条件 | 它按 `source == name && concentration` 清除（`concentration.rs:394`–`:407`），不检查 `created_by`；若同一施法者有两个专注来源（不应发生）会误删 | D-6；建议 B1-1 加断言 |
+| U-B1-5 | `break_concentration` 不会误删另一项专注法术的条件 | 它按 `source == name && concentration` 清除，不检查 `created_by`；若同一施法者有两个专注来源（不应发生）会误删。B1-2 的 D-27 用例固定了这种级联下的日志口径（被顺带移除的项不写行、不投骰）；「同一施法者不会有两个专注来源」的断言改由 B2a-2 承担（§11.9 U-B2-7） | D-6、D-27 |
 | U-B1-6 | `--slot` 升环不会触发 `check_manual_spell_cast` 的 manual 路径 | 依赖 DEC-B1-2 的 `dice_unchanged`；当前代码会触发 | D-4、D-16 |
 
 ### 10.9 本文与路线图 Phase B 第 2 条的对应

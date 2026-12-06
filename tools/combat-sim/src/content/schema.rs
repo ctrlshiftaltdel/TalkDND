@@ -1809,6 +1809,7 @@ pub enum Effect {
     Note(String),
     ToggleTrigger(ToggleTriggerEffect),
     InterruptSpell(InterruptSpellEffect),
+    DispelMagic(DispelMagicEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -1827,6 +1828,7 @@ const EFFECT_KEYS: &[&str] = &[
     "note",
     "toggle_trigger",
     "interrupt_spell",
+    "dispel_magic",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -1871,6 +1873,7 @@ impl<'de> Deserialize<'de> for Effect {
                     "note" => Effect::Note(map.next_value()?),
                     "toggle_trigger" => Effect::ToggleTrigger(map.next_value()?),
                     "interrupt_spell" => Effect::InterruptSpell(map.next_value()?),
+                    "dispel_magic" => Effect::DispelMagic(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -1970,6 +1973,37 @@ pub struct InterruptSpellCancel {
     pub waste_action: bool,
     #[serde(default)]
     pub clear_turn_marker: bool,
+}
+
+/// Dispels every ongoing spell condition on one creature (`dispel_magic`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DispelMagicEffect {
+    /// Base automatic-ending ceiling; when `scale_with_slot` is true the
+    /// effective ceiling is `max(this, the slot used)`.
+    #[serde(default = "default_dispel_auto_max")]
+    pub auto_max_level: u8,
+    #[serde(default = "default_true")]
+    pub scale_with_slot: bool,
+    pub check: DispelMagicCheck,
+}
+
+/// The ability check rolled for spells above the automatic ceiling.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DispelMagicCheck {
+    /// `spellcasting` resolves to the dispeller's own spellcasting ability;
+    /// the six ability names are also accepted.
+    pub ability: String,
+    /// Base DC; the effective DC is `dc_base + target spell level` when
+    /// `plus_spell_level` is true.
+    pub dc_base: i32,
+    #[serde(default)]
+    pub plus_spell_level: bool,
+}
+
+fn default_dispel_auto_max() -> u8 {
+    3
 }
 
 fn default_repeat() -> u32 {

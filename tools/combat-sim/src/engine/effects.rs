@@ -267,6 +267,9 @@ pub(super) fn apply_effect(
             Ok(())
         }
         Effect::InterruptSpell(_) => Ok(()),
+        Effect::DispelMagic(effect) => {
+            super::dispel::resolve_dispel_magic(state, context, effect, rng, log)
+        }
     }
 }
 
