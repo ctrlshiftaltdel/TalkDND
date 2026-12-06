@@ -1217,9 +1217,11 @@ pub(crate) fn use_ability_with_manual_confirmation(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, actor)?;
     let resolved = state.combatants[actor].find_owned_ability(&state.content, ability_name)?;
-    let zone = ZoneCastOptions {
-        exempt: resolve_exempt(state, &resolved.ability, &options.zone.exempt)?,
-    };
+    // Validate `--exempt` before any slot/action is paid (Z-43), then carry the
+    // canonical names through the existing zone options.
+    let mut zone = options.zone.clone();
+    let exempt = resolve_exempt(state, &resolved.ability, &zone.exempt)?;
+    zone.exempt = exempt;
     let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
     let target_type = resolved
         .ability
