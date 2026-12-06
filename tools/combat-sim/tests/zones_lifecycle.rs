@@ -11,7 +11,9 @@ use combat_sim::content::{ContentRegistry, ContentSource};
 use combat_sim::dice::seeded_rng;
 use combat_sim::engine::{self, UseOptions};
 use combat_sim::space::{AreaShape, CellPos, Footprint, Position, SpatialPose};
-use combat_sim::state::{ActiveZone, EncounterState, NewEncounter, ZoneGeometry, ZoneOrigin};
+use combat_sim::state::{
+    ActiveZone, ConcentrationState, EncounterState, NewEncounter, ZoneGeometry, ZoneOrigin,
+};
 use serde_json::{json, Value};
 
 fn source() -> ContentSource {
@@ -858,4 +860,69 @@ fn z40_forced_push_out_clears_condition_on_legacy_grid() {
         Position::Cell { x: 8, y: 5 },
         "Runner must be pushed 15 ft east"
     );
+}
+
+// Z-42 (also Z-40): `end_concentration_zones` is another `on_leave` removal
+// path; a membership judgement failure is logged but the zone is still removed.
+#[test]
+fn z42_concentration_break_with_bad_geometry_still_removes_zone() {
+    let mut state = default_state(false);
+    state.zones.push(ActiveZone {
+        id: "test-bad-conc-geom".into(),
+        ability: "test-leave-field".into(),
+        source: Some("Caster".into()),
+        cast_level: None,
+        geometry: ZoneGeometry::Area {
+            shape: AreaShape::Cone,
+            size_ft: 15,
+            width_ft: None,
+        },
+        origin: ZoneOrigin::Fixed {
+            position: Position::Cell { x: 5, y: 5 },
+            facing: None,
+        },
+        follow_caster: false,
+        tags: vec![],
+        dc: Some(15),
+        remaining_rounds: Some(10),
+        concentration: true,
+        fired: BTreeMap::new(),
+        created_round: 1,
+        side: None,
+        anchored: true,
+        immune: vec![],
+        manual: None,
+    });
+    state.concentration.insert(
+        "Caster".into(),
+        ConcentrationState {
+            ability: Some("test-leave-field".into()),
+            round: 1,
+            cast_level: None,
+        },
+    );
+
+    let mut rng = seeded_rng(59);
+    let mut log = Vec::new();
+    engine::damage(&mut state, "Caster", "100", None, false, &mut rng, &mut log).unwrap();
+
+    assert!(
+        !state
+            .zones
+            .iter()
+            .any(|zone| zone.id == "test-bad-conc-geom"),
+        "a membership failure must not block concentration-zone removal: {log:?}"
+    );
+    let error = line_index(&log, "ZONE TRIGGER ERROR:")
+        .unwrap_or_else(|| panic!("missing trigger error: {log:?}"));
+    let expired = line_index(
+        &log,
+        "ZONE EXPIRED: test-bad-conc-geom (test-leave-field) (concentration ended)",
+    )
+    .unwrap_or_else(|| panic!("missing concentration-expiry line: {log:?}"));
+    assert!(
+        error < expired,
+        "the trigger error must be logged before the expiry line: {log:?}"
+    );
+    assert!(!state.concentration.contains_key("Caster"));
 }
