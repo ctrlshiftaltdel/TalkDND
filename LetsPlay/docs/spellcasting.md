@@ -70,7 +70,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 | 治疗 | Cure Wounds、Healing Word、Mass Healing Word | Aid（上限+当前 HP）、False Life（临时 HP） |
 | 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势 | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
-| 反制法术 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链） | Dispel Magic |
+| 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域（Phase B2a） |
 | 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending、Moonbeam、Spirit Guardians（持续区域） |
 
 普通 `cast`、`use` 或 `ready --ability` 遇到需手动处理的法术时，会要求 `--confirm-manual`。手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。

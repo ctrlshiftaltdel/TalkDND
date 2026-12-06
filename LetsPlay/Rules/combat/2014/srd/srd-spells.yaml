@@ -2319,31 +2319,6 @@ abilities:
     role: none
   cost:
     amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Dispel Magic (SRD 5.1, manual): see `manual`.'
-  id: dispel-magic
-  manual: |-
-    1 action; 120 feet ; V, S; Instantaneous.
-
-    Choose one creature, object, or magical effect within range. Any spell of 3rd level or lower on the target ends. For each spell of 4th level or higher on the target, make an ability check using your spellcasting ability. The DC equals 10 + the spell's level. On a successful check, the spell ends.
-
-    At higher levels: When you cast this spell using a spell slot of 4th level or higher, you automatically end the effects of a spell on the target if the spell's level is equal to or less than the level of the spell slot you used.
-  name: Dispel Magic
-  range: 120
-  slot_level: 3
-  source: SRD 5.1 Dispel Magic
-  tags:
-  - spell
-  - srd
-  - abjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  cost:
-    amount: 1
     resource: spell-slot-4
   effects:
   - note: 'Divination (SRD 5.1, manual): see `manual`.'
