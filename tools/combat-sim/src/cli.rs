@@ -106,7 +106,8 @@ pub enum Command {
     },
 
     /// Start an ad-hoc encounter without writing scene/encounter YAML:
-    /// a 5-row grid, the party in zone `near`, foes in zone `far`, `--distance` ft apart.
+    /// a 5-row grid, the party in zone `near`, foes in zone `far`, exactly
+    /// `--distance` ft apart (rounded down to a 5 ft cell, at least 5 ft).
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Quick {
@@ -116,7 +117,8 @@ pub enum Command {
         /// Comma-separated party creature ids (default: the campaign party).
         #[arg(long, value_name = "A,B,C")]
         party: Option<String>,
-        /// Feet between the two zones.
+        /// Feet between the party column and the foe column (multiple of 5,
+        /// rounded down; minimum 5).
         #[arg(long, default_value_t = 30)]
         distance: i32,
         /// Light: bright, dim or dark.
