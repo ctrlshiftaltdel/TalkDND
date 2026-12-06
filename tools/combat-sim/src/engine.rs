@@ -258,6 +258,9 @@ mod triggers;
 mod turns;
 
 pub use abilities::*;
+// Shared with `crate::ai`: the planner must classify self-origin areas the
+// same way the engine does, without a second copy of the predicate.
+pub(crate) use abilities::is_self_source_area;
 pub use actions::*;
 pub use attack::*;
 pub use concentration::*;

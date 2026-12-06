@@ -343,6 +343,52 @@ fn cone_with_no_anchor_or_facing_reports_the_usage() {
 }
 
 #[test]
+fn usage_hint_quotes_a_caster_name_with_whitespace() {
+    let mut state = grid_state();
+    let caster = state.find_index("Caster").unwrap();
+    state.combatants[caster].name = "Repro Caster".to_string();
+    state.rebuild_caches();
+    let mut logs = Vec::new();
+    let error = engine::use_ability(
+        &mut state,
+        "Repro Caster",
+        "test-cone",
+        &UseOptions::default(),
+        &mut FailRng,
+        &mut logs,
+    )
+    .expect_err("cone needs an aim anchor");
+    let error = error.to_string();
+    assert!(
+        error.contains("cast \"Repro Caster\" test-cone"),
+        "the hint must quote the spaced caster name: {error}"
+    );
+    assert_eq!(hp(&state, "Repro Caster"), 40);
+    assert_eq!(hp(&state, "Foe A"), 50);
+}
+
+#[test]
+fn aim_anchor_in_the_casters_cell_reports_the_real_problem() {
+    let mut state = grid_state();
+    place(&mut state, "Foe A", 1, 1); // the caster's own cell
+    let error = cast(&mut state, "test-cone", &["Foe A"]).expect_err("no direction to aim");
+    assert!(
+        error.contains("same cell as the caster"),
+        "the anchor was named; the error must say why it gives no direction: {error}"
+    );
+    assert!(
+        error.contains("name a creature in a different cell"),
+        "{error}"
+    );
+    assert!(
+        !error.contains("name a creature to aim at"),
+        "the user did name an anchor: {error}"
+    );
+    assert_eq!(hp(&state, "Caster"), 40);
+    assert_eq!(hp(&state, "Foe A"), 50);
+}
+
+#[test]
 fn cube_hits_adjacent_cells_but_not_far_creatures() {
     let mut state = grid_state();
     place(&mut state, "Foe A", 2, 1); // in front

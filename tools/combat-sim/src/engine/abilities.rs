@@ -417,7 +417,7 @@ pub(super) fn replace_main_dice(effects: &[Effect], dice: &str) -> Option<Vec<Ef
 /// Whether `ability` is an area whose origin is the caster and that resolves
 /// creature effects. A self-targeted area whose effects are only manual notes
 /// keeps the plain self path.
-pub(super) fn is_self_source_area(ability: &Ability) -> bool {
+pub(crate) fn is_self_source_area(ability: &Ability) -> bool {
     ability.target.as_ref().map(|target| target.target_type) == Some(TargetType::SelfTarget)
         && ability.area.is_some()
         && !ability.effects.is_empty()
@@ -453,12 +453,56 @@ fn self_area_direction_hint(
     ability: &Ability,
     shape: AreaShape,
 ) -> String {
+    let caster = &state.combatants[actor].name;
+    // Shell-style quoting: a leading command must keep a spaced name in one
+    // argument, otherwise copying the hint verbatim addresses the wrong actor.
+    let caster_arg = if caster.chars().any(char::is_whitespace) {
+        format!("\"{caster}\"")
+    } else {
+        caster.clone()
+    };
     format!(
         "`{}` is a {} from the caster: name a creature to aim at — `cast {} {} \"<creature>\"`",
         ability.display_name(),
         area_shape_label(shape),
-        state.combatants[actor].name,
+        caster_arg,
         ability.id
+    )
+}
+
+/// A directional self-origin area needs a direction. Naming a creature in the
+/// caster's own cell supplies none, so report that instead of the generic
+/// "name a creature to aim at" hint (the user already named one).
+fn ensure_area_anchor_direction(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+    anchor: Option<usize>,
+    facing: Option<Facing>,
+) -> Result<()> {
+    if facing.is_some() {
+        return Ok(());
+    }
+    let Some(anchor) = anchor.filter(|anchor| *anchor != actor) else {
+        return Ok(());
+    };
+    let shape = ability
+        .area
+        .as_ref()
+        .and_then(|area| area.shape)
+        .unwrap_or(AreaShape::Sphere);
+    if !matches!(shape, AreaShape::Cone | AreaShape::Line | AreaShape::Cube) {
+        return Ok(());
+    }
+    let actor_cell = combatant_cell(state, actor);
+    if actor_cell.is_none() || actor_cell != combatant_cell(state, anchor) {
+        return Ok(());
+    }
+    bail!(
+        "`{}` is a {} from the caster: {} is in the same cell as the caster, so the direction is ambiguous — name a creature in a different cell",
+        ability.display_name(),
+        area_shape_label(shape),
+        state.combatants[anchor].name
     )
 }
 
@@ -686,7 +730,9 @@ pub(super) fn use_resolved_ability(
                     ability.display_name()
                 );
             }
-            self_area_facing = resolve_area_facing(state, actor, targets.first().copied());
+            let anchor = targets.first().copied();
+            self_area_facing = resolve_area_facing(state, actor, anchor);
+            ensure_area_anchor_direction(state, actor, ability, anchor, self_area_facing)?;
             effective_targets =
                 self_source_area_members(state, actor, ability, self_area_facing, log)?;
         }

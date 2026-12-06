@@ -183,7 +183,10 @@ fn cli_cone_without_an_anchor_exits_with_usage() {
     let error = stderr(&output);
     assert!(error.contains("is a cone from the caster"), "{error}");
     assert!(error.contains("name a creature to aim at"), "{error}");
-    assert!(error.contains("cast Repro Caster burning-hands"), "{error}");
+    assert!(
+        error.contains("cast \"Repro Caster\" burning-hands"),
+        "{error}"
+    );
     assert_eq!(scratch.hp("Repro Caster"), 40);
     assert_eq!(scratch.hp("Foe"), 50);
 }

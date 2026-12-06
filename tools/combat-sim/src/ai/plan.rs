@@ -108,14 +108,7 @@ pub(super) fn build_plan(state: &EncounterState, actor: usize) -> CombatantPlan 
                 .and_then(|target| target.count)
                 .unwrap_or(1),
             area_radius: ability.area.as_ref().map(|area| area.radius).unwrap_or(0),
-            self_source_area: ability.target.as_ref().map(|target| target.target_type)
-                == Some(TargetType::SelfTarget)
-                && ability.area.is_some()
-                && !ability.effects.is_empty()
-                && !ability
-                    .effects
-                    .iter()
-                    .all(|effect| matches!(effect, Effect::Note(_))),
+            self_source_area: engine::is_self_source_area(ability),
             effects,
             damage_parts: Vec::new(),
             on_hit: Vec::new(),
