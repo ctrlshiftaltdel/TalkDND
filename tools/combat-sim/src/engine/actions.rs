@@ -411,6 +411,7 @@ pub(super) fn apply_action_condition(
         None,
         Vec::new(),
         Some("combat-actions".to_string()),
+        None,
         false,
         rng,
         log,

@@ -89,7 +89,12 @@ pub(crate) fn ready_with_manual_confirmation(
             ));
         }
         if resolved.ability.concentration {
-            begin_concentration(state, index, &resolved.ability, log);
+            let cast_level = resolved
+                .ability
+                .slot_level
+                .filter(|level| *level > 0)
+                .map(|level| level as u32);
+            begin_concentration(state, index, &resolved.ability, cast_level, log);
         }
     }
 

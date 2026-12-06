@@ -8,6 +8,7 @@ pub(super) fn begin_concentration(
     state: &mut EncounterState,
     actor: usize,
     ability: &Ability,
+    cast_level: Option<u32>,
     log: &mut dyn LogSink,
 ) {
     let name = state.combatants[actor].name.clone();
@@ -20,6 +21,7 @@ pub(super) fn begin_concentration(
         crate::state::ConcentrationState {
             ability: Some(ability.id.clone()),
             round: state.round,
+            cast_level,
         },
     );
     if let Some(condition_id) = state.content.rules.concentration_condition.clone() {
@@ -35,6 +37,7 @@ pub(super) fn begin_concentration(
             None,
             Vec::new(),
             Some(ability.id.clone()),
+            cast_level,
             true,
             &mut rng,
             log,
@@ -171,7 +174,7 @@ pub fn attach_long_casts(
             bail!("the encounter's spell, edition or cost differs from the campaign casting");
         }
         ability.id = format!("{CONCENTRATION_PREFIX}{id}");
-        prepared.push((actor, ability));
+        prepared.push((actor, ability, recipe.slot_level));
     }
     for index in 0..state.combatants.len() {
         let name = &state.combatants[index].name;
@@ -185,8 +188,11 @@ pub fn attach_long_casts(
         }
     }
     state.casting = Some(casting);
-    for (actor, ability) in prepared {
-        begin_concentration(state, actor, &ability, log);
+    for (actor, ability, slot_level) in prepared {
+        let cast_level = slot_level
+            .filter(|level| *level > 0)
+            .map(|level| level as u32);
+        begin_concentration(state, actor, &ability, cast_level, log);
     }
     state.refresh_schema_version();
     Ok(())
@@ -305,6 +311,10 @@ pub fn finish_long_cast_with_rng(
         bail!("confirm the long spell's manual effects with --confirm-manual");
     }
     let recipe = &cast.progress.recipe;
+    let cast_level = recipe
+        .slot_level
+        .filter(|level| *level > 0)
+        .map(|level| level as u32);
     let resolved = state.combatants[actor].find_owned_ability(&state.content, &recipe.spell_id)?;
     let marker = check_spell_turn(state, actor, &resolved.ability, recipe.cost.as_ref())?;
     if let Some(cost) = &recipe.cost {
@@ -347,7 +357,7 @@ pub fn finish_long_cast_with_rng(
         .casts
         .insert(id.into(), cast);
     if resolved.ability.concentration {
-        begin_concentration(state, actor, &resolved.ability, log);
+        begin_concentration(state, actor, &resolved.ability, cast_level, log);
     } else {
         break_concentration(state, actor, log);
     }

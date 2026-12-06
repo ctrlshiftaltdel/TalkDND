@@ -133,6 +133,12 @@ pub(super) fn apply_effect(
                 context
                     .source
                     .as_ref()
+                    .and_then(|source| source.slot_level)
+                    .filter(|level| *level > 0)
+                    .map(|level| level as u32),
+                context
+                    .source
+                    .as_ref()
                     .is_some_and(|source| source.concentration),
                 rng,
                 log,
@@ -948,6 +954,7 @@ pub(super) fn apply_basic_action(
             None,
             None,
             Vec::new(),
+            None,
             None,
             false,
             &mut seeded_rng(0),
