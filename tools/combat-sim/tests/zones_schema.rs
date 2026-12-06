@@ -199,6 +199,28 @@ fn valid_zone_spec_passes_content_check() {
 }
 
 #[test]
+fn follow_caster_only_allows_non_directional_shapes() {
+    // Positive: sphere + follow_caster is fine.
+    let mut sphere_follow = valid_zone_ability();
+    sphere_follow["area"] = json!({"shape": "sphere", "radius": 20});
+    sphere_follow["zone"]["area"] = json!({"shape": "sphere", "radius": 20});
+    sphere_follow["zone"]["follow_caster"] = json!(true);
+    let (errors, text) = check_ability_value(sphere_follow);
+    assert_eq!(errors, 0, "sphere may follow the caster: {text}");
+
+    // Negative: cone needs a facing that `ZoneOrigin::Caster` does not store.
+    let mut cone_follow = valid_zone_ability();
+    cone_follow["area"] = json!({"shape": "cone", "radius": 30});
+    cone_follow["zone"]["area"] = json!({"shape": "cone", "radius": 30});
+    cone_follow["zone"]["follow_caster"] = json!(true);
+    let (errors, text) = check_ability_value(cone_follow);
+    assert!(
+        errors > 0 && text.contains("follow_caster"),
+        "follow_caster + cone must be rejected: {text}"
+    );
+}
+
+#[test]
 fn content_check_rejects_invalid_zone_specs() {
     // 1. Emanation without follow_caster.
     let mut no_follow = valid_zone_ability();
