@@ -32,3 +32,29 @@ cargo run --package talkdnd-dev -- check-leaks
 cargo run --package talkdnd-dev -- check-letsplay
 uv run --locked --project LetsPlay/tools/pdf2md --group dev pytest -q LetsPlay/tools/pdf2md/tests
 ```
+
+### Post-release 53-EU re-run
+
+The `#[ignore]`d `acceptance_53eu` test re-runs the 53 EU / 11-axis matrix from
+`docs/decisions/2026-12-02-cli-final-release-acceptance.md` §3 against a downloaded
+play root and prints the same `total=53, fails=0, not_run=0, S=...` summary. Run it
+only on a clean play root whose `Saves/` contains nothing but `README.md`; it
+refuses to touch a root with real saves, and it removes every save it created.
+
+```bash
+TALKDND_ACCEPT_ROOT=/path/to/TalkDND \
+TALKDND_ACCEPT_FULL_PACKS=/path/to/Rules/packs \
+  cargo test --package talkdnd-dev --test acceptance -- --ignored --nocapture
+```
+
+- `TALKDND_ACCEPT_ROOT` (required): extracted Windows/Linux play root with
+  `bin/talkdnd` and `bin/combat-sim`; both `--version` builds must match.
+- `TALKDND_ACCEPT_FULL_PACKS` (optional): local directory holding
+  `full-2014-*.pack.json` / `full-2024-*.pack.json` plus the identified
+  `Rules/2014/` and `Rules/2024/` book folders next to it. Without it, A9-04's
+  unlocked-FULL half is `NOT_RUN` and the run fails the summary. Never commit or
+  print pack/book contents; the harness only copies them inside the local disk.
+- `TALKDND_ACCEPT_ONLY` (optional): comma-separated EU ids for single-EU
+  debugging; filtered runs print the skipped EUs and do not score.
+- `TALKDND_ACCEPT_KEEP=1` (optional): keep the run's saves for inspection
+  instead of restoring `Saves/`.
