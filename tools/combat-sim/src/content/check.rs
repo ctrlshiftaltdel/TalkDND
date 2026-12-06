@@ -1391,6 +1391,19 @@ impl<'a> Walker<'a> {
             }
         }
         if let Some(upcast) = &spell.upcast {
+            if upcast.dice_unchanged && !upcast.dice_by_level.is_empty() {
+                self.error(format!(
+                    "ability `{id}` {field} upcast cannot set both dice_unchanged and dice_by_level"
+                ));
+            }
+            if field == "spell"
+                && !upcast.dice_by_level.is_empty()
+                && !has_main_dice_effect(&ability.effects)
+            {
+                self.error(format!(
+                    "ability `{id}` {field} upcast dice_by_level requires a main Attack, Save-Damage, or Heal effect"
+                ));
+            }
             for key in upcast.dice_by_level.keys() {
                 if (*key as i32) < level || *key > 9 {
                     self.error(format!(
@@ -1770,4 +1783,16 @@ impl<'a> Walker<'a> {
             self.error(format!("{label}: {error}"));
         }
     }
+}
+
+fn has_main_dice_effect(effects: &[Effect]) -> bool {
+    effects.iter().any(|effect| match effect {
+        Effect::Attack(attack) => !attack.damage.is_empty(),
+        Effect::Save(save) => save
+            .on_fail
+            .iter()
+            .any(|nested| matches!(nested, Effect::Damage(_))),
+        Effect::Heal(_) => true,
+        _ => false,
+    })
 }

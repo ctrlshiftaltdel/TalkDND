@@ -725,9 +725,12 @@ fn cantrips_need_no_cost_or_slot_level() {
 
 #[test]
 fn upcast_table_keys_must_be_valid_slot_levels() {
-    let yaml = SPELL_ABILITY_YAML.replace(
-        "      range_text: Touch\n",
-        "      range_text: Touch\n      upcast:\n        text: Stronger.\n        dice_by_level: {1: 2d6, 0: 1d6, 10: 3d6}\n",
+    let yaml = format!(
+        "{}    effects:\n      - heal:\n          dice: \"1d8\"\n",
+        SPELL_ABILITY_YAML.replace(
+            "      range_text: Touch\n",
+            "      range_text: Touch\n      upcast:\n        text: Stronger.\n        dice_by_level: {1: 2d6, 0: 1d6, 10: 3d6}\n",
+        )
     );
     let library = SpellLibrary::new(&yaml);
     let text = library.messages();
