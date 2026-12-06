@@ -1325,13 +1325,19 @@ fn eu_a5_06(h: &mut Harness) -> R {
         ],
     );
     expect_code(&loot, 0)?;
+    // Burning Hands is no longer an "unmodelled spell" representative: since
+    // #484 a caster-origin cone requires aiming at a creature and the damage
+    // resolves structurally, so it would exercise the aiming path instead of
+    // the M3 "DM settles it" path. Mage Armor is note-only but targets
+    // `creature/ally`, so it demands an explicit target argument; False Life is
+    // self-targeted, action-cast and note-only, keeping the scenario to one cast.
     let scribe = h
         .runner
-        .talk(&save, &["char", "Lila", "scribe", "burning-hands"]);
+        .talk(&save, &["char", "Lila", "scribe", "false-life"]);
     expect_code(&scribe, 0)?;
     let prepare = h
         .runner
-        .talk(&save, &["char", "Lila", "prepare", "burning-hands"]);
+        .talk(&save, &["char", "Lila", "prepare", "false-life"]);
     expect_code(&prepare, 0)?;
     let sync = h.runner.talk(&save, &["char", "Lila", "spells", "sync"]);
     expect_code(&sync, 0)?;
@@ -1339,7 +1345,7 @@ fn eu_a5_06(h: &mut Harness) -> R {
     combat_init(h, &save, "a506", &["Lila=20", "Guard=10"])?;
     let unconfirmed =
         h.runner
-            .combat_seeded(&save, "a506", 1, &[], &["cast", "Lila", "burning-hands"]);
+            .combat_seeded(&save, "a506", 1, &[], &["cast", "Lila", "false-life"]);
     expect_code(&unconfirmed, 1)?;
     expect_contains(&unconfirmed, "manual settlement")?;
     expect_contains(&unconfirmed, "--confirm-manual")?;
@@ -1348,13 +1354,13 @@ fn eu_a5_06(h: &mut Harness) -> R {
         "a506",
         1,
         &[],
-        &["cast", "Lila", "burning-hands", "--confirm-manual"],
+        &["cast", "Lila", "false-life", "--confirm-manual"],
     );
     expect_code(&confirmed, 0)?;
     expect_contains(&confirmed, "MANUAL CONFIRMED")?;
     Ok((
         Verdict::M3,
-        "batch-1 spell still requires --confirm-manual; narrative/summon/polymorph spells remain DM M3".into(),
+        "note-only spells (e.g. False Life) still need --confirm-manual; dispel magic and other unmodelled effects remain DM M3 rulings".into(),
     ))
 }
 
