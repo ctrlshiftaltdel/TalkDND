@@ -15,7 +15,7 @@
 ## 开新局流程（强制）
 **一次只问一件事，问完就停下等玩家回答。** 玩家的选择绝不由 DM 代做，除非玩家明确说“随机”或“你来定”（那一项才可以代选，并说明选了什么）。命令细节见 `docs/chargen.md`。
 1. **规则集与剧本偏离度**：SRD 已内置；FULL 还需要在对应 `Rules/2014/` 或 `Rules/2024/` 至少有一本已解锁完整书。问玩家选 **5.5e FULL / 5e FULL / 5.5e SRD / 5e SRD**（下文 2014/2024 只指 edition 机制，不是存档选项）；FULL 缺书时 `start` 会失败关闭。再问本档的原创偏离度 scope（0 = 只补空白，1 = 次要原创，2 = 完整支线）和比例（scope 1/2 时 5–25%）。两个问题一次只问一个，含义见 `docs/deviation.md`。然后 → `$T new --ruleset <5.5e-full|5e-full|5.5e-srd|5e-srd> --scope <0|1|2> [--ratio <5-25>]`。偏离度开档后锁定，问清楚再执行。
-2. **冒险**：列出 `Adventures/` 里的书 → `$T chargen set adventure "<书名>"`
+2. **冒险**：列出 `Adventures/` 里的书 → `$T chargen set adventure "<书名>"`；没有冒险书 → `$T chargen set adventure none`
 3. **种族 / 物种** → `$T chargen set species <id>`
 4. **职业** → `$T chargen set class <id>`；**起始等级** → 按冒险建议范围问玩家 → `$T chargen set level <N>`；到子职等级时再问子职 → `$T chargen set subclass <id>`
 5. **战斗风格**：`$T chargen status` 提示时，列出可选项（`docs/chargen.md`）问玩家 → `$T chargen set fighting-style <id>`。效果由程序写进攻击/AC，**不要写进备注手动执行**

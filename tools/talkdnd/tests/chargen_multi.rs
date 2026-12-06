@@ -370,3 +370,113 @@ fn legacy_chargen_file_reads_complete_and_is_not_rewritten() {
     assert!(ok(&r, &["chargen", "status"]).contains("[ ] confirm"));
     let _ = fs::remove_dir_all(&r);
 }
+
+/// #1: after `confirm`, a `set` that changes a field only edits the draft. The
+/// command must say so (and be honest about fields without a post-confirm
+/// equivalent) instead of printing only "character creation complete".
+#[test]
+fn set_on_confirmed_draft_edits_only_the_draft() {
+    let r = root("confirmed-set");
+    start_save(&r);
+    fill_nell(&r);
+    submit(&r, "Player A");
+    let sheet = save(&r).join("Characters/nell.md");
+    let before = fs::read(&sheet).unwrap();
+
+    let out = ok(&r, &["chargen", "set", "subclass", "life"]);
+    assert!(out.contains("只改动建卡草稿"), "{out}");
+    assert!(out.contains("不会改动已确认角色 nell"), "{out}");
+    assert!(out.contains("talkdnd char nell"), "{out}");
+    assert!(
+        out.contains("没有在确认后给角色卡设置子职"),
+        "subclass has no post-confirm command and must say so: {out}"
+    );
+    assert!(out.contains("character creation complete"), "{out}");
+    assert_eq!(fs::read(&sheet).unwrap(), before, "confirmed sheet changed");
+
+    // Renaming the draft for the next character no longer refers to `nell`.
+    let out = ok(&r, &["chargen", "set", "name", "Tob"]);
+    assert!(!out.contains("只改动建卡草稿"), "{out}");
+    assert!(!out.contains("character creation complete"), "{out}");
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// #2: a background with A/B equipment needs an option. Empty or unknown
+/// values fail, list the options and do not advance or write the draft.
+#[test]
+fn background_equipment_requires_a_known_option() {
+    let r = root("bg-equipment");
+    ok(
+        &r,
+        &["new", "--ruleset", "5.5e-srd", "--date", "2030-01-02"],
+    );
+    ok(&r, &["chargen", "set", "background", "acolyte"]);
+    let (good, out) = run(&r, &["chargen", "set", "background-equipment"]);
+    assert!(!good, "empty value must fail:\n{out}");
+    assert!(out.contains("A/B"), "{out}");
+    assert!(out.contains("background-equipment"), "{out}");
+    let state: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(save(&r).join("chargen.json")).unwrap()).unwrap();
+    assert!(state["background_equipment"].is_null(), "{state}");
+    assert!(
+        ok(&r, &["chargen", "status"]).contains("[ ] equipment"),
+        "the equipment step must stay open"
+    );
+
+    let (good, out) = run(&r, &["chargen", "set", "background-equipment", "Z"]);
+    assert!(!good, "unknown value must fail:\n{out}");
+    assert!(out.contains("choose one of A/B"), "{out}");
+    assert!(state["background_equipment"].is_null());
+
+    let out = ok(&r, &["chargen", "set", "background-equipment", "A"]);
+    assert!(out.contains("background equipment:"), "{out}");
+    assert!(!out.contains("+ 0 gp"), "{out}");
+
+    // A fixed-equipment background accepts no value and prints no fake gold.
+    let r2 = root("bg-fixed");
+    ok(&r2, &["new", "--ruleset", "5e-srd", "--date", "2030-01-02"]);
+    ok(&r2, &["chargen", "set", "background", "acolyte"]);
+    let out = ok(&r2, &["chargen", "set", "background-equipment"]);
+    assert!(out.contains("background equipment:"), "{out}");
+    assert!(!out.contains("+ 0 gp"), "{out}");
+    let _ = fs::remove_dir_all(&r);
+    let _ = fs::remove_dir_all(&r2);
+}
+
+/// #3: `none` means no adventure book: no ghost folder, the manifest returns
+/// to `adventures: []`, and a later title still works.
+#[test]
+fn adventure_none_creates_no_ghost_folder() {
+    let r = root("adventure-none");
+    start_save(&r);
+    let out = ok(&r, &["chargen", "set", "adventure", "none"]);
+    assert!(out.contains("本档不使用冒险书"), "{out}");
+    assert!(!r.join("Adventures/none").exists());
+    let manifest = fs::read_to_string(save(&r).join("combat/campaign.yaml")).unwrap();
+    assert!(manifest.contains("adventures: []"), "{manifest}");
+    assert!(
+        ok(&r, &["chargen", "status"]).contains("[x] adventure"),
+        "none must count as answered"
+    );
+    let digest = ok(&r, &["start"]);
+    assert!(!digest.contains("Adventures/none"), "{digest}");
+    assert!(!digest.contains("冒险书"), "{digest}");
+
+    let out = ok(&r, &["chargen", "set", "adventure", "The Hollow Lantern"]);
+    assert!(
+        out.contains("新建了空书夹 Adventures/the-hollow-lantern/"),
+        "{out}"
+    );
+    assert!(r.join("Adventures/the-hollow-lantern/combat").is_dir());
+    let manifest = fs::read_to_string(save(&r).join("combat/campaign.yaml")).unwrap();
+    assert!(
+        manifest.contains("adventures: [../../../Adventures/the-hollow-lantern/combat]"),
+        "{manifest}"
+    );
+
+    ok(&r, &["chargen", "set", "adventure", "none"]);
+    let manifest = fs::read_to_string(save(&r).join("combat/campaign.yaml")).unwrap();
+    assert!(manifest.contains("adventures: []"), "{manifest}");
+    assert!(!r.join("Adventures/none").exists());
+    let _ = fs::remove_dir_all(&r);
+}
