@@ -1247,7 +1247,7 @@ DEC-A..DEC-F 需要在 CS-1/CS-3/CS-4 启动前由项目所有者或 Master 落�
 
 > 状态：**设计，未实现（2026-12-06，Phase B / v1.10.0，任务 B0）。** 本节只定义目标行为、数据形状、合成场景与实现分包；不修改代码、规则数据、存档 schema、玩家文档或 CI。当前运行时 `dispel-magic` 仍走手动确认：2014 由 `LetsPlay/Rules/combat/2014/srd/srd-spells.yaml` 的旧占位条目解析，2024 由随包 SRD 的 `manual` 文本解析，效果由 DM 裁定。
 > 基线：`main` @ `3c76725`（#484 合入后）。交付时 `main` 已前进到 `3be3f2c`（#485 只改 `talkdnd`，`combat-sim` 未变），本文代码行号仍以 `3c76725` 为准。
-> 规则来源：随包 SRD 的 `manual` 字段——`LetsPlay/Rules/combat/2014/srd/srd-5.1-spells.pack.json` 与 `LetsPlay/Rules/combat/2024/srd/srd-5.2.1-spells.pack.json` 中 `id: dispel-magic` 的条目（SRD 5.1 / SRD 5.2.1「Dispel Magic」）。本节只做简短转述，不抄原文。
+> 规则来源：随包 SRD 的 `manual` 字段——`LetsPlay/Rules/combat/2014/srd/srd-5.1-spells.pack.json` 与 `LetsPlay/Rules/combat/2024/srd/srd-5.2.1-spells.pack.json` 中 `id: dispel-magic` 的条目（SRD 5.1 / SRD 5.2.1「Dispel Magic」）。本节只做简短转述，不抄原文。2026-12-06 已对照官方 SRD 5.1 / 5.2.1 PDF 逐行确认：本矩阵 16 行全部成立，两版只有「ongoing」一处措辞差异。
 > 与既有决定的关系：`Ability` 唯一执行器、法术元数据、`spell_catalog` 只读边界（§2.5、§3.1）不变；D-1..D-12 不变；§9 的 Counterspell 契约不变。本节新增 D-B1..D-B5 的实现契约。
 
 ### 10.1 逐版规则矩阵（D-B1..D-B4）
@@ -1512,11 +1512,14 @@ pub struct DispelMagicCheck {
 ## 11. 第三场景：持续区域内核与场域法术（设计，未实现）
 
 > 状态：**设计，未实现（2026-12-06，Phase B / v1.10.0，任务 B0）。** 本节定义 `EncounterState` 的区域状态、数据形状、几何复用、触发管线、CLI/状态投影与 B2a/B2b 分包；不修改代码、规则数据、存档 schema、玩家文档或 CI。当前运行时 `spirit-guardians`、`moonbeam` 等仍只有 `Note` + `manual`；`web` 只有施放瞬间的一次 `Save`，没有持续区域。
-> 基线：`main` @ `3c76725`（#484 合入后）。交付时 `main` 已前进到 `3be3f2c`（#485 只改 `talkdnd`，`combat-sim` 未变），行号仍以 `3c76725` 为准。
-> 规则来源：随包 SRD 的 `manual` 字段——`srd-5.1-spells.pack.json` / `srd-5.2.1-spells.pack.json` 中 `moonbeam`、`spirit-guardians`、`web`、`spike-growth`、`wall-of-fire` 条目；下文只做简短转述并标条目名。
+> **修订（2026-12-06）**：B1-1 合并后按 `main` `cb62b77` 的代码事实逐条核对了 §11.2–§11.9，修正 16 处与代码不符的假设（见 §11.10）；分包由 B2a-1/2/3 改为 **B2a-1 → B2a-4**，区域遮蔽延后到第一个需要它的法术。下文带「修订」标记的段落以修订后的口径为准。
+> 基线：行号以 `3c76725` 为准，已漂移；一律按函数名 / 结构体名定位。
+> 规则来源：官方 SRD 5.1 与 SRD 5.2.1 PDF 的对应条目（修订：初稿依据随包 SRD 的 `manual` 字段，全量审计发现随包文本有转述错误，例如 `spike-growth` 把「必须检定」写成「可以检定」，所以改以官方原文为准）；下文只做简短转述并标条目名。
 > 范围：B2b 只做路线图点名的 5 个法术；B2a 是内核，任何新增场域法术都必须先复用同一内核，不写第二个结算器。
 
 ### 11.1 逐版规则矩阵（五个法术）
+
+> 规则来源（修订，2026-12-06）：官方 SRD 5.1 与 SRD 5.2.1 PDF 的对应条目。本节 41 行与 §10.1 的 16 行共 57 行逐行核对：52 行确认、5 行修正（带「修订」标记，见 §11.10）。五个法术的材料成分文本两版都不同（Web 除外），结构同为 V/S/M，所以不要按材料字符串做跨版本一致性校验。
 
 #### 11.1.1 Moonbeam（SRD 5.1 / 5.2.1「Moonbeam」）
 
@@ -1526,10 +1529,10 @@ pub struct DispelMagicCheck {
 | 范围 / 形状 | 120 尺内一点；半径 5 尺、高 40 尺的圆柱 | 同左 | `target: {type: zone}` + `AreaSpec { shape: cylinder, radius: 5, width_ft: 40 }` |
 | 持续 / 专注 | 至多 1 分钟、专注 | 同左 | `Ability.duration { minutes: 1 }` + `concentration: true` |
 | 出现触发 | 文本没有“出现时”触发 | 圆柱出现时，区域内每个生物做一次豁免 | `ZoneTriggers.on_appear` 只在 2024 数据非空 |
-| 进入 / 回合触发 | 首次进入其回合时，或在其回合开始时位于区域内 | 区域移入其空间、进入区域、或在其回合结束时位于区域内；每回合至多一次 | `on_enter` + `on_turn_start`（2014）；`on_enter` + `on_turn_end`（2024）；`on_appear`（2024） |
+| 进入 / 回合触发 | 一回合内首次进入，或在其回合开始时位于区域内（修订：「a turn」不是「其回合」） | 区域移入其空间、进入区域、或在其回合结束时位于区域内；每回合至多一次 | `on_enter` + `on_turn_start`（2014）；`on_appear` + `on_enter`（含区域移入其空间，由 `zone move` 钩子触发）+ `on_turn_end`（2024）；两版都靠 `fired` 保证每回合至多一次 |
 | 豁免 / 伤害 | CON 豁免；失败 2d10 光耀，成功半伤 | 同左 | `Save { ability: con, half: true, on_fail: [Damage { 2d10, radiant }] }` |
-| 变形特殊条款 | 变形生物豁免带劣势；失败恢复原形，离开光柱前不能再变形 | 失败恢复原形（没有劣势条款） | 劣势与“离开前不能再变形”超出既有 `Save` 字段；B2b 用 `Note` + DM，或新增 `Save.disadvantage_when`（§11.8） |
-| 移动 | 施法后每自己回合可用 1 action 移动光柱至多 60 尺 | 用 Magic action 移动至多 60 尺 | `ZoneMove { activation: action, max_ft: 60 }`；两版都映射 `Activation::Action` |
+| 变形特殊条款 | 针对 **Shapechanger 类型**的生物：豁免带劣势；失败恢复原形，离开光柱前不能再变形 | 针对当前处于变形状态的生物：失败恢复原形（没有劣势条款）。修订：两版的触发对象不同 | 劣势与“离开前不能再变形”超出既有 `Save` 字段；B2b 用 `Note` + DM，或新增 `Save.disadvantage_when`（§11.8） |
+| 移动 | 每自己回合可用 1 action 把光柱移动 60 尺（修订：原文没有「至多」） | 用 Magic action 移动至多 60 尺 | `ZoneMove { activation: action, max_ft: 60 }`；两版都映射 `Activation::Action` |
 
 #### 11.1.2 Spirit Guardians（SRD 5.1 / 5.2.1「Spirit Guardians」）
 
@@ -1539,10 +1542,10 @@ pub struct DispelMagicCheck {
 | 范围 / 形状 | 以你为中心 15 尺 | 15 尺 Emanation | `target: {type: self}` + `AreaSpec { shape: emanation, radius: 15 }` |
 | 持续 / 专注 | 至多 10 分钟、专注 | 同左 | `duration { minutes: 10 }` + `concentration: true` |
 | 出现触发 | 无 | 无（文本是“进入/结束回合”） | `on_appear: []` |
-| 进入 / 回合触发 | 首次进入其回合时，或在其回合开始时位于区域内 | Emanation 移入其空间、进入、或在其回合结束时位于区域内；每回合至多一次 | `on_enter` + `on_turn_start`（2014）；`on_enter` + `on_turn_start` + `on_turn_end`（2024） |
+| 进入 / 回合触发 | 一回合内首次进入，或在其回合开始时位于区域内（修订：「a turn」不是「其回合」） | Emanation 移入其空间、进入、或在其回合结束时位于区域内；每回合至多一次 | `on_enter` + `on_turn_start`（2014）；`on_enter`（含 Emanation 移入其空间）+ `on_turn_end`（2024，修订：没有 `on_turn_start`） |
 | 豁免 / 伤害 | WIS 豁免；失败 3d8 光耀（善良/中立）或 3d8 黯蚀（邪恶），成功半伤 | 同左 | `Save { ability: wis, half: true, on_fail: [Damage { 3d8, radiant 或 necrotic }] }`；阵营选择用数据/`Choice` |
 | 减速 | 区域内速度减半 | 同左 | `ZoneTag::SpeedHalved` |
-| 指定不受影响 | 施放时可指定任意数量可见生物不受影响 | 同左 | 创建时 `--exempt <name>` 写入 `ActiveZone.immune`（§11.3） |
+| 指定不受影响 | 施放时可指定任意数量**你能看见**的生物不受影响 | 可指定生物不受影响，但文本删掉了「你能看见」（修订） | 创建时 `--exempt <name>` 写入 `ActiveZone.immune`（§11.3）；「可见」不做校验（与 B1 不检查视线同一口径） |
 | 移动 | 无 | 无 | `ZoneMove: None`；`follow_caster: true` |
 
 #### 11.1.3 Web（SRD 5.1 / 5.2.1「Web」）
@@ -1554,7 +1557,7 @@ pub struct DispelMagicCheck {
 | 持续 / 专注 | 至多 1 小时、专注 | 同左 | `duration { minutes: 60 }` + `concentration: true` |
 | 进入 / 回合触发 | 在其回合开始时位于区域内，或在其回合中进入 | 一回合内首次进入，或在其回合开始时位于区域内 | `on_enter` + `on_turn_start`；两版文本差异只影响“进入”是否要求首次，可用同一 `on_enter` + `once_per_turn` 近似 |
 | 豁免 / 条件 | DEX 豁免；失败被束缚，直到离开或挣脱 | 同左 | `Save { ability: dex, on_fail: [ApplyCondition { restrained }] }` |
-| 地形 / 遮蔽 | 困难地形、轻度遮蔽 | 同左 | `ZoneTag::DifficultTerrain` + `ZoneTag::LightlyObscured` |
+| 地形 / 遮蔽 | 困难地形、轻度遮蔽 | 同左 | `ZoneTag::DifficultTerrain` + `ZoneTag::LightlyObscured`；遮蔽标签随 Web 所在的 B2b-3 由 B2a-5 解禁（修订） |
 | 挣脱 | 被束缚者用 1 action 做 STR 检定对抗法术 DC | 同左（STR (Athletics)） | 新增 `zone escape <id> <creature>` 动作，复用 `CheckEffect` 的 STR/熟练口径 |
 | 锚定 | 未锚定（未跨两个固体、未铺在地面/墙/顶）时在施法者下回合开始崩塌 | 同左 | `ActiveZone.anchored: bool`；未锚定写 `remaining_rounds: 1` 并在施法者下回合开始移除 |
 | 易燃 | 5 尺立方遇火 1 轮烧尽，起火格内开始回合者受 2d4 火焰 | 同左 | B2b 最小项：`Note` + DM；完整燃烧需要火焰交互（§11.8） |
@@ -1568,7 +1571,7 @@ pub struct DispelMagicCheck {
 | 持续 / 专注 | 至多 10 分钟、专注 | 同左 | `duration { minutes: 10 }` + `concentration: true` |
 | 移动伤害 | 进入或在区域内移动，每移动 5 尺受 2d4 穿刺 | 同左 | **需要第五个触发 `on_move { per_feet: 5 }`**；`on_enter` 不足以表达“每 5 尺” |
 | 地形 | 困难地形 | 同左 | `ZoneTag::DifficultTerrain` |
-| 伪装 | 施法时看不见区域的生物可做 WIS (Perception) 对抗 DC 以在进入前识别危险 | 需 Search 动作 + WIS (Perception 或 Survival) | `Note` + DM；或 `ZoneSpec.camouflage` 小扩展（§11.8） |
+| 伪装 | 施放时看不见区域的生物**必须**做 WIS (Perception) 检定对抗法术 DC，成功则识别危险（修订：原文是 must，随包文本误作 can） | 需 Search 动作 + WIS (Perception 或 Survival) | `Note` + DM；或 `ZoneSpec.camouflage` 小扩展（§11.8） |
 | 出现 / 回合触发 | 无 | 无 | `on_appear: []`；`on_turn_start/end: []` |
 
 #### 11.1.5 Wall of Fire（SRD 5.1 / 5.2.1「Wall of Fire」）
@@ -1576,7 +1579,7 @@ pub struct DispelMagicCheck {
 | 维度 | 2014 | 2024 | 数据表达 |
 |------|------|------|----------|
 | 环级 / 施法 / 成分 | 4 环、1 action、V/S/M | 同左 | `spell.level: 4` |
-| 范围 / 形状 | 120 尺内固体表面；60 尺长×20 尺高×1 尺厚，或直径 20 尺的环形墙 | 同左 | 直墙用 `AreaSpec { shape: line, radius: 60, width_ft: 1 }` + `height: 20`；环形用 `ZoneGeometry::Ring { radius: 10, height: 20, thickness: 1 }` |
+| 范围 / 形状 | 120 尺内固体表面；60 尺长×20 尺高×1 尺厚，或直径 20 尺的环形墙 | 同左 | 直墙：数据写 `shape: line` + `height_ft: 20`，运行时是 `ZoneGeometry::Wall { length_ft: 60, height_ft: 20, ring: false }`；环形墙：同一几何 `ring: true`（修订：`AreaShape::Line` 没有高度轴） |
 | 持续 / 专注 | 至多 1 分钟、专注 | 同左 | `duration { minutes: 1 }` + `concentration: true` |
 | 出现触发 | 墙出现时，区域内每个生物 DEX 豁免；失败 5d8 火焰，成功半伤 | 同左（“each creature in its area”） | `on_appear` + `Save { ability: dex, half: true, on_fail: [Damage { 5d8, fire }] }` |
 | 持续伤害（选定一侧） | 施法时选定一侧；在其回合结束时位于该侧 10 尺内或墙内，受 5d8 火焰 | 同左 | `ActiveZone.side: Selector` + `on_turn_end` 的侧向判定；另一侧无伤害 |
@@ -1588,14 +1591,16 @@ pub struct DispelMagicCheck {
 
 ### 11.2 状态与几何（D-B7、D-B9）
 
-`EncounterState`（`state.rs:46`）加一个 additive 字段：
+`EncounterState`（`state.rs`，结构体从 `:45` 起）加一个 additive 字段：
 
 ```rust
 #[serde(default, skip_serializing_if = "Vec::is_empty")]
 pub zones: Vec<ActiveZone>,
 ```
 
-`STATE_SCHEMA_VERSION` 保持 1；空 `zones` 不序列化，所以旧状态文件逐字节不变。`ActiveZone` 字段表：
+`STATE_SCHEMA_VERSION` 保持 1；空 `zones` 不序列化，所以旧状态文件逐字节不变。
+
+**代码事实（修订）。** `EncounterState` 的 `extra` 是 `#[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]`（`state.rs:96-99`），所以旧二进制读到 `zones` 会把它原样保留在 `extra` 里、完全不生效（DEC-B2-10）。`STATE_SCHEMA_VERSION` 只对普通状态等于 1：存在 `pending_command` / `casting` / `registration` 时期望版本是 2–5（`expected_schema_version`），构造带这些字段的测试状态要写对应版本。**`EncounterState` 的 `PartialEq` 是手写的**（`state.rs:124-146`）：新增 `zones` 必须加进比较，否则 round-trip 断言会假通过。`ActiveZone` 字段表：
 
 | 字段 | 类型 | 含义 / 写入点 |
 |------|------|----------------|
@@ -1603,10 +1608,10 @@ pub zones: Vec<ActiveZone>,
 | `ability` | `String` | 来源能力 id（用于日志、`content check` 与替换） |
 | `source` | `Option<String>` | 施法者名；场景危险区可为 `None` |
 | `cast_level` | `Option<u32>` | 与 §10.2 同一语义；用于升环与驱散 |
-| `geometry` | `ZoneGeometry` | `Sphere`/`Cylinder`/`Cube`/`Line`/`Emanation`/`Ring`；复用 `space::AreaSpecV1` 的字段 |
+| `geometry` | `ZoneGeometry` | `Area(AreaShape, size_ft, width_ft)`：Sphere / Emanation / Cylinder / Cube / Cone，直接复用 `space::area_cells`（Cylinder 的 `size_ft` 是半径、`width_ft` 是高度，从原点层向上）；`Wall { length_ft, height_ft, ring }`：直墙或环形墙，是 zone 自己的几何，不进入 `space::AreaShape`（见下方「墙的高度」） |
 | `origin` | `ZoneOrigin` | `Fixed { position, facing }` 或 `Caster(String)`；`follow_caster` 为真时每次触发按名字解析 |
 | `follow_caster` | `bool` | emanation 必为真；`content check` 校验 |
-| `tags` | `Vec<ZoneTag>` | `DifficultTerrain`、`LightlyObscured`、`HeavilyObscured`、`SpeedHalved`、`Opaque` |
+| `tags` | `Vec<ZoneTag>` | `DifficultTerrain`、`SpeedHalved`。遮蔽类标签（`LightlyObscured` / `HeavilyObscured` / `Opaque`）在感知接入之前由 `content check` 拒绝（DEC-B2-12 延后） |
 | `dc` | `Option<i32>` | 施放时定格的豁免 DC（`score_context(caster).spell_dc`），见 D-B10 |
 | `remaining_rounds` | `Option<u32>` | `None` = 直到专注结束；`1 分钟 = 10`、`10 分钟 = 100`、`1 小时 = 600` |
 | `concentration` | `bool` | 与 `Ability.concentration` 一致；专注结束时清理 |
@@ -1624,6 +1629,7 @@ pub zones: Vec<ActiveZone>,
 pub struct ZoneSpec {
     pub area: AreaSpec,          // 复用 content/schema.rs:1350
     #[serde(default)] pub ring: bool,
+    #[serde(default)] pub height_ft: Option<i32>,   // 仅 line 形状：墙高，必须 > 0
     #[serde(default)] pub follow_caster: bool,
     #[serde(default)] pub tags: Vec<ZoneTag>,
     #[serde(default)] pub triggers: ZoneTriggers,
@@ -1650,11 +1656,11 @@ pub struct ZoneMove {
 }
 ```
 
-`Ability.zone: Option<ZoneSpec>` 加在 `area`（`schema.rs:1540`）之后。`Ability.effects` 仍在施放瞬间结算（保持既有语义）；五个 B2b 法术把瞬时/持续效果放进 `zone.triggers`，`Ability.effects` 留空或只放 `Note`。
+`Ability.zone: Option<ZoneSpec>` 加在 `area` 之后。`Ability.effects` 仍在施放瞬间结算（保持既有语义）；五个 B2b 法术把瞬时/持续效果放进 `zone.triggers`，`Ability.effects` 留空或只放 `Note`。**注意（修订）**：`is_self_source_area` 要求 `effects` 非空且不全是 `Note`（`engine/abilities.rs`），所以这类能力不会走 #484 的自源范围成员路径，而是走 `TargetType::SelfTarget` 的普通分支；`on_appear` 的成员集合必须由 zone 钩子自己算，不能依赖既有的 self-area 路径。
 
-**几何复用。** 网格场景直接调 `space::area_cells`（`space/query.rs:1255`）与 `space::area_intersection`（`:1421`）；朝向复用 #484 的 `zone_area_facing`（`engine/abilities.rs:628`）与 `resolve_area_center`（`ready.rs:823`）。纯区域图场景无法表达形状，按半径近似并写一行日志（与 #484 的 `self_source_area_members` 尾部一致，`abilities.rs:606`–`:612`）。旧网格（`Position::Cell` 且无 `SpatialState`）按 #484 的做法合成一格 `SpatialPose`（`abilities.rs:576`–`:603`）。
+**几何复用（修订）。** 带空间状态的网格场景直接调 `space::area_cells`（`space/query.rs`）与 `space::area_intersection`，成员判定沿用 #484 的 `area_members`（`engine/abilities.rs`）；朝向复用 `zone_area_facing`，中心点复用 `resolve_area_center`（`engine/ready.rs`，依次接受 `x,y`、区域名、生物名）。**空间查询是按需启用的**：`Grid` 场景若没有 `spatial` / pose / `vertical` / `cell_height_ft` / `terrain_volumes`，走的是旧网格路径，不经过 `area_cells`。旧网格（`Position::Cell` 且无 `SpatialState`）按 #484 的做法合成一格 `SpatialPose`；纯区域图场景只能表达 Sphere / Emanation，其它形状按半径近似并写一行日志，与 `self_source_area_members` 的尾部一致。
 
-**环形墙。** `AreaShape` 不加新值；`ZoneGeometry::Ring` 在 zone 模块内用圆柱壳判定（到中心径向距离落在 `[radius - thickness/2, radius + thickness/2]`），不进入 `space::AreaShape` 的公共枚举。这样 `area_cells` 的契约不变，环形墙只是 zone 自己的几何。
+**墙的高度（修订，U-B2-1）。** `AreaShape::Line` 在 `area_cells` 里没有高度轴——只生成原点层的格子，`width_ft` 是墙厚——所以「20 尺高的墙」不能用 `AreaShape::Line` 表达。`ZoneGeometry::Wall` 由 zone 模块自己判定：水平足迹是直线（或圆环：到中心的径向距离落在环厚之内），垂直方向看生物的占用高度是否低于墙底加 `height_ft`。数据侧 `ZoneSpec.height_ft` 只允许出现在 `line` 形状上且必须大于 0，其它形状拒绝（圆柱的高度写在 `width_ft`）。`AreaShape` 的公共枚举与 `area_cells` 的契约都不变（DEC-B2-3、DEC-B2-14）。
 
 ### 11.3 数据形状（D-B8）
 
@@ -1702,7 +1708,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 - **触发列表是既有 `Effect` 列表**，不发明第二套结算器；`Save`、`Damage`、`ApplyCondition`、`Check`、`ForcedMove`、`Note` 全部复用。
 - **2014/2024 差异全部由数据表达**：`on_appear` 的有无、`on_turn_end` 的有无、`tags`、`move.activation`、`immune` 的默认值，都不写 edition 分支。
-- **豁免 DC 定格**：创建 zone 时把 `{spell_dc}` 求值成 `ActiveZone.dc`；触发时 `Save` 的 `dc` 优先使用 `EffectContext.dc_override`（新增字段），没有则按原表达式求值。这样施法者之后被减益/增益不会改变已存在区域的 DC（D-B10）。
+- **豁免 DC 定格**：创建 zone 时把 `{spell_dc}` 求值成 `ActiveZone.dc`；触发时 `Save` 的 `dc` 优先使用 `EffectContext.dc_override`（新增字段），没有则按原表达式求值。这样施法者之后被减益/增益不会改变已存在区域的 DC（D-B10）。**豁免 DC 有两个求值点（修订）**：`apply_save_effect` 与 `ApplyCondition.save_ends.dc`（都在 `engine/effects.rs`）——两处都要优先用 `dc_override`，否则经 `save_ends` 施加的条件仍用实时的 `{spell_dc}`。
 - **升环骰（区域 vs 瞬时）**：`plan_spell_cast` 的 `replace_main_dice` 目前只看 `ability.effects`（`abilities.rs:378`），且只替换**第一个**主伤害/治疗。瞬时法术维持这个语义不变；带 `zone` 的能力必须替换**全部**主伤害/治疗实例：
   1. 扫描 `Ability.effects` 与 `zone.triggers` 的每个触发列表（`on_appear` → `on_enter` → `on_move.effects` → `on_turn_start` → `on_turn_end`）。
   2. 对每个 `Attack.damage[0]`、`Save.on_fail` 中的 `Damage`、`Heal`，若其基础骰表达式等于该能力的“基础主骰”（数据声明的那个，或全部主实例一致的表达式），就把该级 `upcast.dice_by_level` 替换进去；若有多个不同表达式的主实例，数据必须用显式标记（如 `Damage.main: true`）说明哪些随升环增长，`content check` 拒绝未标记且无法判定的情况。
@@ -1717,35 +1723,38 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 | 事件 | 钩子位置 | 触发内容 |
 |------|----------|----------|
 | 区域创建 + `on_appear` | `engine/abilities.rs::use_resolved_ability` 在 `apply_effects` 之后、`run_ready_triggers` 之前（`:1023`–`:1026`） | `zones::create_zone`，然后对区域内成员跑 `on_appear`；`Ability.effects` 仍先按既有路径结算 |
-| `on_enter`（主动移动） | `engine/movement.rs::move_to` 的每步位置更新之后、`fire_enter_triggers` 之后（`:250`） | `zones::fire_enter(state, mover, old_position, new_position, ...)`；只在“旧位置不在、新位置在”时触发，避免区域内逐格重复 |
-| `on_enter`（空间移动） | `engine/movement.rs::spatial_move_to_at`（`:353`）的 `:533` 附近 | 同上，使用 `current_pose`/`current_position` 的前后值 |
-| `on_enter`（强制移动） | `engine/movement.rs::spatial_forced_move`（`:561`）的 `:653` 附近 | 同上；强制移动也触发“进入” |
-| `on_move`（每 5 尺） | 与 `on_enter` 同一批移动循环，按实际位移累计 | `zones::fire_move(state, mover, distance_ft)`；每个 zone 每步只结算一次每 5 尺的整数倍 |
-| `on_turn_start` | `engine/turns.rs::start_turn`（`:178`）在 `run_owned_triggers(StartOfTurn)`（`:227`）之后 | `zones::fire_turn_start(state, index, ...)`；只对“当前位于区域内”的生物触发 |
-| `on_turn_end` | `engine/turns.rs::end_turn`（`:231`）在 `run_owned_triggers(EndOfTurn)`（`:248`）之后、`expire_conditions` 之前 | `zones::fire_turn_end(state, index, ...)` |
-| 持续时间到期 | `engine/turns.rs::start_turn` 的施法者回合开始处 | 对 `source == 当前生物` 的 zone 递减 `remaining_rounds`；到 0 移除并写日志。用施法者回合计时，与条件一致 |
-| 专注结束 | `engine/concentration.rs::break_concentration`（`:370`）在清完条件之后 | `zones::end_concentration_zones(name)`；移除 `concentration && source == name` 的 zone |
-| 施法者死亡 / 0 HP / 失能 | `engine/concentration.rs::on_death`（`:85`）→ `break_concentration` | 同一条清理；非专注 zone 不因施法者死亡提前结束（由持续回合决定） |
+| `on_enter` / `on_move`（旧网格移动） | `engine/movement.rs::move_to_at` 每步位置更新之后（`fire_enter_triggers` 调用点旁） | 新函数 `zones::fire_move(state, mover, old, new, rng, log)`，**每步都调**；进入判定只用“旧位置不在、新位置在”，不看格子的区域标签是否变化 |
+| `on_enter` / `on_move`（空间移动） | `engine/movement.rs::spatial_move_to_at` 每步位置更新之后 | 同上。**不能**复用 `fire_enter_triggers`（修订）：它只处理 `scene.triggers` 的 `OnEnterArea`，而且空间路径只在格子的区域标签变化时才调它 |
+| `on_enter` / `on_move`（强制移动） | `engine/movement.rs::spatial_forced_move` 每步之后 | 同上；强制移动也算“移动”，计入每 5 尺 |
+| `on_enter`（坠落落地） | `engine/flight.rs` 写入落点格之后 | 调 `zones::fire_move`；落地只触发进入，不计“每 5 尺”。起飞与改高度只改同一格的 z，不触发（B2 的区域都从地面向上延伸；DEC-B2-13） |
+| `on_move`（每 5 尺） | 与上面各移动循环同一批调用，按**实际位移**（尺）累计 | 每累计满 `per_feet` 结算一次；困难地形让步进成本翻倍，但位移仍按 5 尺计 |
+| `on_turn_start` | `engine/turns.rs::start_turn` 在 `run_owned_triggers(StartOfTurn)` 之后 | `zones::fire_turn_start(state, index, ...)`；只对“当前位于区域内”的生物触发 |
+| `on_turn_end` | `engine/turns.rs::end_turn` 在 `run_owned_triggers(EndOfTurn)` 之后、`expire_conditions` 之前 | `zones::fire_turn_end(state, index, ...)` |
+| 持续时间到期 | `engine/turns.rs::start_turn`，当前生物是区域来源时 | 对 `source == 当前生物` 的 zone 递减 `remaining_rounds`；到 0 移除并写日志。来源不在场（场景危险区、施法者已离场）时改在跨轮（`state.round` 递增）时递减。**注意（修订）**：这与条件的口径不同——条件的 `Rounds` / `Minutes` 是在被影响者自己的 `end_turn` 递减（DEC-B2-4） |
+| 专注结束 | `engine/concentration.rs::break_concentration` 在清完条件之后 | `zones::end_concentration_zones(name)`；移除 `concentration && source == name` 的 zone |
+| 施法者死亡 / 0 HP / 失能 | `engine/concentration.rs::on_death` → `break_concentration` | 同一条清理；非专注 zone 不因施法者死亡提前结束（由持续回合决定） |
 | `zone move` | 新 CLI 分支（`tools/combat-sim/src/cli/game.rs`）+ `engine/zones.rs::move_zone` | 校验 `ZoneMove.activation`、`max_ft`、当前回合；支付动作/附赠动作后移动原点；移动后对“区域移入其空间”的生物触发 `on_enter` |
-| 困难地形 | `engine/movement.rs::spatial_movement_map`（`:272`）/ `space` 的步进成本 | 目标格落在 `DifficultTerrain` zone 内时，步进成本翻倍（飞行除外，沿用现有 `movement.difficult` 逻辑） |
-| 速度减半 | `engine/spatial.rs::effective_speed`（`:318`） | 生物在当前格位于 `SpeedHalved` zone 内时，返回 `speed / 2`；进入时把剩余 `speed_left` 截到新上限并写日志 |
-| 遮蔽 | `engine/senses.rs::obscurement_at`（`:128`） | 位置落在 `LightlyObscured`/`HeavilyObscured` zone 内时，与场景遮蔽取较高者；`can_see`（`:174`）自动继承 |
+| 困难地形 | 空间路径：`engine/movement.rs::spatial_movement_map` 里每格的 `movement.difficult`（现在是 `cell.difficult && !flying`）；旧网格与纯区域图：`space/grid.rs` 的 `movement_cost` / `zone_edge_cost` | 目标格落在 `DifficultTerrain` zone 内时，步进成本翻倍；飞行不受影响（沿用现有判定） |
+| 速度减半 | `engine/spatial.rs::effective_speed_from`（回合开始与突进是它仅有的调用点）+ 移动循环里的进入 / 离开钩子 | 回合开始时位于减速区域内 → 速度减半，与条件造成的减半合并为**一次**；移动中进入 → `speed_left` 减去当前速度的一半（最低 0）并写日志；离开全部减速区域 → 加回。见 DEC-B2-6 |
+| 遮蔽 | **延后（修订，DEC-B2-12）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，不看格子 | 感知接入之前 `content check` 拒绝遮蔽类标签；随第一个遮蔽类场域法术所在的分包一起实现（B2a-5） |
 
 **“每回合每个生物至多一次”。** 规则文本的口径是“a creature makes this save only once per turn”。实现用 `ActiveZone.fired[name] = (state.round, state.turn)`：同一 `(round, turn)` 内重复触发直接跳过；下一次任何生物的新回合都会得到新的 `turn` 值。`state.turn` 在 `next_turn` 中先更新再调 `start_turn`（`turns.rs:147`），因此回合开始/结束与移动触发共享同一键。
 
 **触发顺序。** 同一时刻多个 zone：按 `ActiveZone.id` 升序；同一 zone 内按 `on_appear` → `on_enter` → `on_move` → `on_turn_start` → `on_turn_end`。这个顺序是契约的一部分，因为每个 `Save` 都会消耗 d20；不稳定会让 `--seed` 重放失败。
 
-**DC 定格。** `ActiveZone.dc` 在创建时由 `score_context(caster)` 的 `spell_dc` 写入（`engine/helpers.rs:7`–`:25`）。触发时 `EffectContext` 增加 `dc_override: Option<i32>`；`apply_save_effect`（`effects.rs:305`）优先使用它。这样同一个区域在施法者被 `bane`/`bless` 影响后仍使用原 DC。
+**DC 定格。** `ActiveZone.dc` 在创建时由 `score_context(caster)` 的 `spell_dc` 写入（`engine/helpers.rs`）。触发时 `EffectContext` 增加 `dc_override: Option<i32>`；两个豁免 DC 求值点（`apply_save_effect` 与 `ApplyCondition.save_ends.dc`）都优先使用它（修订）。这样同一个区域在施法者被 `bane`/`bless` 影响后仍使用原 DC。
+
+**创建钩子拿得到的数据（修订）。** 插入点在 `use_resolved_ability` 结尾：`apply_effects` 的 match 之后、`fire_ends_on(OwnSpell)` 与 `run_ready_triggers` 之前。那里 `slot_level` 仍可用，但 `effect_source` 已被 move 进各效果分支，需要在构造 `EffectContext` 之前留一份副本，`create_zone` 才能拿到 `cast_level`、DC 与专注标记。被 Counterspell 反制的施法在更早处已经返回，不会走到这里。
 
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面。** 新增：
 
-- `combat-sim zone list`：只读，文本一行一个区域；`--json` 输出数组。
+- `combat-sim zone list`：只读，文本一行一个区域；`--json` 输出数组（**要自己分支**：`--json` 不是对所有命令生效，`cast` / `use` 只打印文本；写法沿用 `serde_json::to_string_pretty` 后 `println!`）。
 - `combat-sim zone move <id> <x,y|creature|zone>`：按 `ZoneMove.activation` 收费；超出 `max_ft` 拒绝；只能在自己回合用（`--force` 仅 DM）。
 - `combat-sim zone remove <id>`：DM 覆盖，写日志。
-- `combat-sim cast ... --exempt <name>`（可重复）：只在创建 zone 的法术上接受；写入 `ActiveZone.immune`。
-- `combat-sim zone escape <id> <creature>`：Web/Black Tentacles 一类“用动作挣脱”的入口；复用 `CheckEffect` 的 STR 检定，成功后移除对应条件。
+- `combat-sim cast ... --exempt <name>`（可重复）：只在创建 zone 的法术上接受；写入 `ActiveZone.immune`。这个选项要贯通服务层（修订）：`cli.rs` 的 `Command::Cast` → `service/combat.rs::CastRequest`（含 `to_command_json`）→ `UseOptions`（`engine.rs`）→ `cli/game.rs` 的请求映射，五处都要加。
+- `combat-sim zone escape <id> <creature>`：Web / Black Tentacles 一类“用动作挣脱”的入口；复用 `CheckEffect` 的 STR 检定，成功后移除对应条件。
 
 **`status` 文本。** 在 `engine/status.rs::status_lines`（`:14`）的角色行之后追加：
 
@@ -1764,7 +1773,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 ]
 ```
 
-`zones` 为空时省略（`skip_serializing_if`），旧 JSON 消费者不受影响。
+`zones` 为空时省略（`skip_serializing_if`），旧 JSON 消费者不受影响。**`--player`（修订）**：文本行与 `combatants` 数组都经 `PlayerMask` 做名字替换，但新增的 `zones` 数组不会被既有逻辑覆盖，区域来源的名字要显式过一遍 `PlayerMask`。
 
 **玩家窗口。** 区域不引入 `pending_command`，不使用 schema 2。玩家自己的区域施法仍是普通 `cast`；进入区域、回合开始/结束的豁免由引擎自动掷骰并写日志。若某条子句无法自动化（变形、伪装、燃烧），`manual` 字段随 `status` 展示，DM 用 `Note` 结算。
 
@@ -1791,11 +1800,11 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-11 | 施法者被 `bane` 影响后，区域仍存在 | 触发豁免仍用创建时定格的 `ActiveZone.dc`，不随当前 `spell_dc` 变化 |
 | Z-12 | 目标在 `DifficultTerrain` zone 内移动 | 步进成本翻倍；飞行不受影响；日志显示困难地形 |
 | Z-13 | 目标在 `SpeedHalved` zone 内开始回合 | `effective_speed` 返回一半；剩余移动截到新上限 |
-| Z-14 | 目标在 `LightlyObscured` zone 内 | `obscurement_at` 返回轻度遮蔽；`can_see` 的可见度降级 |
+| Z-14 | 目标在 `LightlyObscured` zone 内 | **延后到 B2a-5（修订）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景要先改为看格子；接入之前 `content check` 拒绝遮蔽标签 |
 | Z-15 | 纯区域图场景（`SceneMode::Zones`）创建 sphere | 按半径近似；写 `zone scene cannot express ...` 日志；成员判定仍可复现 |
 | Z-16 | 旧网格（`Position::Cell`，无 `SpatialState`）创建 cube/cone | 合成一格 pose；按模板取成员；结果与 #484 的瞬时区域一致 |
 | Z-17 | 载入没有 `zones` 的旧状态 | 正常加载；`zones` 为空；行为逐字与今天一致 |
-| Z-18 | 新状态被旧二进制读取（人工验证） | 不拒绝；`zones` 落在 `extra`、被忽略；不得宣称“拒绝”（DEC-B2-10） |
+| Z-18 | 新状态被旧二进制读取（人工验证） | 不拒绝；`zones` 落在 `extra`、被忽略、写入后原样保留；不得宣称“拒绝”（DEC-B2-10）。已用 `v1.9.1` 发布包验证 |
 | Z-19 | `status` 文本与 `status --json` | 文本行与 JSON 的 id/形状/剩余回合/标签一致；空时省略 |
 | Z-20 | 同一 `--seed` 重放同一命令 | 触发顺序、骰值、日志逐字一致 |
 | Z-21 | Web：进入/开始回合、挣脱、未锚定 | DEX 豁免失败被束缚；`zone escape` 成功后移除；未锚定在施法者下回合开始消失 |
@@ -1803,21 +1812,28 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-23 | Wall of Fire：出现、选定侧、另一侧；基础 4 环 vs 升环 5 环 | `on_appear` 全员 DEX；选定侧在 `on_turn_end` 受伤；另一侧不受伤；**升环断言：三处伤害实例（出现、墙内/首次进入、选定侧 10 尺内回合结束）都从 5d8 变为 6d8** |
 | Z-24 | Moonbeam：2014 vs 2024 触发差异 | 2024 多 `on_appear` 与 `on_turn_end`；2014 没有；两版数据不同、引擎同一条路径 |
 | Z-25 | 区域内同时有 `immune` 生物 | 该生物不触发任何 `Save`/`Damage`；日志不出现其名字 |
+| Z-26 | 速度 60 的生物在移动中途进入并穿过 `SpeedHalved` 区域（修订，DEC-B2-6） | 进入时 `speed_left` 减去 30（最低 0）并写日志；离开全部减速区域时加回 30；回合开始就在区域内时 `effective_speed` 为 30；条件减半与区域减半合计只减半一次 |
+| Z-27 | 生物坠落到区域内（修订，DEC-B2-13） | 落地后触发一次 `on_enter`；不计 `on_move`；起飞 / 改高度不触发 |
+| Z-28 | 飞行生物位于 `Wall` 区域上方（修订，U-B2-1） | 占用高度低于 `height_ft` → 在区域内；高于 `height_ft` → 不在区域内；`content check` 拒绝没有 `height_ft` 的 `line`，也拒绝带 `height_ft` 的其它形状 |
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
-| B2a-1 | `ActiveZone`/`ZoneSpec`/`ZoneGeometry`/`zones` 字段 + 旧状态兼容 | 无 | `state.rs`、`content/schema.rs`、`content/check.rs`、`space/`、`tools/combat-sim/tests/state_integrity.rs` | Z-17；旧状态 round-trip 字节不变；`content check` 对非法几何/`follow_caster` 报错 |
-| B2a-2 | 触发管线 + DC 定格 + `on_move` + 效果复用 | B2a-1 | `engine/{abilities,effects,turns,movement,spatial,senses,concentration}.rs`、`engine/zones.rs` | Z-1..Z-6、Z-11..Z-16、Z-20、Z-22 |
-| B2a-3 | 生命周期 + `zone` CLI + `status` 文本/JSON + AI 最小项 | B2a-2 | `cli.rs`、`cli/game.rs`、`service/status.rs`、`engine/status.rs`、`ai.rs`/`ai/plan.rs` | Z-7..Z-10、Z-19、Z-21、Z-23、Z-25 |
+| B2a-1 | `ActiveZone` / `ZoneSpec` / `ZoneGeometry` / `zones` 字段 + 手写 `PartialEq` + 旧状态兼容 + `content check` 规则 | 无 | `state.rs`、`content/{schema,check}.rs`、`tools/combat-sim/tests/`（新测试文件） | Z-17；旧状态 round-trip 字节不变；带值 round-trip 且参与 `PartialEq`；非法几何 / `follow_caster` / `height_ft` / 遮蔽标签各一例 error |
+| B2a-2 | 创建与静态触发：`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间、专注清理、DC 定格（两个求值点） | B2a-1 | `engine/{abilities,effects,turns,concentration}.rs`、`engine/zones.rs` | Z-1、Z-3、Z-4、Z-8、Z-9、Z-10、Z-11、Z-20、Z-24（合成数据）、Z-25 |
+| B2a-3 | 移动钩子：`on_enter` / `on_move`、坠落落地、困难地形、速度减半 | B2a-2 | `engine/{movement,flight,spatial}.rs`、`space/`、`engine/zones.rs` | Z-2、Z-5、Z-12、Z-13、Z-15、Z-16、Z-22、Z-26、Z-27、Z-28 |
+| B2a-4 | `zone` CLI、`cast --exempt`（贯通服务层）、`status` 文本 / JSON、AI 最小项 | B2a-3 | `cli.rs`、`cli/game.rs`、`service/{combat,status}.rs`、`engine/status.rs`、`ai.rs` | Z-6、Z-7、Z-19、Z-21、Z-25 |
+| B2a-5（修订，随 Web 一起做） | 区域遮蔽接入 `obscurement_at` 与 `can_see` 的 `Grid` 分支，并解除 `content check` 对遮蔽标签的拒绝 | B2a-2 | `engine/senses.rs`、`content/check.rs` | Z-14 |
 | B2b-1 | Moonbeam 两版数据 + 形状/触发差异 | B2a-2 | `LetsPlay/Rules/combat/{2014/srd/srd-spells.yaml,2024/spells.yaml}`、`tests/{spell_data,real_content,combat_spells}.rs` | Z-24；两版 `content check` |
 | B2b-2 | Spirit Guardians 两版数据 + 指定免疫/减速 | B2a-3 | 同上 | Z-1/Q-13；`immune` 与 `speed_halved` |
-| B2b-3 | Web 两版数据 + 挣脱 + 锚定 | B2a-3 | 同上 + `LetsPlay/docs/spellcasting.md` | Z-21；未锚定与挣脱 |
+| B2b-3 | Web 两版数据 + 挣脱 + 锚定 + 轻度遮蔽 | B2a-3、B2a-5 | 同上 + `engine/senses.rs` + `LetsPlay/docs/spellcasting.md` | Z-14、Z-21；未锚定与挣脱 |
 | B2b-4 | Spike Growth 两版数据 + 每 5 尺 | B2a-2 | 同上 | Z-22；每 5 尺整数倍 |
 | B2b-5 | Wall of Fire 两版数据 + 选定侧/环形 | B2a-2 | 同上 | Z-23；直墙与环形墙 |
 
-**AI 最小项（D-B12，刻意边界）：** 只在 `ai.rs::move_for_action`（`:1109`）与 `move_toward_zone`（`:1378`）的候选终点评分里加一条“终点的区域威胁”惩罚：若存在同等或更优的安全格，则不把移动结束在有害区域（`Damage` 触发或 `SpeedHalved`/`DifficultTerrain` 的明显劣势）。更大的战术利用（把敌人推入、用区域封锁撤退路线）留给 Phase D；本阶段不改变默认 AI 策略，也不新增 AI 依赖。
+**AI 最小项（D-B12，刻意边界）：** 只在 `ai.rs::advance` 的候选终点评分循环与 `move_toward_zone` 的选点循环里加一条“终点的区域威胁”惩罚：若存在同等或更优的安全格，则不把移动结束在有害区域（`Damage` 触发或 `SpeedHalved`/`DifficultTerrain` 的明显劣势）。更大的战术利用（把敌人推入、用区域封锁撤退路线）留给 Phase D；本阶段不改变默认 AI 策略，也不新增 AI 依赖。
+
+**分包之间的窗口（修订）。** B2a-2 合并之后、B2a-3 合并之前，带 `zone` 的数据不会因移动触发；B2a-4 之前没有 `zone` 命令与 `status` 投影。所以这段时间内**不得有真实数据使用 `zone`**（B2b 在 B2a-4 之后），B2a-2 / B2a-3 只用合成内容的集成测试。同理，B2a-5 之前 `content check` 拒绝遮蔽标签，避免出现“显示为遮蔽但判定不生效”的半实现。
 
 **门禁：** 与 §10.6 相同（fmt/clippy/test、两版 `content check`、`check-leaks`、`check-letsplay`）；`STATE_SCHEMA_VERSION` 保持 1；不新增 crate；不改主存档 schema；不改 `LetsPlay/AGENTS.md`。B2a 不得把 `zones` 写进 `party-state.yaml` 或任何非 `*.state.json` 文件。
 
@@ -1827,34 +1843,65 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 |----|------|------|------|------------------|
 | DEC-B2-1 | `ZoneTriggers` 是否只用四个触发点 | A：四个（appear/enter/turn_start/turn_end）；B：加 `on_move` | B。Spike Growth 的“每 5 尺”无法用四者表达；不加就会把该法术退回 manual，违背 B2b 范围 | 先做 A，Spike Growth 暂缓 |
 | DEC-B2-2 | `on_move` 的口径 | A：`{ per_feet: 5, effects: [...] }`；B：每个 5 尺格都触发 `on_enter`；C：按 `speed_left` 差值结算 | A。B 会把“进入”与“每 5 尺”混为一谈；C 无法处理传送/强制移动 | 只实现 A |
-| DEC-B2-3 | 环形墙几何 | A：`ZoneGeometry::Ring` 局部实现；B：新增 `AreaShape::Ring`；C：用 `Line` 近似 | A。B 改公共几何契约；C 会把 20 尺直径的环画成 60 尺直墙 | 只做直墙，环形墙 manual |
-| DEC-B2-4 | 持续时间在施法者回合的哪个阶段递减 | A：`start_turn`；B：`end_turn`；C：施放回合也算 1 轮 | A。与条件 `applied_round` 的口径一致；C 会让 1 分钟只持续 9 个完整回合 | 只实现 A |
+| DEC-B2-3 | 环形墙几何与墙的高度（修订） | A：`ZoneGeometry::Wall { ring, height_ft }` 在 zone 模块内实现直线 / 圆环足迹与高度判定；B：新增 `AreaShape::Ring` 并给 `AreaShape` 加高度；C：用 `Line` 近似 | A。B 改公共几何契约；C 会把 20 尺直径的环画成 60 尺直墙。核对后确认 `AreaShape::Line` 没有高度轴，所以高度也只能在 zone 模块内处理 | 直墙与环形墙都按 A 实现 |
+| DEC-B2-4 | 持续时间在施法者回合的哪个阶段递减 | A：`start_turn`；B：`end_turn`；C：施放回合也算 1 轮 | A。施放回合算第 0 轮，施法者第 10 次回合开始时到期，正好是 1 分钟；C 会让 1 分钟只持续 9 个完整回合。**修正**：这与条件的口径**不一致**——条件在被影响者自己的 `end_turn` 递减；区域按施法者回合计时更贴规则，不追求与条件一致。来源不在场时改在跨轮时递减 | 只实现 A |
 | DEC-B2-5 | “每回合至多一次”的键 | A：`(round, turn)`；B：每轮清空 `fired`；C：按 `applied_round` | A。B 会变成每轮一次；C 会被条件刷新干扰 | 只实现 A |
-| DEC-B2-6 | 速度减半在回合中途进入时如何生效 | A：进入时把 `speed_left` 截到 `speed/2`；B：只在下回合开始生效 | A，并写日志；B 会让“进入即减速”失效 | 只实现 A |
+| DEC-B2-6 | 速度减半在回合中途进入时如何生效（修订） | A：进入时把 `speed_left` 减去当前速度的一半（最低 0），离开全部减速区域时加回；B：只在下回合开始生效 | A，并写日志；B 会让“进入即减速”失效。核对后确认移动路径只消费回合开始写好的 `speed_left`（`effective_speed` 只在回合开始与突进时调用），所以回合开始的减半并入 `effective_speed_from` 现有的 `halved`（条件与区域合计只减半一次），中途进入 / 离开由移动钩子显式改 `speed_left`。已知近似：被强制移出后同回合再主动移动时，加回的量可能偏多 | 只实现 A |
 | DEC-B2-7 | Wall of Fire 的“选定侧”如何表达 | A：`ActiveZone.side` + 施法参数 `--side near 或 far`；B：用朝向推导；C：manual | A。朝向不足以表达“墙的哪一侧”；C 会让最常见伤害无法结算 | 只做 `on_appear`，持续侧伤 manual |
 | DEC-B2-8 | Web 的挣脱/燃烧 | A：`zone escape` + 燃烧 `Note`；B：把燃烧做成 zone 触发器 | A（B2b 最小项）。燃烧需要火焰伤害/格子交互，超出本阶段 | 挣脱做 A；燃烧 manual |
 | DEC-B2-9 | Moonbeam 的变形劣势/恢复 | A：`Note` + DM；B：新增 `Save.disadvantage_when` + 维护 `shapechanged` 标记 | A（B2b 最小项）。B 是新的条件/状态，另立契约 | 只做豁免与伤害；变形 manual |
 | DEC-B2-10 | 旧二进制读到 `zones` 的真实行为 | A：如实写“保留在 `extra`、忽略、不拒绝”；B：新增 `state_features` 标记 + 旧二进制仍忽略；C：升 `STATE_SCHEMA_VERSION` 让旧二进制拒绝 | A 必须先写进更新说明。C 违背本阶段“schema 保持 1”的边界；B 可后续加 | 文档按 A 写，不得写“拒绝” |
 | DEC-B2-11 | Spirit Guardians 的“指定不受影响”入口 | A：`cast --exempt`；B：DM 手动 `condition`；C：不做 | A。规则明确要求施放时指定；不做会让友军误伤 | 只实现 A |
-| DEC-B2-12 | 区域是否参与 `can_see` 的遮蔽 | A：是（`obscurement_at`）；B：只显示标签、不影响判定 | A。Web/Stinking Cloud 的“轻度/重度遮蔽”是规则的一部分 | 只实现 A |
+| DEC-B2-12 | 区域是否参与 `can_see` 的遮蔽（修订） | A：是；B：只显示标签、不影响判定 | A，但**不并入内核分包**：核对后确认 `obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，接入要同时改这两处。五个法术里只有 Web 产生轻度遮蔽，所以接入随 Web 所在的 B2b-3 一起做（B2a-5），不阻塞 B2a-1 → B2a-4 | B2a-5 之前 `content check` 拒绝遮蔽标签（不做 B，避免显示与判定不一致） |
+| DEC-B2-13 | 不经过移动入口的位置变化（修订） | A：坠落落地触发 `on_enter`，起飞 / 改高度不触发；B：都触发；C：都不触发 | A。落地改变了水平位置，应当算“进入”；B2 的区域都从地面向上延伸，同格改高度不改变成员关系。落地不计“每 5 尺” | 只实现 A |
+| DEC-B2-14 | `on_enter` 的判定口径（修订） | A：每个移动步都调 `zones::fire_move`，按“旧位置不在、新位置在”判定；B：复用 `fire_enter_triggers` | A。核对后确认 `fire_enter_triggers` 只处理 `scene.triggers`，且空间路径只在格子的区域标签变化时才调它 | 只实现 A |
 
 ### 11.9 未验证假设
 
 | ID | 假设 / 未知 | 怎么验证 | 影响 |
 |----|-------------|----------|------|
-| U-B2-1 | `space::area_cells` 能表达 40 尺高圆柱与 20 尺高墙 | 读 `space/query.rs:1310` 起的 Cylinder/Line 分支，并用合成几何测试高度 | 矩阵第 2 行；Z-16 |
+| U-B2-1 | `space::area_cells` 能表达 40 尺高圆柱与 20 尺高墙 | **已核对，部分不成立（修订）**：Cylinder 可以（`size_ft` 是半径、`width_ft` 是高度，从原点层向上）；`AreaShape::Line` 没有高度轴，`AreaSpecV1` 也没有 `height` 字段。结论见「墙的高度」与 DEC-B2-3 | 矩阵第 2 行；Z-16、Z-28 |
 | U-B2-2 | 旧网格合成 pose 与 #484 的瞬时区域完全一致 | 复用 `abilities.rs:576`–`:603` 的路径；加对照测试 | Z-16 |
-| U-B2-3 | `effective_speed` 在所有移动入口都被使用 | 读 `turns.rs:189` 与 `movement.rs` 的调用；若某路径直接读 `base_speed` 会漏减速 | DEC-B2-6 |
-| U-B2-4 | `obscurement_at` 的所有调用者都接受 zone 遮蔽 | 读 `senses.rs` 与 `combat_senses.rs` 的现有断言 | DEC-B2-12 |
+| U-B2-3 | `effective_speed` 在所有移动入口都被使用 | **已核对，不成立（修订）**：它只在回合开始（`turns.rs`）与突进（`effects.rs`）被调用；移动路径只消费回合开始写好的 `speed_left`，没有路径直接读 `base_speed`。结论见 DEC-B2-6 | DEC-B2-6 |
+| U-B2-4 | `obscurement_at` 的所有调用者都接受 zone 遮蔽 | **已核对，不成立（修订）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读 `scene.obscured`。结论见 DEC-B2-12（延后到 B2a-5）。设计引用的 `combat_senses.rs` 是 `tests/` 下的测试文件，不在 `src` | DEC-B2-12 |
 | U-B2-5 | 触发顺序固定后 `--seed` 可复现 | 合成 Z-20，跑两次比较日志与状态 | 契约测试 |
-| U-B2-6 | 旧二进制确实不拒绝未知顶层字段 | 读 `EncounterState` 的 `extra` flatten（`state.rs:100`–`:104`）；用旧 binary 人工验证 | DEC-B2-10 |
-| U-B2-7 | `break_concentration` 不会误删同一施法者的第二个专注 zone | 同一施法者不应有两个专注来源；加断言 | Z-9 |
-| U-B2-8 | Moonbeam/Spirit Guardians 的 2014/2024 触发差异已按 SRD `manual` 全文核对 | 已读两版 `manual`；建议 B2b 用真实 SRD PDF 复核一次 | 矩阵 11.1.1/11.1.2 |
+| U-B2-6 | 旧二进制确实不拒绝未知顶层字段 | **已实测（修订）**：已发布的 `v1.9.1` `combat-sim` 读取带顶层 `zones` 的状态不报错（`schema_version` 为 5 的状态同样能读）；它随后写入时 `zones` 被**原样保留**在顶层（`extra` 的 flatten 回写），只是完全不生效。所以降级期间区域会原地冻结，升级后原样恢复 | DEC-B2-10、Z-18 |
+| U-B2-7 | `break_concentration` 不会误删同一施法者的第二个专注 zone | 同一施法者不应有两个专注来源；**B2a-2 要加这条断言**（B1-1 没有加，见 §10.8 U-B1-5） | Z-9 |
+| U-B2-8 | Moonbeam/Spirit Guardians 的 2014/2024 触发差异 | **已用官方 SRD 5.1 / 5.2.1 PDF 复核（修订）**：两版都是「一回合内首次进入，或在其回合开始时位于区域内」；2024 另有「区域移入其空间」与「回合结束时位于区域内」。初稿把 `a turn` 误读成「其回合」，矩阵已修正 | 矩阵 11.1.1/11.1.2 |
+
+### 11.10 修订记录（2026-12-06，按 `main` `cb62b77` 核对）
+
+B1-1 合并后，对本节引用的代码事实做了只读核对（不跑 cargo、不改代码）。下表是原设计与代码不符的 16 处，以及对应的修订；带「修订」标记的段落已按此更新。
+
+| # | 原设计的说法 | 代码事实 | 修订 |
+|---|---|---|---|
+| 1 | U-B2-1：`area_cells` 能表达 40 尺高圆柱与 20 尺高墙 | Cylinder 可以（`width_ft` 是高度）；`AreaShape::Line` 没有高度轴，`AreaSpecV1` 也没有 `height` 字段 | `ZoneGeometry::Wall { ring, height_ft }` 由 zone 模块判定；`ZoneSpec.height_ft` 只用于 `line` |
+| 2 | U-B2-3：`effective_speed` 在所有移动入口都被使用 | 只在回合开始与突进时调用；移动路径只消费 `speed_left` | 回合开始的减半并入 `effective_speed_from`；中途进入 / 离开由移动钩子改 `speed_left`（DEC-B2-6） |
+| 3 | U-B2-4 / DEC-B2-12：`can_see` 自动继承区域遮蔽 | `Grid` 场景下 `obscurement_at` 与 `can_see` 都只读 `scene.obscured` | 延后到 B2a-5；此前 `content check` 拒绝遮蔽标签 |
+| 4 | `on_enter` 复用 `fire_enter_triggers` | 它只处理 `scene.triggers` 的 `OnEnterArea`；空间路径只在格子的区域标签变化时才调 | 新函数 `zones::fire_move`，每个移动步都调（DEC-B2-14） |
+| 5 | 没有考虑不经过移动入口的位置变化 | `fly` 只改 z；坠落落地直接改格子，都不调进入触发 | 落地触发 `on_enter`；起飞 / 改高度不触发（DEC-B2-13） |
+| 6 | DEC-B2-4：区域在施法者回合计时「与条件一致」 | 条件的 `Rounds` / `Minutes` 在被影响者自己的 `end_turn` 递减 | 保留施法者回合计时，删掉「与条件一致」；来源不在场时跨轮递减 |
+| 7 | `dc_override` 只加在 `apply_save_effect` | `ApplyCondition.save_ends.dc` 是第二个求值点 | 两处都优先用 `dc_override` |
+| 8 | 带 `zone` 的能力把 `effects` 留空 | `is_self_source_area` 要求 `effects` 非空且不全是 `Note` | `on_appear` 的成员由 zone 钩子自己算 |
+| 9 | `zone list --json` 自然可用 | `--json` 对 `cast` / `use` 不生效 | `zone list --json` 单独分支 |
+| 10 | 新增 `zones` 后 round-trip 测试自然覆盖 | `EncounterState` 的 `PartialEq` 是手写的 | `zones` 加入 `PartialEq`，并在 B2a-1 的用例里断言 |
+| 11 | `STATE_SCHEMA_VERSION` 保持 1 | 带 `pending_command` / `casting` / `registration` 的状态期望 2–5 | 表述改为「普通状态保持 1」；测试按需写版本 |
+| 12 | 「`Grid` 场景直接调 `area_cells`」 | 空间查询按需启用，没有空间状态的 `Grid` 走旧路径 | 三种场景模式分别说明，旧网格合成一格 pose |
+| 13 | — | `no_content_names` 也扫 `src` 内的单元测试 | `engine/zones.rs` 的单元测试只用合成 id |
+| 14 | `party sync` 不会带走 `zones`（D-B13） | 已确认：`PartyState` 只有 `version` / `members` / `completed_casts` | 无需改动 |
+| 15 | `--exempt` 只是 `cast` 的一个选项 | `cast` 走服务层：`CastRequest` / `to_command_json` / `UseOptions` / 请求映射 | 五处贯通 |
+| 16 | AI 最小项改 `move_for_action` | 候选终点评分在 `advance` 的评分循环与 `move_toward_zone` | 改这两处 |
+
+另外：U-B2-6 由推断变为实测（已发布的 `v1.9.1` 二进制读取带 `zones` 的状态不拒绝，写入后原样保留）；U-B2-7 建议的断言改由 B2a-2 承担（B1-1 没有加，见 §10.8 U-B1-5）。
+
+分包由 B2a-1 / 2 / 3 改为 **B2a-1 → B2a-4**，另加 B2a-5（遮蔽，随 Web 所在的 B2b-3 一起做）。
+
+**规则矩阵复核（同日）。** §10.1 的 16 行与 §11.1 的 41 行共 57 行对照官方 SRD 5.1 / 5.2.1 PDF：52 行确认、5 行修正——Moonbeam 的进入 / 回合触发（2014「a turn」被误读成「其回合」；2024 数据列漏了「区域移入其空间」）与变形条款（2014 针对 Shapechanger 类型，2024 针对处于变形状态的生物）；Spirit Guardians 的进入 / 回合触发（2024 没有 `on_turn_start`）与「你能看见」（2024 删去）；Spike Growth 的伪装（2014 原文是必须检定）。随包 SRD 文本的全量审计另见 §12.6。
 
 ## 12. Batch 2 候选清单与分类（设计，未实现）
 
 > 状态：**设计，未实现。** 本节只给候选、分类、两版差异与 SRD 出处；不写数据、不改测试。分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
-> **文本可信度口径：** 随包 `manual` 字段不是全部逐字原文；`hold-monster` 的 2014 文本已发现明显是转述（如 “make a saving throw of Wisdom or be paralyzed for the duration of the spell”、“a level 6 or higher location”）。因此 **凡两版差异依赖非逐字措辞的行，一律标「待用官方 SRD 5.1 / 5.2.1 PDF 复核」**，不得仅凭 pack 文本进入数据。`差异依据` 列区分三种状态：`Master 抽查`（已由评审抽查）、`pack 对照`（两版 pack 文本直接对照、未见机械差异）、`待 PDF 复核`（差异结论依赖可能被转述的措辞或数值，必须先复核）。
+> **文本可信度口径（2026-12-06 更新）：** 随包 `manual` 字段不是全部逐字原文。原先标「待用官方 SRD 5.1 / 5.2.1 PDF 复核」的 15 行已全部对照官方 PDF，结果写在各行与 §12.6：12 行的差异说法确认、3 行修正（`hold-monster`、`black-tentacles`、`insect-plague`），分类 14 行确认、1 行修正（`hold-monster` 由 X 降为 S）。其余标「Master 抽查」或「pack 对照」的行，随包文本经全量审计与官方原文一致，但差异说法本身没有逐行复核，入批前仍按 §12.4 的「实现前文本复核」处理。随包文本的全量审计结论见 §12.6，勘误跟踪 #495。
 > 数量上限：首批（B3a + B3b）不超过 20 个；区域类（Z）不与首批混在同一 PR，等 B2a/B2b 内核稳定后单开。所有候选都只来自随包 SRD（CC-BY-4.0），不引入非 SRD 数据。
 
 ### 12.1 结构化候选（S / X）
@@ -1863,39 +1910,39 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 |------|----|--------------------------------------|------|------------|----------|----------|
 | `cone-of-cold` | 5 | 机制相同：60 尺锥、CON 豁免、8d8 冷冻半伤；升环 6 环起 +1d8 | S | `Save` + `Damage`；`self` + `area: cone` | SRD 5.1/5.2.1「Cone of Cold」 | Master 抽查 |
 | `flame-strike` | 5 | 2014 4d6 火焰 + 4d6 光耀；2024 5d6 + 5d6；2014 升环只加其中一种，2024 两种都加 | X | `Save` + 两个 `Damage`；`target: zone` + cylinder | SRD 5.1/5.2.1「Flame Strike」 | Master 抽查 |
-| `hold-monster` | 5 | 2014 每**轮**结束重复豁免；2024 在其**回合**结束重复；2014 升环额外目标须彼此 30 尺内，2024 无此句。**2014 pack 文本已确认是转述** | X | `Save` + `ApplyCondition(paralyzed)` + `save_ends`；2014 的 `end_of_round` 需要新增 `SaveEndsAt` 值或显式近似为回合结束 | SRD 5.1/5.2.1「Hold Monster」 | **待 PDF 复核** |
+| `hold-monster` | 5 | 两版都在**目标自己回合结束**时重复豁免（原先的「2014 每轮 / 2024 每回合」是随包转述造成的假差异）。真实差异：2014 对不死生物无效、升环的额外目标须彼此 30 尺内；2024 两者都没有 | S（修订：由 X 降级） | `Save` + `ApplyCondition(paralyzed)` + `save_ends`（`end_of_turn`，两版相同）；不死免疫与 30 尺聚簇只在 2014 数据里用 `Note` 表达（DEC-B3-1、DEC-B3-2） | SRD 5.1 p154 / 5.2.1 p140「Hold Monster」 | 官方 PDF 已复核 |
 | `greater-invisibility` | 4 | 文本几乎相同：触及、1 分钟、专注、隐形；2024 直接给 Invisible 条件 | S | `ApplyCondition(invisible)` + `duration` + `concentration` | SRD 5.1/5.2.1「Greater Invisibility」 | pack 对照（措辞差异，机械同） |
 | `protection-from-energy` | 3 | 机制相同：触及、1 小时、选一种伤害类型给抗性 | S | `Choice` + `ApplyCondition`（带 `ModifierEffect::Resistance` 的辅助条件） | SRD 5.1/5.2.1「Protection from Energy」 | pack 对照 |
 | `beacon-of-hope` | 3 | 机制相同：30 尺内任意数量、1 分钟、WIS/死亡豁免优势、治疗取满 | X | `ApplyCondition` + 辅助条件的 `modifiers`；死亡豁免优势与“治疗取满”超出既有 `ModifierApplies`，需要一个小扩展 | SRD 5.1/5.2.1「Beacon of Hope」 | pack 对照 |
 | `fear` | 3 | 文本几乎相同：30 尺锥、WIS 豁免、Frightened、Dash 远离；结束回合时无视线可再豁免 | X | `Save` + `ApplyCondition(frightened)`；`self` + `area: cone`；重复豁免用 `save_ends` 近似 | SRD 5.1/5.2.1「Fear」 | pack 对照 |
 | `hypnotic-pattern` | 3 | 机制相同：30 尺立方、看见者 WIS 豁免、Charmed + Incapacitated + Speed 0、受伤结束 | X | `target: zone` + `area: cube` + `Save` + 两个 `ApplyCondition`；`ends_on: DamageTaken` | SRD 5.1/5.2.1「Hypnotic Pattern」 | pack 对照 |
-| `blight` | 4 | 2014 植物生物豁免带劣势且受最大伤害；2024 植物生物自动失败；升环相同 | X | `Save` + `Damage`；植物条款用 `Note` 或 `Save.auto_fail_when` 小扩展 | SRD 5.1/5.2.1「Blight」 | **待 PDF 复核** |
-| `slow` | 3 | 2014 施法延迟：d20 11+ 推迟到下一回合；2024 有姿势成分时 25% 失败 | X | `Save` + `ApplyCondition` + AC/速度/反应/攻击的 `modifiers`；施法干扰用 `Note` | SRD 5.1/5.2.1「Slow」 | **待 PDF 复核** |
-| `stoneskin` | 4 | 2014 抗非魔法钝击/穿刺/斩击；2024 抗钝击/穿刺/斩击（不再限定非魔法） | X | `ApplyCondition` + `ModifierEffect::Resistance`；需要 `ModifierFilter.magical` | SRD 5.1/5.2.1「Stoneskin」 | **待 PDF 复核** |
+| `blight` | 4 | 2014 植物生物豁免带劣势且受最大伤害；2024 植物生物自动失败（仍掷伤害）；升环相同。2014 对不死与构装无效，2024 取消该限制（修订补充） | X | `Save` + `Damage`；植物条款用 `Note` 或 `Save.auto_fail_when` 小扩展——「取最大」与「自动失败」不可互推，两版数据必须分开（DEC-B3-3） | SRD 5.1 p122 / 5.2.1 p113「Blight」 | 官方 PDF 已复核 |
+| `slow` | 3 | 2014 施法延迟：d20 11+ 推迟到下一回合；2024 有姿势成分时 25% 失败。2024 另把「每回合最多一次近战 / 远程攻击」改写为「采取攻击动作时只能攻击一次」（修订补充） | X | `Save` + `ApplyCondition` + AC/速度/反应/攻击的 `modifiers`；施法干扰用 `Note` | SRD 5.1 p180 / 5.2.1 p163「Slow」 | 官方 PDF 已复核 |
+| `stoneskin` | 4 | 2014 抗非魔法钝击/穿刺/斩击；2024 抗钝击/穿刺/斩击（不再限定非魔法）。学派由防护改为变化（修订补充） | X | `ApplyCondition` + `ModifierEffect::Resistance`；需要 `ModifierFilter.magical` | SRD 5.1 p183 / 5.2.1 p165「Stoneskin」 | 官方 PDF 已复核 |
 | `death-ward` | 4 | 机制相同：8 小时、首次降到 0 改为 1、即刻死亡效果被抵消 | X | 需要新的“避免倒地”效果或状态；B3 单独立项 | SRD 5.1/5.2.1「Death Ward」 | pack 对照 |
-| `mass-cure-wounds` | 5 | 2014 3d8+mod；2024 5d8+mod；都是 30 尺半径、至多 6 个生物 | X | `target: creature, count: 6` + `Heal`；半径分组用 `target: zone` 近似或新 `target` 口径 | SRD 5.1/5.2.1「Mass Cure Wounds」 | **待 PDF 复核（数值差异）** |
+| `mass-cure-wounds` | 5 | 2014 3d8+mod；2024 5d8+mod；都是 30 尺半径、至多 6 个生物。学派由塑能改为防护；2014 对不死与构装无效，2024 取消该限制（修订补充；随包 2014 学派 tag 误作 conjuration，勘误见 #495） | X | `target: creature, count: 6` + `Heal`；半径分组用 `target: zone` 近似或新 `target` 口径 | SRD 5.1 p162 / 5.2.1 p147「Mass Cure Wounds」 | 官方 PDF 已复核 |
 | `greater-restoration` | 5 | 2014 可减一级力竭或结束列举效果；2024 同样列举，措辞更新 | X | `Choice` + `RemoveCondition`；力竭减一级需要新的 `exhaustion_delta` | SRD 5.1/5.2.1「Greater Restoration」 | pack 对照 |
 | `remove-curse` | 3 | 机制相同：触及、结束一个生物/对象上的诅咒；魔法物品只断同调 | X | `RemoveCondition`（若诅咒被建模为条件）；否则 M3 | SRD 5.1/5.2.1「Remove Curse」 | pack 对照 |
-| `vampiric-touch` | 3 | 2014 每回合用 action 再次攻击；2024 用 Magic action，可换目标 | X | `Attack` + 治疗“伤害的一半”；需要 `{damage_dealt}` 表达式变量或新 `HealFromDamage` | SRD 5.1/5.2.1「Vampiric Touch」 | **待 PDF 复核（术语/措辞差异）** |
+| `vampiric-touch` | 3 | 2014 每回合用 action 再次攻击；2024 用 Magic action，可换目标 | X | `Attack` + 治疗“伤害的一半”；需要 `{damage_dealt}` 表达式变量或新 `HealFromDamage` | SRD 5.1 p189 / 5.2.1 p171「Vampiric Touch」 | 官方 PDF 已复核 |
 
-**S/X 的取舍**：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` 是最稳的首批；`fear`、`hypnotic-pattern`、`blight`、`slow` 依赖“视线/植物/施法干扰”的近似，必须用 `Note` 明确未自动化部分；`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`death-ward`、`greater-restoration`、`remove-curse`、`beacon-of-hope` 各需要一个小扩展，适合放在第二批。**标 `待 PDF 复核` 的行不进入 B3a/B3b 的数据实现，直到官方 PDF 复核完成。**
+**S/X 的取舍**：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` 是最稳的首批；`hold-monster` 复核后只需要既有的 `save_ends`，可以并入首批（2014 的两条子句记 `Note`）；`fear`、`hypnotic-pattern`、`blight`、`slow` 依赖“视线/植物/施法干扰”的近似，必须用 `Note` 明确未自动化部分；`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`death-ward`、`greater-restoration`、`remove-curse`、`beacon-of-hope` 各需要一个小扩展，适合放在第二批。原先「标 `待 PDF 复核` 的行不进入数据实现」的门槛已对 15 行全部完成（§12.6），这些行现在按各自的分类进入对应批次。
 
 ### 12.2 持续区域候选（Z，B2b 之外）
 
 | 法术 | 环 | 两版差异（摘要） | 区域标签/触发 | SRD 出处 | 差异依据 |
 |------|----|------------------|----------------|----------|----------|
-| `stinking-cloud` | 3 | 2014 开始回合 CON 豁免失败“花动作干呕”；2024 失败给 Poisoned（不能动作/附赠）直到当前回合结束 | `HeavilyObscured`；`on_turn_start` | SRD 5.1/5.2.1「Stinking Cloud」 | **待 PDF 复核** |
-| `sleet-storm` | 3 | 2014 半径 40、高 20；2024 半径 20、高 40；2024 失败同时失去专注 | `DifficultTerrain` + `HeavilyObscured`；`on_enter` + `on_turn_start` | SRD 5.1/5.2.1「Sleet Storm」 | **待 PDF 复核（尺寸差异）** |
+| `stinking-cloud` | 3 | 2014 只影响完全在云内的生物，免疫毒素或不需要呼吸者自动成功，并给出风速消散轮数；2024 改为在球内开始回合者 CON 豁免，失败获得 Poisoned（不能动作 / 附赠）直到当前回合结束，取消自动成功与风速表（修订补充） | `HeavilyObscured`；`on_turn_start` | SRD 5.1 p182 / 5.2.1 p165「Stinking Cloud」 | 官方 PDF 已复核 |
+| `sleet-storm` | 3 | 2014 半径 40、高 20；2024 半径 20、高 40。2014 的「维持专注」是一条独立的 CON 豁免；2024 把失去专注并入失败的 DEX 豁免——机制不同，数据里要分开（修订） | `DifficultTerrain` + `HeavilyObscured`；`on_enter` + `on_turn_start`；2014 的专注豁免先记 `Note`（DEC-B3-5） | SRD 5.1 p180 / 5.2.1 p163「Sleet Storm」 | 官方 PDF 已复核 |
 | `plant-growth` | 3 | 2014 半径 100、瞬时；2024 同样，另分 8 小时 enrichment | `DifficultTerrain`（4 尺/1 尺）；无专注、无豁免 | SRD 5.1/5.2.1「Plant Growth」 | pack 对照 |
-| `black-tentacles` | 4 | 2014 进入/开始回合 DEX 豁免，失败束缚 + 3d6；2024 失败同样，但“每回合一次”且挣脱用 STR (Athletics) | `DifficultTerrain`；`on_enter` + `on_turn_start`/`on_turn_end` | SRD 5.1/5.2.1「Black Tentacles」 | **待 PDF 复核** |
-| `cloudkill` | 5 | 2014 进入/开始回合 CON；2024 出现/区域移入/进入/结束回合，每回合一次；两版都每施法者回合移动 10 尺 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end`；`zone move` 每回合自动 10 尺 | SRD 5.1/5.2.1「Cloudkill」 | **待 PDF 复核** |
-| `insect-plague` | 5 | 2014 20 尺球、CON、4d10 穿刺半伤；2024 同样，区域移动/回合口径更新 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end` | SRD 5.1/5.2.1「Insect Plague」 | **待 PDF 复核** |
-| `ice-storm` | 4 | 2014 2d8 钝击 + 4d6 冷冻；2024 2d10 钝击 + 4d6 冷冻；都是 20 尺半径、40 尺高圆柱；冰雹使地面困难地形到你的下回合结束 | `DifficultTerrain`；`on_appear`；瞬时法术，用一个剩余 1 回合的地形 zone 表达 | SRD 5.1/5.2.1「Ice Storm」 | **待 PDF 复核（数值差异）** |
-| `guardian-of-faith` | 4 | 2014 8 小时，敌对生物一回合内首次移动到 10 尺内 DEX 豁免；2024 敌人移动或在其回合开始位于 10 尺内都触发 | `on_enter` + `on_turn_start`；无专注、8 小时 | SRD 5.1/5.2.1「Guardian of Faith」 | **待 PDF 复核** |
-| `wind-wall` | 3 | 2014 3d8 钝击；2024 4d8 钝击；都是 50 尺长、15 尺高、1 尺厚 | `on_appear` + `on_enter` + `on_turn_start` | SRD 5.1/5.2.1「Wind Wall」 | **待 PDF 复核（数值差异）** |
+| `black-tentacles` | 4 | 豁免属性由 2014 的 **DEX** 改为 2024 的 **STR**；挣脱由「力量或敏捷任选」改为 STR (Athletics)；2024 删掉「已在区域内开始回合再受 3d6」，加「每回合一次」与「回合结束时」触发（修订：原说法漏了最关键的豁免属性变更） | `DifficultTerrain`；2014 `on_enter` + `on_turn_start`（含 3d6）；2024 `on_enter` + `on_turn_end`，每回合一次 | SRD 5.1 p121 / 5.2.1 p113「Black Tentacles」 | 官方 PDF 已复核 |
+| `cloudkill` | 5 | 2014 进入/开始回合 CON；2024 出现/区域移入/进入/结束回合，每回合一次；两版都每施法者回合移动 10 尺 | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end`；`zone move` 每回合自动 10 尺 | SRD 5.1 p125 / 5.2.1 p116「Cloudkill」 | 官方 PDF 已复核 |
+| `insect-plague` | 5 | 2014 20 尺球、CON、4d10 穿刺半伤；2024 伤害与升环相同，只加「每回合一次」，材料改为一只蝗虫。**两版的球体都不移动**（修订：原「区域移动」无原文依据） | `HeavilyObscured`；`on_appear` + `on_enter` + `on_turn_end`；无 `zone move` | SRD 5.1 p157 / 5.2.1 p143「Insect Plague」 | 官方 PDF 已复核 |
+| `ice-storm` | 4 | 2014 2d8 钝击 + 4d6 冷冻；2024 2d10 钝击 + 4d6 冷冻；都是 20 尺半径、40 尺高圆柱；冰雹使地面困难地形到你的下回合结束。升环骰由每环 +1d8 改为 +1d10（修订补充，两版 `dice_by_level` 必须分开写） | `DifficultTerrain`；`on_appear`；瞬时法术，用一个剩余 1 回合的地形 zone 表达 | SRD 5.1 p155 / 5.2.1 p141「Ice Storm」 | 官方 PDF 已复核 |
+| `guardian-of-faith` | 4 | 2014 8 小时，敌对生物一回合内首次移动到 10 尺内 DEX 豁免；2024 敌人移动或在其回合开始位于 10 尺内都触发，并明示守卫不可被伤害 | `on_enter` + `on_turn_start`；无专注、8 小时 | SRD 5.1 p150 / 5.2.1 p137「Guardian of Faith」 | 官方 PDF 已复核 |
+| `wind-wall` | 3 | 2014 3d8 钝击；2024 4d8 钝击；都是 50 尺长、15 尺高、1 尺厚 | `on_appear` + `on_enter` + `on_turn_start` | SRD 5.1 p192 / 5.2.1 p174「Wind Wall」 | 官方 PDF 已复核 |
 | `wall-of-force` | 5 | 2014 十块 10 尺面板或半球/球；2024 同样；不可被 Dispel Magic 驱散 | 阻挡几何，不做伤害；`Opaque` 否（隐形） | SRD 5.1/5.2.1「Wall of Force」 | pack 对照 |
 | `wall-of-stone` | 5 | 2014 石墙面板，可被破坏；2024 同样 | 阻挡几何 + 结构 HP；比 B2b 范围大，单列 | SRD 5.1/5.2.1「Wall of Stone」 | pack 对照 |
-| `antilife-shell` | 5 | 2014 以你为中心 10 尺半径、随你移动；2024 10 尺 Emanation | 阻挡几何；`Opaque` 否；`follow_caster: true` | SRD 5.1/5.2.1「Antilife Shell」 | **待 PDF 复核（措辞差异）** |
+| `antilife-shell` | 5 | 2014 以你为中心 10 尺半径、随你移动；2024 10 尺 Emanation。两版机械一致，只有术语差异 | 阻挡几何；`Opaque` 否；`follow_caster: true` | SRD 5.1 p116 / 5.2.1 p109「Antilife Shell」 | 官方 PDF 已复核 |
 
 **Z 的取舍**：`stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith` 与 B2b 内核高度同构，优先；`plant-growth` 是瞬时区域，不需要专注，适合作为“无专注 zone”的第一个样本；`wall-of-force`/`wall-of-stone`/`antilife-shell` 需要阻挡几何与结构 HP，放在 Z 的最后或单列。
 
@@ -1919,7 +1966,7 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | 批次 | 内容 | 数量 | 前置 | 备注 |
 |------|------|------|------|------|
 | B3a | S 类中风险最低的 3 个：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` | 3 | B1/B2 不阻塞 | 纯数据 + 契约测试；两版同形或差异只在骰表 |
-| B3b | S/X 的 13 个：`fear`、`hypnotic-pattern`、`blight`、`slow`、`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`greater-restoration`、`remove-curse`、`death-ward`、`beacon-of-hope` | 13 | B3a | 每个都必须写明哪条子句仍 manual；`hold-monster`/`death-ward`/`vampiric-touch`/`beacon-of-hope` 若小扩展未批准则退回 M3；**`hold-monster` 进批前必须先用官方 SRD PDF 确认 2014“每轮”/2024“每回合”的重复豁免差异；无法确认则按 2024 口径并标 manual 近似，或退回 M3** |
+| B3b | S/X 的 13 个：`fear`、`hypnotic-pattern`、`blight`、`slow`、`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`greater-restoration`、`remove-curse`、`death-ward`、`beacon-of-hope` | 13 | B3a | 每个都必须写明哪条子句仍 manual；`death-ward`/`vampiric-touch`/`beacon-of-hope` 若小扩展未批准则退回 M3；**`hold-monster` 已用官方 PDF 复核：两版都是目标自己回合结束重复豁免，不需要 `SaveEndsAt` 扩展，可提前并入 B3a；2014 的不死免疫与 30 尺聚簇用 `Note`** |
 | B3c | Z 类第一批 7 个：`stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith` | 7 | B2a/B2b 合并且稳定 | 与 B2b 同内核；不改变 B2a 契约 |
 | B3d | Z 类第二批：`plant-growth`、`wind-wall`、`wall-of-force`、`wall-of-stone`、`antilife-shell` | 5 | B3c | 阻挡几何/结构 HP 单独立项 |
 
@@ -1941,6 +1988,46 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | 清理被手写层覆盖的旧条目 | §10.3 第 4 条（`dispel-magic`） | 旧占位删除；`content check` 无重复警告 |
 | 复杂叙事/召唤/变形/幻术/传送/复活保持 M3 | §12.3 | 分类清单；不进入首批 |
 | 文档与校验 | §12.4 | 每 PR 的 `content check` 与契约测试要求 |
+
+### 12.6 官方 PDF 复核结果与随包文本审计（2026-12-06）
+
+**来源。** 官方 SRD 5.1（OGL 版 PDF，403 页）与官方 SRD 5.2.1（CC-BY-4.0，364 页）。本节只做简短转述并标页码，不抄原文；PDF 不入库。社区转写本（open5e 等）不是逐字原文——`hold-monster` 与随包文本同错、`mass-cure-wounds` 学派误标——只能旁证。
+
+**15 行复核结果。** §12.1 与 §12.2 原先标「待 PDF 复核」的 15 行：
+
+| 结论 | 行数 | 行 |
+|------|------|----|
+| 差异说法与分类确认（若干行补写了漏掉的次要差异，见各行的「修订补充」） | 12 | `blight`、`slow`、`stoneskin`、`mass-cure-wounds`、`vampiric-touch`、`stinking-cloud`、`sleet-storm`、`cloudkill`、`ice-storm`、`guardian-of-faith`、`wind-wall`、`antilife-shell` |
+| 需修正 | 3 | `hold-monster`（版本差异是随包转述造成的假差异；分类由 X 降为 S）、`black-tentacles`（漏了豁免属性 DEX → STR）、`insect-plague`（「区域移动」无原文依据） |
+
+**随包文本审计。** 两版 SRD 法术 pack 共 658 条逐条对照官方 PDF：
+
+| 版本 | 条目 | 正文逐字一致 | 轻微 | 实质性 | 元数据 |
+|------|------|--------------|------|--------|--------|
+| 2014 | 319 | 266 | 42 | 11 | 3 |
+| 2024 | 339 | 330 | 0 | 9 | 1 |
+
+- 随包 `manual` 文本不能当两版差异的依据；实质性出入（如 `fire-shield`、`polymorph`、`true-polymorph`、`heroism` 与 2024 的 9 条表格缺损）由 #495 统一勘误。
+- 「随包两版文本一致、但官方两版其实有机械差异」的条目：0 条。
+- 怪物、物品等其它 pack 的文本不在这次审计范围内。
+
+**待裁定点（DEC-B3）。** 以下是复核中暴露的实现口径问题；默认做法已定，实现时如要偏离须先更新本节。
+
+| ID | 问题 | 默认做法 |
+|----|------|----------|
+| DEC-B3-1 | `hold-monster` 2014 对不死生物无效 | 只在 2014 数据里写 `Note`；不做「对某类生物无效」的通用扩展 |
+| DEC-B3-2 | `hold-monster` 2014 升环的额外目标须彼此 30 尺内 | `Note`，明示未自动校验 |
+| DEC-B3-3 | `blight` 2014「取最大伤害」与 2024「自动失败」不可互推 | 两版数据分开写；表达式若支持取最大则 2014 用表达式，否则 `Note` |
+| DEC-B3-4 | `blight`、`mass-cure-wounds` 的不死 / 构装免疫只在 2014 存在 | 2014 数据写 `Note`，两版不共用目标过滤 |
+| DEC-B3-5 | `sleet-storm` 2014 的维持专注是独立豁免 | 先记 `Note`；「区域内专注者额外豁免」若要自动化另立契约 |
+| DEC-B3-6 | `black-tentacles` 2014 挣脱可任选力量或敏捷 | 用 `Choice` 给两个 `Check`（力量 / 敏捷） |
+| DEC-B3-7 | `stoneskin` 2014 的抗性只对非魔法攻击 | 需要 `ModifierFilter.magical` 小扩展；2024 不需要 |
+| DEC-B3-8 | `stinking-cloud` 2014「完全在云内」与风速消散表 | 「完全在云内」按格子成员判定近似；风速表记 `Note` |
+| DEC-B3-9 | `cloudkill` 的移动方向与「下沉」 | 平面网格上按「远离施法者」移动；地形高差记 `Note` |
+| DEC-B3-10 | `insect-plague` / `cloudkill` 2024 的「每回合一次」 | 由区域内核的 `fired` 提供（§11.2），不需要新开关 |
+| DEC-B3-11 | `ice-storm` 升环骰型两版不同 | 两版各写各的 `dice_by_level` |
+| DEC-B3-12 | `antilife-shell` 2024 的 Emanation 是否等同 2014 的「随你移动」 | 等同：`follow_caster: true` |
+| DEC-B3-13 | `guardian-of-faith` 的守卫是否可被攻击 | 守卫不是生物，只做触发器；两版行为不分叉 |
 
 ## 13. 参考
 
