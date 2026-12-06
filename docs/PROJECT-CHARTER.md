@@ -231,11 +231,17 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-06 — v1.9.1 DM walkthrough patch (Phase A items 3–4)
+
+Master ran a two-edition DM walkthrough on the published `v1.9.0` package and shipped the confirmed defects as a patch. Self-origin and point-centred area spells had resolved only against the caster (the caster alone saved and took damage; 13 hand-written entries across the two editions) and now resolve against the other creatures in the area, with an aim anchor for cones, lines and cubes (#484). `combat-sim` CLI friction was fixed: exact `quick --distance`, an `encounter close` confirmation, `dead` / `dying` / `stable` status markers, missing-campaign hints, full-HP short rests, defensive-reaction recaps, opportunity attacks on the edition rules, and prone cleared by every rest entry point (#486). `talkdnd` creation, digest and companion UX was fixed: confirmed-draft notices, required background equipment, no-adventure games, caster name resolution, digest labels, companion starting equipment and quick-encounter automation ids (#485). Two earlier records are corrected here: the 2024 unarmed strike is `1 + Strength` in both editions (the `1d3` value shipped since v1.5a contradicted the bundled SRD 5.2.1 text and is corrected in `rules.yaml`), and the Batch 1 hand-written files hold 47 (2014) / 50 (2024) spells, not 51 / 54. A repeatable 53-EU acceptance harness (an ignored `talkdnd-dev` integration test) guards the release (#487). No save schema change; the creation draft `chargen.json` gains the optional `adventure_none` field. Walkthrough method, by-design findings and package evidence: [2026-12-06-v1-9-1-dm-walkthrough-patch.md](decisions/2026-12-06-v1-9-1-dm-walkthrough-patch.md).
+
 ### 2026-12-06 — v1.9.0 CLI Final acceptance & release
 
 Completed Phase 4 (`v1.9.0`) CLI Final acceptance under the `#435` 53-EU / 11-axis rubric: `S = 95.4738 >= 90.00` (48 PASS, 3 M3, 2 M3.5, 0 FAIL; every axis within `floor(0.2 * n_i)` M3 cap). Version bumped to `1.9.0` in `Cargo.toml` and `CHANGELOG.md`; macOS verified via GitHub Actions `macos-15` CI per owner decision. Full scorecard and X1–X6 gate evidence archived in [2026-12-06-v1-9-0-cli-final-acceptance.md](decisions/2026-12-06-v1-9-0-cli-final-acceptance.md).
 
 ### 2026-12-05 — Spell Settlement Batch 1 (51 2014 / 54 2024 handwritten spells)
+
+*(Corrected 2026-12-06: the hand-written `spells.yaml` files hold 47 (2014) / 50 (2024) entries; the heading keeps the number recorded at the time. See the v1.9.1 entry above.)*
 
 Expanded `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` with Batch 1 Level 0–3 spells (parity gaps + high-frequency cantrips and L1–3 combat spells, honoring 2014 vs 2024 edition differences for `healing-word`, `mass-healing-word`, `inflict-wounds`, `vicious-mockery`, `chill-touch`, `poison-spray`, `produce-flame`, `acid-splash`, `false-life`, `divine-favor`, `spiritual-weapon`, and 2024-only `ray-of-sickness`), added helper conditions in `common/conditions.yaml`, removed shadowed 2014 duplicates from `2014/srd/srd-spells.yaml` (preserving `dispel-magic` legacy overlay), and verified with `spell_data.rs`, `combat_spells.rs`, and `content check`.
 
