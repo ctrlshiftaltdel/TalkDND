@@ -1717,7 +1717,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **触发列表是既有 `Effect` 列表**，不发明第二套结算器；`Save`、`Damage`、`ApplyCondition`、`Check`、`ForcedMove`、`Note` 全部复用。
 - **2014/2024 差异全部由数据表达**：`on_appear` 的有无、`on_turn_end` 的有无、`tags`、`move.activation`、`immune` 的默认值，都不写 edition 分支。
 - **豁免 DC 定格**：创建 zone 时把 `{spell_dc}` 求值成 `ActiveZone.dc`；触发时 `Save` 的 `dc` 优先使用 `EffectContext.dc_override`（新增字段），没有则按原表达式求值。这样施法者之后被减益/增益不会改变已存在区域的 DC（D-B10）。**豁免 DC 有两个求值点（修订）**：`apply_save_effect` 与 `ApplyCondition.save_ends.dc`（都在 `engine/effects.rs`）——两处都要优先用 `dc_override`，否则经 `save_ends` 施加的条件仍用实时的 `{spell_dc}`。
-- **升环骰（区域 vs 瞬时）**：`plan_spell_cast` 的 `replace_main_dice` 目前只看 `ability.effects`（`abilities.rs:378`），且只替换**第一个**主伤害/治疗。瞬时法术维持这个语义不变；带 `zone` 的能力必须替换**全部**主伤害/治疗实例：
+- **升环骰（区域 vs 瞬时）**：瞬时法术维持 `plan_spell_cast` 的 `replace_main_dice` 的既有语义（只看 `ability.effects`，只替换**第一个**主伤害/治疗）；带 `zone` 的能力必须替换**全部**主伤害/治疗实例（B2a-2 已实现为 `zones::replace_all_main_dice`）：
   1. 扫描 `Ability.effects` 与 `zone.triggers` 的每个触发列表（`on_appear` → `on_enter` → `on_move.effects` → `on_turn_start` → `on_turn_end`）。
   2. 对每个 `Attack.damage[0]`、`Save.on_fail` 中的 `Damage`、`Heal`，若其基础骰表达式等于该能力的“基础主骰”（数据声明的那个，或全部主实例一致的表达式），就把该级 `upcast.dice_by_level` 替换进去；若有多个不同表达式的主实例，数据必须用显式标记（如 `Damage.main: true`）说明哪些随升环增长，`content check` 拒绝未标记且无法判定的情况。
   3. Wall of Fire 是验收样本：出现时、首次进入墙内或回合结束时在墙内、选定一侧 10 尺内回合结束，三处都是 5d8 火焰；升到 5 环后**三处都变成 6d8**，不能只换第一处。
@@ -1725,24 +1725,28 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **`on_move` 的每 5 尺**：`on_move` 触发的 `Damage` 需要一个 `per_feet` 口径。建议在 `ZoneTriggers` 上用 `on_move: { per_feet: 5, effects: [...] }`（而不是裸 `Vec<Effect>`），由 `content check` 要求 `per_feet > 0`；见 §11.8 DEC-B2-2。
 - **`immune`** 是运行时字段，不写入数据；`cast ... --exempt <name>`（可重复）在创建时解析为战斗者名。若某个法术没有指定能力，`content check` 不给默认值。
 - **`side`** 只给 Wall of Fire 一类；`content check` 要求 `side` 只出现在线性/环形几何上。
+- **`on_leave` 只接受确定性效果（修订，B2a-2b，DEC-B2-15）**：`triggers.on_leave` 是第六个触发列表，同样是既有 `Effect` 列表，但 `content check` 只放行 `remove_condition` 与 `note`，其余（`save` / `damage` / `attack` / `check` / `heal` 等）报 error。原因：区域也会在 `break_concentration` 里被移除，而它没有 `rng` 参数；这条触发用固定的替身 rng，放行带骰的效果会让 `--seed` 重放失去意义。用例 Z-41。
+- **`escape`（修订，B2a-4b，DEC-B2-16）**：`zone.escape: {condition, skill 或 ability 二选一, activation}`，挣脱是数据驱动的检定（2014 用 `ability: str`，2024 用 `skill: athletics`），引擎不加 edition 分支。命令语义见 §11.5。
+- **未锚定不加数据字段（修订，DEC-B2-17）**：哪些法术可能未锚定由 DM / 施法者判断，入口是 `cast ... --unanchored`（§11.5），程序不判断区域是否跨在固体之间。
 
 ### 11.4 触发管线（file:function）
 
 | 事件 | 钩子位置 | 触发内容 |
 |------|----------|----------|
-| 区域创建 + `on_appear` | `engine/abilities.rs::use_resolved_ability` 在 `apply_effects` 之后、`run_ready_triggers` 之前（`:1023`–`:1026`） | `zones::create_zone`，然后对区域内成员跑 `on_appear`；`Ability.effects` 仍先按既有路径结算 |
+| 区域创建 + `on_appear` | `engine/abilities.rs::use_resolved_ability` 在 `apply_effects` 之后、`run_ready_triggers` 之前（`use_resolved_ability` 结尾；行号随版本漂移，按函数名定位） | `zones::create_zone`，然后对区域内成员跑 `on_appear`；`Ability.effects` 仍先按既有路径结算 |
 | `on_enter` / `on_move`（旧网格移动） | `engine/movement.rs::move_to_at` 每步位置更新之后（`fire_enter_triggers` 调用点旁） | 新函数 `zones::fire_move(state, mover, old, new, rng, log)`，**每步都调**；进入判定只用“旧位置不在、新位置在”，不看格子的区域标签是否变化 |
 | `on_enter` / `on_move`（空间移动） | `engine/movement.rs::spatial_move_to_at` 每步位置更新之后 | 同上。**不能**复用 `fire_enter_triggers`（修订）：它只处理 `scene.triggers` 的 `OnEnterArea`，而且空间路径只在格子的区域标签变化时才调它 |
 | `on_enter` / `on_move`（强制移动） | `engine/movement.rs::spatial_forced_move` 每步之后 | 同上；强制移动也算“移动”，计入每 5 尺 |
 | `on_enter` / `on_move`（旧版强制移动） | `engine/effects.rs::apply_forced_move` 的遗留循环（旧网格与纯区域图） | 每步也调 `zones::fire_move`；位移按格长（网格）或这条边的距离（区域图）计。目标死亡 / 0 HP 或被钩子挪离本步落点后停止后续步（与空间强制移动同一规则） |
 | `on_enter`（坠落落地） | `engine/flight.rs` 写入落点格之后 | 调 `zones::fire_move`；落地只触发进入，不计“每 5 尺”。起飞与改高度只改同一格的 z，不调 `fire_move`（DEC-B2-13） |
 | `on_move`（每 5 尺） | 与上面各移动循环同一批调用，按**实际位移**（尺）累计 | 每累计满 `per_feet` 结算一次；困难地形让步进成本翻倍，但位移仍按 5 尺计 |
+| `on_leave`（修订，B2a-2b，DEC-B2-15） | `engine/zones.rs::fire_move`（移动者「上一步在区域内、这一步不在」；在同一步的 `on_enter` / `on_move` **之前**结算，见下方「触发顺序」）；跟随型 emanation 的扫掠（`fire_move` 第 1 段：按旧原点在区域内、按新原点不在的生物）；`zones::remove_zone` 与 `end_concentration_zones`（区域被移除时的当前成员） | 生物「不再位于区域内」时触发，**不受 `fired` 约束**（同一回合离开两次就触发两次）。只接受不掷骰的效果（`content check` 报 error）：`break_concentration` 没有 `rng` 参数，这条触发用固定的替身 rng，带骰的效果会破坏 `--seed` 重放。`EffectContext` 与其它触发一致（`actor` = 区域来源、`target` = 该生物、`dc_override` = `zone.dc`）。不处理传送等不经过移动入口的位置变化，也不为「同一步里被钩子从落点挪走」补发（与 as-built 注「`on_move` 累计」里的提前返回是同一条规则） |
 | `on_turn_start` | `engine/turns.rs::start_turn` 在 `run_owned_triggers(StartOfTurn)` 之后 | `zones::fire_turn_start(state, index, ...)`；只对“当前位于区域内”的生物触发 |
 | `on_turn_end` | `engine/turns.rs::end_turn` 在 `run_owned_triggers(EndOfTurn)` 之后、`expire_conditions` 之前 | `zones::fire_turn_end(state, index, ...)` |
-| 持续时间到期 | `engine/turns.rs::start_turn`，当前生物是区域来源时 | 对 `source == 当前生物` 的 zone 递减 `remaining_rounds`；到 0 移除并写日志。来源不在场（场景危险区、施法者已离场）时改在跨轮（`state.round` 递增）时递减。**注意（修订）**：这与条件的口径不同——条件的 `Rounds` / `Minutes` 是在被影响者自己的 `end_turn` 递减（DEC-B2-4） |
-| 专注结束 | `engine/concentration.rs::break_concentration` 在清完条件之后 | `zones::end_concentration_zones(name)`；移除 `concentration && source == name` 的 zone |
+| 持续时间到期 | `engine/turns.rs::start_turn`，当前生物是区域来源时 | 对 `source == 当前生物` 的 zone 递减 `remaining_rounds`；到 0 移除并写日志。来源不在场（场景危险区、施法者已离场）时改在跨轮（`state.round` 递增）时递减。**注意（修订）**：这与条件的口径不同——条件的 `Rounds` / `Minutes` 是在被影响者自己的 `end_turn` 递减（DEC-B2-4）。**到 0 的移除（修订，B2a-2b，DEC-B2-18）**：经统一入口 `zones::remove_zone(state, id, reason, log)`——先对当前成员触发 `on_leave`，再移除并写 `ZONE EXPIRED: {id} ({ability}) ({reason})`（`reason` = `duration`），该区域若是其来源当前的专注来源则接着结束该施法者的专注 |
+| 专注结束 | `engine/concentration.rs::break_concentration` 在清完条件之后 | `zones::end_concentration_zones(name)`；移除 `concentration && source == name` 的 zone，日志带 `(concentration ended)`。**修订（B2a-2b）**：移除前对当前成员触发 `on_leave`；这个函数不回调 `remove_zone`（它本来就在 `break_concentration` 里，回调会互相递归） |
 | 施法者死亡 / 0 HP / 失能 | `engine/concentration.rs::on_death` → `break_concentration` | 同一条清理；非专注 zone 不因施法者死亡提前结束（由持续回合决定） |
-| `zone move` | 新 CLI 分支（`tools/combat-sim/src/cli/game.rs`）+ `engine/zones.rs::move_zone` | 校验 `ZoneMove.activation`、`max_ft`、当前回合；支付动作/附赠动作后移动原点；移动后对“区域移入其空间”的生物触发 `on_enter` |
+| `zone move`（B2a-4b） | `engine/zones.rs::move_zone` + 新 CLI 分支 | 全部校验通过才支付 `ZoneMove.activation`（校验次序见 §11.5）；移动原点后对「移动前不在、移动后在」的生物触发 `on_enter`，对「移动前在、移动后不在」的生物触发 `on_leave`——与跟随型 emanation 的扫掠共用同一段实现 |
 | 困难地形 | 空间路径：`engine/movement.rs::spatial_movement_map` 里每格的 `movement.difficult`（现在是 `cell.difficult && !flying`）；旧网格与纯区域图：`space/grid.rs` 的 `movement_cost` / `zone_edge_cost` | 目标格落在 `DifficultTerrain` zone 内时，步进成本翻倍；飞行不受影响（沿用现有判定） |
 | 速度减半 | `engine/spatial.rs::effective_speed_from`（回合开始与突进是它仅有的调用点）+ 移动循环里的进入 / 离开钩子 | 回合开始时位于减速区域内 → 速度减半，与条件造成的减半合并为**一次**；移动中进入 → `speed_left` 减去当前速度的一半（最低 0）并写日志；离开全部减速区域 → 加回。见 DEC-B2-6 |
 | 遮蔽 | **延后（修订，DEC-B2-12）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，不看格子 | 感知接入之前 `content check` 拒绝遮蔽类标签；随第一个遮蔽类场域法术所在的分包一起实现（B2a-5） |
@@ -1758,7 +1762,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 **“每回合每个生物至多一次”。** 规则文本的口径是“a creature makes this save only once per turn”。实现用 `ActiveZone.fired[name] = (state.round, state.turn)`：同一 `(round, turn)` 内重复触发直接跳过；下一次任何生物的新回合都会得到新的 `turn` 值。`state.turn` 在 `next_turn` 中先更新再调 `start_turn`（`turns.rs:147`），因此回合开始/结束与移动触发共享同一键。
 
-**触发顺序。** 同一时刻多个 zone：按 `ActiveZone.id` 升序；同一 zone 内按 `on_appear` → `on_enter` → `on_move` → `on_turn_start` → `on_turn_end`。这个顺序是契约的一部分，因为每个 `Save` 都会消耗 d20；不稳定会让 `--seed` 重放失败。
+**触发顺序。** 同一时刻多个 zone：按 `ActiveZone.id` 升序；同一 zone 内按 `on_appear` → `on_enter` → `on_move` → `on_turn_start` → `on_turn_end`；跨区域的同一步里 **`on_leave` 先结算**（修订，B2a-2b）：移动者离开的区域先触发 `on_leave`，然后才是它进入或穿过的区域的 `on_enter` / `on_move`——它这一步结束时已经不在原区域里，原区域带来的条件要先解除（例如被推出束缚区域后直接进入另一个要求 DEX 豁免的区域，那次豁免不再带着束缚的劣势）。`on_leave` 不掷骰，所以不改变骰值序列。这个顺序是契约的一部分，因为每个 `Save` 都会消耗 d20；不稳定会让 `--seed` 重放失败。
 
 **DC 定格。** `ActiveZone.dc` 在创建时由 `score_context(caster)` 的 `spell_dc` 写入（`engine/helpers.rs`）。触发时 `EffectContext` 增加 `dc_override: Option<i32>`；两个豁免 DC 求值点（`apply_save_effect` 与 `ApplyCondition.save_ends.dc`）都优先使用它（修订）。这样同一个区域在施法者被 `bane`/`bless` 影响后仍使用原 DC。
 
@@ -1766,38 +1770,62 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
-**命令面。** 新增：
+**命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
 
-- `combat-sim zone list`：只读，文本一行一个区域；`--json` 输出数组（**要自己分支**：`--json` 不是对所有命令生效，`cast` / `use` 只打印文本；写法沿用 `serde_json::to_string_pretty` 后 `println!`）。
-- `combat-sim zone move <id> <x,y|creature|zone>`：按 `ZoneMove.activation` 收费；超出 `max_ft` 拒绝；只能在自己回合用（`--force` 仅 DM）。
-- `combat-sim zone remove <id>`：DM 覆盖，写日志。
-- `combat-sim cast ... --exempt <name>`（可重复）：只在创建 zone 的法术上接受；写入 `ActiveZone.immune`。这个选项要贯通服务层（修订）：`cli.rs` 的 `Command::Cast` → `service/combat.rs::CastRequest`（含 `to_command_json`）→ `UseOptions`（`engine.rs`）→ `cli/game.rs` 的请求映射，五处都要加。
-- `combat-sim zone escape <id> <creature>`：Web / Black Tentacles 一类“用动作挣脱”的入口；复用 `CheckEffect` 的 STR 检定，成功后移除对应条件。
+- `combat-sim zone list [--json]`（B2a-4a）：只读，门分类 `combat-sim:status`。文本一行一个区域，与 `status` 文本末尾的区域行共用同一个格式化函数，按 `id` 排序：
 
-**`status` 文本。** 在 `engine/status.rs::status_lines`（`:14`）的角色行之后追加：
+  ```text
+  Zone spirit-guardians-3: spirit-guardians (emanation 15 ft) at sera — 8r [speed halved]
+  Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near | manual: ...
+  ```
+
+  - `id` 是 `next_zone_id` 生成的 `<ability>-<round>`（同一轮冲突时加 `-2`、`-3`……），不是 `zone-7` 这类序号。
+  - `origin`：随施法者 → 施法者名；固定原点 → `(x,y)`，区域图场景写区域名；形状带朝向（cone / line）时追加 `facing <方向>`。
+  - `shape` 取 `sphere` / `emanation` / `cylinder` / `cube` / `cone` / `line`；`size` 对 `Area` 是 `size_ft`，对 `Wall` 是 `length_ft`。
+  - `remaining_rounds` 为 `Some(n)` 时写 `— {n}r`，`None` 时省略这一段。`tags` 非空时写 `[a, b]`（小写、空格代替下划线）；`side` 为 `Some` 时追加 ` side: near|far`；`manual` 非空时追加 ` | manual: {text}`。
+  - `--json` **单独分支**（`--json` 对 `cast` / `use` 不生效；写法沿用 `serde_json::to_string_pretty` 后 `println!`），输出数组，没有区域时输出 `[]`。元素字段固定：
+
+    ```json
+    {"id": "spirit-guardians-3", "ability": "spirit-guardians", "shape": "emanation",
+     "size_ft": 15, "ring": false, "origin": "sera", "facing": null,
+     "remaining_rounds": 8, "side": null, "tags": ["speed_halved"],
+     "concentration": true, "manual": null}
+    ```
+
+  - 不输出 DC（与 `hide_dc` 无关）。`--player` 时 `origin` 是施法者的那个值要过 `PlayerMask`（见下文 `status --json`）。
+- `combat-sim zone remove <id>`（B2a-4a）：DM 覆盖，不查回合、不花动作；门分类 `combat-sim:state-write`，经 `run_state_command` 持锁落盘。经 `zones::remove_zone` 移除，日志 `ZONE EXPIRED: {id} ({ability}) (removed)`；未知 `id` 报 `unknown zone \`{id}\`; run \`zone list\``，退出 1，零副作用。该区域若是其来源的专注来源，专注一并结束（DEC-B2-18）。
+- `combat-sim zone move <id> <x,y|creature|zone> [--force]`（B2a-4b）：`<id>` 取自 `zone list`；目的地复用 `resolve_area_center`（`engine/ready.rs`），接受 `x,y`、**场景**区域名、生物名——区域 `id` 与场景区域名是两个命名空间。执行者是区域的 `source`。**全部校验通过才支付动作**，任何一步失败都零副作用，次序固定：`id` 存在 → 不是 `follow_caster` 区域（它随施法者移动）→ 能力的 `zone.move` 存在 → `source` 能解析为可行动的生物（`ensure_can_act`；没有来源时提示改用 `zone remove`）→ 目的地与当前原点不同 → 距离 ≤ `max_ft`（`state.space().distance`：网格是切比雪夫步数 × 格长，区域图是图距离；超出时两个数都报出来）→ 回合门（不是 `source` 的回合时，无 `--force` 拒绝，文案沿用 `force_or_deny`；`--force` **只**放行这一条并写 WARNING）→ 支付 `ZoneMove.activation`。然后原点改为 `Fixed { position: 目的地, facing: 不变 }`，日志 `ZONE MOVED: {id} ({ability}) to {label} ({n} ft)`；对「移动前不在、移动后在」的生物触发 `on_enter`，对「移动前在、移动后不在」的生物触发 `on_leave`（与跟随型 emanation 的扫掠共用同一段实现）。不引发借机攻击、不打断专注。
+- `combat-sim cast ... --exempt <name>`（可重复；B2a-4a）：写入 `ActiveZone.immune`。贯通点比初稿的「五处」多（修订）：`cli.rs::Command::Cast` → `cli/game.rs` 的请求映射 → `service/combat.rs::CastRequest`（含 `to_command_json`）→ `run_cast` 构造的 `UseOptions` → `engine.rs::UseOptions`（生产代码的完整字面量有两处：`service/combat.rs` 与 `cli/game.rs::Command::Use` 分支，后者传空）→ `engine/abilities.rs::use_ability_with_manual_confirmation` → `CastParams` → `use_resolved_ability` → `zones::create_zone`；外加 `tests/service_api.rs` 的请求 JSON 等价测试。`CastRequest` 的新字段必须 `#[serde(default)]`：待决反应的 JSON 用 serde 反序列化 `CastRequest`，旧的待决文件没有这个字段。校验在**扣槽位之前**：能力没有 `zone` 时报错；每个名字必须解析为遭遇中的战斗者；重复名字去重。`--exempt` 只影响区域，不影响 `Ability.effects` 的瞬时结算；`use` 命令不接受它。负例见 Z-43。
+- `combat-sim zone escape <id> <creature> [--force]`（B2a-4b）：数据是 `ZoneSpec.escape`（§11.3）。校验全部通过才支付动作：`id` 存在且能力的 `zone.escape` 存在 → 生物带有 `escape.condition`（**不要求**它仍是区域成员）→ `ensure_can_act` → `zone.dc` 有记录 → 回合门（同 `zone move`）→ 支付 `escape.activation`。结算不是「对抗任意 DC 的检定」公开入口（没有这样的入口：`apply_check_effect` 是 `pub(super)`，`engine::check` 只返回 `Result<()>`），而是在 `engine/zones.rs` 内构造 `Effect::Check`（`who: Actor`、`dc` 为占位、`on_success: [RemoveCondition]`、`on_fail: []`）配 `EffectContext { actor: 生物, target: 生物, dc_override: zone.dc }` 交给 `apply_effects`；`apply_check_effect` 优先用 `dc_override`。日志沿用既有 `Check` 格式（`{name} Athletics check: ... vs DC .. PASS`）。成功不写 `fired`；失败时动作已消耗；`--seed` 重放逐字一致。
+- `combat-sim cast ... --unanchored`（B2a-4b）：DM / 施法者声明该区域没有锚定在固体之间、也没有铺在地面 / 墙 / 顶上。只对带 `zone` 的能力接受，否则报错。`create_zone` 写 `anchored = !unanchored`；未锚定时 `remaining_rounds = Some(1)`（覆盖持续时间），创建日志追加 `(unanchored: collapses at the start of {caster}'s next turn)`，到期日志带 `(collapsed: not anchored)`。
+
+新命令都要在 `cli/locks.rs::gate_entry`（穷尽 `match`）归类：`zone list` 归 `combat-sim:status`，其余归 `combat-sim:state-write`，不新增 advancement-lock 登记行。
+
+**`status` 文本。** `engine/status.rs::status_lines` 在角色行之后追加与 `zone list` 同款的区域行（同一个格式化函数），照常逐行过 `mask.line`，文本模式不需要额外的遮蔽代码：
 
 ```text
-Zone zone-7: spirit-guardians (emanation 15 ft) at sera — 8r [speed halved]
-Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
+Zone spirit-guardians-3: spirit-guardians (emanation 15 ft) at sera — 8r [speed halved]
+Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 ```
 
-**`status --json`。** `service/status.rs::StatusOutput`（`:75`）加：
+**`status --json`（B2a-4a）。** `service/status.rs::StatusOutput` 加 `#[serde(skip_serializing_if = "Vec::is_empty")] zones: Vec<ZoneStatus>`，元素形状同 `zone list --json`：
 
 ```json
 "zones": [
-  {"id": "zone-7", "ability": "spirit-guardians", "shape": "emanation",
-   "size_ft": 15, "origin": "sera", "remaining_rounds": 8,
-   "tags": ["speed_halved"], "concentration": true, "manual": null}
+  {"id": "spirit-guardians-3", "ability": "spirit-guardians", "shape": "emanation",
+   "size_ft": 15, "ring": false, "origin": "sera", "facing": null,
+   "remaining_rounds": 8, "side": null, "tags": ["speed_halved"],
+   "concentration": true, "manual": null}
 ]
 ```
 
-`zones` 为空时省略（`skip_serializing_if`），旧 JSON 消费者不受影响。**`--player`（修订）**：文本行与 `combatants` 数组都经 `PlayerMask` 做名字替换，但新增的 `zones` 数组不会被既有逻辑覆盖，区域来源的名字要显式过一遍 `PlayerMask`。
+`zones` 为空时省略，旧 JSON 消费者不受影响。`tests/service_api.rs::player_projection_and_response_fields_are_explicit` 把顶层键限制为白名单，要同步加入 `zones`。**`--player`（修订）**：`player.rs::mask_status_json` 只替换 `active` 与 `combatants[].name`，新增的 `zones[].origin` 是施法者名时不会被它覆盖，要显式过一遍 `PlayerMask`。用例 Z-19、Z-45。
 
 **玩家窗口。** 区域不引入 `pending_command`，不使用 schema 2。玩家自己的区域施法仍是普通 `cast`；进入区域、回合开始/结束的豁免由引擎自动掷骰并写日志。若某条子句无法自动化（变形、伪装、燃烧），`manual` 字段随 `status` 展示，DM 用 `Note` 结算。
 
 **重放与续档。** 区域只在 `*.state.json`；`zone id`、`fired`、`remaining_rounds`、`origin` 全部随状态持久化。重新加载后 `space_cache` 重建，`origin` 为 `Caster(name)` 时按名字惰性解析；为 `Fixed` 时直接用坐标。触发顺序固定 + `--seed` 可复现。`party sync` 不同步区域（D-B13）：队伍状态只写角色卡与资源，区域属于遭遇。
 
-**旧二进制兼容（D-B14 的事实修正）。** `EncounterState` 有 `#[serde(flatten)] extra: BTreeMap<String, serde_json::Value>`（`state.rs:99`–`:103`），没有 `deny_unknown_fields`。因此**旧二进制读到带 `zones` 的新状态不会拒绝**：`zones` 会落进 `extra`，被原样保留但在旧引擎里完全不生效（不触发、不倒计时、`status` 不显示）。这与 D-B14 的“拒绝”前提不一致，必须在 §11.8 DEC-B2-10 与更新说明里如实写出；在此之前不要把 `zones` 描述成“旧二进制会拒绝”。
+**旧二进制兼容（D-B14 的事实修正）。** `EncounterState` 有 `#[serde(flatten)] extra: BTreeMap<String, serde_json::Value>`（`state.rs`，`EncounterState.extra`），没有 `deny_unknown_fields`。因此**旧二进制读到带 `zones` 的新状态不会拒绝**：`zones` 会落进 `extra`，被原样保留但在旧引擎里完全不生效（不触发、不倒计时、`status` 不显示）。这与 D-B14 的“拒绝”前提不一致，必须在 §11.8 DEC-B2-10 与更新说明里如实写出；在此之前不要把 `zones` 描述成“旧二进制会拒绝”。
 
 ### 11.6 合成场景矩阵（后续直接转成契约测试）
 
@@ -1825,11 +1853,11 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-18 | 新状态被旧二进制读取（人工验证） | 不拒绝；`zones` 落在 `extra`、被忽略、写入后原样保留；不得宣称“拒绝”（DEC-B2-10）。已用 `v1.9.1` 发布包验证 |
 | Z-19 | `status` 文本与 `status --json` | 文本行与 JSON 的 id/形状/剩余回合/标签一致；空时省略 |
 | Z-20 | 同一 `--seed` 重放同一命令 | 触发顺序、骰值、日志逐字一致 |
-| Z-21 | Web：进入/开始回合、挣脱、未锚定 | DEX 豁免失败被束缚；`zone escape` 成功后移除；未锚定在施法者下回合开始消失 |
+| Z-21 | Web：进入/开始回合、挣脱、未锚定 | DEX 豁免失败被束缚；`zone escape` 成功后移除；未锚定在施法者下回合开始消失。**修订（2026-12-07）**：本行的真实 Web 数据断言属于 B2b-3；入口本身（挣脱、未锚定）在 B2a-4b 用合成数据覆盖，见 Z-47、Z-48 |
 | Z-22 | Spike Growth：每移动 5 尺 | 按实际位移结算整数个 5 尺；`on_enter` 不重复收“每 5 尺” |
 | Z-23 | Wall of Fire：出现、选定侧、另一侧；基础 4 环 vs 升环 5 环 | `on_appear` 全员 DEX；选定侧在 `on_turn_end` 受伤；另一侧不受伤；**升环断言：三处伤害实例（出现、墙内/首次进入、选定侧 10 尺内回合结束）都从 5d8 变为 6d8** |
 | Z-24 | Moonbeam：2014 vs 2024 触发差异 | 2024 多 `on_appear` 与 `on_turn_end`；2014 没有；两版数据不同、引擎同一条路径 |
-| Z-25 | 区域内同时有 `immune` 生物 | 该生物不触发任何 `Save`/`Damage`；日志不出现其名字 |
+| Z-25 | 区域内同时有 `immune` 生物 | 该生物不触发任何 `Save`/`Damage`；日志不出现其名字。`immune` 由 `cast --exempt` 写入（B2a-4a，负例见 Z-43） |
 | Z-26 | 速度 60 的生物在移动中途进入并穿过 `SpeedHalved` 区域（修订，DEC-B2-6） | 进入时 `speed_left` 减去 30（最低 0）并写日志；离开全部减速区域时加回 30；回合开始就在区域内时 `effective_speed` 为 30；条件减半与区域减半合计只减半一次 |
 | Z-27 | 生物坠落到区域内（修订，DEC-B2-13） | 落地后触发一次 `on_enter`；不计 `on_move`；起飞 / 改高度不触发 |
 | Z-28 | 飞行生物位于 `Wall` 区域上方（修订，U-B2-1） | 占用高度低于 `height_ft` → 在区域内；高于 `height_ft` → 不在区域内；`content check` 拒绝没有 `height_ft` 的 `line`，也拒绝带 `height_ft` 的其它形状 |
@@ -1843,27 +1871,40 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-36 | 悬停生物位于球心正上方、仍在球体高度范围内（含 z=4 与 `cell_height_ft: 15` / z=10 两个回归） | 回合钩子判定在区域内（`on_turn_start` 触发）；落地时移动钩子认定「本来就在区域内」，不再触发 `on_enter`。z=10、半径 10 的球体中心上方正是旧高度带口径会误判 `was_in = false` 的位置 |
 | Z-37 | 空间强制移动 / `on_move` 连续结算遇到致死或挪离 | 区域 `on_enter` 把被推者打到 0 HP 后停止后续强制步；一次 15 尺区域移动的致死 `on_move` 结算后停止余下次数（余数保留） |
 | Z-38 | `follow_caster: true` 配 cube / cone / line | `content check` 报 error（`ZoneOrigin::Caster` 不保存朝向）；sphere / emanation / cylinder 通过 |
+| Z-39 | 专注区域持续时间到期（修订，B2a-2b，DEC-B2-18） | 到期那一轮：`state.concentration` 不再含该施法者、`concentrating` 条件消失，日志依次出现 `ZONE EXPIRED: {id} ({ability}) (duration)` 与 `{caster}'s concentration ends`；到期前的每一轮都不结束专注；非专注区域到期不影响专注；来源不在场的区域到期时没有专注可结束 |
+| Z-40 | `on_leave`（修订，B2a-2b，DEC-B2-15） | 带 `on_leave: [remove_condition]` 的区域，五种离开途径下该生物的条件都消失：自己走出、被强制推出、跟随型 emanation 被施法者带走、区域到期、专注被打断。同一回合离开两次触发两次（不受 `fired` 约束）；一直留在区域内的生物不触发；同一步里离开 A、进入 B 时，日志里 A 的 `on_leave` 先于 B 的 `on_enter` |
+| Z-41 | `on_leave` 只接受确定性效果（修订） | `content check` 对 `on_leave` 里的 `save` / `damage` / `check` 报 error；`remove_condition` 与 `note` 通过；不带 `on_leave` 的旧内容照常加载 |
+| Z-42 | 触发失败留痕（修订，B2a-2b） | `start_turn` 不返回错误：`on_turn_start` 结算失败时，日志出现 `ZONE TRIGGER ERROR: ...`，命令本身照常成功；同一次调用里排在后面的区域不再触发（既有 `?` 提前返回不变） |
+| Z-43 | `cast --exempt` 的负例（B2a-4a） | 能力没有 `zone` 时报错；名字解析不到战斗者时报错；都在扣槽位之前失败且零副作用；重复名字只存一次；`--exempt` 不影响 `Ability.effects` 的瞬时结算；旧的待决反应 JSON（没有该字段）照常解析 |
+| Z-44 | `zone remove`（B2a-4a） | 未知 `id` 退出 1、零副作用、提示运行 `zone list`；移除写 `(removed)` 日志，当前成员的 `on_leave` 生效；专注区域被移除时该施法者的专注结束，非专注区域被移除不影响专注 |
+| Z-45 | `zone list` 与 `status` 的投影（B2a-4a） | 文本行、`zone list --json`、`status --json` 的 `zones` 三处的 `id` / 形状 / 剩余回合 / 标签一致，排序相同；没有区域时文本无区域行、JSON 省略 `zones`、`zone list --json` 输出 `[]`；`--player` 下 `zones[].origin` 的施法者名与 `combatants[].name` 被替换成同一个化名；输出里没有 DC |
+| Z-46 | `zone move` 的校验次序（B2a-4b） | 随施法者区域、不可移动区域、没有来源、目的地与原点相同、超距、非本回合且无 `--force`、动作不足——逐项拒绝且零副作用（位置、动作、日志都不变）；全部通过才支付动作并移动原点；`--force` 只放行回合门并写 WARNING |
+| Z-47 | `cast --unanchored`（B2a-4b，DEC-B2-17） | `remaining_rounds` 变为 1、`anchored` 为 `false`，创建日志带 `(unanchored: ...)`；施法者下回合开始时移除，日志带 `(collapsed: not anchored)`；对没有 `zone` 的能力报错且零副作用；不加 `--unanchored` 时 `anchored` 仍为 `true` |
+| Z-48 | `zone escape`（B2a-4b，DEC-B2-16） | 合成区域 `escape: {condition, skill 或 ability, activation}`：检定成功移除条件、失败保留，两次都支付动作；生物没有该条件、区域没有 `escape`、区域没有 DC 时拒绝且零副作用；`content check` 要求 `skill` 与 `ability` 恰好一个；同一 `--seed` 重放逐字一致 |
+| Z-49 | AI 同分时优先安全格（B2a-4b，DEC-B2-19） | 候选终点的主分数相同时取区域威胁小的格；没有安全格时仍选原来的最优格；没有区域时既有 AI 用例逐字不变 |
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-06）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）与 B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定）已完成。B2a-4 及之后待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）与 B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）已完成。B2a-2b、B2a-4a、B2a-4b、B2a-5 与 B2b 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
 | B2a-1 | `ActiveZone` / `ZoneSpec` / `ZoneGeometry` / `zones` 字段 + 手写 `PartialEq` + 旧状态兼容 + `content check` 规则 | 无 | `state.rs`、`content/{schema,check}.rs`、`tools/combat-sim/tests/`（新测试文件） | Z-17；旧状态 round-trip 字节不变；带值 round-trip 且参与 `PartialEq`；非法几何 / `follow_caster` / `height_ft` / 遮蔽标签各一例 error |
 | B2a-2 | 创建与静态触发：`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间、专注清理、DC 定格（两个求值点） | B2a-1 | `engine/{abilities,effects,turns,concentration}.rs`、`engine/zones.rs` | Z-1、Z-3、Z-4、Z-8、Z-9、Z-10、Z-11、Z-20、Z-24（合成数据）、Z-25 |
-| B2a-3 | 移动钩子：`on_enter` / `on_move`、坠落落地、困难地形、速度减半 | B2a-2 | `engine/{movement,flight,spatial}.rs`、`space/`、`engine/zones.rs` | Z-2、Z-5、Z-12、Z-13、Z-15、Z-16、Z-22、Z-26、Z-27、Z-28 |
-| B2a-4 | `zone` CLI、`cast --exempt`（贯通服务层）、`status` 文本 / JSON、AI 最小项 | B2a-3 | `cli.rs`、`cli/game.rs`、`service/{combat,status}.rs`、`engine/status.rs`、`ai.rs` | Z-6、Z-7、Z-19、Z-21、Z-25 |
+| B2a-3 | 移动钩子：`on_enter` / `on_move`、坠落落地、困难地形、速度减半 | B2a-2 | `engine/{movement,flight,spatial}.rs`、`space/`、`engine/zones.rs` | Z-2、Z-5、Z-12、Z-13、Z-15、Z-16、Z-22、Z-26、Z-27、Z-28；第 1 轮评审修订补 Z-29–Z-38 |
+| B2a-2b（修订，2026-12-07） | 内核补丁：统一移除入口 `zones::remove_zone`（区域结束即结束专注）、`on_leave` 触发、触发失败留痕 | B2a-3 | `engine/{zones,turns,concentration}.rs`、`content/{schema,check}.rs`、`tools/combat-sim/tests/` | Z-39、Z-40、Z-41、Z-42 |
+| B2a-4a（修订，原 B2a-4 前半） | `zone list` / `zone remove`、`status` 文本 / JSON 投影、`cast --exempt`（贯通服务层） | B2a-2b | `cli.rs`、`cli/{game,locks}.rs`、`service/{combat,status}.rs`、`engine.rs`、`engine/{abilities,zones,status}.rs`、`player.rs`、`tools/combat-sim/tests/`、`LetsPlay/docs/combat.md` | Z-19、Z-25、Z-43、Z-44、Z-45 |
+| B2a-4b（修订，原 B2a-4 后半） | `zone move`、`zone escape` + `ZoneSpec.escape`、`cast --unanchored`、AI 最小项 | B2a-4a | 上述路径 + `content/{schema,check}.rs`、`ai.rs`、`LetsPlay/docs/{combat,combat-actions}.md` | Z-6、Z-7、Z-46、Z-47、Z-48、Z-49 |
 | B2a-5（修订，随 Web 一起做） | 区域遮蔽接入 `obscurement_at` 与 `can_see` 的 `Grid` 分支，并解除 `content check` 对遮蔽标签的拒绝 | B2a-2 | `engine/senses.rs`、`content/check.rs` | Z-14 |
 | B2b-1 | Moonbeam 两版数据 + 形状/触发差异 | B2a-2 | `LetsPlay/Rules/combat/{2014/srd/srd-spells.yaml,2024/spells.yaml}`、`tests/{spell_data,real_content,combat_spells}.rs` | Z-24；两版 `content check` |
-| B2b-2 | Spirit Guardians 两版数据 + 指定免疫/减速 | B2a-3 | 同上 | Z-1/Q-13；`immune` 与 `speed_halved` |
-| B2b-3 | Web 两版数据 + 挣脱 + 锚定 + 轻度遮蔽 | B2a-3、B2a-5 | 同上 + `engine/senses.rs` + `LetsPlay/docs/spellcasting.md` | Z-14、Z-21；未锚定与挣脱 |
+| B2b-2 | Spirit Guardians 两版数据 + 指定免疫/减速 | B2a-4a（`cast --exempt`） | 同上 | Z-1/Q-13；`immune` 与 `speed_halved` |
+| B2b-3 | Web 两版数据 + 挣脱 + 锚定 + 轻度遮蔽 | B2a-4b（`zone escape` / `cast --unanchored`）、B2a-5 | 同上 + `engine/senses.rs` + `LetsPlay/docs/spellcasting.md` | Z-14、Z-21；未锚定与挣脱 |
 | B2b-4 | Spike Growth 两版数据 + 每 5 尺 | B2a-2 | 同上 | Z-22；每 5 尺整数倍 |
 | B2b-5 | Wall of Fire 两版数据 + 选定侧/环形 | B2a-2 | 同上 | Z-23；直墙与环形墙 |
 
-**AI 最小项（D-B12，刻意边界）：** 只在 `ai.rs::advance` 的候选终点评分循环与 `move_toward_zone` 的选点循环里加一条“终点的区域威胁”惩罚：若存在同等或更优的安全格，则不把移动结束在有害区域（`Damage` 触发或 `SpeedHalved`/`DifficultTerrain` 的明显劣势）。更大的战术利用（把敌人推入、用区域封锁撤退路线）留给 Phase D；本阶段不改变默认 AI 策略，也不新增 AI 依赖。
+**AI 最小项（D-B12，刻意边界；修订 2026-12-07，归 B2a-4b，DEC-B2-19）：** 分两步。先在 `engine/zones.rs` 暴露 `zone_threat_at(state, position, mover) -> u32`：覆盖该位置、且对该生物不免疫的「有害」区域个数（有害 = 任一触发列表含 `damage` / `save` / `apply_condition` / `forced_move`，或带 `speed_halved` / `difficult_terrain` 标签）——`is_immune` 与 `zone_members_by_id` 现在都是私有的，没有现成的「危险格」helper。然后只改两处比较：`ai.rs::advance` 的候选终点评分循环（`best: Option<(f64, i32, Position)>`，现在是严格的 `score > value`）在分数相等时取威胁小的格；`ai.rs::move_toward_zone` 的选点键从 `(cost, Position)` 改为 `(cost, threat, Position)`。也就是**只在同分时生效**：若存在同等或更优的安全格，就不把移动结束在有害区域。更大的战术利用（把敌人推入、用区域封锁撤退路线）留给 Phase D。没有区域时威胁恒为 0，同分仍取先出现的候选，所以既有 AI 用例（`tests/ai.rs`、`ai_tactics.rs`、`ai_quality.rs`、`ai_search.rs`、`ai_search_perf.rs`）逐字不变且全部不动；本阶段不新增 AI 依赖。
 
-**分包之间的窗口（修订）。** B2a-2 合并之后、B2a-3 合并之前，带 `zone` 的数据不会因移动触发；B2a-4 之前没有 `zone` 命令与 `status` 投影。所以这段时间内**不得有真实数据使用 `zone`**（B2b 在 B2a-4 之后），B2a-2 / B2a-3 只用合成内容的集成测试。同理，B2a-5 之前 `content check` 拒绝遮蔽标签，避免出现“显示为遮蔽但判定不生效”的半实现。
+**分包之间的窗口（修订）。** B2a-2 合并之后、B2a-3 合并之前，带 `zone` 的数据不会因移动触发；B2a-4a 之前没有 `zone` 命令与 `status` 投影；B2a-4b 之前没有 `zone escape` 与 `cast --unanchored`。所以 B2a-4b 合并之前**不得有真实数据使用 `zone`**（B2b 排在 B2a-4b 之后），B2a-2b / B2a-4a / B2a-4b 只用合成内容的集成测试。同理，B2a-5 之前 `content check` 拒绝遮蔽标签，避免出现“显示为遮蔽但判定不生效”的半实现。
 
 **门禁：** 与 §10.6 相同（fmt/clippy/test、两版 `content check`、`check-leaks`、`check-letsplay`）；`STATE_SCHEMA_VERSION` 保持 1；不新增 crate；不改主存档 schema；不改 `LetsPlay/AGENTS.md`。B2a 不得把 `zones` 写进 `party-state.yaml` 或任何非 `*.state.json` 文件。
 
@@ -1885,6 +1926,11 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | DEC-B2-12 | 区域是否参与 `can_see` 的遮蔽（修订） | A：是；B：只显示标签、不影响判定 | A，但**不并入内核分包**：核对后确认 `obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，接入要同时改这两处。五个法术里只有 Web 产生轻度遮蔽，所以接入随 Web 所在的 B2b-3 一起做（B2a-5），不阻塞 B2a-1 → B2a-4 | B2a-5 之前 `content check` 拒绝遮蔽标签（不做 B，避免显示与判定不一致） |
 | DEC-B2-13 | 不经过移动入口的位置变化（修订） | A：坠落落地触发 `on_enter`，起飞 / 改高度不触发；B：都触发；C：都不触发 | A。落地改变了水平位置，应当算“进入”；垂直语义按 `area_cells` 的三维格子与目标垂直带相交判定，不是「区域从地面向上无限延伸」，所以同格改高度**可能**改变 `Sphere` / `Cylinder` 的成员关系，但起飞 / 改高度仍不进 `fire_move`（as-built 注见 §11.4）。落地不计“每 5 尺” | 只实现 A |
 | DEC-B2-14 | `on_enter` 的判定口径（修订） | A：每个移动步都调 `zones::fire_move`，按“旧位置不在、新位置在”判定；B：复用 `fire_enter_triggers` | A。核对后确认 `fire_enter_triggers` 只处理 `scene.triggers`，且空间路径只在格子的区域标签变化时才调它 | 只实现 A |
+| DEC-B2-15 | Web 的「直到离开或挣脱」怎么在离开时解除（修订，2026-12-07，B2a-2b） | A：新增第六个触发 `ZoneTriggers.on_leave`，生物不再位于区域内时触发；B：每次查询条件时现场判断「是否还在某个来源区域内」；C：靠条件自身的到期 | A。C 没有可用的时长（离开时间不可知）；B 要改所有条件读取点，且离开后无法追溯。A 只加一个触发列表。边界：不受 `fired` 约束；**只接受确定性效果**（`remove_condition` / `note`），因为区域也会在没有 `rng` 的 `break_concentration` 里被移除；不处理传送等不经过移动入口的位置变化 | 只实现 A；`content check` 拒绝带骰的 `on_leave` |
+| DEC-B2-16 | 挣脱动作的数据形状（修订，2026-12-07，B2a-4b） | A：`ZoneSpec.escape: {condition, skill 或 ability, activation}`，引擎通用结算；B：每个法术写一条独立的 `Check` 能力；C：manual | A。2014 是 STR 检定、2024 是 STR (Athletics)，差异全部在数据里，引擎不加 edition 分支；B 要复制区域 DC 定格的逻辑；C 让最常见的束缚解除无法自动化 | 只实现 A；B2a-4b 之前真实数据不得使用 `escape` |
+| DEC-B2-17 | 未锚定的 Web 由谁判断（修订，2026-12-07，B2a-4b） | A：`cast ... --unanchored`，由 DM / 施法者声明；B：程序根据场景几何判断是否跨在两个固体之间；C：数据字段 | A。B 需要场景里有可判定的墙体几何，现在没有；C 对同一个法术每次施放都可能不同，不是数据能表达的。口径同 `--force`：声明由人负责，程序只执行后果（`remaining_rounds = 1`） | 只实现 A；不加数据字段 |
+| DEC-B2-18 | 专注区域因持续时间到期而消失后，施法者是否还专注（修订，2026-12-07，B2a-2b） | A：区域结束时结束该来源的专注（统一入口 `zones::remove_zone`）；B：维持现状，由 DM 手动结束专注 | A。已在 `main` 实测：到期后 `state.concentration` 条目与 `concentrating` 条件都还在，没有任何路径替它结束。读取这张表的几处都会被误导：`concentration_damage_check` 让施法者继续做专注豁免，`status` 继续显示在专注，失能时 `engine/conditions.rs` 还会为它触发一次 `break_concentration`。适用范围：持续时间到期、未锚定崩塌、`zone remove`；非专注区域结束不影响专注 | 只实现 A；`end_concentration_zones` 不回调 `remove_zone` |
+| DEC-B2-19 | AI 是否规避有害区域（修订，2026-12-07，B2a-4b） | A：只在候选分数相同时优先威胁小的格；B：把威胁作为扣分并入主分数；C：不做 | A。B 在有区域时会改变所有移动决策的排序，等于换了一套默认策略；C 会让 AI 每回合自己走进区域。A 在没有区域时逐字不变 | 只实现 A；战术利用留给 Phase D |
 
 ### 11.9 未验证假设
 
@@ -1896,8 +1942,10 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | U-B2-4 | `obscurement_at` 的所有调用者都接受 zone 遮蔽 | **已核对，不成立（修订）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读 `scene.obscured`。结论见 DEC-B2-12（延后到 B2a-5）。设计引用的 `combat_senses.rs` 是 `tests/` 下的测试文件，不在 `src` | DEC-B2-12 |
 | U-B2-5 | 触发顺序固定后 `--seed` 可复现 | 合成 Z-20，跑两次比较日志与状态 | 契约测试 |
 | U-B2-6 | 旧二进制确实不拒绝未知顶层字段 | **已实测（修订）**：已发布的 `v1.9.1` `combat-sim` 读取带顶层 `zones` 的状态不报错（`schema_version` 为 5 的状态同样能读）；它随后写入时 `zones` 被**原样保留**在顶层（`extra` 的 flatten 回写），只是完全不生效。所以降级期间区域会原地冻结，升级后原样恢复 | DEC-B2-10、Z-18 |
-| U-B2-7 | `break_concentration` 不会误删同一施法者的第二个专注 zone | 同一施法者不应有两个专注来源；**B2a-2 要加这条断言**（B1-1 没有加，见 §10.8 U-B1-5） | Z-9 |
+| U-B2-7 | `break_concentration` 不会误删同一施法者的第二个专注 zone | 同一施法者不应有两个专注来源；**B2a-2 已加断言**（修订，2026-12-07 核对）：`zones::create_zone` 开头的 `debug_assert!`，只在 debug 构建生效，发布构建不会因它中断（B1-1 没有加，见 §10.8 U-B1-5） | Z-9 |
 | U-B2-8 | Moonbeam/Spirit Guardians 的 2014/2024 触发差异 | **已用官方 SRD 5.1 / 5.2.1 PDF 复核（修订）**：两版都是「一回合内首次进入，或在其回合开始时位于区域内」；2024 另有「区域移入其空间」与「回合结束时位于区域内」。初稿把 `a turn` 误读成「其回合」，矩阵已修正 | 矩阵 11.1.1/11.1.2 |
+| U-B2-9 | `on_leave` 可以复用任意 `Effect` | **已核对，不成立（修订，2026-12-07）**：区域也会在 `engine/concentration.rs::break_concentration` 里被移除，它的签名是 `(state, actor, log)`，没有 `rng`，十来个调用点都拿不到 rng。所以 `on_leave` 只接受不掷骰的效果，用固定的替身 rng 结算；带骰的效果由 `content check` 拒绝 | DEC-B2-15、Z-41 |
+| U-B2-10 | `--exempt` 只是 `cast` 的一个选项 | **已核对，不成立（修订，2026-12-07）**：`cast` 走服务层，至少 9 处生产代码要贯通（清单见 §11.5），`CastRequest` 的新字段还必须 `#[serde(default)]`，否则旧的待决反应 JSON 解析失败。修订记录 #18 | DEC-B2-11、Z-43 |
 
 ### 11.10 修订记录（2026-12-06，按 `main` `cb62b77` 核对）
 
@@ -1925,6 +1973,26 @@ B1-1 合并后，对本节引用的代码事实做了只读核对（不跑 cargo
 另外：U-B2-6 由推断变为实测（已发布的 `v1.9.1` 二进制读取带 `zones` 的状态不拒绝，写入后原样保留）；U-B2-7 建议的断言改由 B2a-2 承担（B1-1 没有加，见 §10.8 U-B1-5）。
 
 分包由 B2a-1 / 2 / 3 改为 **B2a-1 → B2a-4**，另加 B2a-5（遮蔽，随 Web 所在的 B2b-3 一起做）。
+
+**第二次修订（2026-12-07，B2a-3 合并后按 `main` `9441ef90` 核对）。** 对 §11.5（CLI）与 §11.7（分包）引用的代码事实做了只读核对。原 B2a-4 同时覆盖 CLI、服务层、引擎与 AI，评审面过大，拆成 **B2a-4a**（投影与免疫）与 **B2a-4b**（移动、挣脱、未锚定、AI），并在它之前插入内核补丁 **B2a-2b**。下表是原设计与代码不符或已漂移的 13 处；带「修订」标记的段落已按此更新。
+
+| # | 原设计的说法 | 代码事实 | 修订 |
+|---|---|---|---|
+| 17 | `status` 示例里的 `zone-7` / `zone-9` | `next_zone_id` 生成 `<ability>-<round>`，同一轮冲突时加 `-2` | 示例改用真实形态（§11.5） |
+| 18 | `--exempt` 五处贯通 | 至少 9 处生产代码 + `tests/service_api.rs` 的请求 JSON 等价测试；待决反应的 JSON 用 serde 反序列化 `CastRequest` | 字段必须 `#[serde(default)]`；逐处清单见 §11.5 |
+| 19 | `zones` 数组不会被既有遮蔽逻辑覆盖，来源名字要显式处理 | 核对确认：`player.rs::mask_status_json`（不在 `service/status.rs`）只替换 `active` 与 `combatants[].name`；文本模式对每行统一 `mask.line` | JSON 的 `zones[].origin` 显式遮蔽；文本无需额外代码 |
+| 20 | `combat-sim zone move <id> <x,y\|creature\|zone>` | `resolve_area_center`（`engine/ready.rs`）只解析 `x,y`、**场景**区域、生物名；`ActiveZone.id` 要另从 `state.zones` 查 | `<id>` 与目的地是两个命名空间（§11.5） |
+| 21 | `zone escape` 复用 `CheckEffect` | 没有公开的「对抗任意 DC 的检定 → 成败 → 应用效果」入口：`apply_check_effect` 是 `pub(super)`，`engine::check` 只返回 `Result<()>`；它优先用 `dc_override` | 在 `engine/zones.rs` 内构造 `Effect::Check` + `dc_override` 结算（§11.5）；数据形状 `ZoneSpec.escape`（DEC-B2-16） |
+| 22 | Web 未锚定时 `remaining_rounds: 1`，但没有入口 | `create_zone` 把 `anchored` 写死 `true`，`ZoneSpec` 没有相关字段 | 施法入口 `cast ... --unanchored`（DEC-B2-17） |
+| 23 | AI 最小项是候选终点评分上的「威胁惩罚」 | `move_toward_zone` 只有 `(cost, Position)`；`advance` 的比较是严格的 `score > value`，没有容差；没有「危险格」helper，`is_immune` / `zone_members_by_id` 都是私有的 | 先暴露 `zones::zone_threat_at`，再把两处比较改成同分优先（DEC-B2-19） |
+| 24 | 新增 `Command::Zone` | `cli/locks.rs::gate_entry` 是穷尽 `match`，新命令必须归类 | `zone list` → `combat-sim:status`；其余 → `combat-sim:state-write`，不新增 advancement-lock 登记行 |
+| 25 | `status --json` 加 `zones` | `tests/service_api.rs::player_projection_and_response_fields_are_explicit` 把顶层键限制为白名单 | 同步把 `zones` 加入白名单 |
+| 26 | 行号引用：`StatusOutput`（`:75`）、`status_lines`（`:14`）、创建钩子（`abilities.rs:1023`）、`replace_main_dice`（`abilities.rs:378`）、`extra`（`state.rs:99`） | 全部已漂移（创建钩子现在在 `abilities.rs:1098`，`replace_main_dice` 在 `:436`） | 改为按函数名定位 |
+| 27 | B2a-4 的允许路径 | `zone move` 要改 `engine/zones.rs`；`escape` 要改 `content/{schema,check}.rs`；`--exempt` 要改 `engine.rs`、`engine/abilities.rs`、`player.rs`、`cli/locks.rs` | §11.7 的允许路径补全 |
+| 28 | 专注区域到期后专注随之结束（隐含） | 已在 `main` 实测：`expire_caster_zones` 只删区域，`state.concentration` 条目与 `concentrating` 条件都还在 | 内核补丁 B2a-2b：统一入口 `zones::remove_zone`（DEC-B2-18） |
+| 29 | `on_leave` 可以用任意 `Effect`（未考虑） | `break_concentration(state, actor, log)` 没有 `rng` 参数 | `on_leave` 只接受确定性效果（DEC-B2-15、U-B2-9） |
+
+分包自 2026-12-07 起为 **B2a-1 → B2a-2 → B2a-3 → B2a-2b → B2a-4a → B2a-4b → B2b**，B2a-5 随 B2b-3；矩阵行从 **Z-39** 起续编（Z-29–Z-38 已被 B2a-3 的第 1 轮评审修订占用）。
 
 **规则矩阵复核（同日）。** §10.1 的 16 行与 §11.1 的 41 行共 57 行对照官方 SRD 5.1 / 5.2.1 PDF：52 行确认、5 行修正——Moonbeam 的进入 / 回合触发（2014「a turn」被误读成「其回合」；2024 数据列漏了「区域移入其空间」）与变形条款（2014 针对 Shapechanger 类型，2024 针对处于变形状态的生物）；Spirit Guardians 的进入 / 回合触发（2024 没有 `on_turn_start`）与「你能看见」（2024 删去）；Spike Growth 的伪装（2014 原文是必须检定）。随包 SRD 文本的全量审计另见 §12.6。
 
