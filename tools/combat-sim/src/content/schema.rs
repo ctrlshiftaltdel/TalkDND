@@ -1522,6 +1522,79 @@ pub struct SpellMeta {
 // Ability
 // ---------------------------------------------------------------------------
 
+/// Persistent zone tags (`docs/SPELLCASTING.md` §11.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneTag {
+    DifficultTerrain,
+    SpeedHalved,
+    LightlyObscured,
+    HeavilyObscured,
+    Opaque,
+}
+
+/// Selected side for a wall-shaped persistent zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneSide {
+    Near,
+    Far,
+}
+
+/// Movement-distance trigger on a persistent zone (e.g. per 5 ft).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneMoveDamage {
+    pub per_feet: i32,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+}
+
+/// Cost and range limit for moving an existing persistent zone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneMove {
+    pub activation: Activation,
+    pub max_ft: i32,
+}
+
+/// Event trigger lists for a persistent zone (`docs/SPELLCASTING.md` §11.2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneTriggers {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_appear: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_enter: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_move: Option<ZoneMoveDamage>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_turn_start: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_turn_end: Vec<Effect>,
+}
+
+/// Persistent zone specification attached to an [`Ability`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneSpec {
+    pub area: AreaSpec,
+    #[serde(default)]
+    pub ring: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_ft: Option<i32>,
+    #[serde(default)]
+    pub follow_caster: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<ZoneTag>,
+    #[serde(default)]
+    pub triggers: ZoneTriggers,
+    #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
+    pub movement: Option<ZoneMove>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<ZoneSide>,
+}
+
 /// A spell, feature, item action or trap effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1542,6 +1615,8 @@ pub struct Ability {
     pub target: Option<TargetSpec>,
     #[serde(default)]
     pub area: Option<AreaSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<ZoneSpec>,
     #[serde(default)]
     pub concentration: bool,
     #[serde(default)]

@@ -12,8 +12,10 @@ use super::loader::{ContentRegistry, ContentSource};
 use super::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, AiAssignment,
     AiParams, Attack, AttackEffect, ConditionDef, Creature, Duration, Effect, ExprValue,
-    MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta, Trigger,
+    MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta, Trigger, ZoneSpec,
+    ZoneTag,
 };
+use crate::space::AreaShape;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -1327,11 +1329,80 @@ impl<'a> Walker<'a> {
         }
         let prev_ability = self.current_ability.replace(ability);
         self.effects(&ability.effects);
+        if let Some(zone) = &ability.zone {
+            self.zone_spec(ability, zone);
+        }
         for (index, trigger) in ability.triggers.iter().enumerate() {
             self.trigger(trigger, &format!("trigger #{}", index + 1));
         }
         self.modifiers(&ability.modifiers);
         self.current_ability = prev_ability;
+    }
+
+    fn zone_spec(&mut self, ability: &'a Ability, zone: &'a ZoneSpec) {
+        let id = &ability.id;
+        let shape = zone.area.shape;
+        if matches!(shape, Some(AreaShape::Emanation)) && !zone.follow_caster {
+            self.error(format!(
+                "ability `{id}` zone with `emanation` shape must set `follow_caster: true`"
+            ));
+        }
+        if matches!(shape, Some(AreaShape::Line)) {
+            match zone.height_ft {
+                Some(height) if height > 0 => {}
+                Some(height) => self.error(format!(
+                    "ability `{id}` zone `line` height_ft must be positive (got {height})"
+                )),
+                None => self.error(format!(
+                    "ability `{id}` zone with `line` shape requires a positive `height_ft`"
+                )),
+            }
+        } else if zone.height_ft.is_some() {
+            self.error(format!(
+                "ability `{id}` zone `height_ft` is only valid on `line` shapes"
+            ));
+        }
+        if zone.ring && !matches!(shape, Some(AreaShape::Line)) {
+            self.error(format!(
+                "ability `{id}` zone `ring: true` is only valid on `line` shapes"
+            ));
+        }
+        if zone.side.is_some() && !matches!(shape, Some(AreaShape::Line)) {
+            self.error(format!(
+                "ability `{id}` zone `side` is only valid on `line` shapes"
+            ));
+        }
+        if let Some(on_move) = &zone.triggers.on_move {
+            if on_move.per_feet <= 0 {
+                self.error(format!(
+                    "ability `{id}` zone `on_move.per_feet` must be positive (got {})",
+                    on_move.per_feet
+                ));
+            }
+            self.effects(&on_move.effects);
+        }
+        if let Some(movement) = &zone.movement {
+            if movement.max_ft <= 0 {
+                self.error(format!(
+                    "ability `{id}` zone `move.max_ft` must be positive (got {})",
+                    movement.max_ft
+                ));
+            }
+        }
+        for tag in &zone.tags {
+            if matches!(
+                tag,
+                ZoneTag::LightlyObscured | ZoneTag::HeavilyObscured | ZoneTag::Opaque
+            ) {
+                self.error(format!(
+                    "ability `{id}` zone tag `{tag:?}` is not supported until B2a-5 obscurement integration"
+                ));
+            }
+        }
+        self.effects(&zone.triggers.on_appear);
+        self.effects(&zone.triggers.on_enter);
+        self.effects(&zone.triggers.on_turn_start);
+        self.effects(&zone.triggers.on_turn_end);
     }
 
     /// Checks the optional `spell` and `spell_catalog` metadata blocks against
@@ -1398,7 +1469,7 @@ impl<'a> Walker<'a> {
             }
             if field == "spell"
                 && !upcast.dice_by_level.is_empty()
-                && !has_main_dice_effect(&ability.effects)
+                && !ability_has_main_dice_effect(ability)
             {
                 self.error(format!(
                     "ability `{id}` {field} upcast dice_by_level requires a main Attack, Save-Damage, or Heal effect"
@@ -1783,6 +1854,24 @@ impl<'a> Walker<'a> {
             self.error(format!("{label}: {error}"));
         }
     }
+}
+
+fn ability_has_main_dice_effect(ability: &Ability) -> bool {
+    if has_main_dice_effect(&ability.effects) {
+        return true;
+    }
+    let Some(zone) = &ability.zone else {
+        return false;
+    };
+    has_main_dice_effect(&zone.triggers.on_appear)
+        || has_main_dice_effect(&zone.triggers.on_enter)
+        || zone
+            .triggers
+            .on_move
+            .as_ref()
+            .is_some_and(|on_move| has_main_dice_effect(&on_move.effects))
+        || has_main_dice_effect(&zone.triggers.on_turn_start)
+        || has_main_dice_effect(&zone.triggers.on_turn_end)
 }
 
 fn has_main_dice_effect(effects: &[Effect]) -> bool {
