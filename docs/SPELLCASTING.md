@@ -1751,9 +1751,9 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 - **成员判定。** 移动钩子（`fire_move` 的进入与每 5 尺）与回合钩子（`zone_members_by_id`）在**启用空间查询的网格场景**里统一为「目标足迹 × 目标垂直带」与区域的相交：带主体下标的 `position_in_zone_with_origin` 对 `ZoneGeometry::Area` 用该主体的 `Footprint` 与身高在给定位置 / 高度构造 `SpatialBody`，再与 `area_cells` 的结果做 `area_intersection(...).intersects`；判定「旧位置是否在区域内」时用同一足迹构造旧位置的身体。跟随型 emanation 的扫掠与 `any_speed_halved_at` 自动沿用这一判定，没有第二套实现。`ZoneGeometry::Wall` 两条钩子都只看锚点格与底部高度（已知近似，未在本次统一）；遗留网格按格、纯区域图按半径近似，`position_is_zone_difficult` 与 `difficult_zone_cells`（无主体下标）保持原口径。
 - **垂直语义。** `Area` 形状不是「从地面向上无限延伸」：它是 `area_cells` 生成的三维格子（`Sphere` / `Emanation` 以原点为中心向 ±半径展开，`Cylinder` 从原点层向上 `width_ft`），成员判定用目标的身体垂直带（脚部高度到身高）与这些格子相交。因此同一格改变高度可能改变 `Sphere` / `Cylinder` 的成员关系；但起飞与只改高度仍不调 `fire_move`，只有坠落落地触发进入（DEC-B2-13）。
-- **`on_move` 累计。** 单次移动命令内累计（`zone_move_accum` 由调用方持有），按「落点在该区域内」的步计位移：网格每步 5 尺，区域图按这条边的 `edge_distance`（不是被困难地形翻倍后的 `cost`）。跨命令不累计。每累计满 `per_feet` 结算一次；若某次结算让移动者死亡 / 0 HP 或被效果挪离落点，立即停止后续结算，**未用完的余数保留在累加器里**（S-b）。
+- **`on_move` 累计。** 单次移动命令内累计（`zone_move_accum` 由调用方持有），按「落点在该区域内」的步计位移：网格每步 5 尺，区域图按这条边的 `edge_distance`（不是被困难地形翻倍后的 `cost`）。跨命令不累计。每累计满 `per_feet` 结算一次；若某次结算让移动者死亡 / 0 HP 或被效果挪离落点，立即停止后续结算，**未用完的余数保留在累加器里**（S-b）。若 `on_enter` 结算后移动者已死亡 / 0 HP 或被挪离 `new_pos`，同一步不再结算 `on_move`，也不再处理后续区域或第 3 段速度调整（`was_in` / `now_in` 已过期）。
 - **空间路径按剩余预算截停。** `spatial_move_to_at` 的预规划只用一次预算；若本次移动中区域减速（`fire_move` 第 3 段）减少过该移动者的 `speed_left`，之后每一步在应用前检查余额是否付得起 `step.cost_ft`，付不起就停在当前格并写一行日志（含名字与坐标），正常返回 `Ok`；`speed_left` 不会为负。遗留路径维持「超出速度只提示不截停」，这是刻意边界：空间路径已按预算规划，遗留网格 / 区域图沿用 `move_to` 的既有口径（非区域原因造成的超支仍只提示）。
-- **无法移动即停。** 区域钩子跑完（含 `run_enter_reach_triggers` 与被挪走检查）后，若移动者带 `ConditionFlag::SpeedZero` 或 `ConditionFlag::Incapacitated`，完成当前这一步即停止本次移动并写日志；两条路径一致。
+- **无法移动即停。** `move_to_at` 在休眠 / 死亡检查之后、空间分派之前先做一次前置检查：带 `ConditionFlag::SpeedZero` / `ConditionFlag::Incapacitated` 或 `effective_speed <= 0` 时直接 `bail!`，**零副作用**（不改位置、不扣移动、不写移动日志）；两条路径共用这一入口。移动过程中区域钩子跑完（含 `run_enter_reach_triggers` 与被挪走检查）后，若移动者带上这两个标志，完成当前这一步即停止本次移动并写日志。
 - **U-B2-2（已用探针实测）。** 遗留网格的点中心瞬时区域（`area_targets` → `space.area_positions`，切比雪夫方块）与区域模板（`area_cells`）的成员集合**不一致**。以半径 10 尺、中心 `(7,5)` 为样本：点中心集合是 5×5 = 25 格；`Sphere` 模板 13 格、`Cylinder` 模板 13 格、`Cube` 模板 4 格（含原点 2×2），`Emanation` 在 xy 视图上与 `Sphere` 同为 13 格。两侧各自口径：瞬时区域沿用 `Space::area_positions` 的半径近似，zone 钩子按 `area_cells` 的形状模板 + 锚点格判定。本次不为了让二者一致而修改任一侧。
 
 **“每回合每个生物至多一次”。** 规则文本的口径是“a creature makes this save only once per turn”。实现用 `ActiveZone.fired[name] = (state.round, state.turn)`：同一 `(round, turn)` 内重复触发直接跳过；下一次任何生物的新回合都会得到新的 `turn` 值。`state.turn` 在 `next_turn` 中先更新再调 `start_turn`（`turns.rs:147`），因此回合开始/结束与移动触发共享同一键。
@@ -1838,9 +1838,9 @@ Zone zone-9: wall-of-fire (line 60 ft) at (4,2) — 9r [fire, side: near]
 | Z-31 | 遗留网格 cube 的成员（Z-16 修订） | 场景不带 `cell_height_ft`；`zone_members_by_id` 走遗留分支，合成一格 pose，按模板取成员 |
 | Z-32 | 旧版强制移动（`apply_forced_move` 遗留循环）推进 / 推过区域 | 旧网格与区域图都会触发 `on_enter`；`on_move` 按格长或边距离每 5 尺结算；目标死亡 / 0 HP 或被挪走后停止后续步 |
 | Z-33 | 空间路径进入 `SpeedHalved` 区域后按剩余预算截停（Z-26 细化） | 速度 60 穿过半径 20 尺减速球：进入先扣 30，之后只能再走 10 尺，停在最后付得起的格子；`speed_left` 为 0 且不为负；写停止日志 |
-| Z-34 | 区域 `on_enter` 使移动者 `SpeedZero` / `Incapacitated` | 完成进入该步后立即停止；旧网格与空间路径各一例 |
+| Z-34 | 区域 `on_enter` 使移动者 `SpeedZero` / `Incapacitated`；以及移动开始前已带 `SpeedZero` / `Incapacitated` 或速度为 0 | 移动中：完成进入该步后立即停止；旧网格与空间路径各一例。出发前：`move` 直接 `bail!`，位置、`speed_left` 与日志均不变（零副作用）；旧网格与空间各一例 |
 | Z-35 | 巨型生物移动使身体压入固定球体 | 启用空间查询的网格场景里，移动钩子按足迹 × 垂直带判定，`on_enter` 触发一次（与回合钩子一致） |
-| Z-36 | 悬停生物位于球心正上方、仍在球体高度范围内 | 回合钩子判定在区域内（`on_turn_start` 触发）；落地时移动钩子认定「本来就在区域内」，不再触发 `on_enter` |
+| Z-36 | 悬停生物位于球心正上方、仍在球体高度范围内（含 z=4 与 `cell_height_ft: 15` / z=10 两个回归） | 回合钩子判定在区域内（`on_turn_start` 触发）；落地时移动钩子认定「本来就在区域内」，不再触发 `on_enter`。z=10、半径 10 的球体中心上方正是旧高度带口径会误判 `was_in = false` 的位置 |
 | Z-37 | 空间强制移动 / `on_move` 连续结算遇到致死或挪离 | 区域 `on_enter` 把被推者打到 0 HP 后停止后续强制步；一次 15 尺区域移动的致死 `on_move` 结算后停止余下次数（余数保留） |
 | Z-38 | `follow_caster: true` 配 cube / cone / line | `content check` 报 error（`ZoneOrigin::Caster` 不保存朝向）；sphere / emanation / cylinder 通过 |
 
