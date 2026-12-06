@@ -15,6 +15,7 @@ use crate::migrate::{self, automation_category, check_id, Level, Settings, AUTOM
 use crate::{progress, save, save::append};
 use anyhow::{bail, Result};
 use clap::Subcommand;
+use combat_sim::state::STATE_SUFFIX;
 use serde::de::IgnoredAny;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -271,8 +272,7 @@ pub fn automation_lines(
             }
         }
         if let Some(id) = encounter {
-            check_id("遭遇", id)?;
-            if !known.encounters.contains_key(id) {
+            if check_id("遭遇", id).is_err() || !known.encounters.contains_key(id) {
                 bail!("{}", unknown_encounter(id, &known));
             }
         }
@@ -365,10 +365,7 @@ fn scope(scene: Option<&str>, encounter: Option<&str>) -> Result<Scope> {
             check_id("场景", id)?;
             Ok(Scope::Scene(id.to_string()))
         }
-        (None, Some(id)) => {
-            check_id("遭遇", id)?;
-            Ok(Scope::Encounter(id.to_string()))
-        }
+        (None, Some(id)) => Ok(Scope::Encounter(id.to_string())),
         (None, None) => Ok(Scope::Save),
     }
 }
@@ -396,7 +393,11 @@ fn require_known(save_dir: &Path, scope: &Scope) -> Result<()> {
         Scope::Save => Ok(()),
         Scope::Scene(id) if known.scenes.contains(id) => Ok(()),
         Scope::Scene(id) => bail!("{}", unknown_scene(id, &known)),
-        Scope::Encounter(id) if known.encounters.contains_key(id) => Ok(()),
+        Scope::Encounter(id)
+            if check_id("遭遇", id).is_ok() && known.encounters.contains_key(id) =>
+        {
+            Ok(())
+        }
         Scope::Encounter(id) => bail!("{}", unknown_encounter(id, &known)),
     }
 }
@@ -411,15 +412,17 @@ fn unknown_scene(id: &str, known: &KnownIds) -> String {
 }
 
 fn unknown_encounter(id: &str, known: &KnownIds) -> String {
-    let list = if known.encounters.is_empty() {
-        "（没有已知遭遇；先加载冒险 combat/encounters.yaml）".to_string()
+    // Only ids a DM can actually pass (`check_id` charset) belong in the hint;
+    // an encounter display name such as "Quick encounter" is not one.
+    let ids: Vec<&String> = known
+        .encounters
+        .keys()
+        .filter(|id| check_id("遭遇", id).is_ok())
+        .collect();
+    let list = if ids.is_empty() {
+        "（没有已知遭遇；先加载冒险 combat/encounters.yaml，或用 `combat-sim --state <名字>` 开一场遭遇）".to_string()
     } else {
-        known
-            .encounters
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join("、")
+        ids.into_iter().cloned().collect::<Vec<_>>().join("、")
     };
     format!("未知遭遇 id `{id}`；已知遭遇：{list}；存档未改动")
 }
@@ -800,13 +803,28 @@ fn known_ids(save_dir: &Path) -> KnownIds {
     // Live encounter state files carry the scene id and encounter name. The
     // typed metadata structs read only those two values; the rest of the
     // state file is never materialized as a generic value tree.
+    //
+    // The id a DM can pass to `--encounter` is the state name used with
+    // `combat-sim --state <name>` (the `<name>` in `<name>.state.json`), not
+    // the display name inside it: `combat-sim ... quick` writes a display
+    // name like "Quick encounter", which is not a legal id. A display name
+    // that is itself a legal id stays as an alias so old saves keep working.
     if let Ok(rd) = fs::read_dir(save_dir.join("combat")) {
         let mut files: Vec<PathBuf> = rd
             .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.is_file() && p.extension().is_some_and(|x| x == "json"))
+            .filter(|p| {
+                p.is_file()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.ends_with(STATE_SUFFIX))
+            })
             .collect();
         files.sort();
         for file in files {
+            let state_name = file
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_suffix(STATE_SUFFIX));
             let Ok(handle) = fs::File::open(&file) else {
                 continue;
             };
@@ -818,8 +836,18 @@ fn known_ids(save_dir: &Path) -> KnownIds {
             if let Some(id) = &scene_id {
                 known.scenes.insert(id.clone());
             }
+            if let Some(id) = state_name.filter(|id| check_id("遭遇", id).is_ok()) {
+                known.encounters.insert(id.to_string(), scene_id.clone());
+            }
             if let Some(name) = &meta.encounter_name {
-                known.encounters.insert(name.clone(), scene_id);
+                if check_id("遭遇", name).is_ok() {
+                    // Never let an alias overwrite a state name registered
+                    // above; BTreeMap iteration order is stable for display.
+                    known
+                        .encounters
+                        .entry(name.clone())
+                        .or_insert_with(|| scene_id.clone());
+                }
             }
         }
     }

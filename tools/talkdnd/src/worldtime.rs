@@ -273,6 +273,7 @@ fn casting_spell(
     spell: &str,
     material: Option<String>,
 ) -> Result<(
+    String,
     combat_sim::content::schema::Creature,
     combat_sim::long_cast::CastRecipe,
 )> {
@@ -282,7 +283,8 @@ fn casting_spell(
         ..Default::default()
     }
     .load()?;
-    let creature = content.resolve_creature(caster)?;
+    let caster = resolve_caster(save, &content, caster)?;
+    let creature = content.resolve_creature(&caster)?;
     let party = creature
         .side
         .as_ref()
@@ -294,12 +296,35 @@ fn casting_spell(
     }
     let ability = combat_sim::state::find_creature_ability(&creature, &content, spell)?;
     let recipe = combat_sim::long_cast::CastRecipe::from_ability(
-        caster,
+        &caster,
         &content.ruleset,
         &ability.ability,
         material,
     )?;
-    Ok((creature, recipe))
+    Ok((caster, creature, recipe))
+}
+
+/// Resolve a caster the way `check`/`char` do: case-insensitive id or display
+/// name, then a unique name prefix. An exact creature id in the campaign data
+/// still works for saves that keep combatants outside `Characters/` (the
+/// world-time fixtures). Unknown names use `check::find`'s message, which
+/// lists the known characters.
+fn resolve_caster(
+    save: &Path,
+    content: &combat_sim::content::loader::ContentRegistry,
+    who: &str,
+) -> Result<String> {
+    let sheets = crate::check::sheets(save);
+    match crate::check::find(&sheets, who) {
+        Ok(sheet) => Ok(sheet.id.clone()),
+        Err(err) => {
+            if content.resolve_creature(who).is_ok() {
+                Ok(who.to_string())
+            } else {
+                Err(err)
+            }
+        }
+    }
 }
 
 fn attached_progress(
@@ -375,7 +400,7 @@ fn run_casting(save: &Path, cmd: CastingCmd) -> Result<()> {
             material,
         } => {
             clock.casting.require_exploration()?;
-            let (creature, recipe) = casting_spell(save, &caster, &spell, material)?;
+            let (caster, creature, recipe) = casting_spell(save, &caster, &spell, material)?;
             let party = PartyState::load(&party_path)?;
             let member = party
                 .members
@@ -489,7 +514,7 @@ fn run_casting(save: &Path, cmd: CastingCmd) -> Result<()> {
             if !confirm_manual {
                 bail!("先用 --confirm-manual 确认由 DM 结算法术效果");
             }
-            let (creature, recipe) = casting_spell(
+            let (_caster, creature, recipe) = casting_spell(
                 save,
                 &cast.recipe.caster_id,
                 &cast.recipe.spell_id,
@@ -596,7 +621,7 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             log_line(save, "世界时间：启用")?;
             println!(
                 "世界时间已启用（{}）；`talkdnd time set --date <日期>` 设置当前日期，`time advance` 推进",
-                path(save).display()
+                crate::save::display_path(&path(save))
             );
         }
         Cmd::Disable => {

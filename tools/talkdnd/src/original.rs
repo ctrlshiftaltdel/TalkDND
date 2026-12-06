@@ -680,11 +680,11 @@ pub fn status_lines(save_dir: &Path) -> Result<Vec<String>> {
     let canon = ctx.chapter_units.total();
     let mut out = vec![format!("剧本偏离度：{}", dev.describe())];
     out.push(format!(
-        "当前章节：{}（队伍等级 {}）",
+        "当前章节：{}（队伍最低等级 {}）",
         ctx.chapter, ctx.party_level
     ));
     out.push(format!(
-        "本章正典进度：{canon} 项（经验/里程碑 {} + 已揭示 {}）",
+        "本章正典进度：{canon} 项（经验/里程碑 {} + 本章已揭示 {}）",
         ctx.chapter_units.xp, ctx.chapter_units.reveals
     ));
     match dev.scope {
@@ -1195,6 +1195,12 @@ mod tests {
         let status = status_lines(&d).unwrap().join("\n");
         assert!(status.contains("The Stygian Gambit"), "{status}");
         assert!(status.contains("本章正典进度：1 项"), "{status}");
+        // #6: the level is the lowest level in the party (including companions),
+        // and the reveal count is chapter-scoped while the digest's "已揭示事实"
+        // line counts the campaign.
+        assert!(status.contains("队伍最低等级 2"), "{status}");
+        assert!(!status.contains("（队伍等级 "), "{status}");
+        assert!(status.contains("本章已揭示 0"), "{status}");
     }
 
     #[test]
