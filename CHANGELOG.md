@@ -4,6 +4,39 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.9.1 — 2026-12-06
+
+### 修复
+
+- **自源 / 点中心范围法术只命中施法者（#484）**：`target: self` 且带 `area` 的结构化范围法术此前只有施法者本人做豁免并受到伤害，范围内的敌人不受影响；指定敌人作为目标则报 `` targets self ``。现在按区域内的**其他**生物逐个结算并排除施法者；锥形 / 立方 / 直线以命令中的第一个生物名为瞄准方向，既不给瞄准点、场景里也没有朝向时报错并给出可直接照抄的用法；以某点为中心的法术（Fireball、Shatter、Web、Faerie Fire，2024 另有 Acid Splash）改为以生物或 `x,y` 为中心。准备动作、嵌套 `use` 与 AI 路径一致；遗留网格按形状模板判定，纯区域图场景按半径近似并写一行日志。
+- **2024 徒手打击伤害（#486）**：`rules.combat_actions.unarmed_strike.damage` 此前在 2024 规则数据里被写成 `1d3 + 力量调整值`（v1.5a 引入），与随包 SRD 5.2.1 原文不符。两版徒手伤害均为 `1 + 力量调整值`，数据移到公共层；借机攻击不再使用角色卡上写死的徒手条目，与 `attack --unarmed` 一致按规则数据结算。
+- **`combat-sim` 命令行体验（#486）**：`quick --distance` 现在是队伍与敌人的实际相距英尺（此前任何距离都多 5 尺）；`encounter close` 成功后打印 `closed <登记 id> — <原因>`（`--player` 视图不泄露原因）；`status` 在 0 HP 生物的血量后标记 `dead` / `dying` / `stable`（非致命击昏显示 `stable`），`--player` 视图同样可见；没有配置 campaign 时 `--state <名字>` 找不到文件会点明缺少 campaign 并给出 `--campaign` / `COMBAT_SIM_CAMPAIGN` 用法；`party sync` 不带 `--from-state` 时提示用法；短休在满血时不再消耗生命骰；防御反应（如护盾术）之后仍然命中时，也打印按新 AC 复核的结果。
+- **休息清除倒地（#486）**：`rest short` / `rest long` 与 `talkdnd char <角色> rest` 之后不再残留倒地状态；倒地条件取自规则数据，其他无时限条件保持不变，由 DM 用 `condition remove` 处理。
+- **`talkdnd` 建卡、摘要与同伴体验（#485）**：已确认草稿上的 `chargen set` 明确提示只改建卡草稿、不改已确认角色；`chargen set background-equipment` 空值 / 未知值报错并列出选项；`chargen set adventure none` 表示不使用冒险书，不再创建占位书夹；`time casting start` 接受显示名与大小写；Windows 上 `time enable` 不再显示 `\\?\` 前缀；`start` 摘要标签改为「队伍最低等级」「本章已揭示」；`chargen validate` 的技能警告合并为一句自洽说明，准备法术数量只在角色卡生成后报告；`level-up` 如实提示当前没有确认后设置子职的命令；随机同伴按职业 / 背景获得起始装备；`combat-sim quick` 临时遭遇的自动化覆盖以状态名为遭遇 id。
+
+### 变更
+
+- **53-EU 验收复跑工具（#487）**：`tools/talkdnd-dev` 新增默认不运行的集成测试 `acceptance_53eu`，对任意含两个二进制的 play root 复跑 53 个 EU / 11 轴并输出 `total=53, fails=0, not_run=0, S=…`；它不是新的子命令，用法见 `AGENTS.md`。
+
+### 更正
+
+- v1.9.0「法术结算第一批」的手写法术数量更正为 **2014 共 47 个、2024 共 50 个** L0–3 法术（原记 51 / 54；以提交时 `spells.yaml` 的条目为准）。
+- 章程与归档决定日志中「2024 徒手伤害为 `1d3 + 力量`」的表述有误，两版相同，以本版为准；归档日志不改写。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.9.1` 发布包覆盖到现有游玩目录，存档目录原样保留。本版无存档 schema 变更（仍为 schema 10；已启用成长协议的 Linux ext4 存档仍为 schema 11）。
+- 建卡草稿 `chargen.json` 新增可选字段 `adventure_none`，旧档无需迁移即可读取。
+- 四 crate 版本同步从 `1.9.0` 升至 `1.9.1`。
+
+### 已知限制
+
+- `dispel-magic`、持续区域法术（如 Moonbeam、Spirit Guardians 的区域触发）与未结构化的叙事 / 召唤 / 变形 / 幻术法术保持 M3 手动裁定（Phase B）。
+- 确认后的角色卡仍没有设置子职的 CLI 命令（`chargen set subclass` 只改建卡草稿）。
+- 没有显式空间字段的遗留网格 / 区域场景里，超出剩余速度的移动只提示不截停（既有设计，见 `LetsPlay/docs/combat.md`）。
+- Windows / macOS 的受保护成长提交保持冻结，采用角色卡维护 + `integrity accept --reason` 留痕（M3.5）。
+- 天气、觅食、群体社交与 Downtime 仍由 DM 裁定；macOS 实机未手工实测（以 GitHub Actions `macos-15` CI 与发布构建为准）。
+
 ## v1.9.0 — 2026-12-06
 
 ### 新功能
