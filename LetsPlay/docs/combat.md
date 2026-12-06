@@ -37,9 +37,10 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 
 - `simulate` 只有一方时会报错；清单里没写 `party:` 时必须传 `--party`。
 - 非致命：只有**近战**可以击昏；要击昏就加 `--nonlethal`（或生物数据带 `tags: [nonlethal]`）。不加就是致死。
-- 越回合的行动：`attack`、`cast`、`use` **直接报错**，先 `next`；`cast`/`use` 的反应能力照常执行。准备动作或 DM 裁定时给 `attack`/`cast`/`use` 加 `--force`（会打印 WARNING 审计行并写入战斗日志）。`move`、`interact` 不消耗行动，越回合仍只警告。`damage` 是 DM 命令，没有行动者，不受轮次限制也不消耗行动。
-- `rest short <名字|all> [--hd N]` 花 N 个生命骰恢复 HP，每次掷骰加体质调整值。`rest long <名字|all>` 回满 HP 和资源并结束专注。2014 长休恢复生命骰总数的一半（向下取整，至少 1），2024 恢复所有已花费的生命骰。`all` 只包括 party 一方活着的角色。2014 长休降低力竭时，DM 用 `--food-and-water` 确认本次指定的角色均已进食和饮水。
+- 越回合的行动：`attack`、`cast`、`use` **直接报错**，先 `next`；`cast`/`use` 的反应能力照常执行。准备动作或 DM 裁定时给 `attack`/`cast`/`use` 加 `--force`（会打印 WARNING 审计行并写入战斗日志）。`move`、`interact` 不消耗行动，越回合仍只警告。`damage` 是 DM 命令，没有行动者，不受轮次限制也不消耗行动。没有显式空间字段的遗留网格/区域场景里，超出剩余速度的移动不会被截停，只会提示 `has used N ft more than the remaining movement`；需要严格按速度预算的移动请使用带空间字段的场景。
+- `rest short <名字|all> [--hd N]` 花 N 个生命骰恢复 HP，每次掷骰加体质调整值；当前 HP 已满的成员不消耗生命骰，只记一行 `<名字> is at full HP; no Hit Die spent`。`rest long <名字|all>` 回满 HP 和资源并结束专注。2014 长休恢复生命骰总数的一半（向下取整，至少 1），2024 恢复所有已花费的生命骰。`all` 只包括 party 一方活着的角色。2014 长休降低力竭时，DM 用 `--food-and-water` 确认本次指定的角色均已进食和饮水。
 - 同伴（`Characters/` 里 `controller: dm` 的队友；战斗块 `side: party`，`kind` 可以是 `pc` 或 `npc`）和 PC 一样在 0 HP 时倒地并做死亡豁免（`deathsave`）。
+- `status` 的文本行会在 0 HP 生物的血量后标记 `dead`（怪物死亡或豁免失败致死）、`dying`（会做死亡豁免且未稳定）或 `stable`；`--player` 视图同样显示。`--json` 字段语义不变。
 - 睡眠术（2024 第二次豁免；2014 的 HP 池整个是手动）、冒险书的特殊机关、增援到场时机等是**手动**的：用 `save`、`condition add`、`activate`。
 - 增援入战：`combat-sim add --creature "id:数量@区域"`（可重复；区域默认 party zone）。side 默认取生物数据自己的 side，用 `--side` 指定时必须是一个单词（自动转小写）。先攻未指定时每个新战斗者各自掷 `1d20+先攻修正`（日志记 `(rolled)`），`--initiative N` 则用固定值（日志记 `(set)`）。插入规则：先攻总值插队，同值排在已在场者之后；**插在当前行动位置之前的新战斗者本轮不行动**（日志会写明），从下一轮起按序行动；插在当前位置之后的本轮照常行动。当前行动者与回合进度不受影响，既有战斗者的数据与日志也不会被改动。还没 `init` 时只添加不掷先攻（此时 `--initiative` 报错，`init` 会为所有人掷）；战斗已分出胜负的 state 不能再添加，需新建遭遇。新战斗者总是清醒加入；加到 party 一侧照常写回 party-state。
 - 状态文件是自包含的快照；改了角色卡/怪物数据后，**正在进行的**战斗不会自动更新，需要新建 state。
@@ -68,11 +69,11 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 
 ## 临时遭遇：`combat-sim quick`
 
-没有现成遭遇时不用写 YAML：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`。2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
+没有现成遭遇时不用写 YAML：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`；`--distance` 是队伍列与敌人列的实际相距英尺（向下取整到 5 尺格，最小 5 尺）。2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
 
 ## 登记与结束遭遇
 
-新建战役内的遭遇会登记为开放。用 `$CS --state <名字> encounter status` 查状态。战斗结束、队伍撤退或 DM 中止遭遇时，用 `$CS --state <名字> encounter close --reason "<原因>"` 记录结束。先处理待确认的反应，并结清这场遭遇接管的世界时间。
+新建战役内的遭遇会登记为开放。用 `$CS --state <名字> encounter status` 查状态。战斗结束、队伍撤退或 DM 中止遭遇时，用 `$CS --state <名字> encounter close --reason "<原因>"` 记录结束；成功后打印 `closed <登记 id> — <原因>`（`--player` 视图只显示 `closed <登记 id>`，不泄露原因）。先处理待确认的反应，并结清这场遭遇接管的世界时间。
 
 结束后可以查看战况和日志，战斗动作与队伍同步会拒绝使用已结束的状态。可以用新名字建立下一场遭遇，或在确认原遭遇已结束后复用名字。
 
@@ -106,5 +107,5 @@ $CS --campaign "$COMBAT_SIM_CAMPAIGN" --player status
 - `talkdnd level-up <角色|all> --milestone --reason "泥沼石已被中和"`：重大剧情节点直接升级，并把 XP 提到新等级门槛；同一事件同一角色只能升一次。黄金宝库：每个劫案结束、下一个劫案等级更高时用它。
 - `talkdnd xp show`：每人等级/XP/下一门槛、冒险进度轨（黄金宝库各劫案等级，标出队伍当前等级）、最近一次奖励。账本 `xp_log` 记每笔（日期、类别、理由、每人、难度、被扣上限）。
 - 时机：在长休或本节结束时升级；如果在长休之外升级，当前与最大 HP 一起增加，但已用的法术位和资源不恢复（2024 DMG 第 2 章）。
-- `talkdnd level-up <角色> [--hp avg|roll|<玩家掷出的数>] [--class rogue]`（XP 够时，不加 `--milestone`）：改角色卡 combat 块（等级、HP、熟练加值、生命骰、熟练豁免/技能/命中），追加 `## 升级记录`，列出新职业特性、子职与属性提升提示。正文（特性、法术）和玩家一起改；之后 `combat-sim party sync`。
+- `talkdnd level-up <角色> [--hp avg|roll|<玩家掷出的数>] [--class rogue]`（XP 够时，不加 `--milestone`）：改角色卡 combat 块（等级、HP、熟练加值、生命骰、熟练豁免/技能/命中），追加 `## 升级记录`，列出新职业特性、子职与属性提升提示。正文（特性、法术）和玩家一起改；之后 `combat-sim party sync --from-state <名字>`。
 - `talkdnd loot add --gp 50 "治疗药水" --to party`、`loot give --from party --to yier --gp 10 钥匙`、`loot split`（公共钱平分）、`loot spend --from yier --gp 5`、`loot show`。钱统一按铜币记，显示为 gp/sp/cp。
