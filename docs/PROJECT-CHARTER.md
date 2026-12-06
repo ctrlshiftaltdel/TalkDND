@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-06 — v1.9.0 CLI Final acceptance & release
+
+Completed Phase 4 (`v1.9.0`) CLI Final acceptance under the `#435` 53-EU / 11-axis rubric: `S = 95.4738 >= 90.00` (48 PASS, 3 M3, 2 M3.5, 0 FAIL; every axis within `floor(0.2 * n_i)` M3 cap). Version bumped to `1.9.0` in `Cargo.toml` and `CHANGELOG.md`; macOS verified via GitHub Actions `macos-15` CI per owner decision. Full scorecard and X1–X6 gate evidence archived in [2026-12-06-v1-9-0-cli-final-acceptance.md](decisions/2026-12-06-v1-9-0-cli-final-acceptance.md).
+
 ### 2026-12-05 — Spell Settlement Batch 1 (51 2014 / 54 2024 handwritten spells)
 
 Expanded `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` with Batch 1 Level 0–3 spells (parity gaps + high-frequency cantrips and L1–3 combat spells, honoring 2014 vs 2024 edition differences for `healing-word`, `mass-healing-word`, `inflict-wounds`, `vicious-mockery`, `chill-touch`, `poison-spray`, `produce-flame`, `acid-splash`, `false-life`, `divine-favor`, `spiritual-weapon`, and 2024-only `ray-of-sickness`), added helper conditions in `common/conditions.yaml`, removed shadowed 2014 duplicates from `2014/srd/srd-spells.yaml` (preserving `dispel-magic` legacy overlay), and verified with `spell_data.rs`, `combat_spells.rs`, and `content check`.
