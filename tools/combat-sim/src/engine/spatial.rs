@@ -229,6 +229,77 @@ pub(super) fn spatial_pose_for_position(
     }
 }
 
+/// Grid cell of a combatant. Spatial saves use the body pose; legacy saves
+/// derive the cell from `Position::Cell`. A zone-only position has no cell.
+pub(super) fn combatant_cell(state: &EncounterState, index: usize) -> Option<CellPos> {
+    if spatial_query_enabled(state) {
+        if let Some(body) = spatial_body_for(state, index) {
+            return Some(body.pose.cell);
+        }
+    }
+    match state.combatants[index].position() {
+        Position::Cell { x, y } => Some(CellPos { x, y, z: 0 }),
+        Position::Zone { .. } => None,
+    }
+}
+
+/// Dominant-axis facing from one cell to another. `None` when both cells are
+/// the same. East is +x, South is +y (see `space::forward_cell`).
+pub(super) fn facing_towards(from: CellPos, to: CellPos) -> Option<Facing> {
+    let dx = to.x - from.x;
+    let dy = to.y - from.y;
+    if dx == 0 && dy == 0 {
+        return None;
+    }
+    Some(if dx.abs() >= dy.abs() {
+        if dx >= 0 {
+            Facing::East
+        } else {
+            Facing::West
+        }
+    } else if dy >= 0 {
+        Facing::South
+    } else {
+        Facing::North
+    })
+}
+
+/// Resolve the direction a self-origin area points at. A named anchor that is
+/// not the caster gives the direction; otherwise the caster's stored pose
+/// facing is used (usually absent).
+pub(super) fn resolve_area_facing(
+    state: &EncounterState,
+    actor: usize,
+    anchor: Option<usize>,
+) -> Option<Facing> {
+    if let Some(anchor) = anchor.filter(|anchor| *anchor != actor) {
+        if let (Some(from), Some(to)) =
+            (combatant_cell(state, actor), combatant_cell(state, anchor))
+        {
+            if let Some(facing) = facing_towards(from, to) {
+                return Some(facing);
+            }
+        }
+    }
+    state
+        .combatants
+        .get(actor)
+        .and_then(|combatant| combatant.spatial_pose())
+        .and_then(|pose| pose.facing)
+}
+
+/// Facing from the caster to an explicit position (used for a point-centred
+/// cube whose centre has no stored facing).
+pub(super) fn facing_towards_position(
+    state: &EncounterState,
+    actor: usize,
+    position: &Position,
+) -> Option<Facing> {
+    let from = combatant_cell(state, actor)?;
+    let to = spatial_pose_for_position(state, position, None)?.cell;
+    facing_towards(from, to)
+}
+
 pub(super) fn spatial_distance_to_position(
     state: &EncounterState,
     from: usize,

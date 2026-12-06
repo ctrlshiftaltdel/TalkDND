@@ -421,7 +421,7 @@ abilities:
       - "srd"
       - "evocation"
     target:
-      type: "self"
+      type: "zone"
     spell:
       level: 3
       school: evocation
@@ -932,7 +932,7 @@ abilities:
     tags: [spell, cantrip]
     activation: action
     range: 60
-    target: {type: self}
+    target: {type: zone}
     area: {shape: sphere, radius: 5}
     effects:
       - save: {ability: dex, dc: "{spell_dc}", on_fail: [{damage: {dice: "1d6", type: acid}}]}
@@ -1054,7 +1054,7 @@ abilities:
     cost: {resource: spell-slot-1, amount: 1}
     slot_level: 1
     range: 60
-    target: {type: self}
+    target: {type: zone}
     area: {shape: cube, radius: 20}
     concentration: true
     effects:
@@ -1218,7 +1218,7 @@ abilities:
     cost: {resource: spell-slot-2, amount: 1}
     slot_level: 2
     range: 60
-    target: {type: self}
+    target: {type: zone}
     area: {shape: sphere, radius: 10}
     effects:
       - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "3d8", type: thunder}}]}
@@ -1333,7 +1333,7 @@ abilities:
     cost: {resource: spell-slot-2, amount: 1}
     slot_level: 2
     range: 60
-    target: {type: self}
+    target: {type: zone}
     area: {shape: cube, radius: 20}
     concentration: true
     effects:
