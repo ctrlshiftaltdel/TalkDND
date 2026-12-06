@@ -178,6 +178,7 @@ pub fn move_to_at(
     }
     let name = state.combatants[index].name.clone();
     let mut current = start;
+    let mut zone_move_accum = BTreeMap::new();
     for step in route {
         if state.combatants[index].is_dead() || state.combatants[index].hp <= 0 {
             break;
@@ -227,6 +228,33 @@ pub fn move_to_at(
             ));
         }
         state.combatants[index].speed_left -= step.cost + climb_extra;
+        let flying = matches!(
+            state.combatants[index].vertical_state().flight,
+            FlightState::Flying | FlightState::Hovering
+        );
+        let step_displacement_ft = if matches!(step.position, Position::Cell { .. }) {
+            5
+        } else {
+            step.cost
+        };
+        if !flying && zones::position_is_zone_difficult(state, &step.position) {
+            let already_difficult = matches!(
+                step.position,
+                Position::Cell { x, y }
+                    if state
+                        .scene
+                        .as_deref()
+                        .and_then(GridMap::parse)
+                        .and_then(|grid| grid.cell_at(x, y).map(|cell| cell.difficult))
+                        .unwrap_or(false)
+            );
+            if !already_difficult {
+                state.combatants[index].speed_left -= step_displacement_ft;
+                log.log(format_args!(
+                    "{name} moves through difficult terrain (+{step_displacement_ft} ft)"
+                ));
+            }
+        }
         let (from_label, to_label) = {
             let space = state.space();
             let from_label = state.combatants[index].zone.clone();
@@ -248,6 +276,18 @@ pub fn move_to_at(
             step.cost
         ));
         fire_enter_triggers(state, index, &step.position, rng, log)?;
+        zones::fire_move(
+            state,
+            index,
+            &from_position,
+            0,
+            &step.position,
+            0,
+            step_displacement_ft,
+            Some(&mut zone_move_accum),
+            rng,
+            log,
+        )?;
         run_enter_reach_triggers(state, index, &from_position, rng, log);
         if state.combatants[index].position() != step.position {
             log.log(format_args!(
@@ -281,6 +321,7 @@ pub(super) fn spatial_movement_map(
         .and_then(|scene| scene.cell_height_ft)
         .unwrap_or(10)
         .max(1);
+    let difficult_zones = zones::difficult_zone_cells(state, grid);
     let mut cells = Vec::with_capacity((grid.width * grid.height) as usize);
     for y in 0..grid.height {
         for x in 0..grid.width {
@@ -290,7 +331,7 @@ pub(super) fn spatial_movement_map(
             let floor = cell.elevation.unwrap_or(0);
             let mut movement = MovementCell::open();
             movement.elevation_ft = if flying { plane_z } else { floor };
-            movement.difficult = cell.difficult && !flying;
+            movement.difficult = (cell.difficult || difficult_zones.contains(&(x, y))) && !flying;
             if flying && floor > plane_z {
                 // A flyer cannot pass through a floor above its feet.
                 movement.blocked = true;
@@ -476,6 +517,7 @@ pub(super) fn spatial_move_to_at(
         .space()
         .and_then(|space| space.zone_of(&current_position))
         .unwrap_or_else(|| OPEN_ZONE.to_string());
+    let mut zone_move_accum = BTreeMap::new();
     for (applied_steps, step) in path.steps.into_iter().enumerate() {
         if state.combatants[index].is_dead() || state.combatants[index].hp <= 0 {
             break;
@@ -533,6 +575,18 @@ pub(super) fn spatial_move_to_at(
             fire_enter_triggers(state, index, &Position::cell(x, y), rng, log)?;
             previous_zone = zone;
         }
+        zones::fire_move(
+            state,
+            index,
+            &current_position,
+            current_pose.cell.z,
+            &Position::cell(x, y),
+            step.to.cell.z,
+            5,
+            Some(&mut zone_move_accum),
+            rng,
+            log,
+        )?;
         run_enter_reach_triggers(state, index, &current_position, rng, log);
         let expected = Position::cell(x, y);
         if state.combatants[index].position() != expected {
@@ -628,6 +682,8 @@ pub(super) fn spatial_forced_move(
             ))
         })
         .unwrap_or_else(|| OPEN_ZONE.to_string());
+    let mut zone_move_accum = BTreeMap::new();
+    let mut prev_z_ft = mover_body.pose.cell.z;
     for step in plan.steps {
         let before = state.combatants[target].position();
         let x = step.to.cell.x;
@@ -653,6 +709,19 @@ pub(super) fn spatial_forced_move(
             fire_enter_triggers(state, target, &Position::cell(x, y), rng, log)?;
             previous_zone = zone;
         }
+        zones::fire_move(
+            state,
+            target,
+            &before,
+            prev_z_ft,
+            &Position::cell(x, y),
+            step.to.cell.z,
+            5,
+            Some(&mut zone_move_accum),
+            rng,
+            log,
+        )?;
+        prev_z_ft = step.to.cell.z;
         run_enter_reach_triggers(state, target, &before, rng, log);
     }
     if let Some(reason) = plan.stopped_by {

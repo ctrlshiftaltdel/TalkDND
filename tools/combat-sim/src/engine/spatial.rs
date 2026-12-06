@@ -327,7 +327,32 @@ pub(super) fn effective_fly_speed(state: &EncounterState, index: usize) -> i32 {
     effective_speed_from(state, index, base)
 }
 
+pub(super) fn has_non_zone_speed_halved(state: &EncounterState, index: usize) -> bool {
+    let level = state.combatants[index].exhaustion_level;
+    let exhaustion = state.content.rules.exhaustion.as_ref();
+    has_flag(state, index, ConditionFlag::SpeedHalved)
+        || exhaustion
+            .and_then(|rules| rules.speed_halved_from)
+            .is_some_and(|from| level >= from)
+}
+
+pub(super) fn unhalved_effective_speed(state: &EncounterState, index: usize) -> i32 {
+    let base = state.combatants[index].base_speed();
+    effective_speed_with_halving(state, index, base, false)
+}
+
 pub(super) fn effective_speed_from(state: &EncounterState, index: usize, base: i32) -> i32 {
+    let halved =
+        has_non_zone_speed_halved(state, index) || zones::in_speed_halved_zone(state, index);
+    effective_speed_with_halving(state, index, base, halved)
+}
+
+fn effective_speed_with_halving(
+    state: &EncounterState,
+    index: usize,
+    base: i32,
+    halved: bool,
+) -> i32 {
     let level = state.combatants[index].exhaustion_level;
     let exhaustion = state.content.rules.exhaustion.as_ref();
     if has_flag(state, index, ConditionFlag::SpeedZero)
@@ -337,10 +362,6 @@ pub(super) fn effective_speed_from(state: &EncounterState, index: usize, base: i
     {
         return 0;
     }
-    let halved = has_flag(state, index, ConditionFlag::SpeedHalved)
-        || exhaustion
-            .and_then(|rules| rules.speed_halved_from)
-            .is_some_and(|from| level >= from);
     let mut speed = base;
     if has_modifier_sources(state, index) {
         let modifiers = collect_modifiers(
