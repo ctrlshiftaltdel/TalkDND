@@ -1985,6 +1985,28 @@ fn batch1_two_edition_spell_settlement_differences() {
         state
     }
 
+    // Same real-rule caster on a legacy grid scene (no spatial overlay), so a
+    // point-centred area can leave the caster outside its radius.
+    fn real_caster_grid_state(ruleset: &str, spell_id: &str, caster_level: u8) -> EncounterState {
+        let mut state = real_caster_state(ruleset, spell_id, caster_level);
+        let scene: Scene = from_value(json!({
+            "id": "b1-grid",
+            "name": "Batch 1 Grid",
+            "mode": "grid",
+            "light": "bright",
+            "grid": {"cell": 5, "legend": {".": {}}, "rows": ["........", "........", "........"]}
+        }));
+        state.scene = Some(std::sync::Arc::new(scene));
+        let caster = state.find_index("Caster").unwrap();
+        let ally = state.find_index("Ally").unwrap();
+        let foe = state.find_index("Foe").unwrap();
+        state.combatants[caster].set_cell(1, 1, "floor");
+        state.combatants[ally].set_cell(1, 2, "floor");
+        state.combatants[foe].set_cell(6, 1, "floor");
+        state.rebuild_caches();
+        state
+    }
+
     // 1. Healing Word: 2014 heals 1d4+3 (roll 4 -> +7) vs 2024 heals 2d4+3 (rolls 4,4 -> +11).
     let mut s14 = real_caster_state("2014", "healing-word", 3);
     let ally14 = s14.find_index("Ally").unwrap();
@@ -2092,9 +2114,14 @@ fn batch1_two_edition_spell_settlement_differences() {
     assert_eq!(s24.combatants[foe24].hp, 44);
     assert!(s24.combatants[foe24].has_condition(&s24.content, "vicious-mockery-dis"));
 
-    // 4. Shatter upcast at slot 3 -> 4d8 thunder.
-    let mut s24 = real_caster_state("2024", "shatter", 5);
+    // 4. Shatter upcast at slot 3 -> 4d8 thunder. Shatter is a point-centred
+    // area (SRD: "from a point of your choice within range"), so the foe is
+    // the centre and the caster is outside its 10-ft radius.
+    let mut s24 = real_caster_grid_state("2024", "shatter", 5);
     let caster24 = s24.find_index("Caster").unwrap();
+    let foe24 = s24.find_index("Foe").unwrap();
+    assert_eq!(s24.combatants[caster24].hp, 40);
+    assert_eq!(s24.combatants[foe24].hp, 50);
     let mut logs = Vec::new();
     engine::use_ability(
         &mut s24,
@@ -2102,13 +2129,15 @@ fn batch1_two_edition_spell_settlement_differences() {
         "shatter",
         &UseOptions {
             slot_level: Some(3),
+            targets: vec!["Foe".to_string()],
             ..Default::default()
         },
-        &mut ScriptedRng::new(&[4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5]), // CON saves fail, 4d8=20
+        &mut ScriptedRng::new(&[4, 4, 4, 4, 4]), // CON save fails, 4d8=16
         &mut logs,
     )
     .unwrap();
-    assert!(s24.combatants[caster24].hp < 40, "{logs:?}");
+    assert_eq!(s24.combatants[caster24].hp, 40, "{logs:?}");
+    assert_eq!(s24.combatants[foe24].hp, 34, "{logs:?}");
     assert!(logs.iter().any(|l| l.contains("4d8")), "{logs:?}");
     assert_eq!(
         s24.combatants[caster24].resources["spell-slot-3"].current,

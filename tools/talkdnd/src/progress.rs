@@ -1078,8 +1078,13 @@ pub fn level_up(
             r.lines.push(format!("new feature: {} — {}", f.1, f.2));
         }
         if c.subclass_level == Some(new) {
-            r.lines
-                .push("choose a subclass now (`talkdnd options` / local data)".into());
+            r.lines.push(
+                "subclass level reached: this version has no CLI command to set a subclass \
+after confirmation (`chargen set subclass` only edits the creation draft); decide the \
+subclass with the player, record it in the session log / `dm-note`, and apply its \
+effects by hand"
+                    .into(),
+            );
         }
         if c.asi.as_ref().is_some_and(|a| a.contains(&new)) {
             r.lines.push(
@@ -1622,6 +1627,47 @@ mod tests {
         let text = fs::read_to_string(&p).unwrap();
         assert!(text.contains("version: 1"), "{text}");
         assert_eq!(Progress::load(&d).unwrap().xp["tess"], 50);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn level_up_subclass_hint_is_honest_about_the_missing_command() {
+        let d = std::env::temp_dir().join(format!("talkdnd-lvsub-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("Characters")).unwrap();
+        fs::create_dir_all(d.join("combat")).unwrap();
+        fs::write(
+            d.join("combat/campaign.yaml"),
+            "party: [wiz]\nruleset: \"2014\"\n",
+        )
+        .unwrap();
+        let block = "id: wiz\nname: Wiz\nkind: pc\nlevel: 1\nhp: 6\nprof: 2\nabilities: {str: 8, dex: 14, con: 12, int: 16, wis: 12, cha: 10}\nresources:\n  hit-dice: {max: 1, recharge: long, die: 6}\nnotes: \"wizard 1. synthetic\"\n";
+        let md = format!("# Wiz\n\n- **等级**：wizard 1\n\n```combat yaml\n{block}```\n");
+        fs::write(d.join("Characters/Wiz.md"), md).unwrap();
+        let mut rng = combat_sim::dice::seeded_rng(1);
+        let r = level_up(
+            &d,
+            &d,
+            "Wiz",
+            "avg",
+            None,
+            Some("subclass test"),
+            &mut rng,
+            true,
+        )
+        .unwrap();
+        assert!(
+            r.lines
+                .iter()
+                .any(|l| l.contains("no CLI command to set a subclass")),
+            "{:?}",
+            r.lines
+        );
+        assert!(
+            !r.lines.iter().any(|l| l.contains("talkdnd options")),
+            "{:?}",
+            r.lines
+        );
         let _ = fs::remove_dir_all(&d);
     }
 }

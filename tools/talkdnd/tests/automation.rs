@@ -804,3 +804,121 @@ fn start_digest_shows_the_effective_automation_summary() {
     assert!(digest.contains("`talkdnd settings automation`"), "{digest}");
     let _ = fs::remove_dir_all(&r);
 }
+
+/// D: a `combat-sim quick` state file carries a display name like "Quick
+/// encounter"; the id a DM can pass is the `--state` name (`triage`).
+#[test]
+fn quick_encounter_uses_the_state_name_as_its_id() {
+    let (r, save) = new_save("quick-state");
+    fs::write(
+        save.join("combat/triage.state.json"),
+        r#"{"encounter_name": "Quick encounter", "scene": {"id": "triage-room"}}"#,
+    )
+    .unwrap();
+
+    // The state name works for show/set/reset and is named as the source.
+    let out = ok(
+        &r,
+        &["settings", "automation", "show", "--encounter", "triage"],
+    );
+    assert!(out.contains("自动化开关"), "{out}");
+    let out = ok(
+        &r,
+        &[
+            "settings",
+            "automation",
+            "set",
+            "combat",
+            "assisted",
+            "--encounter",
+            "triage",
+            "--reason",
+            "quick encounter needs approval",
+        ],
+    );
+    assert!(out.contains("遭遇 triage"), "{out}");
+    let out = ok(
+        &r,
+        &["settings", "automation", "show", "--encounter", "triage"],
+    );
+    assert!(out.contains("来源：遭遇 triage"), "{out}");
+    assert!(out.contains("combat（战斗流程）：assisted"), "{out}");
+    let out = ok(
+        &r,
+        &[
+            "settings",
+            "automation",
+            "reset",
+            "combat",
+            "--encounter",
+            "triage",
+            "--reason",
+            "quick encounter is over",
+        ],
+    );
+    assert!(out.contains("遭遇 triage"), "{out}");
+
+    // The display name is not an id and must not be advertised as one.
+    let (good, out) = run(
+        &r,
+        &[
+            "settings",
+            "automation",
+            "show",
+            "--encounter",
+            "Quick encounter",
+        ],
+    );
+    assert!(!good, "{out}");
+    let list = out
+        .split("已知遭遇：")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no known-id list: {out}"));
+    assert!(list.contains("triage"), "{out}");
+    assert!(!list.contains("Quick encounter"), "{out}");
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// D: a display name that is itself a legal id remains usable, so overrides
+/// written under it before this change do not stop resolving.
+#[test]
+fn legal_display_name_stays_an_encounter_alias() {
+    let (r, save) = new_save("state-alias");
+    fs::write(
+        save.join("combat/legacy.state.json"),
+        r#"{"encounter_name": "legacy-fight"}"#,
+    )
+    .unwrap();
+
+    for id in ["legacy", "legacy-fight"] {
+        let out = ok(&r, &["settings", "automation", "show", "--encounter", id]);
+        assert!(out.contains("自动化开关"), "{id}: {out}");
+    }
+    let out = ok(
+        &r,
+        &[
+            "settings",
+            "automation",
+            "set",
+            "npc",
+            "manual",
+            "--encounter",
+            "legacy-fight",
+            "--reason",
+            "old override name",
+        ],
+    );
+    assert!(out.contains("遭遇 legacy-fight"), "{out}");
+    let out = ok(
+        &r,
+        &[
+            "settings",
+            "automation",
+            "show",
+            "--encounter",
+            "legacy-fight",
+        ],
+    );
+    assert!(out.contains("来源：遭遇 legacy-fight"), "{out}");
+    let _ = fs::remove_dir_all(&r);
+}

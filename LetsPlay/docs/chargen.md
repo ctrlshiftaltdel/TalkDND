@@ -8,7 +8,7 @@
 |------|-----------|----------|
 | 规则集 | 5.5e FULL / 5e FULL / 5.5e SRD / 5e SRD；先看 `Rules/2014/`、`Rules/2024/` 里实际有哪版书。FULL 需要至少一本已解锁的对应 edition 完整书，否则 `start` 会失败 | `$T new --ruleset 5.5e-srd`（或 `5e-srd` / `5.5e-full` / `5e-full`；旧值 `2024` / `2014` 仍可用） |
 | 剧本偏离度 | 开档时问一次：scope 0（只补空白）/1（次要原创）/2（完整支线）；scope 1/2 再问比例 5–25%。**开档后锁定**，设置前向玩家解释清楚 | 和规则集一起：`$T new --ruleset 5.5e-srd --scope 2 --ratio 15`；交互终端不带参数时程序会中文询问，非交互默认 scope 0。详见 `docs/deviation.md` |
-| 冒险 | `Adventures/` 里有哪些书 | `$T chargen set adventure "Keys from the Golden Vault"` |
+| 冒险 | `Adventures/` 里有哪些书；没有冒险书时明确说本档不使用冒险书 | `$T chargen set adventure "Keys from the Golden Vault"`；没有书用 `$T chargen set adventure none` |
 | 种族 / 物种 | 列出该版可选项，各一句特点 | `$T chargen set species hill-dwarf` |
 | 职业 | 同上 | `$T chargen set class cleric` |
 | 起始等级 | 按冒险建议范围（`$T chargen status` 的下一步会显示该范围）；必须在 1..20 | `$T chargen set level 1` |
@@ -28,6 +28,10 @@
 | 名字 | 名字 | `$T chargen set name Bruni` |
 | 性格四项与阵营 | 性格特点、理想、牵绊、缺点（可参考背景的建议表，由玩家定）、阵营 | `$T chargen set traits "..."`、`set ideals`、`set bonds`、`set flaws`、`set alignment "混乱善良"` |
 | 确认 | 生成角色卡给玩家看，玩家说可以再确认 | `$T chargen validate` → `$T chargen sheet --player <玩家名>` → `$T chargen confirm`（已有同名角色卡时 `sheet` 默认拒绝，确认是同一角色才加 `--overwrite`） |
+
+- **确认后准备法术**：施法职业在 `confirm` 之后用 `$T char <id> prepare <法术>` 准备法术，再 `$T char <id> spells sync` 把可施法列表写进 combat 块；不准备的准备/法术书职业施法时会报「没有对应能力」。
+- **没有冒险书**：明确告诉玩家本档不使用冒险书，执行 `$T chargen set adventure none`（空值同义）。程序不建 `Adventures/` 目录，`start` 摘要也不再出现冒险书一节，`adventure section` 不可用；之后想用冒险书，把 PDF 放进 `Adventures/` 再 `$T chargen set adventure "<书名>"`。填一个没有 PDF 的书名会新建空书夹，程序会提示。
+- **确认后子职**：目前没有在确认后给角色卡设置子职的 CLI 命令（`$T chargen set subclass` 只改建卡草稿）。由 DM 与玩家确定子职并记录在会话日志/`dm-note`，程序效果手动处理。
 
 - **剧本偏离度**在 `new` 时随规则版本一起定，之后不能改；`$T start` 摘要会显示当前档位、比例和本章预算。DM 用它约束原创内容，玩家不需要管理；详见 `docs/deviation.md`。
 
@@ -52,6 +56,8 @@
 - **起始金币按角色发放**：第二名角色 `confirm` 时拿到自己的那一份（职业 + 背景），前一名的钱袋不变；同一角色重复 `confirm` 不会重复发钱。
 - **同名不覆盖**：`sheet` 发现 `Characters/<id>.md` 已存在时退出码 1，什么都不写，并提示改名或加 `--overwrite`。这是防止第二名角色用了第一名的名字、把已确认的角色卡悄悄换掉。确认是同一角色要重写时才用 `$T chargen sheet --player <玩家名> --overwrite`。
 - **草稿没确认就中断**：`chargen status` 与 `talkdnd start` 摘要会重新提示「建卡未完成」，从 `confirm` 那一步接着走；已确认的角色数据不受影响。
+- **确认后再 `chargen set`**：只影响下一名角色的建卡草稿，不会改动已确认角色的角色卡；命令会明确提示这一点。改已有角色请用 `$T char <id> …`；要建下一名角色继续 `chargen set name "<新名字>"` 覆盖字段。
+- `Characters/_party.md` 是玩家可见的队伍名单，文件不存在时由 DM 新建。
 
 
 ### 旧存档补录（不重建角色）

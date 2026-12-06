@@ -901,3 +901,35 @@ fn integrity_tracks_world_time_writes() {
     assert!(out.contains("world-time.yaml"), "{out}");
     let _ = fs::remove_dir_all(&r);
 }
+
+/// #4: `time casting start` resolves the caster like `char`/`check` — display
+/// name, case-insensitive, and a helpful error for unknown names.
+#[test]
+fn casting_start_accepts_display_name_and_case() {
+    let (root, save, _encounter) = casting_save("caster-name", "2014");
+    fs::create_dir_all(save.join("Characters")).unwrap();
+    fs::write(
+        save.join("Characters/Test Caster.md"),
+        "# Test Caster\n\n```combat yaml\nid: test-caster\nname: Test Caster\nkind: pc\nside: party\nlevel: 1\nhp: 20\nac: 12\nabilities: {str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10}\n```\n",
+    )
+    .unwrap();
+    let out = ok(
+        &root,
+        &["time", "casting", "start", "test caster", "test-spell"],
+    );
+    assert!(out.contains("长施法"), "{out}");
+
+    let (code, out) = code(&root, &["time", "casting", "start", "Nobody", "test-spell"]);
+    assert_ne!(code, 0, "{out}");
+    assert!(out.contains("no character `Nobody`"), "{out}");
+    assert!(out.contains("Test Caster (test-caster)"), "{out}");
+}
+
+/// #5: user-facing paths never show the `\?\` verbatim prefix.
+#[test]
+fn time_enable_path_has_no_verbatim_prefix() {
+    let (root, _save) = new_save("verbatim");
+    let out = ok(&root, &["time", "enable"]);
+    assert!(!out.contains(r"\?\"), "{out}");
+    assert!(out.contains("world-time.yaml"), "{out}");
+}

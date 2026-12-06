@@ -502,6 +502,10 @@ fn rel_root(root: &Path, p: &Path) -> String {
 /// The digest's adventure-book lines: the book folder(s), PDFs and the
 /// paged Markdown index when it exists.
 fn adventure_lines(root: &Path, save: &Path) -> String {
+    // An explicit "no adventure book" choice should not read as "not set yet".
+    if crate::chargen::load(save).is_ok_and(|c| c.adventure_none) {
+        return String::new();
+    }
     let Some(slug) = adventure_slug(save) else {
         return "- 冒险书：还没设置（`talkdnd chargen set adventure \"<书名>\"`）\n".into();
     };

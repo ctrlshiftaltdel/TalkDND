@@ -9,7 +9,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use combat_sim::ai::Ai;
-use combat_sim::content::schema::{Ability, AbilityName, AreaSpec, Creature, Direction, Effect};
+use combat_sim::content::schema::{
+    Ability, AbilityName, AreaSpec, Creature, Direction, Effect, TargetType,
+};
 use combat_sim::content::{self, ContentSources, ItemKind};
 use combat_sim::dice;
 use combat_sim::dice::DiceRng;
@@ -351,6 +353,21 @@ fn srd_2024_area_overlays_match_the_pack() {
         ) {
             actual.effects.clear();
             expected.effects.clear();
+        }
+
+        // Anchored areas are centred on a point within range in the SRD text,
+        // not on the caster: the hand-written overlay narrows `target` to a
+        // zone. Assert that and normalize the pack baseline.
+        if matches!(
+            id,
+            "fireball" | "web" | "faerie-fire" | "shatter" | "acid-splash"
+        ) {
+            assert_eq!(
+                actual.target.as_ref().map(|target| target.target_type),
+                Some(TargetType::Zone),
+                "`{id}` must be a point-centred area"
+            );
+            expected.target = actual.target.clone();
         }
 
         // #373 gives every SRD pack spell a read-only `spell_catalog`; the

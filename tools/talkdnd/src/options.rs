@@ -247,7 +247,10 @@ pub fn background_equipment(bg: &BackgroundDef, choice: Option<&str>) -> Result<
             );
         };
         let Some(p) = bg.options.get(&c.trim().to_uppercase()) else {
-            bail!("unknown option `{c}`");
+            bail!(
+                "unknown option `{c}`; choose one of {}",
+                bg.options.keys().cloned().collect::<Vec<_>>().join("/")
+            );
         };
         return Ok(Resolved {
             items: split_items(&p.items),

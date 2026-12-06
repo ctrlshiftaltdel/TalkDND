@@ -25,8 +25,8 @@ use crate::content::schema::{
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{seeded_rng, D20Roll, DiceExpr, DiceRng, RollMode, RollRecord};
 use crate::space::{
-    AreaShape, AreaSpecV1, BlockerKind, CellPos, CoverResult, Explain, FallAbility, FallCause,
-    FallMap, FallResolution, FallResolver, FallRuleKind, FlightCapability, FlightCheck,
+    AreaShape, AreaSpecV1, BlockerKind, CellPos, CoverResult, Explain, Facing, FallAbility,
+    FallCause, FallMap, FallResolution, FallResolver, FallRuleKind, FlightCapability, FlightCheck,
     FlightConditions, FlightRules, FlightState, FlightSubject, Footprint, GridMap, HeightProfile,
     LandingCondition, LandingOutcome, LineOfSight, MovementCell, MovementMap, MovementPlanner,
     PlanOutcome, Position, Space, SpaceView, SpatialBlocker, SpatialBody, SpatialPose,
@@ -258,6 +258,9 @@ mod triggers;
 mod turns;
 
 pub use abilities::*;
+// Shared with `crate::ai`: the planner must classify self-origin areas the
+// same way the engine does, without a second copy of the predicate.
+pub(crate) use abilities::is_self_source_area;
 pub use actions::*;
 pub use attack::*;
 pub use concentration::*;

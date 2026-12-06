@@ -308,7 +308,15 @@ pub(super) fn validate_ready_response(
                 .target_type;
             match target_type {
                 TargetType::SelfTarget => {
-                    if target.is_some() {
+                    if is_self_source_area(&resolved.ability) {
+                        // The stored target is the aim anchor for a
+                        // self-origin area, not a spell target.
+                        if let Some(target) = target {
+                            state
+                                .find_index(target)
+                                .map_err(|error| anyhow!(error.to_string()))?;
+                        }
+                    } else if target.is_some() {
                         bail!("`{ability}` targets self and does not take --target");
                     }
                 }
@@ -544,7 +552,19 @@ pub(super) fn execute_ready_response(
             let mut targets = Vec::new();
             let mut zone_center = None;
             match target_type {
-                TargetType::SelfTarget => {}
+                TargetType::SelfTarget => {
+                    if is_self_source_area(&resolved.ability) {
+                        if let Some(label) = target.as_deref() {
+                            targets.push(resolve_ready_target(
+                                state,
+                                holder,
+                                Some(label),
+                                source,
+                                "ability",
+                            )?);
+                        }
+                    }
+                }
                 TargetType::Zone => {
                     let label = target.as_deref().ok_or_else(|| {
                         anyhow!("readied area ability `{ability}` has no stored target")
@@ -557,9 +577,11 @@ pub(super) fn execute_ready_response(
                     targets.push(target);
                 }
             }
-            let damaging = effects_have_damage(&resolved.ability.effects);
-            for target in &targets {
-                ensure_not_charmed_target(state, holder, *target, damaging)?;
+            if !is_self_source_area(&resolved.ability) {
+                let damaging = effects_have_damage(&resolved.ability.effects);
+                for target in &targets {
+                    ensure_not_charmed_target(state, holder, *target, damaging)?;
+                }
             }
             if resolved.ability.concentration
                 && !ready_ability_concentration_active(state, holder, &resolved.ability.id)

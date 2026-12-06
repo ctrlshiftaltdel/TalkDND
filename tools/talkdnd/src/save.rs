@@ -65,6 +65,20 @@ fn absolute(p: &Path) -> PathBuf {
     }
 }
 
+/// A user-facing path string without the Windows `\\?\` verbatim prefix that
+/// `canonicalize` adds. Display only: never use this where paths are compared
+/// or hashed (the prefix is part of the canonical identity).
+pub fn display_path(p: &Path) -> String {
+    let s = p.display().to_string();
+    if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = s.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        s
+    }
+}
+
 pub fn is_slot_name(name: &str) -> bool {
     let b = name.as_bytes();
     b.len() == 13
@@ -312,6 +326,19 @@ pub fn last_checkpoint(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_path_strips_windows_verbatim_prefix() {
+        assert_eq!(
+            display_path(Path::new(r"\\?\D:\Games\LetsPlay\Saves\x")),
+            r"D:\Games\LetsPlay\Saves\x"
+        );
+        assert_eq!(
+            display_path(Path::new(r"\\?\UNC\server\share\LetsPlay")),
+            r"\\server\share\LetsPlay"
+        );
+        assert_eq!(display_path(Path::new("relative/path")), "relative/path");
+    }
 
     #[test]
     fn backups_and_hidden_dirs_are_not_save_slots() {
