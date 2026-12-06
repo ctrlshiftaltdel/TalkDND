@@ -1459,7 +1459,7 @@ pub struct DispelMagicCheck {
 
 ### 10.6 实现分包（B1）与门禁
 
-**实现进度（2026-12-06）**：B1-1 已实现并合并——`cast_level` 只在值大于 0 时写入，戏法、非法术能力与旧状态保持 `None`，旧状态保存后逐字节不变；已发布的 `v1.9.1` 二进制读到带该字段的状态时静默忽略（DEC-B1-6 已用发布包实测）。B1-2 已实现并合并：数据形状、结算（`engine/dispel.rs`）、扣费前校验（贯通 `plan_spell_cast` 与 Ready 预付）与 6 条 `content check` 规则落地，测试在 `tools/combat-sim/tests/dispel_magic.rs`（35 个用例，全部合成内容）。升环（`dice_unchanged`）与两版真实数据尚未实现，B1-4、B1-3 仍是设计。
+**实现进度（2026-12-06）**：B1-1（`cast_level` additive 字段与写入点）、B1-2（`Effect::DispelMagic` 与稳定日志）与 B1-4（`UpcastSpec.dice_unchanged` 升环不换骰校验与重放）均已实现。余下 B1-3（两版真实数据、删除 2014 占位、玩家文档）待合。
 
 四个子任务，B1-1 是纯 additive 状态，B1-2 才引入行为。B1-2 与 B1-4 都动 `schema.rs`/`abilities.rs`，必须按 **B1-1 → B1-2 → B1-4 → B1-3** 的顺序串行合并；否则 B1-3 数据里的 `UpcastSpec.dice_unchanged` 会被 `deny_unknown_fields` 拒绝。每个子任务都必须带正负用例，且不得降低既有测试强度。
 

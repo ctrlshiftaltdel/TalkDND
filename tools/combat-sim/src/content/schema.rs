@@ -1469,6 +1469,10 @@ pub struct UpcastSpec {
     pub text: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dice_by_level: BTreeMap<u8, String>,
+    /// True when higher-slot casting changes non-dice behavior (such as
+    /// `dispel_magic` auto-dispel threshold) without altering damage or heal dice.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dice_unchanged: bool,
 }
 
 /// Cantrip growth: display text plus a character-level to dice table for the

@@ -321,6 +321,12 @@ pub(super) fn plan_spell_cast(
             match entry {
                 Some(dice) => plan.main_dice = Some(dice.clone()),
                 None if slot > base_level => match &spell.upcast {
+                    Some(spec) if spec.dice_unchanged => {
+                        log.log(format_args!(
+                            "UPCAST: {} slot {slot} (no dice; effects scale)",
+                            ability.display_name()
+                        ));
+                    }
                     Some(_) => bail!(
                         "`{}` has no upcast entry for slot level {slot}; \
                          refusing to guess (add it to spell.upcast.dice_by_level)",

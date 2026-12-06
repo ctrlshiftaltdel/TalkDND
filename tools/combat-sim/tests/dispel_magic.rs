@@ -135,6 +135,19 @@ fn abilities() -> Vec<Value> {
     vec![
         // 3rd-level dispel: DC 10 + target spell level; ceiling 3.
         dispel_ability("disp-base", "Unweave", 3, "spellcasting", 10, 3, true),
+        {
+            let mut v = dispel_ability(
+                "disp-upcast",
+                "Dispel Upcast",
+                3,
+                "spellcasting",
+                10,
+                3,
+                true,
+            );
+            v["spell"]["upcast"] = json!({"text": "Scales auto ceiling.", "dice_unchanged": true});
+            v
+        },
         // 5th-level dispel whose ceiling scales with the slot used.
         dispel_ability("disp-high", "Unweave High", 5, "spellcasting", 10, 3, true),
         // 5th-level dispel with a fixed ceiling (no slot scaling).
@@ -200,11 +213,14 @@ fn creatures() -> Vec<Value> {
             "abilities": {"str": 8, "dex": 12, "con": 12, "int": 16, "wis": 10, "cha": 10},
             "spellcasting": {"ability": "int", "dc": 15, "attack": 7},
             "resources": {
+                "spell-slot-2": {"max": 1, "recharge": "long"},
                 "spell-slot-3": {"max": 3, "recharge": "long"},
-                "spell-slot-5": {"max": 2, "recharge": "long"}
+                "spell-slot-4": {"max": 1, "recharge": "long"},
+                "spell-slot-5": {"max": 2, "recharge": "long"},
+                "spell-slot-9": {"max": 1, "recharge": "long"}
             },
             "actions": [
-                {"ref": "disp-base"}, {"ref": "disp-high"},
+                {"ref": "disp-base"}, {"ref": "disp-upcast"}, {"ref": "disp-high"},
                 {"ref": "disp-fixed"}
             ]
         }),
@@ -1581,4 +1597,187 @@ fn content_check_rejects_zero_ceiling_without_scaling() {
     let (errors, text) = check_errors(ability);
     assert!(errors > 0);
     assert!(text.contains("every spell would require a check"), "{text}");
+}
+
+#[test]
+fn content_check_rejects_dice_unchanged_with_dice_by_level() {
+    let mut ability = valid_dispel_ability();
+    ability["spell"]["upcast"] = json!({
+        "text": "Both set",
+        "dice_unchanged": true,
+        "dice_by_level": {"4": "1d6"}
+    });
+    let (errors, text) = check_errors(ability);
+    assert!(errors > 0);
+    assert!(
+        text.contains("cannot set both dice_unchanged and dice_by_level"),
+        "{text}"
+    );
+}
+
+#[test]
+fn content_check_rejects_upcast_dice_without_main_dice_effect() {
+    let mut ability = valid_dispel_ability();
+    ability["spell"]["upcast"] = json!({
+        "text": "Missing main dice effect",
+        "dice_by_level": {"4": "1d6"}
+    });
+    let (errors, text) = check_errors(ability);
+    assert!(errors > 0);
+    assert!(
+        text.contains("requires a main Attack, Save-Damage, or Heal effect"),
+        "{text}"
+    );
+}
+
+#[test]
+fn d4_d15_d16_d18_dice_unchanged_upcast_and_replay() {
+    use std::sync::Arc;
+
+    for ruleset in ["2014", "2024"] {
+        // D-4: slot 4 with dice_unchanged automatically dispels a level 4 spell without --confirm-manual.
+        let mut s4 = state(ruleset, None);
+
+        let mut lv4_val = bind_ability("hex-lv4", "Hex Level 4", 4, &["mark"]);
+        lv4_val["slot_level"] = json!(4);
+        let lv4_ab: Ability = from_value(lv4_val);
+        Arc::make_mut(&mut s4.content)
+            .abilities
+            .insert("hex-lv4".into(), lv4_ab, source());
+
+        add_condition(
+            &mut s4,
+            "Target",
+            "mark",
+            Some("Far Binder"),
+            Some("hex-lv4"),
+            Some(4),
+            false,
+        );
+        let mut logs4 = Vec::new();
+        engine::use_ability(
+            &mut s4,
+            "Adept",
+            "disp-upcast",
+            &UseOptions {
+                targets: vec!["Target".into()],
+                slot_level: Some(4),
+                no_reactions: true,
+                ..UseOptions::default()
+            },
+            &mut ScriptedRng::new(&[]),
+            &mut logs4,
+        )
+        .expect("D-4 slot 4 upcast with dice_unchanged should succeed without --confirm-manual");
+        assert_line(
+            &logs4,
+            "UPCAST: Dispel Upcast slot 4 (no dice; effects scale)",
+        );
+        assert_line(&logs4, "DISPEL: Adept ends Hex Level 4 (level 4) on Target");
+        assert!(!has_condition(&s4, "Target", "mark"));
+        assert_dispel_spent(&s4, "Adept", "spell-slot-4", 0);
+
+        // D-15: --slot 2 below base level 3 refuses with zero spend.
+        let mut s2 = state(ruleset, None);
+        add_condition(
+            &mut s2,
+            "Target",
+            "mark",
+            Some("Far Binder"),
+            Some("bind-seal"),
+            Some(5),
+            false,
+        );
+        let before2 = s2.clone();
+        let mut logs2 = Vec::new();
+        let err2 = engine::use_ability(
+            &mut s2,
+            "Adept",
+            "disp-upcast",
+            &UseOptions {
+                targets: vec!["Target".into()],
+                slot_level: Some(2),
+                no_reactions: true,
+                ..UseOptions::default()
+            },
+            &mut ScriptedRng::new(&[]),
+            &mut logs2,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{err2}").contains("below the base level 3"),
+            "{err2}"
+        );
+        assert_eq!(s2, before2);
+
+        // D-16: --slot 9 automatically dispels level 9 spell.
+        let mut s9 = state(ruleset, None);
+        let lv9_ab: Ability = from_value(bind_ability("apex-curse", "Apex Curse", 9, &["mark"]));
+        Arc::make_mut(&mut s9.content)
+            .abilities
+            .insert("apex-curse".into(), lv9_ab, source());
+        add_condition(
+            &mut s9,
+            "Target",
+            "mark",
+            Some("Far Binder"),
+            Some("apex-curse"),
+            Some(9),
+            false,
+        );
+        let mut logs9 = Vec::new();
+        engine::use_ability(
+            &mut s9,
+            "Adept",
+            "disp-upcast",
+            &UseOptions {
+                targets: vec!["Target".into()],
+                slot_level: Some(9),
+                no_reactions: true,
+                ..UseOptions::default()
+            },
+            &mut ScriptedRng::new(&[]),
+            &mut logs9,
+        )
+        .expect("D-16 slot 9");
+        assert_line(
+            &logs9,
+            "UPCAST: Dispel Upcast slot 9 (no dice; effects scale)",
+        );
+        assert_line(&logs9, "DISPEL: Adept ends Apex Curse (level 9) on Target");
+        assert!(!has_condition(&s9, "Target", "mark"));
+
+        // D-18: Casting twice in a row (2nd gets DISPEL NONE) + deterministic replay.
+        let mut s_rep = state(ruleset, None);
+        add_condition(
+            &mut s_rep,
+            "Target",
+            "mark",
+            Some("Far Binder"),
+            Some("bind-mark"),
+            Some(2),
+            false,
+        );
+        let mut s_rep_clone = s_rep.clone();
+        let mut rng_a = seeded_rng(42);
+        let mut rng_b = seeded_rng(42);
+        let logs_a1 = cast(&mut s_rep, "Adept", "disp-base", "Target", &mut rng_a, true);
+        let logs_b1 = cast(
+            &mut s_rep_clone,
+            "Adept",
+            "disp-base",
+            "Target",
+            &mut rng_b,
+            true,
+        );
+        assert_eq!(logs_a1, logs_b1);
+        assert_eq!(s_rep, s_rep_clone);
+
+        let adept_idx = index(&s_rep, "Adept");
+        s_rep.combatants[adept_idx].action_used = false;
+        s_rep.combatants[adept_idx].once_used.clear();
+        let logs_a2 = cast(&mut s_rep, "Adept", "disp-base", "Target", &mut rng_a, true);
+        assert_line(&logs_a2, "DISPEL NONE: Target has no dispellable spell");
+        assert_dispel_spent(&s_rep, "Adept", "spell-slot-3", 1);
+    }
 }

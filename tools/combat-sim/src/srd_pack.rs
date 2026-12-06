@@ -1700,6 +1700,7 @@ fn catalog_dice_tables(
         Some(UpcastSpec {
             text,
             dice_by_level: dice,
+            dice_unchanged: false,
         }),
         None,
         false,
