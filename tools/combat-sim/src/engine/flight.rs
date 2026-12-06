@@ -680,6 +680,7 @@ pub fn interact(
         damage_scale: 1.0,
         has_advantage: false,
         has_disadvantage: false,
+        dc_override: None,
     };
     run_interaction(state, &context, &interact, option, rng, log)
 }

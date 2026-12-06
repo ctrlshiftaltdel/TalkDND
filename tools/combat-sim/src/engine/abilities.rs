@@ -415,7 +415,12 @@ pub(super) fn plan_spell_cast(
                 ability.display_name()
             )
         })?;
-        if replace_main_dice(&ability.effects, dice).is_none() {
+        if replace_main_dice(&ability.effects, dice).is_none()
+            && !ability
+                .zone
+                .as_ref()
+                .is_some_and(zones::zone_has_scalable_main_dice)
+        {
             bail!(
                 "`{}` has no main damage or heal effect to scale with `{dice}`",
                 ability.display_name()
@@ -480,7 +485,7 @@ pub(crate) fn is_self_source_area(ability: &Ability) -> bool {
             .all(|effect| matches!(effect, Effect::Note(_)))
 }
 
-fn area_shape_label(shape: AreaShape) -> &'static str {
+pub(super) fn area_shape_label(shape: AreaShape) -> &'static str {
     match shape {
         AreaShape::Sphere => "sphere",
         AreaShape::Cone => "cone",
@@ -678,7 +683,7 @@ fn self_source_area_members(
 
 /// Default facing for a point-centred directional shape: point from the caster
 /// at the centre when the centre has no stored facing.
-fn zone_area_facing(
+pub(super) fn zone_area_facing(
     state: &EncounterState,
     actor: usize,
     center: &Position,
@@ -948,6 +953,7 @@ pub(super) fn use_resolved_ability(
         .tags
         .iter()
         .any(|tag| tag.eq_ignore_ascii_case("spell"));
+    let zone_effect_source = effect_source.clone();
     let context_base = EffectContext {
         actor,
         target: None,
@@ -959,6 +965,7 @@ pub(super) fn use_resolved_ability(
         damage_scale: 1.0,
         has_advantage: options.advantage,
         has_disadvantage: options.disadvantage,
+        dc_override: None,
     };
     log.log(format_args!(
         "{} uses {}",
@@ -1005,7 +1012,18 @@ pub(super) fn use_resolved_ability(
     let effects: std::borrow::Cow<[Effect]> =
         match plan.as_ref().and_then(|plan| plan.main_dice.as_deref()) {
             Some(dice) => match replace_main_dice(&ability.effects, dice) {
+                Some(patched) if ability.zone.is_some() => {
+                    let _ = patched;
+                    std::borrow::Cow::Owned(zones::replace_all_main_dice(&ability.effects, dice))
+                }
                 Some(patched) => std::borrow::Cow::Owned(patched),
+                None if ability
+                    .zone
+                    .as_ref()
+                    .is_some_and(zones::zone_has_scalable_main_dice) =>
+                {
+                    std::borrow::Cow::Borrowed(&ability.effects)
+                }
                 None => bail!(
                     "`{}` has no main damage or heal effect to scale with `{dice}`",
                     ability.display_name()
@@ -1075,6 +1093,20 @@ pub(super) fn use_resolved_ability(
                 apply_effects(state, &context, &effects, rng, log)?;
             }
         }
+    }
+    if let Some(zone_spec) = &ability.zone {
+        zones::create_zone(
+            state,
+            actor,
+            ability,
+            zone_spec,
+            &zone_effect_source,
+            cast_level,
+            targets,
+            zone_center,
+            rng,
+            log,
+        )?;
     }
     if source_is_spell {
         fire_ends_on(state, actor, EndsOn::OwnSpell, log);

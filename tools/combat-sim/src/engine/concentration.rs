@@ -420,6 +420,7 @@ pub(super) fn break_concentration(state: &mut EncounterState, actor: usize, log:
             .conditions
             .retain(|condition| !condition.condition.eq_ignore_ascii_case(&condition_id));
     }
+    zones::end_concentration_zones(state, &name, log);
 }
 
 pub(super) fn concentration_damage_check(

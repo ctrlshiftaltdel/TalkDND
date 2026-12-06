@@ -257,6 +257,7 @@ mod spatial;
 mod status;
 mod triggers;
 mod turns;
+mod zones;
 
 pub use abilities::*;
 // Shared with `crate::ai`: the planner must classify self-origin areas the
