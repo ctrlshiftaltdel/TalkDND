@@ -315,6 +315,31 @@ fn build_registry(scene_val: Value, members: Vec<Value>) -> ContentRegistry {
             "spell": spell_block(2)
         }),
         json!({
+            "id": "test-lethal-grasp",
+            "name": "Test Lethal Grasp",
+            "tags": ["spell"],
+            "activation": "action",
+            "cost": {"resource": "spell-slot-2", "amount": 1},
+            "slot_level": 2,
+            "range": 60,
+            "target": {"type": "zone"},
+            "area": {"shape": "sphere", "radius": 10},
+            "concentration": false,
+            "duration": {"minutes": 1},
+            "effects": [],
+            "zone": {
+                "area": {"shape": "sphere", "radius": 10},
+                "triggers": {
+                    "on_enter": [{"damage": {"dice": "4d6", "type": "fire"}}],
+                    "on_move": {
+                        "per_feet": 5,
+                        "effects": [{"damage": {"dice": "2d4", "type": "piercing"}}]
+                    }
+                }
+            },
+            "spell": spell_block(2)
+        }),
+        json!({
             "id": "test-death-field",
             "name": "Test Death Field",
             "tags": ["spell"],
@@ -365,6 +390,7 @@ fn build_registry(scene_val: Value, members: Vec<Value>) -> ContentRegistry {
                 {"ref": "test-slow-field"},
                 {"ref": "test-grasp-zero"},
                 {"ref": "test-orb-zone"},
+                {"ref": "test-lethal-grasp"},
                 {"ref": "test-death-field"}
             ]
         }),
@@ -1830,5 +1856,192 @@ fn z22_on_move_stops_after_lethal_tick_in_zone_graph() {
     assert!(
         state.combatants[1].is_dead() || state.combatants[1].hp <= 0,
         "the target must be at 0 HP"
+    );
+}
+
+#[test]
+fn z21_pre_move_speed_zero_is_rejected_without_side_effects() {
+    for (label, with_height) in [("legacy", false), ("spatial", true)] {
+        let mut state = state_from_scene(
+            corridor_scene(with_height),
+            vec![
+                json!({"creature": "caster", "name": "Caster", "pos": [1, 5]}),
+                json!({"creature": "runner", "name": "Runner", "pos": [2, 5]}),
+            ],
+        );
+        let mut rng = seeded_rng(105);
+        let mut log = Vec::new();
+        engine::add_condition(
+            &mut state,
+            "Runner",
+            "zeroed",
+            &engine::AddConditionOptions::default(),
+            &mut rng,
+            &mut log,
+        )
+        .unwrap();
+        engine::next_turn(&mut state, &mut rng, &mut log).unwrap(); // Runner turn
+        let before_position = state.combatants[1].position();
+        let before_left = state.combatants[1].speed_left;
+        log.clear();
+        let error = engine::move_to(
+            &mut state,
+            "Runner",
+            &MoveTarget::Cell(9, 5),
+            true,
+            &mut rng,
+            &mut log,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("cannot move"),
+            "{label}: expected a cannot-move error, got {error}"
+        );
+        assert_eq!(
+            state.combatants[1].position(),
+            before_position,
+            "{label}: a rejected move must not change position"
+        );
+        assert_eq!(
+            state.combatants[1].speed_left, before_left,
+            "{label}: a rejected move must not spend movement"
+        );
+        assert!(
+            !log.iter().any(|l| l.contains("moves")),
+            "{label}: a rejected move must not log movement: {log:?}"
+        );
+    }
+}
+
+#[test]
+fn z22_lethal_on_enter_does_not_settle_on_move() {
+    for (label, with_height) in [("legacy", false), ("spatial", true)] {
+        let mut state = state_from_scene(
+            corridor_scene(with_height),
+            vec![
+                json!({"creature": "caster", "name": "Caster", "pos": [1, 5]}),
+                json!({"creature": "runner", "name": "Runner", "pos": [2, 5]}),
+            ],
+        );
+        push_fixed_zone(
+            &mut state,
+            "lethal-1",
+            "test-lethal-grasp",
+            AreaShape::Sphere,
+            10,
+            Position::cell(10, 5),
+            vec![],
+        );
+        state.combatants[1].hp = 1;
+        let mut rng = seeded_rng(106);
+        let mut log = Vec::new();
+        engine::next_turn(&mut state, &mut rng, &mut log).unwrap(); // Runner turn
+        log.clear();
+        engine::move_to(
+            &mut state,
+            "Runner",
+            &MoveTarget::Cell(12, 5),
+            true,
+            &mut rng,
+            &mut log,
+        )
+        .unwrap();
+        assert_eq!(
+            state.combatants[1].position(),
+            Position::cell(8, 5),
+            "{label}: the mover must stop on the entering cell: {log:?}"
+        );
+        assert!(
+            state.combatants[1].is_dead() || state.combatants[1].hp <= 0,
+            "{label}: the lethal on_enter must leave the mover at 0 HP"
+        );
+        assert_eq!(
+            log.iter().filter(|l| l.contains("piercing (")).count(),
+            0,
+            "{label}: a lethal on_enter must not settle on_move in the same step: {log:?}"
+        );
+    }
+}
+
+#[test]
+fn z3_b3_hover_at_ten_feet_over_sphere_center_membership() {
+    let scene = json!({
+        "id": "move-grid",
+        "name": "Move Grid",
+        "mode": "grid",
+        "cell_height_ft": 15,
+        "zones": [{"id": "floor"}],
+        "grid": {
+            "cell": 5,
+            "legend": {".": {}},
+            "rows": vec!["...................."; 20]
+        }
+    });
+    let mut state = state_from_scene(
+        scene,
+        vec![
+            json!({"creature": "caster", "name": "Caster", "pos": [1, 5]}),
+            json!({"creature": "runner", "name": "Runner", "pos": [10, 5]}),
+        ],
+    );
+    state.combatants[1].vertical = Some(VerticalState {
+        flight: FlightState::Hovering,
+        altitude_ft: 10,
+        fall_distance_ft: 0,
+    });
+    state.combatants[1].pose = Some(SpatialPose {
+        cell: CellPos { x: 10, y: 5, z: 10 },
+        footprint: Footprint::ONE,
+        facing: None,
+    });
+    let mut rng = seeded_rng(107);
+    let mut log = Vec::new();
+    engine::use_ability(
+        &mut state,
+        "Caster",
+        "test-orb-zone",
+        &UseOptions {
+            targets: vec!["10,5".into()],
+            ..UseOptions::default()
+        },
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    log.clear();
+    engine::next_turn(&mut state, &mut rng, &mut log).unwrap(); // Runner
+    assert_eq!(
+        log.iter()
+            .filter(|l| l.contains("Runner WIS save:"))
+            .count(),
+        1,
+        "the turn hook must see the flyer at z=10 inside the sphere: {log:?}"
+    );
+    assert_eq!(
+        log.iter()
+            .filter(|l| l.contains("Runner DEX save:"))
+            .count(),
+        0,
+        "no on_enter yet"
+    );
+
+    // Land during a different turn key so `fired` cannot mask an on_enter.
+    engine::next_turn(&mut state, &mut rng, &mut log).unwrap(); // Caster (round 2)
+    log.clear();
+    engine::apply_fall(
+        &mut state,
+        "Runner",
+        &FallOptions::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(
+        log.iter()
+            .filter(|l| l.contains("Runner DEX save:"))
+            .count(),
+        0,
+        "landing from z=10 must treat the flyer as already inside: {log:?}"
     );
 }
