@@ -1563,7 +1563,7 @@ fn z26_spatial_stops_when_zone_slowdown_exhausts_budget() {
 }
 
 #[test]
-fn z21_spatial_speed_zero_stops_at_first_entering_cell() {
+fn z34_spatial_speed_zero_stops_at_first_entering_cell() {
     let mut state = state_from_scene(
         corridor_scene(true),
         vec![
@@ -1611,7 +1611,7 @@ fn z21_spatial_speed_zero_stops_at_first_entering_cell() {
 }
 
 #[test]
-fn z21_legacy_speed_zero_stops_at_first_entering_cell() {
+fn z34_legacy_speed_zero_stops_at_first_entering_cell() {
     let mut state = state_from_scene(
         corridor_scene(false),
         vec![
@@ -1860,7 +1860,7 @@ fn z22_on_move_stops_after_lethal_tick_in_zone_graph() {
 }
 
 #[test]
-fn z21_pre_move_speed_zero_is_rejected_without_side_effects() {
+fn z34_pre_move_speed_zero_is_rejected_without_side_effects() {
     for (label, with_height) in [("legacy", false), ("spatial", true)] {
         let mut state = state_from_scene(
             corridor_scene(with_height),
