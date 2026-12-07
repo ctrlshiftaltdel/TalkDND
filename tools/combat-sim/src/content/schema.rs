@@ -1531,6 +1531,9 @@ pub enum ZoneTag {
     LightlyObscured,
     HeavilyObscured,
     Opaque,
+    /// Impassable barrier that blocks creature movement through its cells
+    /// (e.g. Wall of Force, Wall of Stone, Antilife Shell).
+    BlocksMovement,
 }
 
 /// Selected side for a wall-shaped persistent zone.

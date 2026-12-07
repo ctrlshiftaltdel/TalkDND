@@ -137,7 +137,8 @@ fn has_automated_effects(ability: &Ability) -> bool {
     }
     ability.zone.as_ref().is_some_and(|zone| {
         let triggers = &zone.triggers;
-        any_settling(&triggers.on_appear)
+        !zone.tags.is_empty()
+            || any_settling(&triggers.on_appear)
             || any_settling(&triggers.on_enter)
             || triggers
                 .on_move
@@ -145,6 +146,10 @@ fn has_automated_effects(ability: &Ability) -> bool {
                 .is_some_and(|on_move| any_settling(&on_move.effects))
             || any_settling(&triggers.on_turn_start)
             || any_settling(&triggers.on_turn_end)
+            || triggers
+                .on_turn_end_side
+                .as_ref()
+                .is_some_and(|side| any_settling(&side.effects))
     })
 }
 

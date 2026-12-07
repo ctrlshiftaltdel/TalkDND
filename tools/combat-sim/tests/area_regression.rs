@@ -255,6 +255,10 @@ fn real_point_centred_areas_target_a_point() {
                 "insect-plague",
                 "ice-storm",
                 "guardian-of-faith",
+                "plant-growth",
+                "wind-wall",
+                "wall-of-force",
+                "wall-of-stone",
             ],
         ),
         (
@@ -276,6 +280,10 @@ fn real_point_centred_areas_target_a_point() {
                 "insect-plague",
                 "ice-storm",
                 "guardian-of-faith",
+                "plant-growth",
+                "wind-wall",
+                "wall-of-force",
+                "wall-of-stone",
             ],
         ),
     ];

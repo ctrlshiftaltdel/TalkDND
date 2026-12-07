@@ -231,37 +231,6 @@ abilities:
   concentration: true
   cost:
     amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Antilife Shell (SRD 5.1, manual): see `manual`.'
-  id: antilife-shell
-  manual: |-
-    1 action; Self ; V, S; Up to 1 hour.
-
-    A shimmering barrier extends out from you in a 10-foot radius and moves with you, remaining centered on you and hedging out creatures other than undead and constructs. The barrier lasts for the duration.
-
-    The barrier prevents an affected creature from passing or reaching through. An affected creature can cast spells or make attacks with ranged or reach weapons through the barrier.
-
-    If you move so that an affected creature is forced to pass through the barrier, the spell ends.
-  name: Antilife Shell
-  range: 0
-  slot_level: 5
-  source: SRD 5.1 Antilife Shell
-  tags:
-  - spell
-  - srd
-  - abjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 10
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
     resource: spell-slot-8
   effects:
   - note: 'Antimagic Field (SRD 5.1, manual): see `manual`.'
@@ -5194,35 +5163,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Plant Growth (SRD 5.1, manual): see `manual`.'
-  id: plant-growth
-  manual: |-
-    1 action; 150 feet ; V, S; Instantaneous.
-
-    This spell channels vitality into plants within a specific area. There are two possible uses for the spell, granting either immediate or long-term benefits.
-
-    If you cast this spell using 1 action, choose a point within range. All normal plants in a 100-foot radius centered on that point become thick and overgrown. A creature moving through the area must spend 4 feet of movement for every 1 foot it moves.
-
-    You can exclude one or more areas of any size within the spell's area from being affected.
-
-    If you cast this spell over 8 hours, you enrich the land. All plants in a half-mile radius centered on a point within range become enriched for 1 year. The plants yield twice the normal amount of food when harvested.
-  name: Plant Growth
-  range: 150
-  slot_level: 3
-  source: SRD 5.1 Plant Growth
-  tags:
-  - spell
-  - srd
-  - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   concentration: true
   cost:
     amount: 1
@@ -7058,32 +6998,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Wall of Force (SRD 5.1, manual): see `manual`.'
-  id: wall-of-force
-  manual: |-
-    1 action; 120 feet ; V, S, M; Up to 10 minutes.
-
-    An invisible wall of force springs into existence at a point you choose within range. The wall appears in any orientation you choose, as a horizontal or vertical barrier or at an angle. It can be free floating or resting on a solid surface. You can form it into a hemispherical dome or a sphere with a radius of up to 10 feet, or you can shape a flat surface made up of ten 10-foot-by-10-foot panels. Each panel must be contiguous with another panel. In any form, the wall is 1/4 inch thick. It lasts for the duration. If the wall cuts through a creature's space when it appears, the creature is pushed to one side of the wall (your choice which side).
-
-    Nothing can physically pass through the wall. It is immune to all damage and can't be dispelled by dispel magic. A disintegrate spell destroys the wall instantly, however. The wall also extends into the Ethereal Plane, blocking ethereal travel through the wall.
-  name: Wall of Force
-  range: 120
-  slot_level: 5
-  source: SRD 5.1 Wall of Force
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   area:
     radius: 10
     shape: sphere
@@ -7108,40 +7022,6 @@ abilities:
   range: 120
   slot_level: 6
   source: SRD 5.1 Wall of Ice
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Wall of Stone (SRD 5.1, manual): see `manual`.'
-  id: wall-of-stone
-  manual: |-
-    1 action; 120 feet ; V, S, M; Up to 10 minutes.
-
-    A nonmagical wall of solid stone springs into existence at a point you choose within range. The wall is 6 inches thick and is composed of ten 10-foot-by-10-foot panels. Each panel must be contiguous with at least one other panel. Alternatively, you can create 10-foot-by-20-foot panels that are only 3 inches thick.
-
-    If the wall cuts through a creature's space when it appears, the creature is pushed to one side of the wall (your choice). If a creature would be surrounded on all sides by the wall (or the wall and another solid surface), that creature can make a dexterity saving throw. On a success, it can use its reaction to move up to its speed so that it is no longer enclosed by the wall.
-
-    The wall can have any shape you desire, though it can't occupy the same space as a creature or object. The wall doesn't need to be vertical or rest on any firm foundation. It must, however, merge with and be solidly supported by existing stone. Thus, you can use this spell to bridge a chasm or create a ramp.
-
-    If you create a span greater than 20 feet in length, you must halve the size of each panel to create supports. You can crudely shape the wall to create crenellations, battlements, and so on.
-
-    The wall is an object made of stone that can be damaged and thus breached. Each panel has AC 15 and 30 hit points per inch of thickness. Reducing a panel to 0 hit points destroys it and might cause connected panels to collapse at the GM's discretion.
-
-    If you maintain your concentration on this spell for its whole duration, the wall becomes permanent and can't be dispelled. Otherwise, the wall disappears when the spell ends.
-  name: Wall of Stone
-  range: 120
-  slot_level: 5
-  source: SRD 5.1 Wall of Stone
   tags:
   - spell
   - srd
@@ -7305,34 +7185,6 @@ abilities:
   - spell
   - srd
   - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Wind Wall (SRD 5.1, manual): see `manual`.'
-  id: wind-wall
-  manual: |-
-    1 action; 120 feet ; V, S, M; Up to 1 minute.
-
-    A wall of strong wind rises from the ground at a point you choose within range. You can make the wall up to 50 feet long, 15 feet high, and 1 foot thick. You can shape the wall in any way you choose so long as it makes one continuous path along the ground. The wall lasts for the duration.
-
-    When the wall appears, each creature within its area must make a strength saving throw. A creature takes 3d8 bludgeoning damage on a failed save, or half as much damage on a successful one.
-
-    The strong wind keeps fog, smoke, and other gases at bay. Small or smaller flying creatures or objects can't pass through the wall. Loose, lightweight materials brought into the wall fly upward. Arrows, bolts, and other ordinary projectiles launched at targets behind the wall are deflected upward and automatically miss. (Boulders hurled by giants or siege engines, and similar projectiles, are unaffected.) Creatures in gaseous form can't pass through it.
-  name: Wind Wall
-  range: 120
-  slot_level: 3
-  source: SRD 5.1 Wind Wall
-  tags:
-  - spell
-  - srd
-  - evocation
   target:
     type: self
 - activation: action

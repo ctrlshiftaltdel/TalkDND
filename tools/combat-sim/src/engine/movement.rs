@@ -161,7 +161,7 @@ pub fn move_to_at(
     let Some(space) = state.space() else {
         bail!("this state has no scene");
     };
-    let blocked: Vec<Position> = state
+    let mut blocked: Vec<Position> = state
         .combatants
         .iter()
         .enumerate()
@@ -174,6 +174,14 @@ pub fn move_to_at(
         })
         .map(|(_, combatant)| combatant.position())
         .collect();
+    if let crate::space::SpaceView::Grid(grid_space) = &space {
+        for (x, y) in zones::blocking_zone_cells(state, grid_space.map(), index, 0) {
+            let pos = Position::Cell { x, y };
+            if pos != start {
+                blocked.push(pos);
+            }
+        }
+    }
     let route = space
         .move_route(&start, &destination, &blocked)
         .ok_or_else(|| anyhow!("no path to the destination"))?;
@@ -324,6 +332,7 @@ pub fn move_to_at(
 pub(super) fn spatial_movement_map(
     state: &EncounterState,
     grid: &GridMap,
+    mover: usize,
     plane_z: i32,
     flying: bool,
 ) -> Result<MovementMap> {
@@ -334,6 +343,7 @@ pub(super) fn spatial_movement_map(
         .unwrap_or(10)
         .max(1);
     let difficult_zones = zones::difficult_zone_cells(state, grid);
+    let blocked_zones = zones::blocking_zone_cells(state, grid, mover, plane_z);
     let mut cells = Vec::with_capacity((grid.width * grid.height) as usize);
     for y in 0..grid.height {
         for x in 0..grid.width {
@@ -346,6 +356,9 @@ pub(super) fn spatial_movement_map(
             movement.difficult = (cell.difficult || difficult_zones.contains(&(x, y))) && !flying;
             if flying && floor > plane_z {
                 // A flyer cannot pass through a floor above its feet.
+                movement.blocked = true;
+            }
+            if blocked_zones.contains(&(x, y)) {
                 movement.blocked = true;
             }
             if cell.wall {
@@ -491,7 +504,7 @@ pub(super) fn spatial_move_to_at(
             })
         })
         .collect();
-    let map = spatial_movement_map(state, &grid, start_z, flying)?;
+    let map = spatial_movement_map(state, &grid, index, start_z, flying)?;
     let planner = MovementPlanner::new(&map, &profile, &mover).with_occupants(&occupants);
     let budget = state.combatants[index].speed_left.max(0);
     let plan = planner
@@ -681,7 +694,7 @@ pub(super) fn spatial_forced_move(
     let profile = state.effective_spatial_profile();
     let vertical = state.combatants[target].vertical_state();
     let flying = matches!(vertical.flight, FlightState::Flying | FlightState::Hovering);
-    let map = spatial_movement_map(state, &grid, mover_body.pose.cell.z, flying)?;
+    let map = spatial_movement_map(state, &grid, target, mover_body.pose.cell.z, flying)?;
     let occupants: Vec<TraversalCreature> = state
         .combatants
         .iter()
