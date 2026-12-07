@@ -19,6 +19,9 @@ $CS --state v13 add --creature "museum-guard:2@far" --side enemy   # 战斗进�
 $CS --state v13 status                              # 当前回合、HP、状态、资源；末尾追加持续区域行
 $CS --state v13 zone list [--json]                  # 只读列出持续区域（与 status 的区域行同源）
 $CS --state v13 zone remove <区域 id>               # DM 移除区域；未知 id 报错且不写文件
+$CS --state v13 zone move <区域 id> <x,y|生物名|区域名> [--force]  # 移动固定区域；施放当回合不能移动
+$CS --state v13 zone escape <区域 id> <生物名> [--force]            # 区域数据带 escape 时做挣脱检定
+$CS --state v13 cast <施法者> <区域技能> --unanchored               # 未锚定区域在施法者下回合开始时消失
 $CS --state v13 scene                               # 区域、距离、高度、可交互物
 $CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal]
 $CS --state v13 cast Sera cure-wounds Sera          # 施法自动扣法术位

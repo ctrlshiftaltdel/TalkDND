@@ -55,7 +55,7 @@ fn install_grid(state: &mut EncounterState) {
         "grid": {
             "cell": 5,
             "legend": {".": {}},
-            "rows": vec!["...................."; 20]
+            "rows": vec!["............"; 12]
         }
     }))
     .expect("scene");
@@ -153,8 +153,8 @@ fn scenario(hazard_at: Option<(i32, i32, bool)>) -> EncounterState {
     install_grid(&mut state);
     let striker = index(&state, "Striker X");
     let dummy = index(&state, "Dummy X");
-    state.combatants[striker].set_cell(8, 10, "open");
-    state.combatants[dummy].set_cell(10, 10, "open");
+    state.combatants[striker].set_cell(5, 6, "open");
+    state.combatants[dummy].set_cell(7, 6, "open");
     if let Some((x, y, harmful)) = hazard_at {
         install_zone(&mut state, (x, y), harmful);
     }
@@ -205,8 +205,8 @@ fn z49_uniform_threat_keeps_the_baseline_destination() {
     let chosen = run(&mut baseline);
 
     let mut covered = scenario(None);
-    for x in 0..20 {
-        for y in 0..20 {
+    for x in 0..12 {
+        for y in 0..12 {
             install_zone(&mut covered, (x, y), true);
         }
     }
