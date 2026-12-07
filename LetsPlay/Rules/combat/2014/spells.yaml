@@ -1092,6 +1092,10 @@ abilities:
       classes: [bard, cleric, druid, sorcerer, warlock, wizard]
       range_text: "60 feet"
       duration_text: "Up to 1 minute"
+  # B2b-3 as-built approximations: `remove_condition` is not filtered by its
+  # source, so a creature leaving this web also loses any same-named condition
+  # applied by another source; and the Cube area extends forward from the target
+  # point (2014: "from that point") instead of being centred on it.
   - id: web
     name: Web
     tags: [spell, conjuration]
@@ -1102,14 +1106,25 @@ abilities:
     target: {type: zone}
     area: {shape: cube, radius: 20}
     concentration: true
-    effects:
-      - save:
-          ability: dex
-          dc: "{spell_dc}"
-          on_fail: [{apply_condition: {condition: restrained, to: target, duration: {minutes: 60}}}]
+    duration: {minutes: 60}
+    effects: []
+    zone:
+      area: {shape: cube, radius: 20}
+      tags: [difficult_terrain, lightly_obscured]
+      escape:
+        condition: restrained
+        ability: str
+        activation: action
+      triggers:
+        on_enter:
+          - save: {ability: dex, dc: "{spell_dc}", on_fail: [{apply_condition: {condition: restrained, to: target}}]}
+        on_turn_start:
+          - save: {ability: dex, dc: "{spell_dc}", on_fail: [{apply_condition: {condition: restrained, to: target}}]}
+        on_leave:
+          - remove_condition: {condition: restrained, from: target}
     ai: {role: control}
     source: "SRD 5.1 Web"
-    todo: ["Webs are difficult terrain, lightly obscure, and flammable (2d4 fire); restrained creature can use an action to make a STR check vs spell DC."]
+    manual: "Ignites on contact: any 5-foot cube of web meeting fire burns away in 1 round, and a creature that starts its turn in the burning cube takes 2d4 fire damage; a sheet laid over a surface is 5 feet deep; settled by the DM."
     spell:
       level: 2
       school: conjuration

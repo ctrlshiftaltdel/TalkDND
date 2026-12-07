@@ -65,18 +65,18 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 |------|------------------------|------------------------|
 | 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp、Eldritch Blast、Ray of Frost、Chill Touch、Produce Flame、Poison Spray(2024)、Guiding Bolt、Inflict Wounds(2014)、Ray of Sickness(2024)、Scorching Ray、Acid Arrow | Eldritch Blast/Scorching Ray 多光束/射线、Acid Arrow 延迟与未命中半伤 |
 | 豁免 + 半伤 | Burning Hands、Fireball、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024) | — |
-| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Hold Person、Web | Hold Person 回合末复豁免、Web 困难地形与燃烧 |
+| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Hold Person | Hold Person 回合末复豁免 |
 | 自动命中伤害 | Magic Missile | — |
 | 治疗 | Cure Wounds、Healing Word、Mass Healing Word | Aid（上限+当前 HP）、False Life（临时 HP） |
 | 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势 | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
 | 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域（Phase B2a） |
-| 持续区域 | Moonbeam（两版：出现/进入/回合开始或结束的 CON 豁免、2d10 光耀半伤、升环、持续时间、专注、`zone move`）；Spirit Guardians（两版：进入与回合开始或结束的 WIS 豁免、3d8 光耀半伤、升环、10 分钟与专注、区域内速度减半、`--exempt` 指定免疫）；Spike Growth（两版：每移动 5 尺 2d4 穿刺、区域困难地形、10 分钟与专注） | Moonbeam 的变形条款（2014 变形生物豁免带劣势、失败恢复原形且离开前不能再变形；2024 处于变形状态的生物失败恢复原形；圆柱内微光只是环境照明）；Spirit Guardians 邪恶施法者的黯蚀伤害类型；Spike Growth 的伪装检定（2014 施放时看不见区域的生物必须做 WIS (Perception) 对抗法术 DC；2024 需 Search 动作 + WIS (Perception 或 Survival)） |
+| 持续区域 | Moonbeam（两版：出现/进入/回合开始或结束的 CON 豁免、2d10 光耀半伤、升环、持续时间、专注、`zone move`）；Spirit Guardians（两版：进入与回合开始或结束的 WIS 豁免、3d8 光耀半伤、升环、10 分钟与专注、区域内速度减半、`--exempt` 指定免疫）；Spike Growth（两版：每移动 5 尺 2d4 穿刺、区域困难地形、10 分钟与专注）；Web（两版：进入与回合开始的 DEX 豁免、束缚、`zone escape` 挣脱、困难地形、轻度遮蔽、1 小时与专注、`cast --unanchored`） | Moonbeam 的变形条款（2014 变形生物豁免带劣势、失败恢复原形且离开前不能再变形；2024 处于变形状态的生物失败恢复原形；圆柱内微光只是环境照明）；Spirit Guardians 邪恶施法者的黯蚀伤害类型；Spike Growth 的伪装检定（2014 施放时看不见区域的生物必须做 WIS (Perception) 对抗法术 DC；2024 需 Search 动作 + WIS (Perception 或 Survival)）；Web 的易燃与深度（5 尺立方遇到火在 1 轮内烧尽，在火中开始回合的生物受 2d4 火焰伤害，铺在平面上的网厚 5 尺） |
 | 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending |
 
 普通 `cast`、`use` 或 `ready --ability` 只在**程序完全不结算**该法术时要求 `--confirm-manual`：效果只含 `Note`、没有任何自动效果却带 `manual`、或升环没有骰表。主要效果（瞬时效果或区域触发）已自动结算、但带有未自动化子句的法术直接施放，日志用 `MANUAL: …` 行提醒 DM 处理剩余部分，不需要旗标。需要确认时，手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。
 
-持续区域（Moonbeam、Spirit Guardians）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句。Moonbeam 可用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。Spirit Guardians 是以施法者为中心、随其移动的 15 尺区域，没有移动动作；施放时可用 `cast ... --exempt <生物>`（可重复）指定不受影响、不减速的生物。Spike Growth 是以目标点为中心的 20 尺球体，区域同时是困难地形；进入后每移动 5 尺结算一次 2d4 穿刺，站立不动不结算，没有回合触发。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
+持续区域（Moonbeam、Spirit Guardians、Spike Growth、Web）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句。Moonbeam 可用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。Spirit Guardians 是以施法者为中心、随其移动的 15 尺区域，没有移动动作；施放时可用 `cast ... --exempt <生物>`（可重复）指定不受影响、不减速的生物。Spike Growth 是以目标点为中心的 20 尺球体，区域同时是困难地形；进入后每移动 5 尺结算一次 2d4 穿刺，站立不动不结算，没有回合触发。Web 是 60 尺内一点的 20 尺立方：生物进入或在回合开始时位于网内做 DEX 豁免，失败被束缚；被束缚者用 `$CS zone escape <id> <生物>` 支付动作挣脱，2014 做 STR 检定、2024 做 STR（Athletics）检定；离开网（含被强制推出）时束缚解除，网到期、专注被打断或 `zone remove` 时同样解除当前成员的束缚。网内是困难地形并造成轻度遮蔽（只影响侦查，不改变攻击判定）。`cast ... web <x,y> --unanchored` 声明网没有锚定，区域会在施法者下回合开始崩塌（`remaining_rounds` 变为 1）。两条已知近似：`remove_condition` 不按来源过滤，走出网会同时解除另一个来源施加的同名束缚；Cube 从目标点沿朝向向前延伸，不是以目标点居中。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
 
 直线形区域墙（目前还没有真实法术数据）在施放时可选侧与摆法：`cast ... --side near|far` 选定结算伤害的一侧，`--ring` 摆成环形墙，`--facing north|east|south|west` 指定直墙的近侧法线。三个选项只对 `line` 形状的区域技能有效；带选侧触发而数据与 `--side` 都没有 side 时，施放会在扣法术位之前被拒。直墙默认以目标点为中心、横在施法者与目标之间。副作用是同一回合进入墙内并在墙内结束回合只结算一次（已知近似）。
 
