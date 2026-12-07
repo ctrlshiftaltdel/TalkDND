@@ -1791,10 +1791,10 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
   ```
 
   - `id` 是 `next_zone_id` 生成的 `<ability>-<round>`（同一轮冲突时加 `-2`、`-3`……），不是 `zone-7` 这类序号。
-  - `origin`：随施法者 → 施法者名；固定原点 → `(x,y)`，区域图场景写区域名；形状带朝向（cone / line）时追加 `facing <方向>`。
+  - `origin`：随施法者 → 施法者名；固定原点 → `(x,y)`，区域图场景写区域名；形状带朝向（cone / line / cube，以及任何 `Wall`，修订）时追加 `facing <方向>`，其余形状省略。
   - `shape` 取 `sphere` / `emanation` / `cylinder` / `cube` / `cone` / `line`；`size` 对 `Area` 是 `size_ft`，对 `Wall` 是 `length_ft`。
-  - `remaining_rounds` 为 `Some(n)` 时写 `— {n}r`，`None` 时省略这一段。`tags` 非空时写 `[a, b]`（小写、空格代替下划线）；`side` 为 `Some` 时追加 ` side: near|far`；`manual` 非空时追加 ` | manual: {text}`。
-  - `--json` **单独分支**（`--json` 对 `cast` / `use` 不生效；写法沿用 `serde_json::to_string_pretty` 后 `println!`），输出数组，没有区域时输出 `[]`。元素字段固定：
+  - `remaining_rounds` 为 `Some(n)` 时写 `— {n}r`，`None` 时省略这一段。`tags` 非空时写 `[a, b]`（小写、空格代替下划线）；`side` 为 `Some` 时追加 ` side: near|far`；`manual` 非空时追加 ` | manual: {text}`（修订：文本行始终保持**单行**，`manual` 里的换行与连续空白折叠为一个空格；JSON 的 `manual` 原样输出）。
+  - `--json` **单独分支**（`--json` 对 `cast` / `use` 不生效；写法沿用 `serde_json::to_string_pretty` 后 `println!`），输出数组，没有区域时输出 `[]`。元素字段固定（修订：结构体的声明顺序如下，实际 JSON 的键按字母序输出——crate 未启用 `preserve_order`，与现有 `status --json` 一致；消费者不要依赖键序）：
 
     ```json
     {"id": "spirit-guardians-3", "ability": "spirit-guardians", "shape": "emanation",
@@ -2047,7 +2047,7 @@ B1-1 合并后，对本节引用的代码事实做了只读核对（不跑 cargo
 
 **规则矩阵复核（同日）。** §10.1 的 16 行与 §11.1 的 41 行共 57 行对照官方 SRD 5.1 / 5.2.1 PDF：52 行确认、5 行修正——Moonbeam 的进入 / 回合触发（2014「a turn」被误读成「其回合」；2024 数据列漏了「区域移入其空间」）与变形条款（2014 针对 Shapechanger 类型，2024 针对处于变形状态的生物）；Spirit Guardians 的进入 / 回合触发（2024 没有 `on_turn_start`）与「你能看见」（2024 删去）；Spike Growth 的伪装（2014 原文是必须检定）。随包 SRD 文本的全量审计另见 §12.6。
 
-**第三次修订（2026-12-07，B2a-2b 合并后按 `main` `b65022b` 核对，为 B2b 的真实数据做准备）。** 核对范围是 §11.5（CLI 与玩家窗口）、§11.7（分包）与数据加载次序，以及对照官方 SRD 5.1 / 5.2.1 的 Moonbeam、Spirit Guardians、Cloudkill 条目。新增内核补丁 **B2a-2c**（排在 B2a-4a 之后、B2a-4b 之前），并给 B2a-4b 并入两项。下表是原设计与代码不符或遗漏的 6 处。
+**第三次修订（2026-12-07，B2a-2b 合并后按 `main` `b65022b` 核对，为 B2b 的真实数据做准备）。** 核对范围是 §11.5（CLI 与玩家窗口）、§11.7（分包）与数据加载次序，以及对照官方 SRD 5.1 / 5.2.1 的 Moonbeam、Spirit Guardians、Cloudkill 条目。新增内核补丁 **B2a-2c**（排在 B2a-4a 之后、B2a-4b 之前），并给 B2a-4b 并入两项。下表是原设计与代码不符、遗漏或未写明的 8 处。
 
 | # | 原设计的说法 | 代码事实 | 修订 |
 |---|---|---|---|
@@ -2057,6 +2057,8 @@ B1-1 合并后，对本节引用的代码事实做了只读核对（不跑 cargo
 | 33 | B2b 的 2014 数据写在 `2014/srd/srd-spells.yaml` | 它是 `import-srd` 的生成物；SRD 模式下它排在手写 `spells.yaml` 之后加载，同 id 时它覆盖手写条目（实测） | 2014 条目写进 `2014/spells.yaml` 并删除生成文件里的占位（§11.7「2014 的数据位置」）；U-B2-12 |
 | 34 | （调研笔记）2014 没有 `web` 条目，B2b-3 需要新增 | `2014/spells.yaml` 已有 `web`（与 2024 同形的瞬时豁免 + 束缚，带 `todo`） | B2b-3 是改写两版既有条目，不是新增 |
 | 35 | （设计未写明）B2b 改 2024 条目只需更新 `spell_data.rs` 的期望 | `tests/real_content.rs::srd_2024_area_overlays_match_the_pack` 把 `moonbeam`、`spirit-guardians` 与 pack 逐字段比较 | B2b 改这两个条目时先断言新形状再归一化（§11.7） |
+| 36 | §11.5：只有 cone / line 显示 `facing` | `create_zone` 给 cone / line / cube 与 `Wall` 的 `ZoneOrigin::Fixed.facing` 都保存朝向（`engine/abilities.rs::zone_area_facing` 覆盖 cone / line / cube）；cube 的朝向决定它的格子集合 | 投影与文本行对 cone / line / cube 与 `Wall` 都显示 `facing`（B2a-4a 的 as-built 注） |
+| 37 | （设计未写明）区域行的单行保证与 JSON 键序 | B2a-4a 评审实测：`manual` 带换行时 `status` / `zone list` 的文本行被拆成两行；`serde_json` 未启用 `preserve_order`，实际键序是字母序 | §11.5 写明文本行始终单行（`manual` 折叠空白）、JSON 键不保证声明顺序 |
 
 分包自第三次修订起为 **B2a-1 → B2a-2 → B2a-3 → B2a-2b → B2a-4a → B2a-2c → B2a-4b → B2b**；B2a-2c 不必早于 B2a-4b，但必须先于任何 B2b 数据合并。矩阵行 **Z-50–Z-52** 由第三次修订占用，后续从 Z-53 起续编。
 
