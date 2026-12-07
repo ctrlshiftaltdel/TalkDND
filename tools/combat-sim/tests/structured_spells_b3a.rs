@@ -110,7 +110,9 @@ fn state(ruleset: &str) -> EncounterState {
         ],
         "features": [{"ref": "cunning-action"}]
     }));
-    registry.creatures.insert(caster.id.clone(), caster, source());
+    registry
+        .creatures
+        .insert(caster.id.clone(), caster, source());
 
     let ally: Creature = from_value(json!({
         "id": "b3a-ally",
