@@ -1377,6 +1377,18 @@ impl<'a> Walker<'a> {
                 "ability `{id}` zone `ring: true` is only valid on `line` shapes"
             ));
         }
+        if let Some(diameter) = zone.ring_diameter_ft {
+            if !matches!(shape, Some(AreaShape::Line)) {
+                self.error(format!(
+                    "ability `{id}` zone `ring_diameter_ft` is only valid on `line` shapes"
+                ));
+            }
+            if diameter <= 0 || diameter % 5 != 0 {
+                self.error(format!(
+                    "ability `{id}` zone `ring_diameter_ft` must be a positive multiple of 5 (got {diameter})"
+                ));
+            }
+        }
         if zone.side.is_some() && !matches!(shape, Some(AreaShape::Line)) {
             self.error(format!(
                 "ability `{id}` zone `side` is only valid on `line` shapes"

@@ -77,6 +77,12 @@ impl Scratch {
             .unwrap_or_default()
     }
 
+    fn zone_list_json(&self) -> Vec<Value> {
+        let output = self.run(&["zone", "list", "--json"]);
+        assert_success(&output, "zone list --json");
+        serde_json::from_slice(&output.stdout).expect("zone list JSON")
+    }
+
     fn slot_current(&self) -> i64 {
         self.state_json()["combatants"]
             .as_array()
@@ -141,6 +147,7 @@ abilities:
     effects: []
     zone:
       area: {shape: line, radius: 60}
+      ring_diameter_ft: 20
       height_ft: 20
       triggers: {}
     spell:
@@ -224,6 +231,19 @@ fn z54_z55_cli_flags_reach_the_zone_and_non_line_shapes_fail_cleanly() {
     let zones = scratch.zones();
     assert_eq!(zones.len(), 2, "{zones:?}");
     assert_eq!(zones[1]["geometry"]["ring"], true, "{zones:?}");
+    assert_eq!(
+        zones[1]["geometry"]["length_ft"], 20,
+        "ring_diameter_ft is the ring diameter: {zones:?}"
+    );
+    let listed = scratch.zone_list_json();
+    assert_eq!(
+        listed[1]["size_ft"], 20,
+        "zone list reports the ring diameter as size: {listed:?}"
+    );
+    assert_eq!(
+        zones[0]["geometry"]["length_ft"], 60,
+        "the straight wall still uses area.radius: {zones:?}"
+    );
 
     // A non-line zone rejects --ring with zero side effects.
     scratch.advance_to("Caster");

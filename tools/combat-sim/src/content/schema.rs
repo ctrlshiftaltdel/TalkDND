@@ -1615,6 +1615,11 @@ pub struct ZoneSpec {
     pub area: AreaSpec,
     #[serde(default)]
     pub ring: bool,
+    /// Diameter of the ring wall when `--ring` / `ring: true` is used
+    /// (`docs/SPELLCASTING.md` §11.3, DEC-B2-24). Only valid on `line` zones;
+    /// absent keeps the historical `length_ft` diameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_diameter_ft: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height_ft: Option<i32>,
     #[serde(default)]

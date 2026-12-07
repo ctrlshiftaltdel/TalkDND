@@ -165,12 +165,19 @@ pub(super) fn create_zone(
     let id = next_zone_id(state, &ability.id);
     let shape = zone_spec.area.shape.unwrap_or(AreaShape::Sphere);
     let geometry = if shape == AreaShape::Line {
+        // DEC-B2-24: `--ring` asks for the ring wall; data `ring: true` still
+        // means the zone can only ever be a ring. A ring may carry its own
+        // diameter; absent keeps the historical diameter = length_ft.
+        let ring = zone_options.ring || zone_spec.ring;
+        let length_ft = if ring {
+            zone_spec.ring_diameter_ft.unwrap_or(zone_spec.area.radius)
+        } else {
+            zone_spec.area.radius
+        };
         ZoneGeometry::Wall {
-            length_ft: zone_spec.area.radius,
+            length_ft,
             height_ft: zone_spec.height_ft.unwrap_or(20),
-            // DEC-B2-24: `--ring` asks for the ring wall; data `ring: true`
-            // still means the zone can only ever be a ring.
-            ring: zone_options.ring || zone_spec.ring,
+            ring,
         }
     } else {
         ZoneGeometry::Area {

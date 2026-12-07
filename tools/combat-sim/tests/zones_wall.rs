@@ -117,6 +117,28 @@ fn wall_abilities() -> Vec<Value> {
             },
             "spell": spell_block(4, None)
         }),
+        // Z-55 / Z-56: a ring that carries its own diameter (DEC-B2-24).
+        json!({
+            "id": "test-ring-diameter",
+            "name": "Test Ring Diameter",
+            "tags": ["spell"],
+            "activation": "action",
+            "cost": {"resource": "spell-slot-4", "amount": 1},
+            "slot_level": 4,
+            "range": 60,
+            "target": {"type": "zone"},
+            "area": {"shape": "line", "radius": 60},
+            "concentration": false,
+            "duration": {"minutes": 1},
+            "effects": [],
+            "zone": {
+                "area": {"shape": "line", "radius": 60},
+                "ring_diameter_ft": 20,
+                "height_ft": 20,
+                "triggers": {"on_appear": [damage("1d1")]}
+            },
+            "spell": spell_block(4, None)
+        }),
         // Z-57: three scalable main-damage instances.
         json!({
             "id": "test-wall-upcast",
@@ -479,7 +501,15 @@ fn z55_ring_option_and_ring_data_place_a_ring_wall() {
     )
     .expect("--ring casts");
     match state.zones[0].geometry {
-        ZoneGeometry::Wall { ring, .. } => assert!(ring),
+        ZoneGeometry::Wall {
+            ring, length_ft, ..
+        } => {
+            assert!(ring);
+            assert_eq!(
+                length_ft, 60,
+                "without ring_diameter_ft the ring keeps the historical length_ft diameter"
+            );
+        }
         ZoneGeometry::Area { .. } => panic!("line shape must become a wall"),
     }
     let hits = hit_names(&log);
@@ -493,6 +523,55 @@ fn z55_ring_option_and_ring_data_place_a_ring_wall() {
     );
     assert!(hits.contains(&probe(14, 4)), "30 ft is the outer ring");
     assert!(!hits.contains(&probe(14, 3)), "35 ft is outside the ring");
+
+    // A data ring diameter overrides the straight length when --ring is used.
+    let ring_probes = [(14, 10), (14, 9), (14, 8), (14, 7)];
+    let mut sized = wall_state((14, 2), &ring_probes);
+    let log = cast(
+        &mut sized,
+        "test-ring-diameter",
+        "14,10",
+        None,
+        ZoneCastOptions {
+            ring: true,
+            ..ZoneCastOptions::default()
+        },
+    )
+    .expect("--ring with ring_diameter_ft casts");
+    match sized.zones[0].geometry {
+        ZoneGeometry::Wall {
+            ring, length_ft, ..
+        } => {
+            assert!(ring);
+            assert_eq!(length_ft, 20, "ring_diameter_ft is the ring diameter");
+        }
+        ZoneGeometry::Area { .. } => panic!("line shape must become a wall"),
+    }
+    let hits = hit_names(&log);
+    assert!(!hits.contains(&probe(14, 10)), "the 20 ft ring is hollow");
+    assert!(hits.contains(&probe(14, 9)), "5 ft is the inner ring");
+    assert!(hits.contains(&probe(14, 8)), "10 ft is the outer ring");
+    assert!(!hits.contains(&probe(14, 7)), "15 ft is outside");
+
+    // Without --ring the same data is a 60 ft straight wall.
+    let mut straight = wall_state((14, 2), &[]);
+    cast(
+        &mut straight,
+        "test-ring-diameter",
+        "14,10",
+        None,
+        ZoneCastOptions::default(),
+    )
+    .expect("straight cast");
+    match straight.zones[0].geometry {
+        ZoneGeometry::Wall {
+            ring, length_ft, ..
+        } => {
+            assert!(!ring);
+            assert_eq!(length_ft, 60, "a straight wall uses area.radius");
+        }
+        ZoneGeometry::Area { .. } => panic!("line shape must become a wall"),
+    }
 
     // Data `ring: true` needs no option.
     let mut forced = wall_state((14, 2), &candidates);
@@ -698,6 +777,62 @@ fn z56_missing_side_fails_before_the_slot_and_content_check_rejects_bad_bands() 
     let mut odd = base;
     odd["zone"]["triggers"]["on_turn_end_side"]["within_ft"] = json!(7);
     let (errors, text) = check_ability_value(odd);
+    assert!(
+        errors > 0 && text.contains("positive multiple of 5"),
+        "{text}"
+    );
+
+    // ring_diameter_ft is line-only and a positive multiple of 5.
+    let ring_base = json!({
+        "id": "test-bad-ring-diameter",
+        "name": "Test Bad Ring Diameter",
+        "tags": ["spell"],
+        "activation": "action",
+        "cost": {"resource": "spell-slot-4", "amount": 1},
+        "slot_level": 4,
+        "range": 60,
+        "target": {"type": "zone"},
+        "area": {"shape": "line", "radius": 60},
+        "concentration": false,
+        "duration": {"minutes": 1},
+        "effects": [],
+        "zone": {
+            "area": {"shape": "line", "radius": 60},
+            "ring_diameter_ft": 20,
+            "height_ft": 20,
+            "triggers": {}
+        },
+        "spell": {"level": 4, "school": "conjuration",
+                  "casting_time": {"amount": 1, "unit": "action"},
+                  "components": {"verbal": true}}
+    });
+    let (errors, text) = check_ability_value(ring_base.clone());
+    assert_eq!(errors, 0, "valid ring diameter: {text}");
+
+    let mut sphere_diameter = ring_base.clone();
+    sphere_diameter["area"] = json!({"shape": "sphere", "radius": 10});
+    sphere_diameter["zone"]["area"] = json!({"shape": "sphere", "radius": 10});
+    sphere_diameter["zone"]
+        .as_object_mut()
+        .unwrap()
+        .remove("height_ft");
+    let (errors, text) = check_ability_value(sphere_diameter);
+    assert!(
+        errors > 0 && text.contains("ring_diameter_ft"),
+        "non-line ring diameter: {text}"
+    );
+
+    let mut zero_diameter = ring_base.clone();
+    zero_diameter["zone"]["ring_diameter_ft"] = json!(0);
+    let (errors, text) = check_ability_value(zero_diameter);
+    assert!(
+        errors > 0 && text.contains("positive multiple of 5"),
+        "{text}"
+    );
+
+    let mut odd_diameter = ring_base;
+    odd_diameter["zone"]["ring_diameter_ft"] = json!(7);
+    let (errors, text) = check_ability_value(odd_diameter);
     assert!(
         errors > 0 && text.contains("positive multiple of 5"),
         "{text}"
