@@ -694,37 +694,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 20
-    shape: cube
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-4
-  effects:
-  - note: 'Black Tentacles (SRD 5.1, manual): see `manual`.'
-  id: black-tentacles
-  manual: |-
-    1 action; 90 feet ; V, S, M; Up to 1 minute.
-
-    Squirming, ebony tentacles fill a 20-foot square on ground that you can see within range. For the duration, these tentacles turn the ground in the area into difficult terrain.
-
-    When a creature enters the affected area for the first time on a turn or starts its turn there, the creature must succeed on a Dexterity saving throw or take 3d6 bludgeoning damage and be restrained by the tentacles until the spell ends. A creature that starts its turn in the area and is already restrained by the tentacles takes 3d6 bludgeoning damage.
-
-    A creature restrained by the tentacles can use its action to make a Strength or Dexterity check (its choice) against your spell save DC. On a success, it frees itself.
-  name: Black Tentacles
-  range: 90
-  slot_level: 4
-  source: SRD 5.1 Black Tentacles
-  tags:
-  - spell
-  - srd
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   concentration: true
   cost:
     amount: 1
@@ -1041,39 +1010,6 @@ abilities:
   - spell
   - srd
   - necromancy
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 20
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Cloudkill (SRD 5.1, manual): see `manual`.'
-  id: cloudkill
-  manual: |-
-    1 action; 120 feet ; V, S; Up to 10 minutes.
-
-    You create a 20-foot-radius sphere of poisonous, yellow-green fog centered on a point you choose within range. The fog spreads around corners. It lasts for the duration or until strong wind disperses the fog, ending the spell. Its area is heavily obscured.
-
-    When a creature enters the spell's area for the first time on a turn or starts its turn there, that creature must make a constitution saving throw. The creature takes 5d8 poison damage on a failed save, or half as much damage on a successful one. Creatures are affected even if they hold their breath or don't need to breathe.
-
-    The fog moves 10 feet away from you at the start of each of your turns, rolling along the surface of the ground. The vapors, being heavier than air, sink to the lowest level of the land, even pouring down openings.
-
-    At higher levels: When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d8 for each slot level above 5th.
-  name: Cloudkill
-  range: 120
-  slot_level: 5
-  source: SRD 5.1 Cloudkill
-  tags:
-  - spell
-  - srd
-  - conjuration
   target:
     type: self
 - activation: action
@@ -3638,34 +3574,6 @@ abilities:
   ai:
     role: none
   area:
-    radius: 10
-    shape: cylinder
-  cost:
-    amount: 1
-    resource: spell-slot-4
-  effects:
-  - note: 'Guardian of Faith (SRD 5.1, manual): see `manual`.'
-  id: guardian-of-faith
-  manual: |-
-    1 action; 30 feet ; V; 8 hours.
-
-    A Large spectral guardian appears and hovers for the duration in an unoccupied space of your choice that you can see within range. The guardian occupies that space and is indistinct except for a gleaming sword and shield emblazoned with the symbol of your deity.
-
-    Any creature hostile to you that moves to a space within 10 feet of the guardian for the first time on a turn must succeed on a dexterity saving throw. The creature takes 20 radiant damage on a failed save, or half as much damage on a successful one. The guardian vanishes when it has dealt a total of 60 damage.
-  name: Guardian of Faith
-  range: 30
-  slot_level: 4
-  source: SRD 5.1 Guardian of Faith
-  tags:
-  - spell
-  - srd
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
     radius: 2500
     shape: cube
   cost:
@@ -4066,36 +3974,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 20
-    shape: cylinder
-  cost:
-    amount: 1
-    resource: spell-slot-4
-  effects:
-  - note: 'Ice Storm (SRD 5.1, manual): see `manual`.'
-  id: ice-storm
-  manual: |-
-    1 action; 300 feet ; V, S, M; Instantaneous.
-
-    A hail of rock-hard ice pounds to the ground in a 20-foot-radius, 40-foot-high cylinder centered on a point within range. Each creature in the cylinder must make a dexterity saving throw. A creature takes 2d8 bludgeoning damage and 4d6 cold damage on a failed save, or half as much damage on a successful one.
-
-    Hailstones turn the storm's area of effect into difficult terrain until the end of your next turn.
-
-    At higher levels: When you cast this spell using a spell slot of 5th level or higher, the bludgeoning damage increases by 1d8 for each slot level above 4th.
-  name: Ice Storm
-  range: 300
-  slot_level: 4
-  source: SRD 5.1 Ice Storm
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-1
@@ -4225,37 +4103,6 @@ abilities:
   range: 150
   slot_level: 8
   source: SRD 5.1 Incendiary Cloud
-  tags:
-  - spell
-  - srd
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 20
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Insect Plague (SRD 5.1, manual): see `manual`.'
-  id: insect-plague
-  manual: |-
-    1 action; 300 feet ; V, S, M; Up to 10 minutes.
-
-    Swarming, biting locusts fill a 20-foot-radius sphere centered on a point you choose within range. The sphere spreads around corners. The sphere remains for the duration, and its area is lightly obscured. The sphere's area is difficult terrain.
-
-    When the area appears, each creature in it must make a constitution saving throw. A creature takes 4d10 piercing damage on a failed save, or half as much damage on a successful one. A creature must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there.
-
-    At higher levels: When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d10 for each slot level above 5th.
-  name: Insect Plague
-  range: 300
-  slot_level: 5
-  source: SRD 5.1 Insect Plague
   tags:
   - spell
   - srd
@@ -6421,37 +6268,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 40
-    shape: cylinder
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Sleet Storm (SRD 5.1, manual): see `manual`.'
-  id: sleet-storm
-  manual: |-
-    1 action; 150 feet ; V, S, M; Up to 1 minute.
-
-    Until the spell ends, freezing rain and sleet fall in a 20-foot-tall cylinder with a 40-foot radius centered on a point you choose within range. The area is heavily obscured, and exposed flames in the area are doused.
-
-    The ground in the area is covered with slick ice, making it difficult terrain. When a creature enters the spell's area for the first time on a turn or starts its turn there, it must make a dexterity saving throw. On a failed save, it falls prone.
-
-    If a creature is concentrating in the spell's area, the creature must make a successful constitution saving throw against your spell save DC or lose concentration.
-  name: Sleet Storm
-  range: 150
-  slot_level: 3
-  source: SRD 5.1 Sleet Storm
-  tags:
-  - spell
-  - srd
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   effects:
   - note: 'Spare the Dying (SRD 5.1, manual): see `manual`.'
   id: spare-the-dying
@@ -6574,37 +6390,6 @@ abilities:
   - spell
   - srd
   - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 20
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Stinking Cloud (SRD 5.1, manual): see `manual`.'
-  id: stinking-cloud
-  manual: |-
-    1 action; 90 feet ; V, S, M; Up to 1 minute.
-
-    You create a 20-foot-radius sphere of yellow, nauseating gas centered on a point within range. The cloud spreads around corners, and its area is heavily obscured. The cloud lingers in the air for the duration.
-
-    Each creature that is completely within the cloud at the start of its turn must make a constitution saving throw against poison. On a failed save, the creature spends its action that turn retching and reeling. Creatures that don't need to breathe or are immune to poison automatically succeed on this saving throw.
-
-    A moderate wind (at least 10 miles per hour) disperses the cloud after 4 rounds. A strong wind (at least 20 miles per hour) disperses it after 1 round.
-  name: Stinking Cloud
-  range: 90
-  slot_level: 3
-  source: SRD 5.1 Stinking Cloud
-  tags:
-  - spell
-  - srd
-  - conjuration
   target:
     type: self
 - activation: action

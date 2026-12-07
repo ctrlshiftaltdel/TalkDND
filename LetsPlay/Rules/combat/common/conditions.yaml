@@ -151,5 +151,10 @@ conditions:
     modifiers:
       - {applies: damage_taken, effect: resistance, filter: {damage_type: [bludgeoning, piercing, slashing]}}
     manual: "Resistance to B/P/S. 2014 applies only to nonmagical attacks (manual); 2024 applies to all B/P/S."
+  - id: stinking-cloud-nausea
+    manual: "Stinking Cloud (2014): creature spends its action that turn retching and reeling (DM tracks action loss)."
+  - id: stinking-cloud-poisoned
+    implies: [poisoned]
+    manual: "Stinking Cloud (2024): Poisoned until end of current turn and cannot take an action or Bonus Action (DM enforces action/Bonus Action block)."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).

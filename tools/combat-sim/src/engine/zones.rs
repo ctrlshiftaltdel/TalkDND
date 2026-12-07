@@ -257,6 +257,7 @@ pub(super) fn create_zone(
         anchored: !zone_options.unanchored,
         immune: zone_options.exempt.clone(),
         manual: ability.manual.clone(),
+        damage_pool_remaining: zone_spec.damage_pool,
     };
 
     state.zones.push(zone);
@@ -289,7 +290,9 @@ pub(super) fn create_zone(
                 has_disadvantage: false,
                 dc_override: dc,
             };
-            apply_effects(state, &context, &scaled, rng, log)?;
+            if apply_zone_effects_and_drain_pool(state, &id, &context, &scaled, rng, log)? {
+                break;
+            }
         }
     }
 
@@ -349,6 +352,115 @@ pub(super) fn expire_caster_zones(state: &mut EncounterState, actor: usize, log:
             log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
         }
     }
+}
+
+/// Automatically drifts fixed zones owned by `actor` that declare
+/// `auto_move_away_ft` (e.g. Cloudkill 10 ft away at start of caster's turn,
+/// DEC-B3-9). Sweeps `on_leave` and (when `enter_on_moved_into` is true)
+/// `on_enter` across the old and new origins.
+pub(super) fn auto_move_caster_zones(
+    state: &mut EncounterState,
+    actor: usize,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if state.combatants[actor].dormant || state.combatants[actor].is_dead() {
+        return Ok(());
+    }
+    let caster_name = state.combatants[actor].name.clone();
+    let caster_pos = state.combatants[actor].position();
+    let mut zone_ids: Vec<String> = state
+        .zones
+        .iter()
+        .filter(|zone| {
+            zone.source.as_deref() == Some(caster_name.as_str()) && state.round > zone.created_round
+        })
+        .map(|zone| zone.id.clone())
+        .collect();
+    zone_ids.sort();
+
+    for zone_id in zone_ids {
+        let Some(zone_idx) = state.zones.iter().position(|zone| zone.id == zone_id) else {
+            continue;
+        };
+        let zone = state.zones[zone_idx].clone();
+        let Some(dist_ft) = state
+            .content
+            .abilities
+            .get(&zone.ability)
+            .and_then(|ability| ability.zone.as_ref())
+            .and_then(|spec| spec.auto_move_away_ft)
+        else {
+            continue;
+        };
+        let ZoneOrigin::Fixed {
+            position: Position::Cell { x, y },
+            facing,
+        } = zone.origin.clone()
+        else {
+            continue;
+        };
+        let (dx, dy) = match caster_pos {
+            Position::Cell { x: cx, y: cy } => {
+                let vx = (x - cx).signum();
+                let vy = (y - cy).signum();
+                if vx == 0 && vy == 0 {
+                    match facing.unwrap_or(Facing::East) {
+                        Facing::North => (0, -1),
+                        Facing::East => (1, 0),
+                        Facing::South => (0, 1),
+                        Facing::West => (-1, 0),
+                    }
+                } else {
+                    (vx, vy)
+                }
+            }
+            Position::Zone { .. } => continue,
+        };
+        let steps = (dist_ft / 5).max(0);
+        let mut cur_x = x;
+        let mut cur_y = y;
+        let mut moved_steps = 0;
+        for _ in 0..steps {
+            let nx = cur_x + dx;
+            let ny = cur_y + dy;
+            let blocked = state
+                .space()
+                .is_some_and(|space| !space.contains(&Position::Cell { x: nx, y: ny }));
+            if blocked {
+                break;
+            }
+            cur_x = nx;
+            cur_y = ny;
+            moved_steps += 1;
+        }
+        if moved_steps == 0 {
+            continue;
+        }
+        let old_origin = Position::Cell { x, y };
+        let new_origin = Position::Cell { x: cur_x, y: cur_y };
+        let moved_ft = moved_steps * 5;
+        state.zones[zone_idx].origin = ZoneOrigin::Fixed {
+            position: new_origin.clone(),
+            facing,
+        };
+        log.log(format_args!(
+            "ZONE MOVED: {} ({}) to ({},{}) ({} ft)",
+            zone.id, zone.ability, cur_x, cur_y, moved_ft
+        ));
+        let updated = state.zones[zone_idx].clone();
+        sweep_zone_origin(
+            state,
+            &updated,
+            actor,
+            None,
+            (&old_origin, 0),
+            (&new_origin, 0),
+            rng,
+            log,
+        )?;
+    }
+    Ok(())
 }
 
 /// Decrements `remaining_rounds` for sourceless zones (or zones whose caster is
@@ -711,6 +823,18 @@ pub fn plan_escape_zone(
     let Some(dc) = zone.dc else {
         bail!("`{id}` has no DC recorded; `{creature}` cannot attempt an escape");
     };
+    let chosen_ability = match (escape.ability, escape.alt_ability) {
+        (Some(primary), Some(alt)) => {
+            let primary_mod = state.combatants[creature_index].ability_modifier(primary);
+            let alt_mod = state.combatants[creature_index].ability_modifier(alt);
+            if alt_mod > primary_mod {
+                Some(alt)
+            } else {
+                Some(primary)
+            }
+        }
+        (primary, _) => primary,
+    };
     Ok(EscapePlan {
         zone_id: zone.id.clone(),
         zone_ability: zone.ability.clone(),
@@ -719,7 +843,7 @@ pub fn plan_escape_zone(
         activation: escape.activation,
         condition: escape.condition,
         skill: escape.skill,
-        escape_ability: escape.ability,
+        escape_ability: chosen_ability,
         dc,
     })
 }
@@ -857,6 +981,7 @@ pub(super) fn replace_all_main_dice(effects: &[Effect], dice: &str) -> Vec<Effec
                 for inner in &mut save.on_fail {
                     if let Effect::Damage(damage) = inner {
                         damage.dice = ExprValue::Text(dice.to_string());
+                        break;
                     }
                 }
                 Effect::Save(save)
@@ -996,7 +1121,66 @@ fn apply_zone_turn_effects(
         has_disadvantage: false,
         dc_override: zone.dc,
     };
-    apply_effects(state, &context, &scaled, rng, log)
+    let _ = apply_zone_effects_and_drain_pool(state, &zone.id, &context, &scaled, rng, log)?;
+    Ok(())
+}
+
+/// Applies `effects` for `zone_id`, subtracts any HP lost by `context.target`
+/// from `damage_pool_remaining`, and removes the zone when the pool reaches 0.
+/// Returns `true` if the zone was removed due to pool exhaustion.
+fn apply_zone_effects_and_drain_pool(
+    state: &mut EncounterState,
+    zone_id: &str,
+    context: &EffectContext,
+    effects: &[Effect],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<bool> {
+    let hp_before = context.target.map(|idx| state.combatants[idx].hp);
+    apply_effects(state, context, effects, rng, log)?;
+    let dealt = match (hp_before, context.target) {
+        (Some(before), Some(idx)) => (before - state.combatants[idx].hp).max(0),
+        _ => 0,
+    };
+    if dealt <= 0 {
+        return Ok(false);
+    }
+    let exhausted = if let Some(zone) = state.zones.iter_mut().find(|z| z.id == zone_id) {
+        if let Some(remaining) = zone.damage_pool_remaining.as_mut() {
+            *remaining = (*remaining - dealt).max(0);
+            *remaining == 0
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if exhausted {
+        let _ = remove_zone(state, zone_id, "damage pool exhausted", log)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// Whether `target_idx` is excluded because `zone` is `hostile_only` and
+/// `target_idx` shares the same side as the zone's caster.
+fn is_hostile_excluded(state: &EncounterState, zone: &ActiveZone, target_idx: usize) -> bool {
+    let hostile_only = state
+        .content
+        .abilities
+        .get(&zone.ability)
+        .and_then(|ability| ability.zone.as_ref())
+        .is_some_and(|spec| spec.hostile_only);
+    if !hostile_only {
+        return false;
+    }
+    let Some(source_name) = zone.source.as_deref() else {
+        return false;
+    };
+    let Ok(source_idx) = state.find_index(source_name) else {
+        return false;
+    };
+    state.combatants[source_idx].side == state.combatants[target_idx].side
 }
 
 fn next_zone_id(state: &EncounterState, ability_id: &str) -> String {
@@ -1078,7 +1262,10 @@ pub(crate) fn zone_threat_at(state: &EncounterState, position: &Position, mover:
     let z_ft = combatant_z_ft(state, mover);
     let mut threat = 0;
     for zone in &state.zones {
-        if is_immune(zone, name) || !zone_is_harmful(state, zone) {
+        if is_immune(zone, name)
+            || is_hostile_excluded(state, zone, mover)
+            || !zone_is_harmful(state, zone)
+        {
             continue;
         }
         if position_in_zone_with_origin(state, zone, position, z_ft, Some(mover), None)
@@ -1247,6 +1434,7 @@ fn zone_members_by_id(
         .filter(|index| Some(*index) != exclude)
         .filter(|index| !state.combatants[*index].dormant && !state.combatants[*index].is_dead())
         .filter(|index| !is_immune(zone, &state.combatants[*index].name))
+        .filter(|index| !is_hostile_excluded(state, zone, *index))
         .collect())
 }
 
@@ -1445,6 +1633,7 @@ fn sweep_zone_origin(
             || state.combatants[other].dormant
             || state.combatants[other].is_dead()
             || is_immune(zone, &state.combatants[other].name)
+            || is_hostile_excluded(state, zone, other)
         {
             continue;
         }
@@ -1485,7 +1674,9 @@ fn sweep_zone_origin(
                 has_disadvantage: false,
                 dc_override: zone.dc,
             };
-            apply_effects(state, &context, &scaled, rng, log)?;
+            if apply_zone_effects_and_drain_pool(state, &zone.id, &context, &scaled, rng, log)? {
+                break;
+            }
         }
         // DEC-B2-15: a creature swept out of the zone leaves it. `on_leave` is
         // not bound by `fired`, and it is not gated on `enter_on_moved_into`.
@@ -1689,7 +1880,7 @@ pub(super) fn fire_move(
         let Some(zone) = state.zones.iter().find(|z| z.id == *zone_id).cloned() else {
             continue;
         };
-        if is_immune(&zone, &mover_name) {
+        if is_immune(&zone, &mover_name) || is_hostile_excluded(state, &zone, mover) {
             continue;
         }
         if zone.follow_caster
@@ -1717,6 +1908,7 @@ pub(super) fn fire_move(
             effect_source.slot_level = Some(level as i32);
         }
 
+        let mut pool_exhausted = false;
         if !was_in
             && now_in
             && !zone_spec.triggers.on_enter.is_empty()
@@ -1737,13 +1929,17 @@ pub(super) fn fire_move(
                 has_disadvantage: false,
                 dc_override: zone.dc,
             };
-            apply_effects(state, &context, &scaled, rng, log)?;
+            pool_exhausted =
+                apply_zone_effects_and_drain_pool(state, zone_id, &context, &scaled, rng, log)?;
         }
 
         // F2: a lethal/displacing `on_enter` expires `was_in` / `now_in` and
         // the whole step (including later zones and the speed section).
         if move_subject_lost(state, mover, new_pos) {
             return Ok(());
+        }
+        if pool_exhausted {
+            continue;
         }
 
         if now_in && step_ft > 0 {
@@ -1770,11 +1966,13 @@ pub(super) fn fire_move(
                             has_disadvantage: false,
                             dc_override: zone.dc,
                         };
-                        apply_effects(state, &context, &scaled, rng, log)?;
+                        let exhausted = apply_zone_effects_and_drain_pool(
+                            state, zone_id, &context, &scaled, rng, log,
+                        )?;
                         // S-b: a lethal tick (or one that moves the subject)
                         // ends the remaining per-foot settlements. The unused
                         // remainder stays in the accumulator.
-                        if move_subject_lost(state, mover, new_pos) {
+                        if exhausted || move_subject_lost(state, mover, new_pos) {
                             break;
                         }
                     }

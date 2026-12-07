@@ -461,6 +461,7 @@ fn z8_duration_expiry_on_caster_tenth_turn_and_sourceless_round_wrap() {
         anchored: true,
         immune: vec![],
         manual: None,
+        damage_pool_remaining: None,
     });
     log.clear();
     for _ in 0..3 {

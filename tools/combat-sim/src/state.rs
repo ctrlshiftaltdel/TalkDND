@@ -215,6 +215,9 @@ pub struct ActiveZone {
     pub immune: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub manual: Option<String>,
+    /// Remaining cumulative damage before the zone vanishes (e.g. Guardian of Faith).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_pool_remaining: Option<i32>,
 }
 
 /// Cached lowercase combatant names, parallel to `combatants`.

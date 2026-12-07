@@ -1594,7 +1594,8 @@ pub struct ZoneSideTrigger {
 
 /// Data-driven escape check for a persistent zone (`docs/SPELLCASTING.md`
 /// §11.3, DEC-B2-16). Exactly one of `skill` / `ability` is required by
-/// `content check`; the engine adds no edition branch.
+/// `content check`; `alt_ability` allows choosing the higher of two ability
+/// checks (e.g. 2014 Black Tentacles STR or DEX, DEC-B3-6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ZoneEscape {
@@ -1604,6 +1605,8 @@ pub struct ZoneEscape {
     pub skill: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ability: Option<AbilityName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt_ability: Option<AbilityName>,
     #[serde(default)]
     pub activation: Activation,
 }
@@ -1630,6 +1633,18 @@ pub struct ZoneSpec {
     pub triggers: ZoneTriggers,
     #[serde(rename = "move", default, skip_serializing_if = "Option::is_none")]
     pub movement: Option<ZoneMove>,
+    /// Automatic drift away from the caster at the start of each of the
+    /// caster's subsequent turns, in feet (e.g. Cloudkill 10 ft, DEC-B3-9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_move_away_ft: Option<i32>,
+    /// When true, only creatures on a different side from the caster are
+    /// affected by this zone (e.g. Guardian of Faith, DEC-B3-13).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hostile_only: bool,
+    /// Maximum cumulative damage the zone can deal before vanishing
+    /// (e.g. Guardian of Faith 60).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_pool: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side: Option<ZoneSide>,
     /// Whether moving the zone origin onto a creature counts as that creature
