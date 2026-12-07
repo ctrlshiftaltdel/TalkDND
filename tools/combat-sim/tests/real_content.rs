@@ -165,6 +165,10 @@ fn srd_area_shapes_cover_the_frozen_shape_set() {
     assert_eq!(lightning.shape, Some(AreaShape::Line));
     assert_eq!(lightning.radius, 100);
     assert_eq!(lightning.width_ft, Some(5));
+    let spike_growth = area(&y2014, "spike-growth");
+    assert_eq!(spike_growth.shape, Some(AreaShape::Sphere));
+    assert_eq!(spike_growth.radius, 20);
+    assert_eq!(spike_growth.width_ft, None);
 
     let y2024 = load_ruleset(RULES_2024);
     let shapes: HashSet<AreaShape> = y2024
@@ -186,6 +190,10 @@ fn srd_area_shapes_cover_the_frozen_shape_set() {
     assert_eq!(emanation.shape, Some(AreaShape::Emanation));
     assert_eq!(emanation.radius, 15);
     assert_eq!(emanation.width_ft, None);
+    let spike_growth = area(&y2024, "spike-growth");
+    assert_eq!(spike_growth.shape, Some(AreaShape::Sphere));
+    assert_eq!(spike_growth.radius, 20);
+    assert_eq!(spike_growth.width_ft, None);
 }
 
 #[test]
