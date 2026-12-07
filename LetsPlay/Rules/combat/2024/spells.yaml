@@ -624,6 +624,50 @@ abilities:
           7: "7d8"
           8: "8d8"
           9: "9d8"
+  - id: "spike-growth"
+    activation: "action"
+    ai:
+      role: "none"
+    area:
+      radius: 20
+      shape: "sphere"
+    concentration: true
+    cost:
+      amount: 1
+      resource: "spell-slot-2"
+    duration:
+      minutes: 10
+    effects: []
+    manual: "The ground is camouflaged as natural terrain; a creature that cannot see the area when the spell is cast must use a Search action and succeed on a Wisdom (Perception or Survival) check against the spell save DC to recognize it before entering, settled by the DM."
+    name: "Spike Growth"
+    range: 150
+    slot_level: 2
+    source: "SRD 5.2.1 Spike Growth"
+    tags:
+      - "spell"
+      - "srd"
+      - "transmutation"
+    target:
+      type: "zone"
+    zone:
+      area:
+        radius: 20
+        shape: "sphere"
+      tags: ["difficult_terrain"]
+      triggers:
+        on_move: {per_feet: 5, effects: [{damage: {dice: "2d4", type: "piercing"}}]}
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "seven thorns"}
+      ritual: false
+      classes: [druid, ranger]
+      range_text: "150 feet"
+      duration_text: "Up to 10 minutes"
   - id: "thunderwave"
     activation: "action"
     ai:

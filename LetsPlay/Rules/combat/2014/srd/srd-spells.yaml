@@ -6894,35 +6894,6 @@ abilities:
     role: none
   area:
     radius: 20
-    shape: cylinder
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-2
-  effects:
-  - note: 'Spike Growth (SRD 5.1, manual): see `manual`.'
-  id: spike-growth
-  manual: |-
-    1 action; 150 feet ; V, S, M; Up to 10 minutes.
-
-    The ground in a 20-foot radius centered on a point within range twists and sprouts hard spikes and thorns. The area becomes difficult terrain for the duration. When a creature moves into or within the area, it takes 2d4 piercing damage for every 5 feet it travels.
-
-    The transformation of the ground is camouflaged to look natural. Any creature that can't see the area at the time the spell is cast must make a Wisdom (Perception) check against your spell save DC to recognize the terrain as hazardous before entering it.
-  name: Spike Growth
-  range: 150
-  slot_level: 2
-  source: SRD 5.1 Spike Growth
-  tags:
-  - spell
-  - srd
-  - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 20
     shape: sphere
   concentration: true
   cost:

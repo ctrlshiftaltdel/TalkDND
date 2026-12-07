@@ -238,7 +238,14 @@ fn real_point_centred_areas_target_a_point() {
         (
             RULES_2014,
             "2014",
-            &["fireball", "shatter", "web", "faerie-fire", "moonbeam"],
+            &[
+                "fireball",
+                "shatter",
+                "web",
+                "faerie-fire",
+                "moonbeam",
+                "spike-growth",
+            ],
         ),
         (
             RULES_2024,
@@ -250,6 +257,7 @@ fn real_point_centred_areas_target_a_point() {
                 "faerie-fire",
                 "acid-splash",
                 "moonbeam",
+                "spike-growth",
             ],
         ),
     ];
