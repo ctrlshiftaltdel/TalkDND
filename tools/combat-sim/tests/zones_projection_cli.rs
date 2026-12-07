@@ -287,6 +287,51 @@ fn z45_zone_list_and_status_share_one_projection() {
 }
 
 #[test]
+fn z45_multiline_manual_stays_one_text_row_and_json_verbatim() {
+    let scratch = Scratch::new("z45-manual");
+    scratch.quick();
+    assert_success(
+        &scratch.run(&["cast", "Masked Caster", "test-zone-alpha"]),
+        "cast",
+    );
+    let mut state: Value =
+        serde_json::from_str(&fs::read_to_string(scratch.state()).expect("state")).expect("JSON");
+    let manual = "line one\n  line two\tline three";
+    state["zones"][0]["manual"] = Value::String(manual.to_string());
+    fs::write(
+        scratch.state(),
+        serde_json::to_string_pretty(&state).expect("serialize state"),
+    )
+    .expect("write state");
+
+    let list_text = stdout(&scratch.run(&["zone", "list"]));
+    let list_lines = zone_text_lines(&list_text);
+    assert_eq!(list_lines.len(), 1, "no extra physical row: {list_text}");
+    assert!(
+        list_lines[0].contains("| manual: line one line two line three"),
+        "the clause is folded: {}",
+        list_lines[0]
+    );
+    assert_eq!(
+        list_text
+            .lines()
+            .filter(|line| line.contains("line two"))
+            .count(),
+        1,
+        "the second physical line does not leak: {list_text}"
+    );
+
+    let status_text = stdout(&scratch.run(&["status"]));
+    let status_lines = zone_text_lines(&status_text);
+    assert_eq!(status_lines, list_lines, "status and zone list agree");
+
+    let list_json = scratch.json(&["zone", "list", "--json"]);
+    assert_eq!(list_json[0]["manual"], manual, "JSON keeps the newlines");
+    let status_json = scratch.json(&["status", "--json"]);
+    assert_eq!(status_json["zones"][0]["manual"], manual);
+}
+
+#[test]
 fn z45_player_masks_zone_origin_with_the_combatant_alias() {
     let scratch = Scratch::new("z45-player");
     scratch.quick();

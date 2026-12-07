@@ -93,6 +93,9 @@ pub fn zone_status_line(status: &ZoneStatus) -> String {
         line.push_str(&format!(" side: {}", zone_side_label(side)));
     }
     if let Some(manual) = &status.manual {
+        // The text views are line-oriented (per-line masking and DC hiding),
+        // so a multi-line manual clause is collapsed; JSON keeps it verbatim.
+        let manual = manual.split_whitespace().collect::<Vec<_>>().join(" ");
         line.push_str(&format!(" | manual: {manual}"));
     }
     line
