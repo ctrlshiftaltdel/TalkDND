@@ -139,11 +139,57 @@ fn zone_manual_ability(id: &str, effects: Value) -> Value {
     })
 }
 
+/// A zone spell whose only settling automation is one trigger list, so each
+/// clause of `has_automated_effects` is observable on its own.
+fn single_trigger_ability(id: &str, triggers: Value) -> Value {
+    let area = json!({"shape": "sphere", "radius": 10});
+    json!({
+        "id": id,
+        "name": id,
+        "tags": ["spell"],
+        "activation": "action",
+        "cost": {"resource": "spell-slot-1", "amount": 1},
+        "slot_level": 1,
+        "range": 60,
+        "target": {"type": "zone"},
+        "area": area,
+        "concentration": false,
+        "duration": {"minutes": 1},
+        "effects": [],
+        "zone": {
+            "area": area,
+            "triggers": triggers
+        },
+        "manual": "Zone clause the engine does not settle.",
+        "spell": spell_block(1)
+    })
+}
+
 fn synthetic_content() -> Value {
     json!({
         "abilities": [
             zone_manual_ability("test-zone-manual", json!([])),
             zone_manual_ability("test-zone-note-manual", json!([{"note": "test zone note"}])),
+            single_trigger_ability(
+                "test-zone-appear-only",
+                json!({"on_appear": [zone_save()]})
+            ),
+            single_trigger_ability(
+                "test-zone-enter-only",
+                json!({"on_enter": [zone_save()]})
+            ),
+            single_trigger_ability(
+                "test-zone-move-only",
+                json!({"on_move": {"per_feet": 5, "effects": [zone_save()]}})
+            ),
+            single_trigger_ability(
+                "test-zone-turn-start-only",
+                json!({"on_turn_start": [zone_save()]})
+            ),
+            single_trigger_ability(
+                "test-zone-turn-end-only",
+                json!({"on_turn_end": [zone_save()]})
+            ),
             {
                 "id": "test-note-only",
                 "name": "test-note-only",
@@ -254,6 +300,11 @@ fn synthetic_content() -> Value {
                 "actions": [
                     {"ref": "test-zone-manual"},
                     {"ref": "test-zone-note-manual"},
+                    {"ref": "test-zone-appear-only"},
+                    {"ref": "test-zone-enter-only"},
+                    {"ref": "test-zone-move-only"},
+                    {"ref": "test-zone-turn-start-only"},
+                    {"ref": "test-zone-turn-end-only"},
                     {"ref": "test-note-only"},
                     {"ref": "test-empty-manual"},
                     {"ref": "test-upcast-unmodelled"},
@@ -388,6 +439,32 @@ fn z50_zone_with_automated_triggers_and_manual_casts_without_confirmation() {
             state.zones[0].manual.as_deref(),
             Some("Zone clause the engine does not settle."),
             "{ability} carries its manual text into the zone"
+        );
+        drop(scratch);
+    }
+}
+
+#[test]
+fn z50_each_zone_trigger_list_counts_as_automation() {
+    for ability in [
+        "test-zone-appear-only",
+        "test-zone-enter-only",
+        "test-zone-move-only",
+        "test-zone-turn-start-only",
+        "test-zone-turn-end-only",
+    ] {
+        let (scratch, _path, ctx) = synthetic_fixture(ability);
+        let response = service::cast(&ctx, cast_request(ability, &["Goblin"], None, Some(false)))
+            .unwrap_or_else(|error| panic!("{ability}: {error}"));
+        assert!(
+            any_line(&response.lines, "MANUAL:"),
+            "{ability} keeps the manual reminder: {:?}",
+            response.lines
+        );
+        assert!(
+            !any_line(&response.lines, "MANUAL CONFIRMED:"),
+            "{ability} was not gated: {:?}",
+            response.lines
         );
         drop(scratch);
     }
