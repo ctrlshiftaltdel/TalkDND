@@ -22,6 +22,7 @@ $CS --state v13 zone remove <区域 id>               # DM 移除区域；未知
 $CS --state v13 zone move <区域 id> <x,y|生物名|区域名> [--force]  # 移动固定区域；施放当回合不能移动
 $CS --state v13 zone escape <区域 id> <生物名> [--force]            # 区域数据带 escape 时做挣脱检定
 $CS --state v13 cast <施法者> <区域技能> --unanchored               # 未锚定区域在施法者下回合开始时消失
+$CS --state v13 cast <施法者> <区域技能> [目标] --facing north|east|south|west --side near|far --ring  # 直线墙区域：近侧法线、选定侧、环墙（只对 line 形状；尚无真实数据）
 $CS --state v13 scene                               # 区域、距离、高度、可交互物
 $CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal]
 $CS --state v13 cast Sera cure-wounds Sera          # 施法自动扣法术位

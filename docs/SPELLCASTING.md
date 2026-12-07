@@ -1553,6 +1553,13 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **可见性放宽。** 为让 `engine/senses.rs` 复用同一套成员判定，`engine/zones.rs::position_in_zone_with_origin` 从私有放宽为 `pub(super)`；只改可见性，几何未动。
 - **用例。** `tests/zones_obscurement.rs` 的 `z14_*` 覆盖 Z-14：轻度区域（目标在内、观察者在内向外看、攻击与借机攻击不受影响）、重度区域（目标在内 / 观察者在内、攻击劣势、借机攻击不触发）、盲视优先、区域移除 / 离开后恢复、`content check` 的四个标签组合。既有 `tests/combat_senses.rs` 未改且全过。
 
+**as-built 注（B2a-4c，2026-12-07）。**
+
+- **`wall_cells` 收敛（U-B2-13）。** 墙的水平足迹现在只有一个实现 `engine/zones.rs::wall_cells(state, zone, origin)`：`wall_members`、`zone_grid_cells` 与 `position_in_zone_with_origin` 的 `Wall` 分支都调它，第三个参数覆盖原点位置与 z（扫掠用旧 / 新原点；四个朝向仍取自 `Fixed.facing`）。收敛提交不改口径，`zones_movement` / `zones_lifecycle` / `zones_static` / `zones_schema` 逐用例不变。
+- **直墙摆放（DEC-B2-23）。** `ZoneGeometry::Wall { ring: false }` 以 `ZoneOrigin::Fixed.position` 为中心、沿垂直于 `Fixed.facing`（近侧法线）的方向展开；格数 `n = ceil(length_ft / 5)`，相对中心格的偏移 `-(n-1)/2 ..= n/2`（沿用 `Cube` 的居中口径），厚 1 格。`Fixed.facing` 缺省为「墙中心 → 施法者」，`cast ... --facing` 覆盖。环墙仍是切比雪夫半径带 `[半径−5, 半径]`。纯区域图 `Position::Zone` 仍按半径近似并写日志；瞬时 `Line` 形状继续走 `area_cells`，未改。
+- **侧带（DEC-B2-25）。** `wall_side_band_members` 从墙格做四邻域泛洪，最多 `within_ft / 5` 步且不穿过墙格。直墙用沿近侧法线的有符号坐标取正（`near`）/ 负（`far`）半侧，坐标 0 的墙轴延长线格不算任何一侧；环墙按到中心的切比雪夫距离小于（`near`、环内）/ 大于（`far`、环外）半径取内外。墙格本身也算命中，但仍受墙高约束；侧带不按高度过滤。普通 `on_turn_end` 先结算，`on_turn_end_side` 随后；两者共用同一把 `fired` 键（DEC-B2-26，已知近似）。
+- **施法选项（DEC-B2-24）。** `ZoneCastOptions { ring, side, facing }` 经 `CastRequest`（三个字段 `#[serde(default)]`）贯通到 `create_zone`；`ring = options.ring || zone_spec.ring`、`side = options.side.or(zone_spec.side)`。校验在扣槽位之前，与 `--exempt` / `--unanchored` 相邻：三个选项只接受 `line` 形状的区域能力；带 `on_turn_end_side` 而数据与 `--side` 都没有 side 时报错。
+
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
@@ -1704,7 +1711,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）、B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）、B2a-5（区域遮蔽接入 `obscurement_at` / `can_see`，`content check` 放行轻 / 重遮蔽标签）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）已完成。B2a-4c、B2b-2..5 与 B3 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）、B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）、B2a-5（区域遮蔽接入 `obscurement_at` / `can_see`，`content check` 放行轻 / 重遮蔽标签）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）已完成。B2a-4c（`wall_cells` 收敛、直墙以目标点为中心、`cast --ring` / `--side` / `--facing`、`on_turn_end_side`）已完成。B2b-2..5 与 B3 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
