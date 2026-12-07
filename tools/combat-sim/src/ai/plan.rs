@@ -399,7 +399,13 @@ pub(super) fn build_effect(
             slot_level,
         )),
         Effect::Heal(effect) => PlanEffect::Heal(
-            engine::average_expression(state, actor, &effect.dice, params, attack_mod, slot_level)
+            effect
+                .dice
+                .as_ref()
+                .and_then(|dice| {
+                    engine::average_expression(state, actor, dice, params, attack_mod, slot_level)
+                        .ok()
+                })
                 .unwrap_or(0.0),
         ),
         Effect::ApplyCondition(effect) => PlanEffect::Condition {

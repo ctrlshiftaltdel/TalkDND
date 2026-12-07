@@ -288,6 +288,31 @@ pub(super) fn apply_effect(
         Effect::DispelMagic(effect) => {
             super::dispel::resolve_dispel_magic(state, context, effect, rng, log)
         }
+        Effect::AdjustExhaustion(effect) => {
+            let target = match effect.to {
+                TargetRef::SelfTarget => context.actor,
+                TargetRef::Target => context
+                    .target
+                    .ok_or_else(|| anyhow!("adjust_exhaustion needs a target"))?,
+            };
+            let current = state.combatants[target].exhaustion_level;
+            let max = state
+                .content
+                .rules
+                .exhaustion
+                .as_ref()
+                .map_or(6, crate::content::schema::ExhaustionRules::max_level);
+            let next = (current as i32 + effect.delta).clamp(0, max as i32) as u32;
+            if next == current {
+                let name = state.combatants[target].name.clone();
+                log.log(format_args!(
+                    "{name}'s exhaustion remains at level {current}"
+                ));
+                Ok(())
+            } else {
+                set_exhaustion_level(state, target, next, "adjusted by effect", log)
+            }
+        }
     }
 }
 
@@ -599,8 +624,11 @@ pub(super) fn apply_heal_effect(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
-    let Some(target) = context.target else {
-        bail!("heal effect needs a target");
+    let target = match effect.to {
+        TargetRef::SelfTarget => context.actor,
+        TargetRef::Target => context
+            .target
+            .ok_or_else(|| anyhow!("heal effect needs a target"))?,
     };
     let expr_context = source_context(
         state,
@@ -609,8 +637,15 @@ pub(super) fn apply_heal_effect(
         None,
         context.source.as_ref().and_then(|source| source.slot_level),
     );
-    let (_, record) = roll_value(&expr_context, &effect.dice, false, rng)?;
-    let mut amount = record.total;
+    let (mut amount, base_detail) = if effect.half_damage_dealt {
+        let dealt = context.damage_dealt.max(0);
+        (dealt / 2, format!("half of {dealt} damage dealt"))
+    } else if let Some(dice) = &effect.dice {
+        let (_, record) = roll_value(&expr_context, dice, false, rng)?;
+        (record.total, record.text)
+    } else {
+        bail!("heal effect needs `dice` or `half_damage_dealt: true`");
+    };
     let mut terms = Vec::new();
     let healing_context = PredicateContext {
         self_idx: context.actor,
@@ -677,8 +712,7 @@ pub(super) fn apply_heal_effect(
     state.combatants[target].hp = (before + amount).min(max_hp);
     let healed = state.combatants[target].hp - before;
     log.log(format_args!(
-        "{name} regains {healed} HP ({} {})",
-        record.text,
+        "{name} regains {healed} HP ({base_detail} {})",
         terms.join(" ")
     ));
     if before == 0 && state.combatants[target].hp > 0 && !state.combatants[target].is_dead() {

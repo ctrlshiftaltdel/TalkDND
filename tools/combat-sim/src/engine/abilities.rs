@@ -489,10 +489,10 @@ pub(super) fn replace_main_dice(effects: &[Effect], dice: &str) -> Option<Vec<Ef
                 patched[index] = Effect::Save(save);
                 return Some(patched);
             }
-            Effect::Heal(heal) => {
+            Effect::Heal(heal) if heal.dice.is_some() => {
                 let mut patched = effects.to_vec();
                 let mut heal = heal.clone();
-                heal.dice = ExprValue::Text(dice.to_string());
+                heal.dice = Some(ExprValue::Text(dice.to_string()));
                 patched[index] = Effect::Heal(heal);
                 return Some(patched);
             }

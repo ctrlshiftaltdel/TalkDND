@@ -1713,7 +1713,16 @@ impl<'a> Walker<'a> {
                 self.effects(&save.on_success);
             }
             Effect::Damage(damage) => self.expression(&damage.dice, "damage dice"),
-            Effect::Heal(heal) => self.expression(&heal.dice, "heal dice"),
+            Effect::Heal(heal) => match (&heal.dice, heal.half_damage_dealt) {
+                (Some(dice), false) => self.expression(dice, "heal dice"),
+                (None, true) => {}
+                (Some(_), true) => {
+                    self.error("`heal` cannot specify both `dice` and `half_damage_dealt: true`");
+                }
+                (None, false) => {
+                    self.error("`heal` must specify either `dice` or `half_damage_dealt: true`");
+                }
+            },
             Effect::ApplyCondition(apply) => {
                 self.condition_ref(&apply.condition);
                 self.duration(apply.duration.as_ref());
@@ -1866,6 +1875,11 @@ impl<'a> Walker<'a> {
                     );
                 }
             }
+            Effect::AdjustExhaustion(adjust) => {
+                if adjust.delta == 0 {
+                    self.error("`adjust_exhaustion.delta` must be non-zero");
+                }
+            }
         }
     }
 
@@ -1953,7 +1967,7 @@ fn has_main_dice_effect(effects: &[Effect]) -> bool {
             .on_fail
             .iter()
             .any(|nested| matches!(nested, Effect::Damage(_))),
-        Effect::Heal(_) => true,
+        Effect::Heal(heal) => heal.dice.is_some(),
         _ => false,
     })
 }

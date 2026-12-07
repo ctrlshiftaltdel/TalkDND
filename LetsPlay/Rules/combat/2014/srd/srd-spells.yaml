@@ -3637,37 +3637,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Greater Restoration (SRD 5.1, manual): see `manual`.'
-  id: greater-restoration
-  manual: |-
-    1 action; Touch ; V, S, M; Instantaneous.
-
-    You imbue a creature you touch with positive energy to undo a debilitating effect. You can reduce the target's exhaustion level by one, or end one of the following effects on the target:
-
-    - One effect that charmed or petrified the target
-
-    - One curse, including the target's attunement to a cursed magic item
-
-    - Any reduction to one of the target's ability scores
-
-    - One effect reducing the target's hit point maximum
-  name: Greater Restoration
-  range: 5
-  slot_level: 5
-  source: SRD 5.1 Greater Restoration
-  tags:
-  - spell
-  - srd
-  - abjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   area:
     radius: 10
     shape: cylinder
@@ -7299,32 +7268,6 @@ abilities:
   - srd
   - ritual
   - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Vampiric Touch (SRD 5.1, manual): see `manual`.'
-  id: vampiric-touch
-  manual: |-
-    1 action; Self ; V, S; Up to 1 minute.
-
-    The touch of your shadow-wreathed hand can siphon life force from others to heal your wounds. Make a melee spell attack against a creature within your reach. On a hit, the target takes 3d6 necrotic damage, and you regain hit points equal to half the amount of necrotic damage dealt. Until the spell ends, you can make the attack again on each of your turns as an action.
-
-    At higher levels: When you cast this spell using a spell slot of 4th level or higher, the damage increases by 1d6 for each slot level above 3rd.
-  name: Vampiric Touch
-  range: 0
-  slot_level: 3
-  source: SRD 5.1 Vampiric Touch
-  tags:
-  - spell
-  - srd
-  - necromancy
   target:
     type: self
 - activation: action

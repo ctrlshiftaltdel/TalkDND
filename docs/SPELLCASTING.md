@@ -1812,9 +1812,9 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 > 2026-12-06 起的修订记录（#1 起）已原样归档到 [SPELLCASTING-TASK-ARCHIVE.md](SPELLCASTING-TASK-ARCHIVE.md) 的「§11.10 修订记录」一节
 > （2026-12-07 搬出，原因是主文档接近 300 KiB 的检漏上限）。后续修订继续追加在该归档文件末尾。
 
-## 12. Batch 2 候选清单与分类（B3a 已实现；B3b 已拆分，B3c–B3d 未实现）
+## 12. Batch 2 候选清单与分类（B3a / B3b 已实现；B3c–B3d 未实现）
 
-> 状态：**B3a 已实现**（`cone-of-cold`、`greater-invisibility`、`protection-from-energy`、`hold-monster`，两版数据 + 契约测试）；**B3b 已拆分为 B3b-1（7 个纯数据）/ B3b-2（2 个小扩展），`death-ward` / `beacon-of-hope` / `remove-curse` 保持 M3；B3c–B3d 仍为设计，未实现（见 §12.4）。** 未实现部分只给候选、分类、两版差异与 SRD 出处；分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
+> 状态：**B3a 已实现**（`cone-of-cold`、`greater-invisibility`、`protection-from-energy`、`hold-monster`）；**B3b-1 已实现**（7 个纯数据法术）；**B3b-2 已实现**（`vampiric-touch`、`greater-restoration` 与两项内核小扩展）；`death-ward` / `beacon-of-hope` / `remove-curse` 保持 M3（DEC-B3-17）；**B3c–B3d 仍为设计，未实现（见 §12.4）。** 未实现部分只给候选、分类、两版差异与 SRD 出处；分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
 > **文本可信度口径（2026-12-06 更新）：** 随包 `manual` 字段不是全部逐字原文。原先标「待用官方 SRD 5.1 / 5.2.1 PDF 复核」的 15 行已全部对照官方 PDF，结果写在各行与 §12.6：12 行的差异说法确认、3 行修正（`hold-monster`、`black-tentacles`、`insect-plague`），分类 14 行确认、1 行修正（`hold-monster` 由 X 降为 S）。其余标「Master 抽查」或「pack 对照」的行，随包文本经全量审计与官方原文一致，但差异说法本身没有逐行复核，入批前仍按 §12.4 的「实现前文本复核」处理。随包文本的全量审计结论见 §12.6，勘误跟踪 #495。
 > 数量上限：首批（B3a + B3b）不超过 20 个；区域类（Z）不与首批混在同一 PR，等 B2a/B2b 内核稳定后单开。所有候选都只来自随包 SRD（CC-BY-4.0），不引入非 SRD 数据。
 
@@ -1897,6 +1897,8 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 **B3a as-built（2026-12-07）。** 四个法术进入两版手写层，2014 的四个生成占位已删除，2024 由手写层覆盖 pack。`manual` 全部逐字复制各自 pack（`hold-monster` 的 2014 勘误钉子继续通过）。顶层 `Choice` 的 `--option` 现在在 `use_resolved_ability` 扣动作/槽位之前校验：缺失或越界直接报错、零副作用，结算分支与本校验共用同一个 `choice_index` helper（空分支仍是 no-op，单分支仍自动选 1）。`protection-from-energy` 的分支固定为 acid / cold / fire / lightning / thunder（`--option 1..5`），抗性由 `common/conditions.yaml` 里五个 `damage_taken` + `damage_type` 过滤的辅助条件提供。`hold-monster` 两版都用 `save_ends {at: end_of_turn}`；2014 的不死免疫与 30 尺聚簇只写 `notes`（DEC-B3-1 / DEC-B3-2），不写 `upcast`，`--slot 6+` 走既有 `UPCAST NOT MODELED` + `--confirm-manual` 路径。
 
 **B3b-1 as-built（2026-12-07）。** 七个纯数据法术（`fear`、`hypnotic-pattern`、`blight`、`slow`、`mass-cure-wounds`、`flame-strike`、`stoneskin`）进入两版手写层，2014 的七个生成占位从 `2014/srd/srd-spells.yaml` 删除，2024 由手写层覆盖 pack；`manual` 全部逐字复制各自 pack。`common/conditions.yaml` 新增三个共享辅助条件：`hypnotic-pattern-stupor`（`implies: [charmed, incapacitated]`、`speed_zero`）、`slow-spell`（`speed_halved`、`no_reactions`、AC -2、DEX 豁免 -2）与 `stoneskin`（钝击/穿刺/斩击抗性）。`mass-cure-wounds` 2014 按官方勘误写 `school: evocation`、两版 `range: 60`、`target: {type: creature, side: ally, count: 6}`；`flame-strike` 不写 `upcast`，升环走 `UPCAST NOT MODELED` + `--confirm-manual`（DEC-B3-15）；`stoneskin` 两版 `school: transmutation`、材料 `cost_gp: 100, consumed: true`、2014 的仅非魔法限制写 `notes`（DEC-B3-16）。无引擎改动。
+
+**B3b-2 as-built（2026-12-07）。** 按 DEC-B3-18 落地两项内核小扩展与两个法术：（1）`HealEffect` 新增 `half_damage_dealt: bool`（与 `dice: Option<ExprValue>` 互斥，由 `content check` 强校验）与 `to: TargetRef`（默认 `target`，序列化时跳过默认值以保持既有 SRD pack 哈希不变），`apply_heal_effect` 在 `half_damage_dealt` 为真时读取 `context.damage_dealt.max(0) / 2` 并按 `to` 解析受疗者；（2）新增 `Effect::AdjustExhaustion { delta: i32, to: TargetRef }`（`delta != 0`，经 `set_exhaustion_level` 钳制到 `0..=max` 并写日志）。两版手写层新增 `vampiric-touch`（近战法术攻击 3d6 黯蚀 + `heal { half_damage_dealt: true, to: self }`、升环 4–9 环 4d6–9d6、1 分钟专注、后续回合重复攻击写 `notes`）与 `greater-restoration`（100 GP 消耗材料、顶层 `Choice` 四分支：`--option 1` 减 1 级力竭、`--option 2` 解除 `charmed`、`--option 3` 解除 `petrified`、`--option 4` 诅咒/属性减损/HP 上限减损 `Note`）；2014 的两个生成占位从 `2014/srd/srd-spells.yaml` 删除，2024 由手写层覆盖 pack，`manual` 逐字复制各自 pack。
 
 ### 12.5 与路线图 Phase B 第 1、4 条的对应
 

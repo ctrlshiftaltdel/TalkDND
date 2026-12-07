@@ -531,7 +531,7 @@ fn b3b1_data_matches_the_specs_and_packs() {
         match &mcw.effects[0] {
             Effect::Heal(h) => {
                 assert_eq!(
-                    h.dice.as_text(),
+                    h.dice.as_ref().expect("mass-cure-wounds dice").as_text(),
                     if ruleset == "2014" {
                         "3d8+{spell_mod}"
                     } else {

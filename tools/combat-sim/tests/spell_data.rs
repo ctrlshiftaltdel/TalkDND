@@ -1016,6 +1016,36 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "Up to 1 hour",
     },
+    Expectation {
+        id: "vampiric-touch",
+        level: 3,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["warlock", "wizard"],
+        range_text: "Self",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "greater-restoration",
+        level: 5,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "Diamond dust worth at least 100gp, which the spell consumes.",
+            Some(100),
+            true,
+        )),
+        ritual: false,
+        classes: BARD_CLERIC_DRUID,
+        range_text: "Touch",
+        duration_text: "Instantaneous",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -1861,6 +1891,36 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "up to 1 hour",
     },
+    Expectation {
+        id: "vampiric-touch",
+        level: 3,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Self",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "greater-restoration",
+        level: 5,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "diamond dust worth 100+ GP, which the spell consumes",
+            Some(100),
+            true,
+        )),
+        ritual: false,
+        classes: CLERIC_2014,
+        range_text: "Touch",
+        duration_text: "Instantaneous",
+    },
 ];
 
 #[test]
@@ -2300,7 +2360,12 @@ fn coverage_matrix_has_structured_samples() {
         let Effect::Heal(heal) = &ability(registry, "cure-wounds").effects[0] else {
             panic!("cure-wounds must be a heal sample");
         };
-        assert!(heal.dice.as_text().ends_with("d8+{spell_mod}"));
+        assert!(heal
+            .dice
+            .as_ref()
+            .expect("cure-wounds dice")
+            .as_text()
+            .ends_with("d8+{spell_mod}"));
         // condition
         let Effect::ApplyCondition(blessed) = &ability(registry, "bless").effects[0] else {
             panic!("bless must be a condition sample");
@@ -2426,8 +2491,22 @@ fn edition_differences_live_in_data_not_the_engine() {
     let Effect::Heal(heal_2024) = &ability(&y2024, "cure-wounds").effects[0] else {
         panic!("2024 cure-wounds must heal");
     };
-    assert_eq!(heal_2014.dice.as_text(), "1d8+{spell_mod}");
-    assert_eq!(heal_2024.dice.as_text(), "2d8+{spell_mod}");
+    assert_eq!(
+        heal_2014
+            .dice
+            .as_ref()
+            .expect("2014 cure-wounds dice")
+            .as_text(),
+        "1d8+{spell_mod}"
+    );
+    assert_eq!(
+        heal_2024
+            .dice
+            .as_ref()
+            .expect("2024 cure-wounds dice")
+            .as_text(),
+        "2d8+{spell_mod}"
+    );
     assert_eq!(
         spell(&y2014, "cure-wounds").school,
         Some(SpellSchool::Evocation)
