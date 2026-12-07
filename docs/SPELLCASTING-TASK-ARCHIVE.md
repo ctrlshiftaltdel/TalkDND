@@ -353,3 +353,15 @@ B1-1 合并后，对本节引用的代码事实做了只读核对（不跑 cargo
 | 41 | 墙的几何只有一处实现 | `wall_members`、`zone_grid_cells`、`position_in_zone_with_origin` 的 `Wall` 分支各写了一遍（水平足迹 + 环判定 + 高度） | 先收敛成一个 `wall_cells(...)` 再改口径（U-B2-13） |
 
 分包自第四次修订起为 **B2a-1 → B2a-2 → B2a-3 → B2a-2b → B2a-4a → B2a-2c → B2a-4b → B2a-5 / B2a-4c → B2b**（B2a-5 与 B2a-4c 互不依赖，可并行评审；两者都必须先于使用它们的 B2b-3 / B2b-5）。矩阵行 **Z-53–Z-57** 由第四次修订占用，后续从 Z-58 起续编。
+
+**第五次修订（2026-12-07，B3a 合并后按 `main` `edfa037` 核对，为 B3b 的真实数据做准备）。** 核对 §12.1 / §12.4 的 12 个 B3b 候选与引擎的表达式 / 治疗 / 多目标 / 升环替换 / 抗性过滤 / 死亡与力竭路径。B3b 拆为 **B3b-1（纯数据 7 个）/ B3b-2（小扩展 2 个）**，`death-ward` / `beacon-of-hope` / `remove-curse` 保持 M3。下表是 5 处分派决定。
+
+| # | 原设计的说法 | 代码事实 | 修订 |
+|---|---|---|---|
+| 42 | `flame-strike` 需要按通道的升环表 | `replace_main_dice` 只替换首个匹配；`UpcastSpec` 每环只有一张表，不能按伤害类型/索引选择 | DEC-B3-15：基础两段伤害结构化，升环走 `UPCAST NOT MODELED` + `Note` |
+| 43 | `stoneskin` 2014 需要 `ModifierFilter.magical`（DEC-B3-7） | 引擎没有伤害侧的魔法/非魔法标记；补齐要给所有攻击分类，不是小扩展 | DEC-B3-16 修订 DEC-B3-7：2014 写 B/P/S 抗性 + `Note`「仅非魔法」；2024 精确 |
+| 44 | `death-ward` / `beacon-of-hope` 可各用一个小扩展 | 分别需要伤害拦截钩子、`ModifierApplies::DeathSave` + 治疗取满；`remove-curse` 需要诅咒条件模型，均跨内核 | DEC-B3-17：三者 v1.10.0 保持 M3（§12.4 退回条款） |
+| 45 | `fear` 的重复豁免只在看不见来源时 | `SaveEnds` 只有 `at: end_of_turn`，无条件结算 | DEC-B3-14：`save_ends` 无条件重复 + `Note` 说明原文限制 |
+| 46 | `vampiric-touch` 用 `{damage_dealt}` 表达式；`greater-restoration` 需要 `exhaustion_delta` | 骰表达式不支持除法/`damage_dealt`，`ExprContext` 无该变量；力竭只能整体清零 | DEC-B3-18：`HealEffect` 新增「伤害的一半」来源；新增 `Effect::AdjustExhaustion` |
+
+分包自第五次修订起，B3b 为 **B3b-1 → B3b-2**；B3c / B3d 不变。
