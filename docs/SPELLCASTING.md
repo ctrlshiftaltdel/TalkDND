@@ -1779,8 +1779,8 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 
 **as-built 注（B2a-4a，2026-12-07）。**
 
-- **区域投影。** `engine/zones.rs::ZoneStatus` 同时是 `status --json` 的 `zones[]` 与 `zone list --json` 的元素，字段顺序与 §11.5 一致。`zone_status(state)` 按 `id` 升序；`zone_status_line` 是 `status` 文本末尾区域行与 `zone list` 文本共用的唯一格式化函数。`origin`：`ZoneOrigin::Caster` 写施法者名；`Fixed` 的 `Position::Cell` 写 `(x,y)`、`Position::Zone` 写区域名。`facing` 只在能保存朝向的形状（cone / line / cube 与 `Wall`）上取 `ZoneOrigin::Fixed.facing`，其余为 `null`；它来自创建时的 `engine/abilities.rs::zone_area_facing`。文本里的标签小写、下划线换空格；JSON 原样保留数据的 snake_case。
-- **遮蔽的做法。** `status` 文本逐行过 `PlayerMask::line`，区域行不需要额外代码；`status --json` 的 `zones[].origin` 与 `combatants[].name` 用同一组 `replacements`（`player.rs::mask_zone_origins`）。`zone list --json` 是**单独分支**（全局 `--json` 对不少命令静默忽略），按数组输出、没有区域时输出 `[]`；`status --json` 的 `zones` 为空时省略，旧消费者不受影响。
+- **区域投影。** `engine/zones.rs::ZoneStatus` 同时是 `status --json` 的 `zones[]` 与 `zone list --json` 的元素，结构体的声明顺序与 §11.5 一致；实际 JSON 的键按字母序输出，消费者不要依赖键序。`zone_status(state)` 按 `id` 升序；`zone_status_line` 是 `status` 文本末尾区域行与 `zone list` 文本共用的唯一格式化函数。`origin`：`ZoneOrigin::Caster` 写施法者名；`Fixed` 的 `Position::Cell` 写 `(x,y)`、`Position::Zone` 写区域名。`facing` 只在能保存朝向的形状（cone / line / cube 与 `Wall`）上取 `ZoneOrigin::Fixed.facing`，其余为 `null`；它来自创建时的 `engine/abilities.rs::zone_area_facing`。文本里的标签小写、下划线换空格；JSON 原样保留数据的 snake_case。
+- **遮蔽的做法。** `status` 文本逐行过 `PlayerMask::line`，区域行不需要额外代码；`status --json` 的 `zones[].origin` 只在原点是 `Caster` 时与 `combatants[].name` 用同一组 `replacements`（`player.rs::mask_zone_origins`），`Fixed` 原点原样保留。`zone list --json` 是**单独分支**（全局 `--json` 对不少命令静默忽略），按数组输出、没有区域时输出 `[]`；`status --json` 的 `zones` 为空时省略，旧消费者不受影响。
 - **`--exempt` 的校验位置。** `cast` 经 `ZoneCastOptions { exempt }` 结构体一路传到 `engine/abilities.rs::use_ability_with_manual_confirmation`；拿到 `resolved` 之后、调用 `use_resolved_ability`（扣槽位 / 动作）之前，`resolve_exempt` 校验：能力没有 `zone` 时报错；每个名字必须能用 `find_index` 解析，否则报错并带上原名；重复名去重后存规范名。`--exempt` 只写进 `zones::create_zone` 的 `ActiveZone.immune`，`Ability.effects` 的瞬时结算照常。`use` 不接受它（传 `ZoneCastOptions::default()`）。`CastRequest.exempt` 带 `#[serde(default)]`，旧的待决反应 JSON 照常解析。
 
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
