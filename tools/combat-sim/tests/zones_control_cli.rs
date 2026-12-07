@@ -814,3 +814,77 @@ fn z48_escape_refuses_missing_condition_escape_block_and_dc() {
     );
     assert_eq!(fs::read(scratch.state()).expect("bytes"), before);
 }
+
+/// Z-48: the escape check replays byte-identically from the same state and
+/// `--seed` (the `Effect::Check` + `dc_override` path, not `z20`'s zone
+/// triggers).
+#[test]
+fn z48_same_seed_replays_the_escape_byte_identically() {
+    let scratch = Scratch::new("z48-replay");
+    scratch.quick();
+    // Put the zone on Foe's cell so it is a member before the roll.
+    assert_success(
+        &scratch.run(&["cast", "Caster", "test-field", "2,0"]),
+        "cast",
+    );
+    let id = scratch.zone_id("test-field");
+    let seed = escape_seed(&scratch, &id, true);
+
+    // Deterministic starting point: Foe in the zone, carrying the condition,
+    // Foe's turn, both actions available.
+    assert_success(
+        &scratch.run(&["condition", "add", "Foe", "test-snared"]),
+        "add condition",
+    );
+    assert_success(&scratch.run(&["next"]), "to Foe");
+    let state0 = fs::read(scratch.state()).expect("state bytes");
+
+    let seed_text = seed.to_string();
+    let run_once = || {
+        fs::write(scratch.state(), &state0).expect("restore state0");
+        let output = scratch.run(&["--seed", &seed_text, "zone", "escape", &id, "Foe"]);
+        let after = fs::read(scratch.state()).expect("state bytes after");
+        (output, after)
+    };
+    let (first, after_first) = run_once();
+    let (second, after_second) = run_once();
+
+    assert_success(&first, "first escape");
+    assert_success(&second, "second escape");
+    assert_eq!(
+        first.status.code(),
+        second.status.code(),
+        "exit codes agree"
+    );
+    assert_eq!(stdout(&first), stdout(&second), "stdout is identical");
+    assert_eq!(stderr(&first), stderr(&second), "stderr is identical");
+    assert!(
+        stdout(&first).contains("PASS"),
+        "the fixed seed succeeds: {}",
+        stdout(&first)
+    );
+    assert_eq!(after_first, after_second, "final state bytes are identical");
+
+    let first_state: Value = serde_json::from_slice(&after_first).expect("first state JSON");
+    let final_state: Value = serde_json::from_slice(&after_second).expect("final state JSON");
+    assert_eq!(
+        first_state["log"], final_state["log"],
+        "the log sequence is byte-identical"
+    );
+    assert!(
+        final_state["log"]
+            .as_array()
+            .expect("log")
+            .iter()
+            .any(|line| line.as_str().is_some_and(|line| {
+                line.contains("Foe athletics check:") && line.contains("PASS")
+            })),
+        "the replay settled the same check: {}",
+        final_state["log"]
+    );
+    assert!(
+        !has_condition(&final_state, "Foe", "test-snared"),
+        "the successful escape removed the condition: {final_state}"
+    );
+    assert_eq!(combatant(&final_state, "Foe")["action_used"], true);
+}
