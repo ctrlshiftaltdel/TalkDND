@@ -1267,3 +1267,38 @@ abilities:
       range_text: "120 feet"
       duration_text: Instantaneous
       upcast: {text: "A higher slot raises the automatic ceiling.", dice_unchanged: true}
+  - id: moonbeam
+    name: Moonbeam
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 120
+    target: {type: zone}
+    area: {shape: cylinder, radius: 5, width_ft: 40}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: cylinder, radius: 5, width_ft: 40}
+      move: {activation: action, max_ft: 60}
+      triggers:
+        on_enter:
+          - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "2d10", type: radiant}}]}
+        on_turn_start:
+          - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "2d10", type: radiant}}]}
+    ai: {role: none}
+    source: "SRD 5.1 Moonbeam"
+    manual: "A shapechanger makes the save with disadvantage; on a failure it reverts to its true form and cannot change shape again until it leaves, settled by the DM."
+    spell:
+      level: 2
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "several seeds of any moonseed plant and a piece of opalescent feldspar"}}
+      ritual: false
+      classes: [druid]
+      range_text: "120 feet"
+      duration_text: "Up to 1 minute"
+      upcast:
+        text: "Damage increases by 1d10 per spell slot level above 2."
+        dice_by_level: {3: "3d10", 4: "4d10", 5: "5d10", 6: "6d10", 7: "7d10", 8: "8d10", 9: "9d10"}
