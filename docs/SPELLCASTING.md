@@ -1785,6 +1785,12 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **遮蔽的做法。** `status` 文本逐行过 `PlayerMask::line`，区域行不需要额外代码；`status --json` 的 `zones[].origin` 只在原点是 `Caster` 时与 `combatants[].name` 用同一组 `replacements`（`player.rs::mask_zone_origins`），`Fixed` 原点原样保留。`zone list --json` 是**单独分支**（全局 `--json` 对不少命令静默忽略），按数组输出、没有区域时输出 `[]`；`status --json` 的 `zones` 为空时省略，旧消费者不受影响。
 - **`--exempt` 的校验位置。** `cast` 经 `ZoneCastOptions { exempt }` 结构体一路传到 `engine/abilities.rs::use_ability_with_manual_confirmation`；拿到 `resolved` 之后、调用 `use_resolved_ability`（扣槽位 / 动作）之前，`resolve_exempt` 校验：能力没有 `zone` 时报错；每个名字必须能用 `find_index` 解析，否则报错并带上原名；重复名去重后存规范名。`--exempt` 只写进 `zones::create_zone` 的 `ActiveZone.immune`，`Ability.effects` 的瞬时结算照常。`use` 不接受它（传 `ZoneCastOptions::default()`）。`CastRequest.exempt` 带 `#[serde(default)]`，旧的待决反应 JSON 照常解析。
 
+**as-built 注（B2a-2c，2026-12-07）。**
+
+- **helper 与判定。** `engine/abilities.rs` 的私有 `has_automated_effects(ability)` 与 `check_manual_spell_cast` 相邻：`Ability.effects` 或 `zone.triggers` 的 `on_appear` / `on_enter` / `on_move.effects` / `on_turn_start` / `on_turn_end` 里有一个非 `Note` 效果就算「引擎结算了什么」。只看每个列表的顶层元素，不递归进 `on_fail` 之类的嵌套列表；`on_leave` 不计入（只会是 `remove_condition` / `note`）。判定因此是 `plan_has_manual_followup || (spell && !has_automated_effects(ability) && (ability.manual.is_some() || notes_only))`；`spell` 与 `notes_only` 的定义不变。
+- **调用点不变。** `use_resolved_ability`（`cast` / `use`）与 `engine/ready.rs::ready_with_manual_confirmation`（`ready --ability`）各自把结果传回，行为自然跟随。长施法的 `engine/concentration.rs::finish_long_cast_with_rng` 的无条件确认未动。
+- **受影响的 11 个既有条目。** 真实内容测试（`tests/manual_gate.rs`，Z-50）实测这 11 个「有自动效果 + `manual`」条目（清单见 §11.5）经服务层 `confirm_manual: Some(false)` 与不带旗标的 CLI 都不再要求确认，日志仍写 `MANUAL: …`。只含 `Note` 的 `false-life`、没有自动效果却带 `manual` 的合成条目、升环没有骰表的合成条目仍被拒且零副作用。`prayer-of-healing`（10 分钟）与 `regenerate`（1 分钟）走不到 `cast` 入口，只做数据层断言（非 `Note` 效果 + `manual` 均存在）。
+
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
@@ -1927,7 +1933,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）与 B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）已完成。B2a-4b、B2a-5 与 B2b 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）与 B2a-2c（手动结算闸门只看「引擎是否结算了什么」）已完成。B2a-4b、B2a-5 与 B2b 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|

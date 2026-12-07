@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-07 — Manual settlement gate now asks whether the engine settles anything (B2a-2c, #492)
+
+`cast` / `use` / `ready --ability` now require `--confirm-manual` only when the engine settles nothing for a spell (`docs/SPELLCASTING.md` §11.5 and `DEC-B2-20`): the spell has only `Note` effects, has no automated effect yet carries a `manual` clause, or is upcast without a dice table. A spell whose main effect is automated — instant or through `zone.triggers` — casts with its remaining non-automated clauses left to the DM, and the `MANUAL: …` log line is the reminder. This stops rejecting the eleven existing entries that carry both an automated effect and a `manual` clause: 2014 `sanctuary`, `heal`, `mass-cure-wounds`, `mass-heal`, `prayer-of-healing`, `regenerate`; 2024 `sanctuary`, `burning-hands`, `fireball`, `lightning-bolt`, `thunderwave`. Note-only spells such as `false-life` still require confirmation, and the unconditional long-cast completion confirmation (`finish_long_cast_with_rng`, D-11) is unchanged. No rule data, schema or version change; the 11 entries are pinned one by one by the new real-content tests.
+
 ### 2026-12-06 — Two-edition Dispel Magic settlement delivered (B1-1..B1-4, #491)
 
 Delivered structured `dispel-magic` settlement across both 2014 and 2024 editions (`docs/SPELLCASTING.md` §10): additive `cast_level` tracking on conditions and concentration (`B1-1`), `Effect::DispelMagic` grouping/threshold/ability-check settlement (`B1-2`), `UpcastSpec.dice_unchanged` for higher-slot scaling without damage/heal dice (`B1-4`), and unified handwritten `dispel-magic` data in `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` with the legacy 2014 manual placeholder removed from `2014/srd/srd-spells.yaml` (`B1-3`, per `DEC-B1-10`).
