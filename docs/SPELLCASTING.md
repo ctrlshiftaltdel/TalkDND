@@ -1283,7 +1283,7 @@ pub struct DispelMagicCheck {
 | 维度 | 2014 | 2024 | 数据表达 |
 |------|------|------|----------|
 | 环级 / 施法 / 成分 | 3 环、1 action、V/S/M | 同左 | `spell.level: 3` |
-| 范围 / 形状 | 以你为中心 15 尺 | 15 尺 Emanation | `target: {type: self}` + `AreaSpec { shape: emanation, radius: 15 }` |
+| 范围 / 形状 | 以你为中心 15 尺 | 15 尺 Emanation | `target: {type: self}` + `AreaSpec { shape: sphere, radius: 15 }`（2014）/ `AreaSpec { shape: emanation, radius: 15 }`（2024）。**as-built（B2b-2）**：2014 的空间 profile 只有五种形状（`AoeShapes::Five`），`sphere` 与 `emanation` 在 `area_cells` 里共用同一分支、跟随型原点又排除施法者，所以 2014 用 `sphere` 表达同一自源 15 尺区域，成员等价，只有 `zone list` 的形状标签不同 |
 | 持续 / 专注 | 至多 10 分钟、专注 | 同左 | `duration { minutes: 10 }` + `concentration: true` |
 | 出现触发 | 无 | 无（文本是“进入/结束回合”） | `on_appear: []` |
 | 进入 / 回合触发 | 一回合内首次进入，或在其回合开始时位于区域内（修订：「a turn」不是「其回合」）。原文**没有**「区域移入其空间」 | Emanation 移入其空间、进入、或在其回合结束时位于区域内；每回合至多一次 | `on_enter` + `on_turn_start`（2014，不写 `enter_on_moved_into`）；`on_enter` + `on_turn_end`（2024，修订：没有 `on_turn_start`），另写 `enter_on_moved_into: true`——施法者移动使 Emanation 压到生物身上时触发 `on_enter`（修订，DEC-B2-22） |
@@ -1561,6 +1561,11 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **施法选项（DEC-B2-24）。** `ZoneCastOptions { ring, side, facing }` 经 `CastRequest`（三个字段 `#[serde(default)]`）贯通到 `create_zone`；`ring = options.ring || zone_spec.ring`、`side = options.side.or(zone_spec.side)`。校验在扣槽位之前，与 `--exempt` / `--unanchored` 相邻：三个选项只接受 `line` 形状的区域能力；带 `on_turn_end_side` 而数据与 `--side` 都没有 side 时报错。
 - **升环扫描（R2）。** `zone_has_scalable_main_dice` / `replace_all_main_dice` 同时把触发列表顶层的裸 `Effect::Damage` 当作主伤害实例：Wall of Fire 的选定侧 tick 按 §11.1.5 写成无豁免的裸 `damage`，升环时与 `on_appear` / `on_enter` 一起替换（Z-23）。`on_move.effects` 中的裸伤害同样覆盖；`Save.on_fail` 里的嵌套 `Damage` 行为不变。
 
+**as-built 注（B2b-2，2026-12-07）。**
+
+- **2014 用 `sphere 15`。** 2014 数据写 `area` / `zone.area: {shape: sphere, radius: 15}`，2024 写 `emanation 15`。原因：`SpatialProfile::for_ruleset(Some("2014")).aoe_shapes == AoeShapes::Five`，`space::area_cells` 开头的 `validate_area` 会拒绝 Emanation（`UnsupportedShape`），而 2014 没有 Emanation 这个形状术语。`area_cells` 的 `Sphere | Emanation` 分支生成同一组格子，`zone_members_by_id` 对 `follow_caster` 区域排除施法者，所以两者成员逐格相同；差别只有 `zone list` 的形状标签。
+- **`content check` 的盲区（已知缺口，不在本包）。** `content check` 不按 ruleset 的空间 profile 校验 `zone.area.shape`，所以 2014 写 `emanation` 也是 0 error，但运行期每次成员判定都报 `ZONE TRIGGER ERROR: area shape Emanation is not supported by Five`，触发全部静默跳过。本包用 `sphere` 规避；后续应让 `content check` 对带 `zone` 的能力按 ruleset profile 校验形状，另开任务。
+
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
@@ -1712,7 +1717,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）、B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）、B2a-5（区域遮蔽接入 `obscurement_at` / `can_see`，`content check` 放行轻 / 重遮蔽标签）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）已完成。B2a-4c（`wall_cells` 收敛、直墙以目标点为中心、`cast --ring` / `--side` / `--facing`、`on_turn_end_side`）已完成。B2b-2..5 与 B3 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）、B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）、B2a-5（区域遮蔽接入 `obscurement_at` / `can_see`，`content check` 放行轻 / 重遮蔽标签）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）与 B2b-2（Spirit Guardians 两版结构化持续区域：2024 `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 用 `sphere 15`（profile 只支持五种形状）、2024 用 `emanation 15`；`tags: [speed_halved]` 与 `--exempt`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）已完成。B2a-4c（`wall_cells` 收敛、直墙以目标点为中心、`cast --ring` / `--side` / `--facing`、`on_turn_end_side`）已完成。B2b-3..5 与 B3 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|

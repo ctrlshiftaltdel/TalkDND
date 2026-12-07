@@ -185,6 +185,7 @@ fn srd_area_shapes_cover_the_frozen_shape_set() {
     let emanation = area(&y2024, "spirit-guardians");
     assert_eq!(emanation.shape, Some(AreaShape::Emanation));
     assert_eq!(emanation.radius, 15);
+    assert_eq!(emanation.width_ft, None);
 }
 
 #[test]
@@ -407,14 +408,107 @@ fn srd_2024_area_overlays_match_the_pack() {
                 actual.manual = None;
                 expected.manual = None;
             }
+            // B2b-2: Spirit Guardians is now a structured 15 ft self-centred
+            // persistent area. Assert the new shape first, then normalize the
+            // fields that intentionally diverge from the pack's manual note.
             "spirit-guardians" => {
+                const MANUAL: &str = "If the caster is evil, the damage is necrotic instead of radiant; the DM settles that clause.";
                 assert_eq!(
-                    actual.todo,
-                    ["Persistent area: recurring WIS saves are manual; upcast (+1d8 per slot above 3) has no structured main effect, so no dice table (higher slots keep base effects)"],
-                    "spirit-guardians todo"
+                    actual.area,
+                    Some(AreaSpec {
+                        radius: 15,
+                        shape: Some(AreaShape::Emanation),
+                        width_ft: None,
+                    }),
+                    "spirit-guardians area"
                 );
-                actual.todo.clear();
-                expected.todo.clear();
+                assert_eq!(
+                    actual.target.as_ref().map(|target| target.target_type),
+                    Some(TargetType::SelfTarget),
+                    "spirit-guardians is self-centred"
+                );
+                let duration = actual.duration.as_ref().expect("spirit-guardians duration");
+                assert_eq!(duration.minutes, Some(10));
+                assert_eq!(duration.rounds, None);
+                assert_eq!(duration.until, None);
+                assert_eq!(duration.permanent, None);
+                assert_eq!(duration.ends_on, [], "spirit-guardians duration ends_on");
+                assert!(actual.effects.is_empty(), "spirit-guardians effects");
+                let zone = actual.zone.as_ref().expect("spirit-guardians zone");
+                assert_eq!(
+                    zone.area,
+                    AreaSpec {
+                        radius: 15,
+                        shape: Some(AreaShape::Emanation),
+                        width_ft: None,
+                    },
+                    "spirit-guardians zone area"
+                );
+                assert!(zone.follow_caster, "spirit-guardians zone follow_caster");
+                assert_eq!(
+                    zone.tags,
+                    [combat_sim::content::schema::ZoneTag::SpeedHalved],
+                    "spirit-guardians zone tags"
+                );
+                assert!(zone.side.is_none(), "spirit-guardians zone side");
+                assert!(zone.height_ft.is_none(), "spirit-guardians zone height_ft");
+                assert!(!zone.ring, "spirit-guardians zone ring");
+                assert!(
+                    zone.enter_on_moved_into,
+                    "spirit-guardians enter_on_moved_into"
+                );
+                assert!(zone.movement.is_none(), "spirit-guardians has no zone move");
+                let triggers = &zone.triggers;
+                for (label, list) in [
+                    ("on_enter", &triggers.on_enter),
+                    ("on_turn_end", &triggers.on_turn_end),
+                ] {
+                    let [Effect::Save(save)] = list.as_slice() else {
+                        panic!("spirit-guardians {label} must be one structured save");
+                    };
+                    assert_eq!(
+                        save.ability,
+                        AbilityName::Wis,
+                        "spirit-guardians {label} ability"
+                    );
+                    assert_eq!(
+                        save.dc.as_text(),
+                        "{spell_dc}",
+                        "spirit-guardians {label} dc"
+                    );
+                    assert!(save.half, "spirit-guardians {label} half");
+                    let [Effect::Damage(damage)] = save.on_fail.as_slice() else {
+                        panic!("spirit-guardians {label} on_fail must be damage");
+                    };
+                    assert_eq!(
+                        damage.dice.as_text(),
+                        "3d8",
+                        "spirit-guardians {label} dice"
+                    );
+                    assert_eq!(damage.damage_type.as_str(), "radiant");
+                }
+                assert!(triggers.on_appear.is_empty());
+                assert!(triggers.on_turn_start.is_empty());
+                assert!(triggers.on_leave.is_empty());
+                assert!(triggers.on_move.is_none());
+                assert!(actual.todo.is_empty(), "spirit-guardians todo");
+                assert_eq!(
+                    actual.manual.as_deref(),
+                    Some(MANUAL),
+                    "spirit-guardians manual"
+                );
+                actual.area = None;
+                expected.area = None;
+                actual.target = None;
+                expected.target = None;
+                actual.duration = None;
+                expected.duration = None;
+                actual.effects.clear();
+                expected.effects.clear();
+                actual.zone = None;
+                expected.zone = None;
+                actual.manual = None;
+                expected.manual = None;
             }
             _ => unreachable!("unexpected overlay spell `{id}`"),
         }
