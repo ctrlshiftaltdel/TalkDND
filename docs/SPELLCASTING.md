@@ -1745,7 +1745,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 - SRD 模式（`5e-srd` / `5.5e-srd`，`expand_layers`）按名字顺序递归加载 `<edition>/`，`spells.yaml` 排在 `srd/` 之前，所以生成文件里的条目**后加载、覆盖**手写条目。实测：同一个 id 两处各写一条、`manual` 文本不同，`cast` 输出的是生成文件那一条。
 - FULL 模式（`full_layers`）先加载 `<edition>/srd/` 与 `srd-*` 覆盖层，再加载完整 pack，最后加载其余手写文件，手写条目覆盖前者。
 
-所以 B2b 的 2014 结构化条目（`moonbeam`、`spirit-guardians`、`spike-growth`、`wall-of-fire`、`web` 的改写）分两步：写进 **`LetsPlay/Rules/combat/2014/spells.yaml`**，并从生成文件里**删除同 id 的旧占位条目**。先例是 B1-3（`dispel-magic`：手写新增、生成文件删除 25 行）；现状是两处没有任何共享 id（手写 48 条、生成 271 条，合计 319 条）。2024 没有这个问题：SRD 基层是 `2024/srd/` 下的 pack 与 `2024/monsters/srd-spatial.yaml`，手写法术只在 `2024/spells.yaml` 一处（现有 51 条，已含 `moonbeam`、`spirit-guardians`、`web`）。生成文件里的条目没有 `spell` 块，2014 手写条目要自己带完整的 `spell` 块（与 2024 条目同一写法）。
+所以 B2b 的 2014 结构化条目（`moonbeam`、`spirit-guardians`、`spike-growth`、`wall-of-fire`、`web` 的改写）分两步：写进 **`LetsPlay/Rules/combat/2014/spells.yaml`**，并从生成文件里**删除同 id 的旧占位条目**。先例是 B1-3（`dispel-magic`：手写新增、生成文件删除 25 行）；现状是两处没有任何共享 id（截至 B2b-4：手写 51 条、生成 268 条，合计 319 条）。2024 没有这个问题：SRD 基层是 `2024/srd/` 下的 pack 与 `2024/monsters/srd-spatial.yaml`，手写法术只在 `2024/spells.yaml` 一处（截至 B2b-4 共 52 条，已含 `moonbeam`、`spirit-guardians`、`web`、`spike-growth`）。生成文件里的条目没有 `spell` 块，2014 手写条目要自己带完整的 `spell` 块（与 2024 条目同一写法）。
 
 **`srd_2024_area_overlays_match_the_pack`（修订，B2b 的固定要求）。** `tools/combat-sim/tests/real_content.rs` 把 2024 的 `burning-hands`、`fireball`、`lightning-bolt`、`moonbeam`、`spirit-guardians`、`thunderwave` 与 `srd-5.2.1-spells.pack.json` 的条目加冻结的 `area` 逐字段比较，已知差异逐项断言后才归一化。B2b-1 / B2b-2 改 `moonbeam` / `spirit-guardians` 时要沿用同一手法：先断言新形状（`area.width_ft`、`target`、`duration`、`effects`、`zone` 的触发集合与 `move`、`todo` 为空、`manual` 文本），再把这些字段从两边归一化；**不得**为了通过比较把这些字段直接清掉。
 
