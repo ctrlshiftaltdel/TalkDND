@@ -71,12 +71,12 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 | 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势 | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
 | 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域（Phase B2a） |
-| 持续区域 | Moonbeam（两版：出现/进入/回合开始或结束的 CON 豁免、2d10 光耀半伤、升环、持续时间、专注、`zone move`） | Moonbeam 的变形条款（2014 变形生物豁免带劣势、失败恢复原形且离开前不能再变形；2024 处于变形状态的生物失败恢复原形；圆柱内微光只是环境照明） |
-| 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending、Spirit Guardians（持续区域） |
+| 持续区域 | Moonbeam（两版：出现/进入/回合开始或结束的 CON 豁免、2d10 光耀半伤、升环、持续时间、专注、`zone move`）；Spirit Guardians（两版：进入与回合开始或结束的 WIS 豁免、3d8 光耀半伤、升环、10 分钟与专注、区域内速度减半、`--exempt` 指定免疫） | Moonbeam 的变形条款（2014 变形生物豁免带劣势、失败恢复原形且离开前不能再变形；2024 处于变形状态的生物失败恢复原形；圆柱内微光只是环境照明）；Spirit Guardians 邪恶施法者的黯蚀伤害类型 |
+| 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending |
 
 普通 `cast`、`use` 或 `ready --ability` 只在**程序完全不结算**该法术时要求 `--confirm-manual`：效果只含 `Note`、没有任何自动效果却带 `manual`、或升环没有骰表。主要效果（瞬时效果或区域触发）已自动结算、但带有未自动化子句的法术直接施放，日志用 `MANUAL: …` 行提醒 DM 处理剩余部分，不需要旗标。需要确认时，手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。
 
-持续区域（当前是 Moonbeam）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句，用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
+持续区域（Moonbeam、Spirit Guardians）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句。Moonbeam 可用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。Spirit Guardians 是以施法者为中心、随其移动的 15 尺区域，没有移动动作；施放时可用 `cast ... --exempt <生物>`（可重复）指定不受影响、不减速的生物。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
 
 ## 同回合施法限制
 

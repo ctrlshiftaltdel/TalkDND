@@ -1302,3 +1302,39 @@ abilities:
       upcast:
         text: "Damage increases by 1d10 per spell slot level above 2."
         dice_by_level: {3: "3d10", 4: "4d10", 5: "5d10", 6: "6d10", 7: "7d10", 8: "8d10", 9: "9d10"}
+  - id: spirit-guardians
+    name: Spirit Guardians
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 0
+    target: {type: self}
+    area: {shape: sphere, radius: 15}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 15}
+      follow_caster: true
+      tags: [speed_halved]
+      triggers:
+        on_enter:
+          - save: {ability: wis, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "3d8", type: radiant}}]}
+        on_turn_start:
+          - save: {ability: wis, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "3d8", type: radiant}}]}
+    ai: {role: none}
+    source: "SRD 5.1 Spirit Guardians"
+    manual: "If the caster is evil, the damage is necrotic instead of radiant; the DM settles that clause."
+    spell:
+      level: 3
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "a holy symbol"}}
+      ritual: false
+      classes: [cleric]
+      range_text: Self
+      duration_text: "Up to 10 minutes"
+      upcast:
+        text: "Damage increases by 1d8 per spell slot level above 3."
+        dice_by_level: {4: "4d8", 5: "5d8", 6: "6d8", 7: "7d8", 8: "8d8", 9: "9d8"}
