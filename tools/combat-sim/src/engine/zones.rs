@@ -135,6 +135,7 @@ fn zone_tag_label(tag: ZoneTag) -> &'static str {
         ZoneTag::LightlyObscured => "lightly obscured",
         ZoneTag::HeavilyObscured => "heavily obscured",
         ZoneTag::Opaque => "opaque",
+        ZoneTag::BlocksMovement => "blocks movement",
     }
 }
 
@@ -2016,6 +2017,48 @@ pub(super) fn difficult_zone_cells(state: &EncounterState, grid: &GridMap) -> BT
     for zone in &state.zones {
         if !zone.tags.contains(&ZoneTag::DifficultTerrain) {
             continue;
+        }
+        let Ok(zone_cells) = zone_grid_cells(state, zone) else {
+            continue;
+        };
+        for (x, y) in zone_cells {
+            if x >= 0 && y >= 0 && x < grid.width && y < grid.height {
+                cells.insert((x, y));
+            }
+        }
+    }
+    cells
+}
+
+/// Grid cells blocked for `mover` at altitude `plane_z` by any active zone
+/// tagged `BlocksMovement` (e.g. Wall of Force, Wall of Stone, Antilife Shell).
+pub(super) fn blocking_zone_cells(
+    state: &EncounterState,
+    grid: &GridMap,
+    mover: usize,
+    plane_z: i32,
+) -> BTreeSet<(i32, i32)> {
+    let mover_name = &state.combatants[mover].name;
+    let mut cells = BTreeSet::new();
+    for zone in &state.zones {
+        if !zone.tags.contains(&ZoneTag::BlocksMovement)
+            || is_immune(zone, mover_name)
+            || is_hostile_excluded(state, zone, mover)
+        {
+            continue;
+        }
+        if zone.follow_caster
+            && matches!(&zone.origin, ZoneOrigin::Caster { name } if name.eq_ignore_ascii_case(mover_name))
+        {
+            continue;
+        }
+        let origin_z = resolve_zone_origin(state, zone, None)
+            .map(|(_, z, _, _, _)| z)
+            .unwrap_or(0);
+        if let ZoneGeometry::Wall { height_ft, .. } = &zone.geometry {
+            if plane_z < origin_z || plane_z >= origin_z + *height_ft {
+                continue;
+            }
         }
         let Ok(zone_cells) = zone_grid_cells(state, zone) else {
             continue;

@@ -2410,3 +2410,171 @@ abilities:
     notes: "2024: non-concentration 8-hour hostile-only zone (DEC-B3-13) with 60-damage pool; triggers on hostile entry or start of turn within 10 ft."
     manual: "action; 30 feet ; V; 8 hours.\n\nA Large spectral guardian appears and hovers for the duration in an unoccupied space that you can see within range. The guardian occupies that space and is invulnerable, and it appears in a form appropriate for your deity or pantheon.\n  Any enemy that moves to a space within 10 feet of the guardian for the first time on a turn or starts its turn there makes a Dexterity saving throw, taking 20 Radiant damage on a failed save or half as much damage on a successful one. The guardian vanishes when it has dealt a total of 60 damage."
     source: "SRD 5.2.1 Guardian of Faith"
+
+  # B3d: blocking-geometry and terrain zones
+
+  - id: plant-growth
+    name: "Plant Growth"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 150
+    target: {type: zone}
+    area: {shape: sphere, radius: 100}
+    concentration: false
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 100}
+      tags: [difficult_terrain]
+    ai: {role: control}
+    spell:
+      level: 3
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      range_text: "150 feet"
+      duration_text: "Instantaneous"
+      classes: [bard, druid, ranger]
+    notes: "2024: non-concentration 100-ft radius overgrowth zone (4-ft-per-1-ft movement cost approximated as difficult_terrain); excluded patches and 8-hour enrichment casting are DM-adjudicated."
+    manual: "action (overgrowth) or 8 hours (enrichment); 150 feet ; V, S; Instantaneous.\n\n This spell channels vitality into plants. The casting time you use determines whether the spell has the Overgrowth or the Enrichment effect below.\n  Overgrowth. Choose a point within range. All normal plants in a 100-foot-radius Sphere centered on that point become thick and overgrown. A creature moving through that area must spend 4 feet of movement for every 1 foot it moves. You can exclude one or more areas of any size within the spell's area from being affected.\n  Enrichment. All plants in a half-mile radius centered on a point within range become enriched for 365 days. The plants yield twice the normal amount of food when harvested. They can benefit from only one Plant Growth per year."
+    source: "SRD 5.2.1 Plant Growth"
+
+  - id: wind-wall
+    name: "Wind Wall"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 120
+    target: {type: zone}
+    area: {shape: line, radius: 50}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: line, radius: 50}
+      height_ft: 15
+      triggers:
+        on_appear:
+          - save:
+              ability: str
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "4d8", type: bludgeoning}
+    ai: {role: control}
+    spell:
+      level: 3
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a fan and a feather"}
+      ritual: false
+      range_text: "120 feet"
+      duration_text: "up to 1 minute"
+      classes: [druid, ranger]
+    notes: "2024: 50-ft long, 15-ft high wall with on_appear STR save (4d8 bludgeoning, half on success); deflecting ranged projectiles/gases/Small-or-smaller flying creatures and free-form wall path are DM-adjudicated."
+    manual: "action; 120 feet ; V, S, M; up to 1 minute.\n\nA wall of strong wind rises from the ground at a point you choose within range. You can make the wall up to 50 feet long, 15 feet high, and 1 foot thick. You can shape the wall in any way you choose so long as it makes one continuous path along the ground. The wall lasts for the duration.\n  When the wall appears, each creature in its area makes a Strength saving throw, taking 4d8 Bludgeoning damage on a failed save or half as much damage on a successful one.\n  The strong wind keeps fog, smoke, and other gases at bay. Small or smaller flying creatures or objects can't pass through the wall. Loose, lightweight materials brought into the wall fly upward. Arrows, bolts, and other ordinary projectiles launched at targets behind the wall are deflected upward and miss automatically. Boulders hurled by Giants or siege engines, and similar projectiles, are unaffected. Creatures in gaseous form can't pass through it."
+    source: "SRD 5.2.1 Wind Wall"
+
+  - id: wall-of-force
+    name: "Wall of Force"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 120
+    target: {type: zone}
+    area: {shape: line, radius: 100}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: line, radius: 100}
+      height_ft: 10
+      ring_diameter_ft: 20
+      tags: [blocks_movement]
+    ai: {role: control}
+    spell:
+      level: 5
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a shard of glass"}
+      ritual: false
+      range_text: "120 feet"
+      duration_text: "up to 10 minutes"
+      classes: [wizard]
+    notes: "2024: 100-ft line (or 20-ft diameter ring via --ring), 10-ft high impassable barrier (blocks_movement); invulnerability, Ethereal Plane extension, creature-push on overlap, and dome/sphere enclosure are DM-adjudicated."
+    manual: "action; 120 feet ; V, S, M; up to 10 minutes.\n\nAn Invisible wall of force springs into existence at a point you choose within range. The wall appears in any orientation you choose, as a horizontal or vertical barrier or at an angle. It can be free floating or resting on a solid surface. You can form it into a hemispherical dome or a globe with a radius of up to 10 feet, or you can shape a flat surface made up of ten 10-foot-by-10-foot panels. Each panel must be contiguous with another panel. In any form, the wall is 1/4 inch thick and lasts for the duration. If the wall cuts through a creature's space when it appears, the creature is pushed to one side of the wall (you choose which side).\n  Nothing can physically pass through the wall. It is immune to all damage and can't be dispelled by Dispel Magic. A Disintegrate spell destroys the wall instantly, however. The wall also extends into the Ethereal Plane and blocks ethereal travel through the wall."
+    source: "SRD 5.2.1 Wall of Force"
+
+  - id: wall-of-stone
+    name: "Wall of Stone"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 120
+    target: {type: zone}
+    area: {shape: line, radius: 100}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: line, radius: 100}
+      height_ft: 10
+      ring_diameter_ft: 20
+      tags: [blocks_movement]
+    ai: {role: control}
+    spell:
+      level: 5
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a cube of granite"}
+      ritual: false
+      range_text: "120 feet"
+      duration_text: "up to 10 minutes"
+      classes: [druid, sorcerer, wizard]
+    notes: "2024: 100-ft line (or 20-ft diameter ring via --ring), 10-ft high stone wall (blocks_movement); panel AC 15 / 30 HP per inch, DEX save to escape enclosure, opaque cover, and permanence after full 10-minute concentration are DM-adjudicated."
+    manual: "action; 120 feet ; V, S, M; up to 10 minutes.\n\nA nonmagical wall of solid stone springs into existence at a point you choose within range. The wall is 6 inches thick and is composed of ten 10-foot-by10-foot panels. Each panel must be contiguous with another panel. Alternatively, you can create 10-footby-20-foot panels that are only 3 inches thick.\n  If the wall cuts through a creature's space when it appears, the creature is pushed to one side of the wall (you choose which side). If a creature would be surrounded on all sides by the wall (or the wall and another solid surface), that creature can make a Dexterity saving throw. On a success, it can use its Reaction to move up to its Speed so that it is no longer enclosed by the wall.\n  The wall can have any shape you desire, though it can't occupy the same space as a creature or object. The wall doesn't need to be vertical or rest on a firm foundation. It must, however, merge with and be solidly supported by existing stone. Thus, you can use this spell to bridge a chasm or create a ramp.\n  If you create a span greater than 20 feet in length, you must halve the size of each panel to create supports. You can crudely shape the wall to create battlements and the like. The wall is an object made of stone that can be damaged and thus breached. Each panel has AC 15 and 30 Hit Points per inch of thickness, and it has Immunity to Poison and Psychic damage. Reducing a panel to 0 Hit Points destroys it and might cause connected panels to collapse at the GM's discretion.\n  If you maintain your Concentration on this spell for its full duration, the wall becomes permanent and can't be dispelled. Otherwise, the wall disappears when the spell ends."
+    source: "SRD 5.2.1 Wall of Stone"
+
+  - id: antilife-shell
+    name: "Antilife Shell"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 0
+    target: {type: self}
+    area: {shape: emanation, radius: 10}
+    concentration: true
+    duration: {minutes: 60}
+    effects: []
+    zone:
+      area: {shape: emanation, radius: 10}
+      follow_caster: true
+      tags: [blocks_movement]
+    ai: {role: defense}
+    spell:
+      level: 5
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      range_text: "Self"
+      duration_text: "up to 1 hour"
+      classes: [druid]
+    notes: "2024: 10-ft emanation moving with caster (follow_caster, blocks_movement); Construct/Undead exemption (bypassing barrier) and ending the spell if the caster forces an affected creature through are DM-adjudicated."
+    manual: "action; Self ; V, S; up to 1 hour.\n\nAn aura extends from you in a 10-foot Emanation for the duration. The aura prevents creatures other than Constructs and Undead from passing or reaching through it. An affected creature can cast spells or make attacks with Ranged or Reach weapons through the barrier.\n  If you move so that an affected creature is forced to pass through the barrier, the spell ends."
+    source: "SRD 5.2.1 Antilife Shell"
