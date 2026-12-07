@@ -10,7 +10,7 @@
 //! that owns `--campaign` (`<save>/combat/campaign.yaml`).
 
 use crate::content::schema::{Creature, CreatureKind, Size};
-use crate::state::{CombatantState, EncounterState};
+use crate::state::{CombatantState, EncounterState, ZoneOrigin};
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -372,14 +372,24 @@ pub fn mask_status_json(value: &mut serde_json::Value, state: &EncounterState, m
 /// Mask the caster name in `origin` for every zone projection in `value`
 /// (an array, used by both `status --json` and `zone list --json`).
 ///
-/// `origin` is only a caster name for `Caster` origins; `(x,y)` and scene-zone
-/// origins cannot match a replacement, so the shared line replacement is safe.
+/// Only a `Caster` origin holds a combatant name; `(x,y)` and scene-zone
+/// origins are positional labels and stay verbatim. A projection whose `id`
+/// no longer matches an active zone is left unchanged.
 pub fn mask_zone_origins(value: &mut serde_json::Value, state: &EncounterState, mask: &PlayerMask) {
     let replacements = mask.replacements(state);
     let Some(zones) = value.as_array_mut() else {
         return;
     };
     for zone in zones {
+        let Some(id) = zone.get("id").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(active) = state.zones.iter().find(|active| active.id == id) else {
+            continue;
+        };
+        if !matches!(active.origin, ZoneOrigin::Caster { .. }) {
+            continue;
+        }
         if let Some(origin) = zone
             .get("origin")
             .and_then(|v| v.as_str())

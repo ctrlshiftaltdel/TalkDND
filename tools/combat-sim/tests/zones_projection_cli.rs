@@ -337,8 +337,25 @@ fn z45_player_masks_zone_origin_with_the_combatant_alias() {
     scratch.quick();
     assert_success(
         &scratch.run(&["cast", "Masked Caster", "test-zone-alpha"]),
-        "cast",
+        "cast caster-origin zone",
     );
+    assert_success(
+        &scratch.run(&["cast", "Masked Caster", "test-conc-zone", "Foe"]),
+        "cast fixed-origin zone",
+    );
+
+    // The fixed zone really is positional, so its origin must stay verbatim.
+    let dm = scratch.json(&["status", "--json"]);
+    let fixed_origin = dm["zones"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|zone| zone["ability"] == "test-conc-zone")
+        .expect("fixed zone")["origin"]
+        .as_str()
+        .expect("fixed origin")
+        .to_string();
+    assert!(fixed_origin.starts_with('('), "{dm}");
 
     let status = scratch.json(&["status", "--json", "--player"]);
     let combatant = &status["combatants"][0];
@@ -346,18 +363,30 @@ fn z45_player_masks_zone_origin_with_the_combatant_alias() {
     assert_ne!(alias, "Masked Caster", "{status}");
     let zones = status["zones"].as_array().expect("zones");
     for zone in zones {
-        assert_eq!(
-            zone["origin"], alias,
-            "zone origin uses the same alias as combatants[].name"
-        );
+        if zone["ability"] == "test-conc-zone" {
+            assert_eq!(
+                zone["origin"], fixed_origin,
+                "a fixed origin is never masked"
+            );
+        } else {
+            assert_eq!(
+                zone["origin"], alias,
+                "zone origin uses the same alias as combatants[].name"
+            );
+        }
     }
     let list = scratch.json(&["zone", "list", "--json", "--player"]);
     for zone in list.as_array().unwrap() {
-        assert_eq!(zone["origin"], alias, "{list}");
+        if zone["ability"] == "test-conc-zone" {
+            assert_eq!(zone["origin"], fixed_origin, "{list}");
+        } else {
+            assert_eq!(zone["origin"], alias, "{list}");
+        }
     }
     let text = stdout(&scratch.run(&["zone", "list", "--player"]));
     assert!(!text.contains("Masked Caster"), "{text}");
     assert!(text.contains(alias), "{text}");
+    assert!(text.contains(&fixed_origin), "{text}");
 }
 
 #[test]
