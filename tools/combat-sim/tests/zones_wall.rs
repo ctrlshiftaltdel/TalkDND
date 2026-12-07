@@ -164,6 +164,32 @@ fn wall_abilities() -> Vec<Value> {
             },
             "spell": spell_block(4, Some((5, "6d8")))
         }),
+        // R2: the chosen-side tick and per-foot tick are bare `Damage`.
+        json!({
+            "id": "test-wall-bare-upcast",
+            "name": "Test Wall Bare Upcast",
+            "tags": ["spell"],
+            "activation": "action",
+            "cost": {"resource": "spell-slot-4", "amount": 1},
+            "slot_level": 4,
+            "range": 60,
+            "target": {"type": "zone"},
+            "area": {"shape": "line", "radius": 60},
+            "concentration": false,
+            "duration": {"minutes": 1},
+            "effects": [],
+            "zone": {
+                "area": {"shape": "line", "radius": 60},
+                "height_ft": 20,
+                "triggers": {
+                    "on_appear": [save("5d8")],
+                    "on_enter": [save("5d8")],
+                    "on_move": {"per_feet": 5, "effects": [damage("5d8")]},
+                    "on_turn_end_side": {"within_ft": 10, "effects": [damage("5d8")]}
+                }
+            },
+            "spell": spell_block(4, Some((5, "6d8")))
+        }),
         // Non-line zones for the negative paths.
         json!({
             "id": "test-sphere-field",
@@ -888,5 +914,60 @@ fn z57_upcast_replaces_appear_enter_and_side_dice() {
     assert!(
         turn_log.iter().any(|line| line.contains("6d8")),
         "on_turn_end_side scales to 6d8: {turn_log:?}"
+    );
+
+    // R2: a bare `Damage` on the side and per-foot triggers also scales.
+    let mut bare = wall_state((14, 2), &[(14, 10), (14, 8)]);
+    let log = cast(
+        &mut bare,
+        "test-wall-bare-upcast",
+        "14,10",
+        Some(5),
+        ZoneCastOptions {
+            side: Some(ZoneSide::Near),
+            ..ZoneCastOptions::default()
+        },
+    )
+    .expect("bare-damage upcast wall casts");
+    assert!(
+        log.iter().any(|line| line.contains("6d8")),
+        "bare on_appear save scales to 6d8: {log:?}"
+    );
+    let mut rng = seeded_rng(33);
+    let mut move_log = Vec::new();
+    engine::move_to(
+        &mut bare,
+        &probe(14, 8),
+        &MoveTarget::Cell(15, 10),
+        false,
+        &mut rng,
+        &mut move_log,
+    )
+    .unwrap();
+    assert!(
+        move_log.iter().any(|line| line.contains("6d8")),
+        "bare on_enter save scales to 6d8: {move_log:?}"
+    );
+    let mut step_log = Vec::new();
+    engine::move_to(
+        &mut bare,
+        &probe(14, 8),
+        &MoveTarget::Cell(16, 10),
+        false,
+        &mut rng,
+        &mut step_log,
+    )
+    .unwrap();
+    assert!(
+        step_log.iter().any(|line| line.contains("6d8")),
+        "bare on_move Damage scales to 6d8: {step_log:?}"
+    );
+    let mut turn_log = Vec::new();
+    for _ in 0..4 {
+        engine::next_turn(&mut bare, &mut rng, &mut turn_log).unwrap();
+    }
+    assert!(
+        turn_log.iter().any(|line| line.contains("6d8")),
+        "bare on_turn_end_side Damage scales to 6d8: {turn_log:?}"
     );
 }

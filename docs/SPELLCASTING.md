@@ -1464,7 +1464,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **豁免 DC 定格**：创建 zone 时把 `{spell_dc}` 求值成 `ActiveZone.dc`；触发时 `Save` 的 `dc` 优先使用 `EffectContext.dc_override`（新增字段），没有则按原表达式求值。这样施法者之后被减益/增益不会改变已存在区域的 DC（D-B10）。**豁免 DC 有两个求值点（修订）**：`apply_save_effect` 与 `ApplyCondition.save_ends.dc`（都在 `engine/effects.rs`）——两处都要优先用 `dc_override`，否则经 `save_ends` 施加的条件仍用实时的 `{spell_dc}`。
 - **升环骰（区域 vs 瞬时）**：瞬时法术维持 `plan_spell_cast` 的 `replace_main_dice` 的既有语义（只看 `ability.effects`，只替换**第一个**主伤害/治疗）；带 `zone` 的能力必须替换**全部**主伤害/治疗实例（B2a-2 已实现为 `zones::replace_all_main_dice`）：
   1. 扫描 `Ability.effects` 与 `zone.triggers` 的每个触发列表（`on_appear` → `on_enter` → `on_move.effects` → `on_turn_start` → `on_turn_end`）。
-  2. 对每个 `Attack.damage[0]`、`Save.on_fail` 中的 `Damage`、`Heal`，若其基础骰表达式等于该能力的“基础主骰”（数据声明的那个，或全部主实例一致的表达式），就把该级 `upcast.dice_by_level` 替换进去；若有多个不同表达式的主实例，数据必须用显式标记（如 `Damage.main: true`）说明哪些随升环增长，`content check` 拒绝未标记且无法判定的情况。
+  2. 对每个 `Attack.damage[0]`、`Save.on_fail` 中的 `Damage`、触发列表顶层的裸 `Effect::Damage`、`Heal`，若其基础骰表达式等于该能力的“基础主骰”（数据声明的那个，或全部主实例一致的表达式），就把该级 `upcast.dice_by_level` 替换进去；若有多个不同表达式的主实例，数据必须用显式标记（如 `Damage.main: true`）说明哪些随升环增长，`content check` 拒绝未标记且无法判定的情况。
   3. Wall of Fire 是验收样本：出现时、首次进入墙内或回合结束时在墙内、选定一侧 10 尺内回合结束，三处都是 5d8 火焰；升到 5 环后**三处都变成 6d8**，不能只换第一处。
   4. `content check` 对带 `zone` 且带 `upcast` 的能力要求：至少有一个主伤害/治疗实例可被替换；每个声明为主实例的骰都能被同一张 `dice_by_level` 覆盖；否则 error（避免“升环后部分伤害不涨”）。若需要显式标记，给 `DamageEffect` 加 additive `main: bool`（默认按表达式判定）。瞬时法术仍按“主效果恰好一个”的既有规则检查。
 - **`on_move` 的每 5 尺**：`on_move` 触发的 `Damage` 需要一个 `per_feet` 口径。建议在 `ZoneTriggers` 上用 `on_move: { per_feet: 5, effects: [...] }`（而不是裸 `Vec<Effect>`），由 `content check` 要求 `per_feet > 0`；见 §11.8 DEC-B2-2。
@@ -1559,6 +1559,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **直墙摆放（DEC-B2-23）。** `ZoneGeometry::Wall { ring: false }` 以 `ZoneOrigin::Fixed.position` 为中心、沿垂直于 `Fixed.facing`（近侧法线）的方向展开；格数 `n = ceil(length_ft / 5)`，相对中心格的偏移 `-(n-1)/2 ..= n/2`（沿用 `Cube` 的居中口径），厚 1 格。`Fixed.facing` 缺省为「墙中心 → 施法者」，`cast ... --facing` 覆盖。环墙仍是切比雪夫半径带 `[半径−5, 半径]`，半径 = 环直径 / 2；环直径取数据的 `ring_diameter_ft`（缺省 = `length_ft`）。纯区域图 `Position::Zone` 仍按半径近似并写日志；瞬时 `Line` 形状继续走 `area_cells`，未改。
 - **侧带（DEC-B2-25）。** `wall_side_band_members` 从墙格做四邻域泛洪，最多 `within_ft / 5` 步且不穿过墙格。直墙用沿近侧法线的有符号坐标取正（`near`）/ 负（`far`）半侧，坐标 0 的墙轴延长线格不算任何一侧；环墙按到中心的切比雪夫距离小于（`near`、环内）/ 大于（`far`、环外）半径取内外。墙格本身也算命中，但仍受墙高约束；侧带不按高度过滤。普通 `on_turn_end` 先结算，`on_turn_end_side` 随后；两者共用同一把 `fired` 键（DEC-B2-26，已知近似）。
 - **施法选项（DEC-B2-24）。** `ZoneCastOptions { ring, side, facing }` 经 `CastRequest`（三个字段 `#[serde(default)]`）贯通到 `create_zone`；`ring = options.ring || zone_spec.ring`、`side = options.side.or(zone_spec.side)`。校验在扣槽位之前，与 `--exempt` / `--unanchored` 相邻：三个选项只接受 `line` 形状的区域能力；带 `on_turn_end_side` 而数据与 `--side` 都没有 side 时报错。
+- **升环扫描（R2）。** `zone_has_scalable_main_dice` / `replace_all_main_dice` 同时把触发列表顶层的裸 `Effect::Damage` 当作主伤害实例：Wall of Fire 的选定侧 tick 按 §11.1.5 写成无豁免的裸 `damage`，升环时与 `on_appear` / `on_enter` 一起替换（Z-23）。`on_move.effects` 中的裸伤害同样覆盖；`Save.on_fail` 里的嵌套 `Damage` 行为不变。
 
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
