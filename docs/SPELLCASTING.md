@@ -1812,9 +1812,9 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 > 2026-12-06 起的修订记录（#1 起）已原样归档到 [SPELLCASTING-TASK-ARCHIVE.md](SPELLCASTING-TASK-ARCHIVE.md) 的「§11.10 修订记录」一节
 > （2026-12-07 搬出，原因是主文档接近 300 KiB 的检漏上限）。后续修订继续追加在该归档文件末尾。
 
-## 12. Batch 2 候选清单与分类（设计，未实现）
+## 12. Batch 2 候选清单与分类（B3a 已实现；B3b–B3d 未实现）
 
-> 状态：**设计，未实现。** 本节只给候选、分类、两版差异与 SRD 出处；不写数据、不改测试。分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
+> 状态：**B3a 已实现**（`cone-of-cold`、`greater-invisibility`、`protection-from-energy`、`hold-monster`，两版数据 + 契约测试）；**B3b–B3d 仍为设计，未实现。** 未实现部分只给候选、分类、两版差异与 SRD 出处；分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
 > **文本可信度口径（2026-12-06 更新）：** 随包 `manual` 字段不是全部逐字原文。原先标「待用官方 SRD 5.1 / 5.2.1 PDF 复核」的 15 行已全部对照官方 PDF，结果写在各行与 §12.6：12 行的差异说法确认、3 行修正（`hold-monster`、`black-tentacles`、`insect-plague`），分类 14 行确认、1 行修正（`hold-monster` 由 X 降为 S）。其余标「Master 抽查」或「pack 对照」的行，随包文本经全量审计与官方原文一致，但差异说法本身没有逐行复核，入批前仍按 §12.4 的「实现前文本复核」处理。随包文本的全量审计结论见 §12.6，勘误跟踪 #495。
 > 数量上限：首批（B3a + B3b）不超过 20 个；区域类（Z）不与首批混在同一 PR，等 B2a/B2b 内核稳定后单开。所有候选都只来自随包 SRD（CC-BY-4.0），不引入非 SRD 数据。
 
@@ -1822,11 +1822,11 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 | 法术 | 环 | 2014 vs 2024 差异（以 `manual` 为准） | 分类 | 用到的效果 | SRD 出处 | 差异依据 |
 |------|----|--------------------------------------|------|------------|----------|----------|
-| `cone-of-cold` | 5 | 机制相同：60 尺锥、CON 豁免、8d8 冷冻半伤；升环 6 环起 +1d8 | S | `Save` + `Damage`；`self` + `area: cone` | SRD 5.1/5.2.1「Cone of Cold」 | Master 抽查 |
+| `cone-of-cold` | 5 | 机制相同：60 尺锥、CON 豁免、8d8 冷冻半伤；升环 6 环起 +1d8 | S | `Save` + `Damage`；`self` + `area: cone` | SRD 5.1/5.2.1「Cone of Cold」 | Master 抽查；B3a 已实现 |
 | `flame-strike` | 5 | 2014 4d6 火焰 + 4d6 光耀；2024 5d6 + 5d6；2014 升环只加其中一种，2024 两种都加 | X | `Save` + 两个 `Damage`；`target: zone` + cylinder | SRD 5.1/5.2.1「Flame Strike」 | Master 抽查 |
-| `hold-monster` | 5 | 两版都在**目标自己回合结束**时重复豁免（原先的「2014 每轮 / 2024 每回合」是随包转述造成的假差异）。真实差异：2014 对不死生物无效、升环的额外目标须彼此 30 尺内；2024 两者都没有 | S（修订：由 X 降级） | `Save` + `ApplyCondition(paralyzed)` + `save_ends`（`end_of_turn`，两版相同）；不死免疫与 30 尺聚簇只在 2014 数据里用 `Note` 表达（DEC-B3-1、DEC-B3-2） | SRD 5.1 p154 / 5.2.1 p140「Hold Monster」 | 官方 PDF 已复核 |
-| `greater-invisibility` | 4 | 文本几乎相同：触及、1 分钟、专注、隐形；2024 直接给 Invisible 条件 | S | `ApplyCondition(invisible)` + `duration` + `concentration` | SRD 5.1/5.2.1「Greater Invisibility」 | pack 对照（措辞差异，机械同） |
-| `protection-from-energy` | 3 | 机制相同：触及、1 小时、选一种伤害类型给抗性 | S | `Choice` + `ApplyCondition`（带 `ModifierEffect::Resistance` 的辅助条件） | SRD 5.1/5.2.1「Protection from Energy」 | pack 对照 |
+| `hold-monster` | 5 | 两版都在**目标自己回合结束**时重复豁免（原先的「2014 每轮 / 2024 每回合」是随包转述造成的假差异）。真实差异：2014 对不死生物无效、升环的额外目标须彼此 30 尺内；2024 两者都没有 | S（修订：由 X 降级） | `Save` + `ApplyCondition(paralyzed)` + `save_ends`（`end_of_turn`，两版相同）；不死免疫与 30 尺聚簇只在 2014 数据里用 `Note` 表达（DEC-B3-1、DEC-B3-2） | SRD 5.1 p154 / 5.2.1 p140「Hold Monster」 | 官方 PDF 已复核；B3a 已实现（notes 记 DEC-B3-1/2） |
+| `greater-invisibility` | 4 | 文本几乎相同：触及、1 分钟、专注、隐形；2024 直接给 Invisible 条件 | S | `ApplyCondition(invisible)` + `duration` + `concentration` | SRD 5.1/5.2.1「Greater Invisibility」 | pack 对照（措辞差异，机械同）；B3a 已实现 |
+| `protection-from-energy` | 3 | 机制相同：触及、1 小时、选一种伤害类型给抗性 | S | `Choice` + `ApplyCondition`（带 `ModifierEffect::Resistance` 的辅助条件） | SRD 5.1/5.2.1「Protection from Energy」 | pack 对照；B3a 已实现（`Choice` 扣费前预校验） |
 | `beacon-of-hope` | 3 | 机制相同：30 尺内任意数量、1 分钟、WIS/死亡豁免优势、治疗取满 | X | `ApplyCondition` + 辅助条件的 `modifiers`；死亡豁免优势与“治疗取满”超出既有 `ModifierApplies`，需要一个小扩展 | SRD 5.1/5.2.1「Beacon of Hope」 | pack 对照 |
 | `fear` | 3 | 文本几乎相同：30 尺锥、WIS 豁免、Frightened、Dash 远离；结束回合时无视线可再豁免 | X | `Save` + `ApplyCondition(frightened)`；`self` + `area: cone`；重复豁免用 `save_ends` 近似 | SRD 5.1/5.2.1「Fear」 | pack 对照 |
 | `hypnotic-pattern` | 3 | 机制相同：30 尺立方、看见者 WIS 豁免、Charmed + Incapacitated + Speed 0、受伤结束 | X | `target: zone` + `area: cube` + `Save` + 两个 `ApplyCondition`；`ends_on: DamageTaken` | SRD 5.1/5.2.1「Hypnotic Pattern」 | pack 对照 |
@@ -1892,6 +1892,8 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 - **不弱化测试**：不删断言、不加 `#[ignore]`、不改既有期望来迁就新数据。
 - **文档**：玩家文档 `LetsPlay/docs/spellcasting.md` 在实现 PR 里更新；本设计文档只在契约变化时更新。
 - **版本与章程**：改变规则支持或行为时，同一 PR 更新 `docs/PROJECT-CHARTER.md` 的 Decision Log；版本号按 `docs/versioning.md`，本任务不改。
+
+**B3a as-built（2026-12-07）。** 四个法术进入两版手写层，2014 的四个生成占位已删除，2024 由手写层覆盖 pack。`manual` 全部逐字复制各自 pack（`hold-monster` 的 2014 勘误钉子继续通过）。顶层 `Choice` 的 `--option` 现在在 `use_resolved_ability` 扣动作/槽位之前校验：缺失或越界直接报错、零副作用，结算分支与本校验共用同一个 `choice_index` helper（空分支仍是 no-op，单分支仍自动选 1）。`protection-from-energy` 的分支固定为 acid / cold / fire / lightning / thunder（`--option 1..5`），抗性由 `common/conditions.yaml` 里五个 `damage_taken` + `damage_type` 过滤的辅助条件提供。`hold-monster` 两版都用 `save_ends {at: end_of_turn}`；2014 的不死免疫与 30 尺聚簇只写 `notes`（DEC-B3-1 / DEC-B3-2），不写 `upcast`，`--slot 6+` 走既有 `UPCAST NOT MODELED` + `--confirm-manual` 路径。
 
 ### 12.5 与路线图 Phase B 第 1、4 条的对应
 

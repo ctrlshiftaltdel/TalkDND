@@ -707,6 +707,129 @@ abilities:
       upcast:
         text: "Damage increases by 1d8 per spell slot level above 4."
         dice_by_level: {5: "6d8", 6: "7d8", 7: "8d8", 8: "9d8", 9: "10d8"}
+  - id: "cone-of-cold"
+    name: "Cone of Cold"
+    tags: ["spell", "evocation"]
+    activation: "action"
+    cost: {resource: "spell-slot-5", amount: 1}
+    slot_level: 5
+    range: 0
+    target: {type: "self"}
+    area: {shape: "cone", radius: 60}
+    effects:
+      - save: {ability: "con", dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "8d8", type: "cold"}}]}
+    ai: {role: "none"}
+    source: "SRD 5.2.1 Cone of Cold"
+    manual: |-
+      action; Self ; V, S, M; Instantaneous.
+
+      You unleash a blast of cold air. Each creature in a 60-foot Cone originating from you makes a Constitution saving throw, taking 8d8 Cold damage on a failed save or half as much damage on a successful one. A creature killed by this spell becomes a frozen statue until it thaws.
+
+      At higher levels: The damage increases by 1d8 for each spell slot level above 5.
+    spell:
+      level: 5
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "a small crystal or glass cone"}}
+      ritual: false
+      classes: [druid, sorcerer, wizard]
+      range_text: "Self"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "The damage increases by 1d8 for each spell slot level above 5."
+        dice_by_level: {6: "9d8", 7: "10d8", 8: "11d8", 9: "12d8"}
+  - id: "greater-invisibility"
+    name: "Greater Invisibility"
+    tags: ["spell", "illusion"]
+    activation: "action"
+    cost: {resource: "spell-slot-4", amount: 1}
+    slot_level: 4
+    range: 5
+    target: {type: "creature", side: "ally", count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: "invisible", to: "target", duration: {minutes: 1}}
+    ai: {role: "buff"}
+    source: "SRD 5.2.1 Greater Invisibility"
+    manual: |-
+      action; Touch ; V, S; up to 1 minute.
+
+       A creature you touch has the Invisible condition until the spell ends.
+    spell:
+      level: 4
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, sorcerer, wizard]
+      range_text: "Touch"
+      duration_text: "up to 1 minute"
+  - id: "protection-from-energy"
+    name: "Protection from Energy"
+    tags: ["spell", "abjuration"]
+    activation: "action"
+    cost: {resource: "spell-slot-3", amount: 1}
+    slot_level: 3
+    range: 5
+    target: {type: "creature", side: "ally", count: 1}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - choice:
+          - [{note: "acid"}, {apply_condition: {condition: "energy-protection-acid", to: "target", duration: {minutes: 60}}}]
+          - [{note: "cold"}, {apply_condition: {condition: "energy-protection-cold", to: "target", duration: {minutes: 60}}}]
+          - [{note: "fire"}, {apply_condition: {condition: "energy-protection-fire", to: "target", duration: {minutes: 60}}}]
+          - [{note: "lightning"}, {apply_condition: {condition: "energy-protection-lightning", to: "target", duration: {minutes: 60}}}]
+          - [{note: "thunder"}, {apply_condition: {condition: "energy-protection-thunder", to: "target", duration: {minutes: 60}}}]
+    ai: {role: "defense"}
+    source: "SRD 5.2.1 Protection from Energy"
+    manual: |-
+      action; Touch ; V, S; up to 1 hour.
+
+      For the duration, the willing creature you touch has Resistance to one damage type of your choice: Acid, Cold, Fire, Lightning, or Thunder.
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric, druid, ranger, sorcerer, wizard]
+      range_text: "Touch"
+      duration_text: "up to 1 hour"
+  - id: "hold-monster"
+    name: "Hold Monster"
+    tags: ["spell", "enchantment"]
+    activation: "action"
+    cost: {resource: "spell-slot-5", amount: 1}
+    slot_level: 5
+    range: 90
+    target: {type: "creature", side: "enemy", count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: "wis"
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: "paralyzed", to: "target", duration: {minutes: 1}, save_ends: {ability: "wis", dc: "{spell_dc}", at: "end_of_turn"}}
+    ai: {role: "control"}
+    source: "SRD 5.2.1 Hold Monster"
+    manual: |-
+      action; 90 feet ; V, S, M; up to 1 minute.
+
+      Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or have the Paralyzed condition for the duration. At the end of each of its turns, the target repeats the save, ending the spell on itself on a success.
+
+      At higher levels: You can target one additional creature for each spell slot level above 5.
+    spell:
+      level: 5
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "a straight piece of iron"}}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "90 feet"
+      duration_text: "up to 1 minute"
   - id: "thunderwave"
     activation: "action"
     ai:

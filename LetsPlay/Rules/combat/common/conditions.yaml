@@ -110,5 +110,32 @@ conditions:
     modifiers:
       - {applies: attack_roll, effect: disadvantage, consume: true}
     manual: "Disadvantage on the next attack roll made before the end of its next turn."
+  # Protection from Energy helper conditions: one damage type each, chosen with
+  # `--option 1..5` (acid, cold, fire, lightning, thunder).
+  - id: energy-protection-acid
+    name: "resistance to acid"
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [acid]}}
+    manual: "Resistance to acid damage (Protection from Energy)."
+  - id: energy-protection-cold
+    name: "resistance to cold"
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [cold]}}
+    manual: "Resistance to cold damage (Protection from Energy)."
+  - id: energy-protection-fire
+    name: "resistance to fire"
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [fire]}}
+    manual: "Resistance to fire damage (Protection from Energy)."
+  - id: energy-protection-lightning
+    name: "resistance to lightning"
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [lightning]}}
+    manual: "Resistance to lightning damage (Protection from Energy)."
+  - id: energy-protection-thunder
+    name: "resistance to thunder"
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [thunder]}}
+    manual: "Resistance to thunder damage (Protection from Energy)."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).
