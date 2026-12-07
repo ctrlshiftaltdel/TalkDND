@@ -17,7 +17,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 
 - 范围法术怎么指定目标：
   - 以点为中心的范围（Fireball、Shatter、Web、Faerie Fire、2024 Acid Splash、Moonbeam、Spike Growth、Wall of Fire）：在目标位置写一个生物名或 `x,y` 坐标作中心，例如 `cast Lila fireball "Guard 1"`、`cast Lila moonbeam 8,5`、`cast Lila spike-growth 10,8`、`cast Lila wall-of-fire 10,8 --side near`。
-  - 以施法者为原点的锥形/立方/直线（Burning Hands、Thunderwave、Lightning Bolt）：写一个生物名作瞄准方向，例如 `cast Lila burning-hands "Guard 1"`；既不写名字、场景里也没有朝向时，程序报错并给出可直接照抄的用法。
+  - 以施法者为原点的锥形/立方/直线（Burning Hands、Cone of Cold、Thunderwave、Lightning Bolt）：写一个生物名作瞄准方向，例如 `cast Lila burning-hands "Guard 1"`；既不写名字、场景里也没有朝向时，程序报错并给出可直接照抄的用法。
   - 范围内的所有生物（包括队友）都会被结算；施法者不会被自己的自源范围命中。
   - 纯区域图场景（只有 zone、没有格坐标）无法表达形状，范围按半径近似，并在日志里注明。
 
@@ -64,17 +64,19 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 | 类别 | 结构化（自动结算）样本 | 手动（note + manual） |
 |------|------------------------|------------------------|
 | 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp、Eldritch Blast、Ray of Frost、Chill Touch、Produce Flame、Poison Spray(2024)、Guiding Bolt、Inflict Wounds(2014)、Ray of Sickness(2024)、Scorching Ray、Acid Arrow | Eldritch Blast/Scorching Ray 多光束/射线、Acid Arrow 延迟与未命中半伤 |
-| 豁免 + 半伤 | Burning Hands、Fireball、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024) | — |
-| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Hold Person | Hold Person 回合末复豁免 |
+| 豁免 + 半伤 | Burning Hands、Cone of Cold（两版 60 尺锥、CON 豁免、8d8 冷冻半伤，升环 +1d8）、Fireball、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024) | — |
+| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Hold Person、Hold Monster（两版：WIS 豁免→麻痹，目标自己回合结束重复豁免） | Hold Person 回合末复豁免；Hold Monster 仅 2014：对不死无效、升环额外目标须彼此 30 尺内（DM 处理） |
 | 自动命中伤害 | Magic Missile | — |
 | 治疗 | Cure Wounds、Healing Word、Mass Healing Word | Aid（上限+当前 HP）、False Life（临时 HP） |
-| 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势 | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon |
+| 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势、Greater Invisibility（两版：触及目标隐形 1 分钟，专注）、Protection from Energy（两版：`--option 1..5` 选酸/冷/火/闪电/雷鸣抗性，1 小时，专注） | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
 | 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域（Phase B2a） |
 | 持续区域 | Moonbeam（两版：出现/进入/回合开始或结束的 CON 豁免、2d10 光耀半伤、升环、持续时间、专注、`zone move`）；Spirit Guardians（两版：进入与回合开始或结束的 WIS 豁免、3d8 光耀半伤、升环、10 分钟与专注、区域内速度减半、`--exempt` 指定免疫）；Spike Growth（两版：每移动 5 尺 2d4 穿刺、区域困难地形、10 分钟与专注）；Web（两版：进入与回合开始的 DEX 豁免、束缚、`zone escape` 挣脱、困难地形、轻度遮蔽、1 小时与专注、`cast --unanchored`）；Wall of Fire（两版：出现时 DEX 豁免 5d8 火焰半伤、首次进入墙内与墙内回合结束 5d8、选定侧 10 尺带 5d8、升环、1 分钟与专注、直墙 / `--ring` / `--side` / `--facing`） | Moonbeam 的变形条款（2014 变形生物豁免带劣势、失败恢复原形且离开前不能再变形；2024 处于变形状态的生物失败恢复原形；圆柱内微光只是环境照明）；Spirit Guardians 邪恶施法者的黯蚀伤害类型；Spike Growth 的伪装检定（2014 施放时看不见区域的生物必须做 WIS (Perception) 对抗法术 DC；2024 需 Search 动作 + WIS (Perception 或 Survival)）；Web 的易燃与深度（5 尺立方遇到火在 1 轮内烧尽，在火中开始回合的生物受 2d4 火焰伤害，铺在平面上的网厚 5 尺）；Wall of Fire 的不透明（需要墙体视线几何）与「同一回合进入墙内并在墙内结束回合只结算一次」的 `fired` 近似（DM 结算） |
 | 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending |
 
 普通 `cast`、`use` 或 `ready --ability` 只在**程序完全不结算**该法术时要求 `--confirm-manual`：效果只含 `Note`、没有任何自动效果却带 `manual`、或升环没有骰表。主要效果（瞬时效果或区域触发）已自动结算、但带有未自动化子句的法术直接施放，日志用 `MANUAL: …` 行提醒 DM 处理剩余部分，不需要旗标。需要确认时，手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。
+
+Protection from Energy 施放时必须带 `--option 1..5` 选择抗性类型，顺序固定为 acid（1）、cold（2）、fire（3）、lightning（4）、thunder（5）；缺省或越界会在扣动作与法术位之前被拒，状态不变，日志会列出五个编号。抗性只对所选伤害类型生效，持续 1 小时并需要专注。Hold Monster 的初始 WIS 豁免失败后施加麻痹，并在目标**自己回合结束**时重复 WIS 豁免，成功则结束；2014 的「对不死生物无效」与「升环额外目标须彼此 30 尺内」不自动校验，由 DM 核对（数据里记录为 `notes`）。
 
 持续区域（Moonbeam、Spirit Guardians、Spike Growth、Web、Wall of Fire）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句。Moonbeam 可用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。Spirit Guardians 是以施法者为中心、随其移动的 15 尺区域，没有移动动作；施放时可用 `cast ... --exempt <生物>`（可重复）指定不受影响、不减速的生物。Spike Growth 是以目标点为中心的 20 尺球体，区域同时是困难地形；进入后每移动 5 尺结算一次 2d4 穿刺，站立不动不结算，没有回合触发。Web 是 60 尺内一点的 20 尺立方：生物进入或在回合开始时位于网内做 DEX 豁免，失败被束缚；被束缚者用 `$CS zone escape <id> <生物>` 支付动作挣脱，2014 做 STR 检定、2024 做 STR（Athletics）检定；离开网（含被强制推出）时束缚解除，网到期、专注被打断或 `zone remove` 时同样解除当前成员的束缚。网内是困难地形并造成轻度遮蔽（只影响侦查，不改变攻击判定）。`cast ... web <x,y> --unanchored` 声明网没有锚定，区域会在施法者下回合开始崩塌（`remaining_rounds` 变为 1）。两条已知近似：`remove_condition` 不按来源过滤，走出网会同时解除另一个来源施加的同名束缚；Cube 从目标点沿朝向向前延伸，不是以目标点居中。Wall of Fire 是 120 尺内一点的 60 尺长、20 尺高直墙：墙出现时区域内生物做 DEX 豁免，失败 5d8 火焰、成功半伤；首次进入墙内、在自己的回合结束时位于墙内、以及回合结束时位于所选一侧 10 尺带内，各受 5d8 火焰（无豁免）。施放时必须用 `--side near|far` 选侧：直墙的 `near` 是近侧法线所指的一侧（默认朝向施法者），环墙的 `near` 是环内；`--facing north|east|south|west` 旋转直墙。墙不透明与「同一回合进入墙内并在墙内结束回合只结算一次」两条近似由 DM 结算。5 环起三处伤害都增加 1d8。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
 
