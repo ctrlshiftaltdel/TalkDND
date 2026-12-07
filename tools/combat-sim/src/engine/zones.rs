@@ -1147,18 +1147,8 @@ fn zone_members_by_id(
             }
         }
         ZoneGeometry::Wall {
-            length_ft,
-            height_ft,
-            ring,
-        } => wall_members(
-            state,
-            &origin_pos,
-            origin_facing,
-            origin_creature,
-            *length_ft,
-            *height_ft,
-            *ring,
-        )?,
+            height_ft, ring, ..
+        } => wall_members(state, zone, *height_ft, *ring)?,
     };
 
     Ok(raw_members
@@ -1171,85 +1161,51 @@ fn zone_members_by_id(
 
 fn wall_members(
     state: &EncounterState,
-    origin_pos: &Position,
-    origin_facing: Option<Facing>,
-    origin_creature: Option<usize>,
-    length_ft: i32,
+    zone: &ActiveZone,
     height_ft: i32,
     ring: bool,
 ) -> Result<Vec<usize>> {
-    let profile = state.effective_spatial_profile();
-    let origin_pose =
-        spatial_pose_for_position(state, origin_pos, origin_creature).unwrap_or(match origin_pos {
-            Position::Cell { x, y } => SpatialPose {
-                cell: CellPos { x: *x, y: *y, z: 0 },
-                footprint: Footprint::ONE,
-                facing: origin_facing,
-            },
-            Position::Zone { .. } => {
-                let area_spec = AreaSpec {
-                    shape: Some(AreaShape::Sphere),
-                    radius: length_ft,
-                    width_ft: None,
-                };
-                return area_targets(
-                    state,
-                    origin_pos,
-                    origin_creature,
-                    Some(&area_spec),
-                    origin_facing,
-                );
-            }
-        });
-    let cell_size_ft = 5;
-    let origin_z_ft = origin_pose.cell.z;
-    if ring {
-        let radius_ft = (length_ft / 2).max(cell_size_ft);
-        let min_r = (radius_ft - cell_size_ft).max(0);
-        let max_r = radius_ft;
-        return Ok(state
-            .combatants
-            .iter()
-            .enumerate()
-            .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
-            .filter(|(index, _)| {
-                let Some(body) = spatial_body_for(state, *index) else {
-                    return false;
-                };
-                let body_z_ft = body.pose.cell.z;
-                if body_z_ft < origin_z_ft || body_z_ft >= origin_z_ft + height_ft {
-                    return false;
-                }
-                let dx = (body.pose.cell.x - origin_pose.cell.x).abs() * cell_size_ft;
-                let dy = (body.pose.cell.y - origin_pose.cell.y).abs() * cell_size_ft;
-                let dist = dx.max(dy);
-                dist >= min_r && dist <= max_r
-            })
-            .map(|(index, _)| index)
-            .collect());
-    }
-
-    let mut pose = origin_pose;
-    if origin_facing.is_some() {
-        pose.facing = origin_facing;
-    }
-    let spec = AreaSpecV1 {
-        shape: AreaShape::Line,
-        size_ft: length_ft,
-        width_ft: Some(cell_size_ft),
+    let Some((origin_pos, origin_z_ft, origin_facing, origin_creature, _)) =
+        resolve_zone_origin(state, zone, None)
+    else {
+        return Ok(Vec::new());
     };
-    let area = crate::space::area_cells(&spec, &pose, &profile)
-        .map_err(|error| anyhow!("wall line: {error}"))?;
-    let cells: BTreeSet<(i32, i32)> = area.cells.iter().map(|cell| (cell.x, cell.y)).collect();
+    let ZoneGeometry::Wall { length_ft, .. } = &zone.geometry else {
+        return Ok(Vec::new());
+    };
+    // A pure zone graph has no horizontal footprint: keep the existing
+    // radius approximation.
+    if matches!(origin_pos, Position::Zone { .. }) {
+        let area_spec = AreaSpec {
+            shape: Some(AreaShape::Sphere),
+            radius: *length_ft,
+            width_ft: None,
+        };
+        return area_targets(
+            state,
+            &origin_pos,
+            origin_creature,
+            Some(&area_spec),
+            origin_facing,
+        );
+    }
+    let cells = wall_cells(state, zone, None)?;
     Ok(state
         .combatants
         .iter()
         .enumerate()
         .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
         .filter(|(index, combatant)| {
-            let z_ft = spatial_body_for(state, *index)
-                .map(|body| body.pose.cell.z)
-                .unwrap_or(0);
+            let z_ft = if ring {
+                let Some(body) = spatial_body_for(state, *index) else {
+                    return false;
+                };
+                body.pose.cell.z
+            } else {
+                spatial_body_for(state, *index)
+                    .map(|body| body.pose.cell.z)
+                    .unwrap_or(0)
+            };
             if z_ft < origin_z_ft || z_ft >= origin_z_ft + height_ft {
                 return false;
             }
@@ -1260,6 +1216,80 @@ fn wall_members(
         })
         .map(|(index, _)| index)
         .collect())
+}
+
+/// Horizontal cell footprint of a wall zone, in grid coordinates.
+///
+/// The single implementation shared by `wall_members`, `zone_grid_cells` and
+/// `position_in_zone_with_origin` (U-B2-13). `origin` overrides the stored
+/// origin position and its z in feet (sweeps use the old/new origin). A
+/// `Position::Zone` origin has no grid footprint: it returns an empty set and
+/// callers keep their pure-zone-graph approximation.
+fn wall_cells(
+    state: &EncounterState,
+    zone: &ActiveZone,
+    origin: Option<(&Position, i32)>,
+) -> Result<BTreeSet<(i32, i32)>> {
+    let ZoneGeometry::Wall {
+        length_ft, ring, ..
+    } = &zone.geometry
+    else {
+        bail!("zone `{}` is not a wall", zone.id);
+    };
+    let (origin_pos, origin_z_ft, origin_facing, origin_creature) = match origin {
+        Some((position, z_ft)) => (position.clone(), z_ft, None, None),
+        None => {
+            let Some((position, z_ft, facing, creature, _)) =
+                resolve_zone_origin(state, zone, None)
+            else {
+                return Ok(BTreeSet::new());
+            };
+            (position, z_ft, facing, creature)
+        }
+    };
+    let Position::Cell { x, y } = origin_pos else {
+        return Ok(BTreeSet::new());
+    };
+    let mut origin_pose =
+        spatial_pose_for_position(state, &origin_pos, origin_creature).unwrap_or(SpatialPose {
+            cell: CellPos {
+                x,
+                y,
+                z: origin_z_ft,
+            },
+            footprint: Footprint::ONE,
+            facing: origin_facing,
+        });
+    if origin_facing.is_some() {
+        origin_pose.facing = origin_facing;
+    }
+
+    let cell_size_ft = 5;
+    if *ring {
+        let radius_ft = (length_ft / 2).max(cell_size_ft);
+        let min_r = (radius_ft - cell_size_ft).max(0);
+        let max_cells = radius_ft / cell_size_ft + 1;
+        let mut cells = BTreeSet::new();
+        for dy in -max_cells..=max_cells {
+            for dx in -max_cells..=max_cells {
+                let dist = dx.abs().max(dy.abs()) * cell_size_ft;
+                if dist >= min_r && dist <= radius_ft {
+                    cells.insert((origin_pose.cell.x + dx, origin_pose.cell.y + dy));
+                }
+            }
+        }
+        return Ok(cells);
+    }
+
+    let profile = state.effective_spatial_profile();
+    let spec = AreaSpecV1 {
+        shape: AreaShape::Line,
+        size_ft: *length_ft,
+        width_ft: Some(cell_size_ft),
+    };
+    let area = crate::space::area_cells(&spec, &origin_pose, &profile)
+        .map_err(|error| anyhow!("wall line: {error}"))?;
+    Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
 }
 
 /// F2: whether a hook has killed the mover or displaced it from the cell the
@@ -1656,35 +1686,7 @@ fn zone_grid_cells(state: &EncounterState, zone: &ActiveZone) -> Result<BTreeSet
                 .map_err(|error| anyhow!("zone grid area {shape:?}: {error}"))?;
             Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
         }
-        ZoneGeometry::Wall {
-            length_ft, ring, ..
-        } => {
-            let cell_size_ft = 5;
-            if *ring {
-                let radius_ft = (length_ft / 2).max(cell_size_ft);
-                let min_r = (radius_ft - cell_size_ft).max(0);
-                let max_r = radius_ft;
-                let max_cells = max_r / cell_size_ft + 1;
-                let mut cells = BTreeSet::new();
-                for dy in -max_cells..=max_cells {
-                    for dx in -max_cells..=max_cells {
-                        let dist = dx.abs().max(dy.abs()) * cell_size_ft;
-                        if dist >= min_r && dist <= max_r {
-                            cells.insert((origin_pose.cell.x + dx, origin_pose.cell.y + dy));
-                        }
-                    }
-                }
-                return Ok(cells);
-            }
-            let spec = AreaSpecV1 {
-                shape: AreaShape::Line,
-                size_ft: *length_ft,
-                width_ft: Some(cell_size_ft),
-            };
-            let area = crate::space::area_cells(&spec, &origin_pose, &profile)
-                .map_err(|error| anyhow!("zone grid wall: {error}"))?;
-            Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
-        }
+        ZoneGeometry::Wall { .. } => wall_cells(state, zone, None),
     }
 }
 
@@ -1852,7 +1854,7 @@ pub(super) fn position_in_zone_with_origin(
         ZoneGeometry::Wall {
             length_ft,
             height_ft,
-            ring,
+            ..
         } => {
             if z_ft < origin_z_ft || z_ft >= origin_z_ft + *height_ft {
                 return Ok(false);
@@ -1863,42 +1865,12 @@ pub(super) fn position_in_zone_with_origin(
                 };
                 return Ok(space.area_positions(&origin_pos, *length_ft).contains(pos));
             };
-            let cell_size_ft = 5;
-            let origin_pose = spatial_pose_for_position(state, &origin_pos, origin_creature)
-                .unwrap_or(match origin_pos {
-                    Position::Cell { x: ox, y: oy } => SpatialPose {
-                        cell: CellPos {
-                            x: ox,
-                            y: oy,
-                            z: origin_z_ft,
-                        },
-                        footprint: Footprint::ONE,
-                        facing: origin_facing,
-                    },
-                    Position::Zone { .. } => return Ok(false),
-                });
-            if *ring {
-                let radius_ft = (length_ft / 2).max(cell_size_ft);
-                let min_r = (radius_ft - cell_size_ft).max(0);
-                let max_r = radius_ft;
-                let dx = (*x - origin_pose.cell.x).abs() * cell_size_ft;
-                let dy = (*y - origin_pose.cell.y).abs() * cell_size_ft;
-                let dist = dx.max(dy);
-                return Ok(dist >= min_r && dist <= max_r);
-            }
-            let mut pose = origin_pose;
-            if origin_facing.is_some() {
-                pose.facing = origin_facing;
-            }
-            let profile = state.effective_spatial_profile();
-            let spec = AreaSpecV1 {
-                shape: AreaShape::Line,
-                size_ft: *length_ft,
-                width_ft: Some(cell_size_ft),
-            };
-            let area = crate::space::area_cells(&spec, &pose, &profile)
-                .map_err(|error| anyhow!("wall line: {error}"))?;
-            Ok(area.cells.iter().any(|cell| cell.x == *x && cell.y == *y))
+            let cells = wall_cells(
+                state,
+                zone,
+                origin_override.map(|(position, z_ft, _)| (position, z_ft)),
+            )?;
+            Ok(cells.contains(&(*x, *y)))
         }
     }
 }
