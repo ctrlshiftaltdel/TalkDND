@@ -1812,9 +1812,9 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 > 2026-12-06 起的修订记录（#1 起）已原样归档到 [SPELLCASTING-TASK-ARCHIVE.md](SPELLCASTING-TASK-ARCHIVE.md) 的「§11.10 修订记录」一节
 > （2026-12-07 搬出，原因是主文档接近 300 KiB 的检漏上限）。后续修订继续追加在该归档文件末尾。
 
-## 12. Batch 2 候选清单与分类（B3a 已实现；B3b–B3d 未实现）
+## 12. Batch 2 候选清单与分类（B3a 已实现；B3b 已拆分，B3c–B3d 未实现）
 
-> 状态：**B3a 已实现**（`cone-of-cold`、`greater-invisibility`、`protection-from-energy`、`hold-monster`，两版数据 + 契约测试）；**B3b–B3d 仍为设计，未实现。** 未实现部分只给候选、分类、两版差异与 SRD 出处；分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
+> 状态：**B3a 已实现**（`cone-of-cold`、`greater-invisibility`、`protection-from-energy`、`hold-monster`，两版数据 + 契约测试）；**B3b 已拆分为 B3b-1（7 个纯数据）/ B3b-2（2 个小扩展），`death-ward` / `beacon-of-hope` / `remove-curse` 保持 M3；B3c–B3d 仍为设计，未实现（见 §12.4）。** 未实现部分只给候选、分类、两版差异与 SRD 出处；分类口径：**S** = 现有 `Effect` 可完整表达；**X** = 需要本阶段一个小扩展（新字段/新表达式变量/新触发口径）；**Z** = 持续区域，归入 B2a/B2b 之后的区域批次；**M3** = 继续手动裁定（`--confirm-manual`），按路线图边界不变。
 > **文本可信度口径（2026-12-06 更新）：** 随包 `manual` 字段不是全部逐字原文。原先标「待用官方 SRD 5.1 / 5.2.1 PDF 复核」的 15 行已全部对照官方 PDF，结果写在各行与 §12.6：12 行的差异说法确认、3 行修正（`hold-monster`、`black-tentacles`、`insect-plague`），分类 14 行确认、1 行修正（`hold-monster` 由 X 降为 S）。其余标「Master 抽查」或「pack 对照」的行，随包文本经全量审计与官方原文一致，但差异说法本身没有逐行复核，入批前仍按 §12.4 的「实现前文本复核」处理。随包文本的全量审计结论见 §12.6，勘误跟踪 #495。
 > 数量上限：首批（B3a + B3b）不超过 20 个；区域类（Z）不与首批混在同一 PR，等 B2a/B2b 内核稳定后单开。所有候选都只来自随包 SRD（CC-BY-4.0），不引入非 SRD 数据。
 
@@ -1823,23 +1823,23 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 | 法术 | 环 | 2014 vs 2024 差异（以 `manual` 为准） | 分类 | 用到的效果 | SRD 出处 | 差异依据 |
 |------|----|--------------------------------------|------|------------|----------|----------|
 | `cone-of-cold` | 5 | 机制相同：60 尺锥、CON 豁免、8d8 冷冻半伤；升环 6 环起 +1d8 | S | `Save` + `Damage`；`self` + `area: cone` | SRD 5.1/5.2.1「Cone of Cold」 | Master 抽查；B3a 已实现 |
-| `flame-strike` | 5 | 2014 4d6 火焰 + 4d6 光耀；2024 5d6 + 5d6；2014 升环只加其中一种，2024 两种都加 | X | `Save` + 两个 `Damage`；`target: zone` + cylinder | SRD 5.1/5.2.1「Flame Strike」 | Master 抽查 |
+| `flame-strike` | 5 | 2014 4d6 火焰 + 4d6 光耀；2024 5d6 + 5d6；2014 升环只加其中一种，2024 两种都加 | S（B3b-1；升环仍 Note） | `Save` + 两个 `Damage`；`target: zone` + cylinder；基础两段伤害结构化，升环按 DEC-B3-15 记 `Note`（引擎不按通道替换骰表） | SRD 5.1/5.2.1「Flame Strike」 | Master 抽查 |
 | `hold-monster` | 5 | 两版都在**目标自己回合结束**时重复豁免（原先的「2014 每轮 / 2024 每回合」是随包转述造成的假差异）。真实差异：2014 对不死生物无效、升环的额外目标须彼此 30 尺内；2024 两者都没有 | S（修订：由 X 降级） | `Save` + `ApplyCondition(paralyzed)` + `save_ends`（`end_of_turn`，两版相同）；不死免疫与 30 尺聚簇只在 2014 数据里用 `Note` 表达（DEC-B3-1、DEC-B3-2） | SRD 5.1 p154 / 5.2.1 p140「Hold Monster」 | 官方 PDF 已复核；B3a 已实现（notes 记 DEC-B3-1/2） |
 | `greater-invisibility` | 4 | 文本几乎相同：触及、1 分钟、专注、隐形；2024 直接给 Invisible 条件 | S | `ApplyCondition(invisible)` + `duration` + `concentration` | SRD 5.1/5.2.1「Greater Invisibility」 | pack 对照（措辞差异，机械同）；B3a 已实现 |
 | `protection-from-energy` | 3 | 机制相同：触及、1 小时、选一种伤害类型给抗性 | S | `Choice` + `ApplyCondition`（带 `ModifierEffect::Resistance` 的辅助条件） | SRD 5.1/5.2.1「Protection from Energy」 | pack 对照；B3a 已实现（`Choice` 扣费前预校验） |
-| `beacon-of-hope` | 3 | 机制相同：30 尺内任意数量、1 分钟、WIS/死亡豁免优势、治疗取满 | X | `ApplyCondition` + 辅助条件的 `modifiers`；死亡豁免优势与“治疗取满”超出既有 `ModifierApplies`，需要一个小扩展 | SRD 5.1/5.2.1「Beacon of Hope」 | pack 对照 |
-| `fear` | 3 | 文本几乎相同：30 尺锥、WIS 豁免、Frightened、Dash 远离；结束回合时无视线可再豁免 | X | `Save` + `ApplyCondition(frightened)`；`self` + `area: cone`；重复豁免用 `save_ends` 近似 | SRD 5.1/5.2.1「Fear」 | pack 对照 |
-| `hypnotic-pattern` | 3 | 机制相同：30 尺立方、看见者 WIS 豁免、Charmed + Incapacitated + Speed 0、受伤结束 | X | `target: zone` + `area: cube` + `Save` + 两个 `ApplyCondition`；`ends_on: DamageTaken` | SRD 5.1/5.2.1「Hypnotic Pattern」 | pack 对照 |
-| `blight` | 4 | 2014 植物生物豁免带劣势且受最大伤害；2024 植物生物自动失败（仍掷伤害）；升环相同。2014 对不死与构装无效，2024 取消该限制（修订补充） | X | `Save` + `Damage`；植物条款用 `Note` 或 `Save.auto_fail_when` 小扩展——「取最大」与「自动失败」不可互推，两版数据必须分开（DEC-B3-3） | SRD 5.1 p122 / 5.2.1 p113「Blight」 | 官方 PDF 已复核 |
-| `slow` | 3 | 2014 施法延迟：d20 11+ 推迟到下一回合；2024 有姿势成分时 25% 失败。2024 另把「每回合最多一次近战 / 远程攻击」改写为「采取攻击动作时只能攻击一次」（修订补充） | X | `Save` + `ApplyCondition` + AC/速度/反应/攻击的 `modifiers`；施法干扰用 `Note` | SRD 5.1 p180 / 5.2.1 p163「Slow」 | 官方 PDF 已复核 |
-| `stoneskin` | 4 | 2014 抗非魔法钝击/穿刺/斩击；2024 抗钝击/穿刺/斩击（不再限定非魔法）。学派由防护改为变化（修订补充） | X | `ApplyCondition` + `ModifierEffect::Resistance`；需要 `ModifierFilter.magical` | SRD 5.1 p183 / 5.2.1 p165「Stoneskin」 | 官方 PDF 已复核 |
-| `death-ward` | 4 | 机制相同：8 小时、首次降到 0 改为 1、即刻死亡效果被抵消 | X | 需要新的“避免倒地”效果或状态；B3 单独立项 | SRD 5.1/5.2.1「Death Ward」 | pack 对照 |
-| `mass-cure-wounds` | 5 | 2014 3d8+mod；2024 5d8+mod；都是 30 尺半径、至多 6 个生物。学派由塑能改为防护；2014 对不死与构装无效，2024 取消该限制（修订补充；随包 2014 学派 tag 误作 conjuration，勘误见 #495） | X | `target: creature, count: 6` + `Heal`；半径分组用 `target: zone` 近似或新 `target` 口径 | SRD 5.1 p162 / 5.2.1 p147「Mass Cure Wounds」 | 官方 PDF 已复核 |
-| `greater-restoration` | 5 | 2014 可减一级力竭或结束列举效果；2024 同样列举，措辞更新 | X | `Choice` + `RemoveCondition`；力竭减一级需要新的 `exhaustion_delta` | SRD 5.1/5.2.1「Greater Restoration」 | pack 对照 |
-| `remove-curse` | 3 | 机制相同：触及、结束一个生物/对象上的诅咒；魔法物品只断同调 | X | `RemoveCondition`（若诅咒被建模为条件）；否则 M3 | SRD 5.1/5.2.1「Remove Curse」 | pack 对照 |
-| `vampiric-touch` | 3 | 2014 每回合用 action 再次攻击；2024 用 Magic action，可换目标 | X | `Attack` + 治疗“伤害的一半”；需要 `{damage_dealt}` 表达式变量或新 `HealFromDamage` | SRD 5.1 p189 / 5.2.1 p171「Vampiric Touch」 | 官方 PDF 已复核 |
+| `beacon-of-hope` | 3 | 机制相同：30 尺内任意数量、1 分钟、WIS/死亡豁免优势、治疗取满 | M3（v1.10.0 不结构化） | 保持 `manual`；死亡豁免优势、治疗取满与任意数量需要多处扩展，按 DEC-B3-17 | SRD 5.1/5.2.1「Beacon of Hope」 | pack 对照 |
+| `fear` | 3 | 文本几乎相同：30 尺锥、WIS 豁免、Frightened、Dash 远离；结束回合时无视线可再豁免 | S（B3b-1；save_ends 近似） | `Save` + `ApplyCondition(frightened)`；`self` + `area: cone`；重复豁免用 `save_ends` 近似（DEC-B3-14，原文仅无视线时可再豁免）；Dash/掉物 `Note` | SRD 5.1/5.2.1「Fear」 | pack 对照 |
+| `hypnotic-pattern` | 3 | 机制相同：30 尺立方、看见者 WIS 豁免、Charmed + Incapacitated + Speed 0、受伤结束 | S（B3b-1） | `target: zone` + `area: cube` + `Save` + 新共享条件 `hypnotic-pattern-stupor`（implies charmed/incapacitated、speed_zero）；`ends_on: DamageTaken`；「看见图案」与摇醒用 `Note` | SRD 5.1/5.2.1「Hypnotic Pattern」 | pack 对照 |
+| `blight` | 4 | 2014 植物生物豁免带劣势且受最大伤害；2024 植物生物自动失败（仍掷伤害）；升环相同。2014 对不死与构装无效，2024 取消该限制（修订补充） | S（B3b-1；植物条款 Note） | `Save` + `Damage`；植物条款与 2014 的不死/构装排除写 `Note`（DEC-B3-3 / DEC-B3-4；两版数据分开） | SRD 5.1 p122 / 5.2.1 p113「Blight」 | 官方 PDF 已复核 |
+| `slow` | 3 | 2014 施法延迟：d20 11+ 推迟到下一回合；2024 有姿势成分时 25% 失败。2024 另把「每回合最多一次近战 / 远程攻击」改写为「采取攻击动作时只能攻击一次」（修订补充） | S（B3b-1；动作经济 Note） | `Save` + `ApplyCondition` + 新共享条件 `slow-spell`（速度减半、AC -2、敏捷豁免 -2、无反应）；动作/附赠二选一、单次攻击与施法干扰 `Note` | SRD 5.1 p180 / 5.2.1 p163「Slow」 | 官方 PDF 已复核 |
+| `stoneskin` | 4 | 2014 抗非魔法钝击/穿刺/斩击；2024 抗钝击/穿刺/斩击（不再限定非魔法）。学派由防护改为变化（修订补充） | S（B3b-1；2014 非魔法 Note） | `ApplyCondition` + `ModifierEffect::Resistance`（B/P/S）；2014 的「仅非魔法」写 `Note`（DEC-B3-16 修订 DEC-B3-7：引擎没有伤害侧魔法标记） | SRD 5.1 p183 / 5.2.1 p165「Stoneskin」 | 官方 PDF 已复核 |
+| `death-ward` | 4 | 机制相同：8 小时、首次降到 0 改为 1、即刻死亡效果被抵消 | M3（v1.10.0 不结构化） | 保持 `manual`；需要伤害拦截钩子，按 DEC-B3-17 不纳入 v1.10.0 | SRD 5.1/5.2.1「Death Ward」 | pack 对照 |
+| `mass-cure-wounds` | 5 | 2014 3d8+mod；2024 5d8+mod；都是 30 尺半径、至多 6 个生物。学派由塑能改为防护；2014 对不死与构装无效，2024 取消该限制（修订补充；随包 2014 学派 tag 误作 conjuration，勘误见 #495） | S（B3b-1） | `target: creature, count: 6` + `Heal`（3d8 / 5d8 + `{spell_mod}`，升环 +1d8/环）；30 尺聚簇与 2014 不死/构装排除 `Note`（DEC-B3-4）；`spell.school` 按官方写 evocation | SRD 5.1 p162 / 5.2.1 p147「Mass Cure Wounds」 | 官方 PDF 已复核 |
+| `greater-restoration` | 5 | 2014 可减一级力竭或结束列举效果；2024 同样列举，措辞更新 | X（B3b-2） | `Choice` + `RemoveCondition`；新增 `Effect::AdjustExhaustion` 减一层（DEC-B3-18）；属性减损/诅咒分支 `Note` | SRD 5.1/5.2.1「Greater Restoration」 | pack 对照 |
+| `remove-curse` | 3 | 机制相同：触及、结束一个生物/对象上的诅咒；魔法物品只断同调 | M3（v1.10.0 不结构化） | 保持 `manual`；没有诅咒条件模型，按 DEC-B3-17 | SRD 5.1/5.2.1「Remove Curse」 | pack 对照 |
+| `vampiric-touch` | 3 | 2014 每回合用 action 再次攻击；2024 用 Magic action，可换目标 | X（B3b-2） | `Attack` + `HealEffect` 新来源「伤害的一半」（DEC-B3-18）；每回合再次攻击 `Note` | SRD 5.1 p189 / 5.2.1 p171「Vampiric Touch」 | 官方 PDF 已复核 |
 
-**S/X 的取舍**：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` 是最稳的首批；`hold-monster` 复核后只需要既有的 `save_ends`，可以并入首批（2014 的两条子句记 `Note`）；`fear`、`hypnotic-pattern`、`blight`、`slow` 依赖“视线/植物/施法干扰”的近似，必须用 `Note` 明确未自动化部分；`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`death-ward`、`greater-restoration`、`remove-curse`、`beacon-of-hope` 各需要一个小扩展，适合放在第二批。原先「标 `待 PDF 复核` 的行不进入数据实现」的门槛已对 15 行全部完成（§12.6），这些行现在按各自的分类进入对应批次。
+**S/X 的取舍**：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` 是最稳的首批；`hold-monster` 复核后只需要既有的 `save_ends`，可以并入首批（2014 的两条子句记 `Note`）；`fear`、`hypnotic-pattern`、`blight`、`slow` 依赖“视线/植物/施法干扰”的近似，必须用 `Note` 明确未自动化部分；`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`death-ward`、`greater-restoration`、`remove-curse`、`beacon-of-hope` 各需要一个小扩展，适合放在第二批。原先「标 `待 PDF 复核` 的行不进入数据实现」的门槛已对 15 行全部完成（§12.6），这些行现在按各自的分类进入对应批次。B3b 按第五次修订拆为 B3b-1（7 个纯数据）/ B3b-2（2 个小扩展）；`death-ward`、`beacon-of-hope`、`remove-curse` 退回 M3（DEC-B3-17）。
 
 ### 12.2 持续区域候选（Z，B2b 之外）
 
@@ -1880,7 +1880,8 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 | 批次 | 内容 | 数量 | 前置 | 备注 |
 |------|------|------|------|------|
 | B3a | S 类中风险最低的 3 个：`cone-of-cold`、`greater-invisibility`、`protection-from-energy` | 3 | B1/B2 不阻塞 | 纯数据 + 契约测试；两版同形或差异只在骰表 |
-| B3b | S/X 的 13 个：`fear`、`hypnotic-pattern`、`blight`、`slow`、`hold-monster`、`flame-strike`、`mass-cure-wounds`、`vampiric-touch`、`stoneskin`、`greater-restoration`、`remove-curse`、`death-ward`、`beacon-of-hope` | 13 | B3a | 每个都必须写明哪条子句仍 manual；`death-ward`/`vampiric-touch`/`beacon-of-hope` 若小扩展未批准则退回 M3；**`hold-monster` 已用官方 PDF 复核：两版都是目标自己回合结束重复豁免，不需要 `SaveEndsAt` 扩展，可提前并入 B3a；2014 的不死免疫与 30 尺聚簇用 `Note`** |
+| B3b-1 | 纯数据 7 个：`fear`、`hypnotic-pattern`、`blight`、`slow`、`mass-cure-wounds`、`flame-strike`、`stoneskin` | 7 | B3a | 未自动化子句写 `Note`；`manual` 按 pack；无引擎改动 |
+| B3b-2 | 小扩展 2 个：`vampiric-touch`（伤害一半治疗）、`greater-restoration`（力竭减一层） | 2 | B3b-1 | 各加一个最小效果/字段（DEC-B3-18）；`death-ward` / `beacon-of-hope` / `remove-curse` 保持 M3（DEC-B3-17） |
 | B3c | Z 类第一批 7 个：`stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith` | 7 | B2a/B2b 合并且稳定 | 与 B2b 同内核；不改变 B2a 契约 |
 | B3d | Z 类第二批：`plant-growth`、`wind-wall`、`wall-of-force`、`wall-of-stone`、`antilife-shell` | 5 | B3c | 阻挡几何/结构 HP 单独立项 |
 
