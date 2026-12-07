@@ -297,13 +297,21 @@ fn content_check_rejects_invalid_zone_specs() {
     let (err, text) = check_ability_value(bad_move);
     assert!(err > 0 && text.contains("move.max_ft"), "{text}");
 
-    // 9. Obscurement tags rejected until B2a-5.
-    for tag in ["lightly_obscured", "heavily_obscured", "opaque"] {
+    // 9. DEC-B2-12: light and heavy obscurement are accepted; `opaque` still
+    // needs wall/line-of-sight geometry and stays rejected.
+    for tag in ["lightly_obscured", "heavily_obscured"] {
         let mut obs = valid_zone_ability();
         obs["zone"]["tags"] = json!([tag]);
         let (err, text) = check_ability_value(obs);
-        assert!(err > 0 && text.contains("B2a-5"), "{tag}: {text}");
+        assert_eq!(err, 0, "{tag}: {text}");
     }
+    let mut opaque = valid_zone_ability();
+    opaque["zone"]["tags"] = json!(["opaque"]);
+    let (err, text) = check_ability_value(opaque);
+    assert!(
+        err > 0 && text.contains("opaque") && text.contains("wall line-of-sight"),
+        "{text}"
+    );
 }
 
 #[test]

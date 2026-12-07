@@ -1426,12 +1426,12 @@ impl<'a> Walker<'a> {
             }
         }
         for tag in &zone.tags {
-            if matches!(
-                tag,
-                ZoneTag::LightlyObscured | ZoneTag::HeavilyObscured | ZoneTag::Opaque
-            ) {
+            // DEC-B2-12: light and heavy obscurement are settled by
+            // `engine::senses`; `Opaque` needs wall/line-of-sight geometry and
+            // stays rejected until that decision is made.
+            if matches!(tag, ZoneTag::Opaque) {
                 self.error(format!(
-                    "ability `{id}` zone tag `{tag:?}` is not supported until B2a-5 obscurement integration"
+                    "ability `{id}` zone tag `opaque` requires wall line-of-sight geometry and is not supported yet"
                 ));
             }
         }
