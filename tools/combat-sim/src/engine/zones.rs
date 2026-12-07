@@ -197,13 +197,19 @@ pub(super) fn create_zone(
                 }
             }
         });
-        let facing = zone_area_facing(
-            state,
-            actor,
-            &center.position,
-            center.creature,
-            Some(&zone_spec.area),
-        );
+        let facing = if shape == AreaShape::Line {
+            // DEC-B2-23: `Fixed.facing` on a wall is its near-side normal. The
+            // default points from the wall centre back at the caster.
+            wall_near_facing(state, actor, &center.position)
+        } else {
+            zone_area_facing(
+                state,
+                actor,
+                &center.position,
+                center.creature,
+                Some(&zone_spec.area),
+            )
+        };
         ZoneOrigin::Fixed {
             position: center.position,
             facing,
@@ -277,6 +283,17 @@ pub(super) fn create_zone(
     }
 
     Ok(())
+}
+
+/// Near-side normal of a straight wall: the direction from the wall centre
+/// back towards the caster (DEC-B2-23).
+fn wall_near_facing(state: &EncounterState, actor: usize, center: &Position) -> Option<Facing> {
+    facing_towards_position(state, actor, center).map(|facing| match facing {
+        Facing::North => Facing::South,
+        Facing::East => Facing::West,
+        Facing::South => Facing::North,
+        Facing::West => Facing::East,
+    })
 }
 
 /// Fires `on_turn_start` for `actor` across all active zones (sorted by `id`).
@@ -1237,7 +1254,14 @@ fn wall_cells(
         bail!("zone `{}` is not a wall", zone.id);
     };
     let (origin_pos, origin_z_ft, origin_facing, origin_creature) = match origin {
-        Some((position, z_ft)) => (position.clone(), z_ft, None, None),
+        // A moved origin keeps the wall's stored near-side normal.
+        Some((position, z_ft)) => {
+            let facing = match &zone.origin {
+                ZoneOrigin::Fixed { facing, .. } => *facing,
+                ZoneOrigin::Caster { .. } => None,
+            };
+            (position.clone(), z_ft, facing, None)
+        }
         None => {
             let Some((position, z_ft, facing, creature, _)) =
                 resolve_zone_origin(state, zone, None)
@@ -1281,15 +1305,27 @@ fn wall_cells(
         return Ok(cells);
     }
 
-    let profile = state.effective_spatial_profile();
-    let spec = AreaSpecV1 {
-        shape: AreaShape::Line,
-        size_ft: *length_ft,
-        width_ft: Some(cell_size_ft),
-    };
-    let area = crate::space::area_cells(&spec, &origin_pose, &profile)
-        .map_err(|error| anyhow!("wall line: {error}"))?;
-    Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
+    // DEC-B2-23: a straight wall is centred on the target point and runs
+    // perpendicular to its near-side normal. `n = ceil(length_ft / 5)` cells,
+    // offsets `-(n-1)/2 ..= n/2` relative to the centre cell (Cube's centred
+    // convention), one cell thick.
+    let n = ((*length_ft + cell_size_ft - 1) / cell_size_ft).max(1);
+    let left = (n - 1) / 2;
+    let right = n / 2;
+    let near = origin_pose.facing.unwrap_or(Facing::North);
+    let mut cells = BTreeSet::new();
+    for side in -left..=right {
+        let (x, y) = match near {
+            Facing::North | Facing::South => {
+                (origin_pose.cell.x.saturating_add(side), origin_pose.cell.y)
+            }
+            Facing::East | Facing::West => {
+                (origin_pose.cell.x, origin_pose.cell.y.saturating_add(side))
+            }
+        };
+        cells.insert((x, y));
+    }
+    Ok(cells)
 }
 
 /// F2: whether a hook has killed the mover or displaced it from the cell the

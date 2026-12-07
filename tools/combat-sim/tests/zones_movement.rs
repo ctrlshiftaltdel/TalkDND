@@ -1335,12 +1335,14 @@ fn z27_fall_landing_triggers_on_enter_not_on_move() {
 fn z28_wall_height_excludes_high_flyer() {
     let mut state = grid_state(vec![
         json!({"creature": "caster", "name": "Caster", "pos": [2, 5]}),
-        json!({"creature": "runner", "name": "Runner", "pos": [8, 5]}),
+        json!({"creature": "runner", "name": "Runner", "pos": [7, 4]}),
     ]);
     let mut rng = seeded_rng(90);
     let mut log = Vec::new();
 
-    // Manually place a straight 20-ft-high wall at (7,5) facing east
+    // Manually place a straight 20-ft-high wall centred at (7,5) with its
+    // near-side normal facing east: the wall runs north-south through (7,5)
+    // (DEC-B2-23), so (7,4) is inside it.
     state.zones.push(combat_sim::state::ActiveZone {
         id: "test-wall-1".into(),
         ability: "test-wall".into(),
@@ -1375,7 +1377,7 @@ fn z28_wall_height_excludes_high_flyer() {
         fall_distance_ft: 0,
     });
     state.combatants[1].pose = Some(SpatialPose {
-        cell: CellPos { x: 8, y: 5, z: 15 },
+        cell: CellPos { x: 7, y: 4, z: 15 },
         footprint: Footprint::ONE,
         facing: None,
     });
@@ -1394,7 +1396,7 @@ fn z28_wall_height_excludes_high_flyer() {
         fall_distance_ft: 0,
     });
     state.combatants[1].pose = Some(SpatialPose {
-        cell: CellPos { x: 8, y: 5, z: 25 },
+        cell: CellPos { x: 7, y: 4, z: 25 },
         footprint: Footprint::ONE,
         facing: None,
     });
