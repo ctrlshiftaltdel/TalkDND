@@ -668,6 +668,45 @@ abilities:
       classes: [druid, ranger]
       range_text: "150 feet"
       duration_text: "Up to 10 minutes"
+  - id: "wall-of-fire"
+    name: "Wall of Fire"
+    tags: ["spell", "evocation"]
+    activation: "action"
+    cost: {resource: "spell-slot-4", amount: 1}
+    slot_level: 4
+    range: 120
+    target: {type: "zone"}
+    area: {shape: "line", radius: 60}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: "line", radius: 60}
+      ring_diameter_ft: 20
+      height_ft: 20
+      triggers:
+        on_appear:
+          - save: {ability: "dex", dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "5d8", type: "fire"}}]}
+        on_enter:
+          - damage: {dice: "5d8", type: "fire"}
+        on_turn_end_side:
+          within_ft: 10
+          effects: [{damage: {dice: "5d8", type: "fire"}}]
+    ai: {role: "none"}
+    source: "SRD 5.2.1 Wall of Fire"
+    manual: "The wall is opaque and blocks sight (settled by the DM until wall line-of-sight geometry exists); a creature that enters the wall and also ends its turn inside in the same turn settles once (per-turn fired approximation), settled by the DM."
+    spell:
+      level: 4
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "a piece of charcoal"}}
+      ritual: false
+      classes: [druid, sorcerer, wizard]
+      range_text: "120 feet"
+      duration_text: "Up to 1 minute"
+      upcast:
+        text: "Damage increases by 1d8 per spell slot level above 4."
+        dice_by_level: {5: "6d8", 6: "7d8", 7: "8d8", 8: "9d8", 9: "10d8"}
   - id: "thunderwave"
     activation: "action"
     ai:

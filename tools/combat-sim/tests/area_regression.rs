@@ -245,6 +245,7 @@ fn real_point_centred_areas_target_a_point() {
                 "faerie-fire",
                 "moonbeam",
                 "spike-growth",
+                "wall-of-fire",
             ],
         ),
         (
@@ -258,6 +259,7 @@ fn real_point_centred_areas_target_a_point() {
                 "acid-splash",
                 "moonbeam",
                 "spike-growth",
+                "wall-of-fire",
             ],
         ),
     ];
