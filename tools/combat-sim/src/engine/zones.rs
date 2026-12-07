@@ -1718,7 +1718,7 @@ fn resolve_zone_origin(
     }
 }
 
-fn position_in_zone_with_origin(
+pub(super) fn position_in_zone_with_origin(
     state: &EncounterState,
     zone: &ActiveZone,
     pos: &Position,

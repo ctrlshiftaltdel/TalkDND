@@ -1355,7 +1355,7 @@ pub zones: Vec<ActiveZone>,
 | `geometry` | `ZoneGeometry` | `Area(AreaShape, size_ft, width_ft)`：Sphere / Emanation / Cylinder / Cube / Cone，直接复用 `space::area_cells`（Cylinder 的 `size_ft` 是半径、`width_ft` 是高度，从原点层向上）；`Wall { length_ft, height_ft, ring }`：直墙或环形墙，是 zone 自己的几何，不进入 `space::AreaShape`（见下方「墙的高度」） |
 | `origin` | `ZoneOrigin` | `Fixed { position, facing }` 或 `Caster { name }`；`follow_caster` 为真时每次触发按名字解析 |
 | `follow_caster` | `bool` | emanation 必为真；`content check` 校验 |
-| `tags` | `Vec<ZoneTag>` | `DifficultTerrain`、`SpeedHalved`。遮蔽类标签（`LightlyObscured` / `HeavilyObscured` / `Opaque`）在感知接入之前由 `content check` 拒绝（DEC-B2-12 延后） |
+| `tags` | `Vec<ZoneTag>` | `DifficultTerrain`、`SpeedHalved`、`LightlyObscured`、`HeavilyObscured`、`Opaque`。轻 / 重遮蔽由 B2a-5 接入 `obscurement_at` / `can_see`；`Opaque` 仍被 `content check` 拒绝（DEC-B2-12） |
 | `dc` | `Option<i32>` | 施放时定格的豁免 DC（`score_context(caster).spell_dc`），见 D-B10 |
 | `remaining_rounds` | `Option<u32>` | `None` = 直到专注结束；`1 分钟 = 10`、`10 分钟 = 100`、`1 小时 = 600` |
 | `concentration` | `bool` | 与 `Ability.concentration` 一致；专注结束时清理 |
@@ -1498,7 +1498,7 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 | `zone move`（B2a-4b） | `engine/zones.rs::move_zone` + 新 CLI 分支 | 全部校验通过才支付 `ZoneMove.activation`（校验次序见 §11.5；修订：创建当回合不可移动，DEC-B2-21）；移动原点后对「移动前不在、移动后在」的生物触发 `on_enter`（仅当数据的 `enter_on_moved_into: true`，DEC-B2-22），对「移动前在、移动后不在」的生物触发 `on_leave`——与跟随型 emanation 的扫掠共用同一段实现 |
 | 困难地形 | 空间路径：`engine/movement.rs::spatial_movement_map` 里每格的 `movement.difficult`（现在是 `cell.difficult && !flying`）；旧网格与纯区域图：`space/grid.rs` 的 `movement_cost` / `zone_edge_cost` | 目标格落在 `DifficultTerrain` zone 内时，步进成本翻倍；飞行不受影响（沿用现有判定） |
 | 速度减半 | `engine/spatial.rs::effective_speed_from`（回合开始与突进是它仅有的调用点）+ 移动循环里的进入 / 离开钩子 | 回合开始时位于减速区域内 → 速度减半，与条件造成的减半合并为**一次**；移动中进入 → `speed_left` 减去当前速度的一半（最低 0）并写日志；离开全部减速区域 → 加回。见 DEC-B2-6 |
-| 遮蔽 | **延后（修订，DEC-B2-12）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，不看格子 | 感知接入之前 `content check` 拒绝遮蔽类标签；随第一个遮蔽类场域法术所在的分包一起实现（B2a-5） |
+| 遮蔽 | `obscurement_at`（B2a-5）：在场景级 / 区域图的场景区域值之上叠加覆盖该位置的持续区域标签，取较重者（`None < Light < Heavy`）；`can_see` 的普通视觉把目标位置的遮蔽与「观察者自身位置的**重度**遮蔽」取较重者（轻度遮蔽不影响向外看） | `content check` 放行 `lightly_obscured` / `heavily_obscured`；`opaque` 仍需墙体视线几何，继续报 error（DEC-B2-12） |
 
 **as-built 注（2026-12-06，PR #503 第 1 轮修订）。**
 
@@ -1544,6 +1544,14 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **扫掠的抽取与取法。** `sweep_zone_origin(state, zone, actor, exclude, old_origin, new_origin, rng, log)` 由 `fire_move` 第 1 段（跟随型 emanation）与 `apply_move_zone` 共用；`on_leave` 无条件结算，`on_enter` 仅在能力 `ZoneSpec.enter_on_moved_into == true` 时结算（受 `fired` 约束）。能力按 `zone.ability` 从 `state.content` 查，`ActiveZone` 不加字段。`fire_move` 传 `exclude = Some(mover)`，`zone move` 不排除任何生物。
 - **挣脱的结算。** `plan_escape_zone` 依次校验 `id`、`zone.escape`、生物带有 `escape.condition`（不要求仍是区域成员）、`ensure_can_act`、`zone.dc`；CLI/服务层再对**生物**过回合门；`apply_escape_zone` 支付 `escape.activation` 后构造 `Effect::Check`（`on_success: [RemoveCondition]`、`on_fail: []`）配 `dc_override = zone.dc` 交给 `apply_effects`。成功不写 `fired`；失败时动作已消耗；`--seed` 重放逐字一致。
 - **AI 威胁口径。** `engine/zones.rs::zone_threat_at(state, position, mover)` 数「覆盖该位置、对 mover 不免疫、且有害」的区域；有害 = `on_appear` / `on_enter` / `on_move.effects` / `on_turn_start` / `on_turn_end` 任一含 `damage` / `save` / `apply_condition` / `forced_move`，或 `ActiveZone.tags` 含 `speed_halved` / `difficult_terrain`。成员判定复用 `position_in_zone_with_origin`。`ai::advance` 只在主分数严格相等时取威胁小的格；`move_toward_zone` 的键为 `(cost, threat, Position)`。没有区域时威胁恒为 0，既有 AI 用例逐字不变。
+
+**as-built 注（B2a-5，2026-12-07）。**
+
+- **`obscurement_at` 的叠加。** 先取场景口径的基值（`Grid` 用场景 `obscured`；区域图用所在场景区域的值并回退到场景值），再遍历 `state.zones`：带 `HeavilyObscured` / `LightlyObscured` 标签的区域用**无主体下标**的 `position_in_zone_with_origin`（锚点格 + 既有几何，与 `position_is_zone_difficult` 同一口径）判定覆盖，取较重者。`Opaque` 在运行时忽略（`content check` 仍拒绝）。没有区域时结果逐字不变，`vision_profile` 自动跟随。
+- **`can_see` 的观察者项。** 不再直接读 `scene.obscured`：目标位置走 `obscurement_at`；观察者自身位置只贡献**重度**遮蔽（身处浓雾里也看不见外面；轻度遮蔽不影响向外看），两者取较重者后进入既有 `combine_visibility` 与劣势判定。盲视 / 震颤感知 / 真视仍在各自分支返回，优先级不变。
+- **`content check`。** `lightly_obscured` / `heavily_obscured` 通过；`opaque` 报 ``requires wall line-of-sight geometry and is not supported yet``。`Opaque` 的判定另立决定。
+- **可见性放宽。** 为让 `engine/senses.rs` 复用同一套成员判定，`engine/zones.rs::position_in_zone_with_origin` 从私有放宽为 `pub(super)`；只改可见性，几何未动。
+- **用例。** `tests/zones_obscurement.rs` 的 `z14_*` 覆盖 Z-14：轻度区域（目标在内、观察者在内向外看、攻击与借机攻击不受影响）、重度区域（目标在内 / 观察者在内、攻击劣势、借机攻击不触发）、盲视优先、区域移除 / 离开后恢复、`content check` 的四个标签组合。既有 `tests/combat_senses.rs` 未改且全过。
 
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
@@ -1649,7 +1657,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 | Z-11 | 施法者被 `bane` 影响后，区域仍存在 | 触发豁免仍用创建时定格的 `ActiveZone.dc`，不随当前 `spell_dc` 变化 |
 | Z-12 | 目标在 `DifficultTerrain` zone 内移动 | 步进成本翻倍；飞行不受影响；日志显示困难地形 |
 | Z-13 | 目标在 `SpeedHalved` zone 内开始回合 | `effective_speed` 返回一半；剩余移动截到新上限 |
-| Z-14 | 目标在 `LightlyObscured` zone 内 | **延后到 B2a-5（修订）**：`obscurement_at` 与 `can_see` 在 `Grid` 场景要先改为看格子；接入之前 `content check` 拒绝遮蔽标签 |
+| Z-14 | 目标在 `LightlyObscured` zone 内 | 区域遮蔽接入 `obscurement_at` 与 `can_see`（B2a-5）：轻度区域 → `LightlyObscured`、`status` 行带 ` | lightly obscured`，攻击不因此劣势、借机攻击仍可触发；重度区域 → `HeavilyObscured`、攻击劣势，观察者身处其中向外看也按重度处理，借机攻击不触发；盲视 / 真视的既有优先不变；区域移除或离开后回到场景级值；`content check` 放行轻 / 重标签，`opaque` 仍报 error |
 | Z-15 | 纯区域图场景（`SceneMode::Zones`）创建 sphere | 按半径近似；写 `zone scene cannot express ...` 日志；成员判定仍可复现 |
 | Z-16 | 旧网格（`Position::Cell`，无 `SpatialState`）创建 cube/cone | 合成一格 pose；按模板取成员；结果与 #484 的瞬时区域一致 |
 | Z-17 | 载入没有 `zones` 的旧状态 | 正常加载；`zones` 为空；行为逐字与今天一致 |
@@ -1696,7 +1704,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）、B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）已完成。B2a-5 与 B2b-2..5 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）、B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）、B2a-5（区域遮蔽接入 `obscurement_at` / `can_see`，`content check` 放行轻 / 重遮蔽标签）与 B2b-1（Moonbeam 两版结构化持续区域：2024 `on_appear` + `on_enter` + `on_turn_end` + `enter_on_moved_into`，2014 `on_enter` + `on_turn_start`；2014 占位从 `2014/srd/srd-spells.yaml` 删除）已完成。B2a-4c、B2b-2..5 与 B3 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
@@ -1745,7 +1753,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 | DEC-B2-9 | Moonbeam 的变形劣势/恢复 | A：`Note` + DM；B：新增 `Save.disadvantage_when` + 维护 `shapechanged` 标记 | A（B2b 最小项）。B 是新的条件/状态，另立契约 | 只做豁免与伤害；变形 manual |
 | DEC-B2-10 | 旧二进制读到 `zones` 的真实行为 | A：如实写“保留在 `extra`、忽略、不拒绝”；B：新增 `state_features` 标记 + 旧二进制仍忽略；C：升 `STATE_SCHEMA_VERSION` 让旧二进制拒绝 | A 必须先写进更新说明。C 违背本阶段“schema 保持 1”的边界；B 可后续加 | 文档按 A 写，不得写“拒绝” |
 | DEC-B2-11 | Spirit Guardians 的“指定不受影响”入口 | A：`cast --exempt`；B：DM 手动 `condition`；C：不做 | A。规则明确要求施放时指定；不做会让友军误伤 | 只实现 A |
-| DEC-B2-12 | 区域是否参与 `can_see` 的遮蔽（修订） | A：是；B：只显示标签、不影响判定 | A，但**不并入内核分包**：核对后确认 `obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，接入要同时改这两处。五个法术里只有 Web 产生轻度遮蔽，所以接入随 Web 所在的 B2b-3 一起做（B2a-5），不阻塞 B2a-1 → B2a-4 | B2a-5 之前 `content check` 拒绝遮蔽标签（不做 B，避免显示与判定不一致） |
+| DEC-B2-12 | 区域是否参与 `can_see` 的遮蔽（修订） | A：是；B：只显示标签、不影响判定 | A，但**不并入内核分包**：核对后确认 `obscurement_at` 与 `can_see` 在 `Grid` 场景都只读场景级的 `scene.obscured`，接入要同时改这两处。五个法术里只有 Web 产生轻度遮蔽，所以接入随 Web 所在的 B2b-3 一起做（B2a-5），不阻塞 B2a-1 → B2a-4。**已按 A 在 B2a-5 落地**（§11.4 as-built 注） | B2a-5 之前 `content check` 拒绝遮蔽标签；落地后轻 / 重标签放行，`opaque` 继续拒绝（不做 B，避免显示与判定不一致） |
 | DEC-B2-13 | 不经过移动入口的位置变化（修订） | A：坠落落地触发 `on_enter`，起飞 / 改高度不触发；B：都触发；C：都不触发 | A。落地改变了水平位置，应当算“进入”；垂直语义按 `area_cells` 的三维格子与目标垂直带相交判定，不是「区域从地面向上无限延伸」，所以同格改高度**可能**改变 `Sphere` / `Cylinder` 的成员关系，但起飞 / 改高度仍不进 `fire_move`（as-built 注见 §11.4）。落地不计“每 5 尺” | 只实现 A |
 | DEC-B2-14 | `on_enter` 的判定口径（修订） | A：每个移动步都调 `zones::fire_move`，按“旧位置不在、新位置在”判定；B：复用 `fire_enter_triggers` | A。核对后确认 `fire_enter_triggers` 只处理 `scene.triggers`，且空间路径只在格子的区域标签变化时才调它 | 只实现 A |
 | DEC-B2-15 | Web 的「直到离开或挣脱」怎么在离开时解除（修订，2026-12-07，B2a-2b） | A：新增第六个触发 `ZoneTriggers.on_leave`，生物不再位于区域内时触发；B：每次查询条件时现场判断「是否还在某个来源区域内」；C：靠条件自身的到期 | A。C 没有可用的时长（离开时间不可知）；B 要改所有条件读取点，且离开后无法追溯。A 只加一个触发列表。边界：不受 `fired` 约束；**只接受确定性效果**（`remove_condition` / `note`），因为区域也会在没有 `rng` 的 `break_concentration` 里被移除；不处理传送等不经过移动入口的位置变化 | 只实现 A；`content check` 拒绝带骰的 `on_leave` |
