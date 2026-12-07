@@ -1991,3 +1991,75 @@ abilities:
       classes: [druid, ranger, sorcerer, wizard]
       range_text: "Touch"
       duration_text: "up to 1 hour"
+  - id: vampiric-touch
+    name: Vampiric Touch
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 5
+    target: {type: creature, side: enemy, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: melee
+          damage: [{dice: "3d6", type: necrotic}]
+          on_hit:
+            - heal: {half_damage_dealt: true, to: self}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Vampiric Touch"
+    manual: |-
+      action; Self ; V, S; up to 1 minute.
+
+      The touch of your shadow-wreathed hand can siphon life force from others to heal your wounds. Make a melee spell attack against one creature within reach. On a hit, the target takes 3d6 Necrotic damage, and you regain Hit Points equal to half the amount of Necrotic damage dealt.
+        Until the spell ends, you can make the attack again on each of your turns as a Magic action, targeting the same creature or a different one.
+
+      At higher levels: The damage increases by 1d6 for each spell slot level above 3.
+    notes: "On subsequent turns while concentrating, use a Magic action to repeat the melee spell attack against the same or a different creature (settled by the DM)."
+    spell:
+      level: 3
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "Self"
+      duration_text: "up to 1 minute"
+      upcast:
+        text: "The damage increases by 1d6 for each spell slot level above 3."
+        dice_by_level: {4: "4d6", 5: "5d6", 6: "6d6", 7: "7d6", 8: "8d6", 9: "9d6"}
+  - id: greater-restoration
+    name: Greater Restoration
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - choice:
+          - [{note: "reduce exhaustion by 1"}, {adjust_exhaustion: {delta: -1}}]
+          - [{note: "remove charmed"}, {remove_condition: {condition: charmed, from: target}}]
+          - [{note: "remove petrified"}, {remove_condition: {condition: petrified, from: target}}]
+          - [{note: "End one curse (including Attunement to a cursed magic item), any reduction to one ability score, or any reduction to Hit Point maximum (settled by the DM)."}]
+    ai: {role: none}
+    source: "SRD 5.2.1 Greater Restoration"
+    manual: |-
+      action; Touch ; V, S, M; Instantaneous.
+
+      You touch a creature and magically remove one of the following effects from it: • 1 Exhaustion level • The Charmed or Petrified condition • A curse, including the target's Attunement to a cursed magic item • Any reduction to one of the target's ability scores • Any reduction to the target's Hit Point maximum
+    notes: "Option 4 (curse, ability score reduction, or Hit Point maximum reduction) is settled by the DM."
+    spell:
+      level: 5
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "diamond dust worth 100+ GP, which the spell consumes", cost_gp: 100, consumed: true}
+      ritual: false
+      classes: [bard, cleric, druid, paladin, ranger]
+      range_text: "Touch"
+      duration_text: "Instantaneous"

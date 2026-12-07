@@ -1936,6 +1936,7 @@ pub enum Effect {
     ToggleTrigger(ToggleTriggerEffect),
     InterruptSpell(InterruptSpellEffect),
     DispelMagic(DispelMagicEffect),
+    AdjustExhaustion(AdjustExhaustionEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -1955,6 +1956,7 @@ const EFFECT_KEYS: &[&str] = &[
     "toggle_trigger",
     "interrupt_spell",
     "dispel_magic",
+    "adjust_exhaustion",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -2000,6 +2002,7 @@ impl<'de> Deserialize<'de> for Effect {
                     "toggle_trigger" => Effect::ToggleTrigger(map.next_value()?),
                     "interrupt_spell" => Effect::InterruptSpell(map.next_value()?),
                     "dispel_magic" => Effect::DispelMagic(map.next_value()?),
+                    "adjust_exhaustion" => Effect::AdjustExhaustion(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -2147,7 +2150,25 @@ pub enum CritMode {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HealEffect {
-    pub dice: ExprValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<ExprValue>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub half_damage_dealt: bool,
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
+}
+
+/// Adjusts a creature's exhaustion level by `delta` (clamped to `0..=max`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdjustExhaustionEffect {
+    pub delta: i32,
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
+}
+
+fn is_default_target(target: &TargetRef) -> bool {
+    *target == TargetRef::Target
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
