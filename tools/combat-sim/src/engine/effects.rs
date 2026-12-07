@@ -30,7 +30,7 @@ pub(super) fn choice_index(options: &[Vec<Effect>], option: Option<usize>) -> Re
         Some(option) if option >= 1 && option <= options.len() => option - 1,
         Some(option) => {
             bail!(
-                "choice option {option} is out of range; choose 1-{}",
+                "--option {option} is out of range; choose 1-{}",
                 options.len()
             )
         }
