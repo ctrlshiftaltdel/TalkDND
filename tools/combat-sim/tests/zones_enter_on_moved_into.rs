@@ -109,10 +109,8 @@ fn registry(caster: (i32, i32), foe: (i32, i32)) -> ContentRegistry {
     }));
     registry.scenes.insert(scene.id.clone(), scene, source());
 
-    for cond in [json!({"id": "snared"})] {
-        let def: ConditionDef = from_value(cond);
-        registry.conditions.insert(def.id.clone(), def, source());
-    }
+    let def: ConditionDef = from_value(json!({"id": "snared"}));
+    registry.conditions.insert(def.id.clone(), def, source());
     for ability in [
         aura_ability("test-aura-default", false),
         aura_ability("test-aura-enter", true),
@@ -362,10 +360,7 @@ fn z52_zone_move_default_does_not_fire_on_enter_when_swept() {
         !has(&state, "Foe", "snared"),
         "the default data must not fire on_enter on `zone move`: {log:?}"
     );
-    assert_eq!(
-        state.combatants[0].action_used, true,
-        "the move paid the action"
-    );
+    assert!(state.combatants[0].action_used, "the move paid the action");
 
     // A creature that leaves the moved zone still triggers `on_leave`.
     let mut rng = seeded_rng(19);
