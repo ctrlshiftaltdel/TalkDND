@@ -577,16 +577,10 @@ abilities:
     cost:
       amount: 1
       resource: "spell-slot-3"
-    effects:
-      -
-        note: "Spirit Guardians (SRD 5.2.1, manual): see `manual`."
-    manual: |-
-      action; Self ; V, S, M; up to 10 minutes.
-
-      Protective spirits flit around you in a 15-foot Emanation for the duration. If you are good or neutral, their spectral form appears angelic or fey (your choice). If you are evil, they appear fiendish.
-        When you cast this spell, you can designate creatures to be unaffected by it. Any other creature's Speed is halved in the Emanation, and whenever the Emanation enters a creature's space and whenever a creature enters the Emanation or ends its turn there, the creature must make a Wisdom saving throw. On a failed save, the creature takes 3d8 Radiant damage (if you are good or neutral) or 3d8 Necrotic damage (if you are evil). On a successful save, the creature takes half as much damage. A creature makes this save only once per turn.
-
-      At higher levels: The damage increases by 1d8 for each spell slot level above 3.
+    duration:
+      minutes: 10
+    effects: []
+    manual: "If the caster is evil, the damage is necrotic instead of radiant; the DM settles that clause."
     name: "Spirit Guardians"
     range: 0
     slot_level: 3
@@ -597,7 +591,18 @@ abilities:
       - "conjuration"
     target:
       type: "self"
-    todo: ["Persistent area: recurring WIS saves are manual; upcast (+1d8 per slot above 3) has no structured main effect, so no dice table (higher slots keep base effects)"]
+    zone:
+      area:
+        radius: 15
+        shape: "emanation"
+      follow_caster: true
+      tags: ["speed_halved"]
+      enter_on_moved_into: true
+      triggers:
+        on_enter:
+          - save: {ability: "wis", dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "3d8", type: "radiant"}}]}
+        on_turn_end:
+          - save: {ability: "wis", dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "3d8", type: "radiant"}}]}
     spell:
       level: 3
       school: conjuration
@@ -610,6 +615,15 @@ abilities:
       classes: [cleric]
       range_text: Self
       duration_text: "Up to 10 minutes"
+      upcast:
+        text: "Damage increases by 1d8 per spell slot level above 3."
+        dice_by_level:
+          4: "4d8"
+          5: "5d8"
+          6: "6d8"
+          7: "7d8"
+          8: "8d8"
+          9: "9d8"
   - id: "thunderwave"
     activation: "action"
     ai:

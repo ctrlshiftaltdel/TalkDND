@@ -805,6 +805,19 @@ const EXPECTED_2014: &[Expectation] = &[
         duration_text: "Up to 1 minute",
     },
     Expectation {
+        id: "spirit-guardians",
+        level: 3,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a holy symbol", None, false)),
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "Self",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
         id: "dispel-magic",
         level: 3,
         school: ABJURATION,
@@ -1812,6 +1825,26 @@ fn upcast_tables_cover_every_slot_level() {
         );
     }
 
+    // B2b-2: Spirit Guardians upcasts +1d8 per slot above 3 in both editions.
+    for (registry, label) in [(&y2014, "2014"), (&y2024, "2024")] {
+        assert_table(
+            &spell(registry, "spirit-guardians")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[
+                (4, "4d8"),
+                (5, "5d8"),
+                (6, "6d8"),
+                (7, "7d8"),
+                (8, "8d8"),
+                (9, "9d8"),
+            ],
+            &format!("{label} spirit-guardians"),
+        );
+    }
+
     // Upcast that is not a main-damage/heal dice table stays unmodelled: an
     // upcast block without the slot's key fails closed in cast --slot, so
     // extra darts/targets/pools and persistent areas keep manual handling.
@@ -1830,14 +1863,7 @@ fn upcast_tables_cover_every_slot_level() {
         ),
         (
             &y2024,
-            &[
-                "magic-missile",
-                "sleep",
-                "bless",
-                "sanctuary",
-                "shield",
-                "spirit-guardians",
-            ][..],
+            &["magic-missile", "sleep", "bless", "sanctuary", "shield"][..],
         ),
     ] {
         for id in ids {
@@ -1954,17 +1980,6 @@ fn coverage_matrix_has_structured_samples() {
         effect,
         Effect::ApplyCondition(condition) if condition.condition == "incapacitated"
     )));
-    // Persistent areas: spirit-guardians stays note + manual until B2b-2.
-    let spirit = ability(&y2024, "spirit-guardians");
-    assert!(
-        matches!(spirit.effects[0], Effect::Note(_)),
-        "spirit-guardians stays manual"
-    );
-    assert!(spirit
-        .manual
-        .as_deref()
-        .unwrap_or_default()
-        .contains("At higher levels"));
 
     // B2b-1: Moonbeam is a structured persistent area in both editions; the
     // edition difference lives entirely in the zone trigger set.
