@@ -119,6 +119,35 @@ pub(super) struct SpellCastPlan {
     pub(super) manual_followup: bool,
 }
 
+/// Whether the engine settles anything for this ability: one non-`Note`
+/// effect in `ability.effects`, or in the zone triggers that can settle
+/// (`on_appear` / `on_enter` / `on_move` / `on_turn_start` / `on_turn_end`).
+///
+/// `on_leave` is excluded: it can only carry `remove_condition` / `note`.
+/// Only each list's top level is inspected; nested lists such as `on_fail`
+/// do not count on their own.
+fn has_automated_effects(ability: &Ability) -> bool {
+    fn any_settling(effects: &[Effect]) -> bool {
+        effects
+            .iter()
+            .any(|effect| !matches!(effect, Effect::Note(_)))
+    }
+    if any_settling(&ability.effects) {
+        return true;
+    }
+    ability.zone.as_ref().is_some_and(|zone| {
+        let triggers = &zone.triggers;
+        any_settling(&triggers.on_appear)
+            || any_settling(&triggers.on_enter)
+            || triggers
+                .on_move
+                .as_ref()
+                .is_some_and(|on_move| any_settling(&on_move.effects))
+            || any_settling(&triggers.on_turn_start)
+            || any_settling(&triggers.on_turn_end)
+    })
+}
+
 pub(super) fn check_manual_spell_cast(
     ability: &Ability,
     plan_has_manual_followup: bool,
@@ -138,8 +167,9 @@ pub(super) fn check_manual_spell_cast(
             .effects
             .iter()
             .all(|effect| matches!(effect, Effect::Note(_)));
-    let requires_confirmation =
-        plan_has_manual_followup || (spell && (ability.manual.is_some() || notes_only));
+    // A spell only needs confirmation when the engine settles nothing for it.
+    let requires_confirmation = plan_has_manual_followup
+        || (spell && !has_automated_effects(ability) && (ability.manual.is_some() || notes_only));
     if requires_confirmation && !confirmed {
         bail!(
             "`{}` needs manual settlement. Confirm with --confirm-manual before spending actions or resources",
