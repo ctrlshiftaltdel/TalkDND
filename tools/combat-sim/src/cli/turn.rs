@@ -2,7 +2,7 @@ use super::*;
 
 // Pure turn-gate / RNG helpers live in the service layer.
 pub(super) use crate::service::turn::{
-    check_action_turn, check_own_turn, check_turn, make_rng, warn_out_of_turn,
+    check_action_turn, check_own_turn, check_turn, force_or_deny, make_rng, warn_out_of_turn,
 };
 
 /// Party ids from `--party`, else the manifest's `party:` list, else an error.

@@ -136,6 +136,9 @@ pub struct CastRequest {
     /// Creatures the new persistent zone never affects (`cast --exempt`).
     #[serde(default)]
     pub exempt: Vec<String>,
+    /// `cast --unanchored`: the zone collapses at the caster's next turn.
+    #[serde(default)]
+    pub unanchored: bool,
 }
 
 /// Answer to a pending reaction.
@@ -266,6 +269,7 @@ impl CastRequest {
                 "nonlethal": self.nonlethal,
                 "force": self.force,
                 "exempt": self.exempt,
+                "unanchored": self.unanchored,
             }
         })
     }
@@ -478,6 +482,7 @@ fn run_cast(
                 nonlethal: request.nonlethal,
                 zone: crate::engine::ZoneCastOptions {
                     exempt: request.exempt.clone(),
+                    unanchored: request.unanchored,
                 },
             };
             state.nonlethal_request = request.nonlethal;

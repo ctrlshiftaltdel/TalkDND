@@ -1,5 +1,5 @@
 use super::*;
-use crate::content::schema::{AreaSpec, ZoneSide, ZoneSpec, ZoneTag};
+use crate::content::schema::{AreaSpec, RemoveConditionEffect, ZoneSide, ZoneSpec, ZoneTag};
 use crate::state::{ActiveZone, ZoneGeometry, ZoneOrigin};
 
 /// Read-only projection of one active zone (`docs/SPELLCASTING.md` §11.5).
@@ -149,6 +149,7 @@ pub(super) fn create_zone(
     targets: &[usize],
     zone_center: Option<&AreaCenter>,
     exempt: &[String],
+    unanchored: bool,
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
@@ -210,15 +211,21 @@ pub(super) fn create_zone(
     };
 
     let dc = score_context(&state.combatants[actor]).spell_dc;
-    let remaining_rounds = ability
-        .duration
-        .as_ref()
-        .and_then(|duration| duration.rounds.or_else(|| duration.minutes.map(|m| m * 10)));
+    // DEC-B2-17: an unanchored zone collapses at the start of the caster's
+    // next turn, overriding the declared duration.
+    let remaining_rounds = if unanchored {
+        Some(1)
+    } else {
+        ability
+            .duration
+            .as_ref()
+            .and_then(|duration| duration.rounds.or_else(|| duration.minutes.map(|m| m * 10)))
+    };
 
     let zone = ActiveZone {
         id: id.clone(),
         ability: ability.id.clone(),
-        source: Some(caster_name),
+        source: Some(caster_name.clone()),
         cast_level,
         geometry,
         origin,
@@ -230,13 +237,20 @@ pub(super) fn create_zone(
         fired: BTreeMap::new(),
         created_round: state.round,
         side: zone_spec.side,
-        anchored: true,
+        anchored: !unanchored,
         immune: exempt.to_vec(),
         manual: ability.manual.clone(),
     };
 
     state.zones.push(zone);
-    log.log(format_args!("ZONE CREATED: {id} ({})", ability.id));
+    if unanchored {
+        log.log(format_args!(
+            "ZONE CREATED: {id} ({}) (unanchored: collapses at the start of {caster_name}'s next turn)",
+            ability.id
+        ));
+    } else {
+        log.log(format_args!("ZONE CREATED: {id} ({})", ability.id));
+    }
 
     if !zone_spec.triggers.on_appear.is_empty() {
         let scaled = scale_zone_effects(ability, cast_level, &zone_spec.triggers.on_appear);
@@ -439,6 +453,286 @@ pub fn remove_zone(
         }
     }
     Ok(true)
+}
+
+/// A validated `zone move` request: every turn-independent check passed,
+/// nothing has been paid or changed yet (`docs/SPELLCASTING.md` §11.5, Z-46).
+#[derive(Debug, Clone)]
+pub struct MovePlan {
+    pub zone_id: String,
+    pub ability: String,
+    pub source_index: usize,
+    pub source_name: String,
+    pub activation: Activation,
+    pub destination: Position,
+    pub destination_label: String,
+    pub distance_ft: i32,
+    pub old_origin: Position,
+    pub old_z_ft: i32,
+}
+
+/// Resolves and validates a `zone move` without side effects. The caller then
+/// applies the turn gate and calls [`apply_move_zone`] to pay and sweep.
+pub fn plan_move_zone(
+    state: &EncounterState,
+    id: &str,
+    destination_label: &str,
+) -> Result<MovePlan> {
+    let zone = state
+        .zones
+        .iter()
+        .find(|zone| zone.id == id)
+        .cloned()
+        .ok_or_else(|| anyhow!("unknown zone `{id}`; run `zone list`"))?;
+    // 1. A followed emanation moves with its source; `zone move` is for fixed zones.
+    if zone.follow_caster {
+        bail!("`{id}` follows its source; only fixed zones can be moved with `zone move`");
+    }
+    let ability = state
+        .content
+        .abilities
+        .get(&zone.ability)
+        .cloned()
+        .filter(|ability| ability.zone.is_some())
+        .ok_or_else(|| {
+            anyhow!(
+                "`{}` has no persistent zone definition; `{id}` cannot be moved",
+                zone.ability
+            )
+        })?;
+    // 2. The ability must declare how far and at what cost it moves.
+    let movement = ability
+        .zone
+        .as_ref()
+        .and_then(|spec| spec.movement.clone())
+        .ok_or_else(|| {
+            anyhow!(
+                "`{}` has no `zone.move`; `{id}` cannot be moved",
+                zone.ability
+            )
+        })?;
+    // 3. The zone source performs the move and must be able to act.
+    let source_name = zone
+        .source
+        .clone()
+        .ok_or_else(|| anyhow!("`{id}` has no source to move it; use `zone remove` instead"))?;
+    let source_index = state
+        .find_index(&source_name)
+        .map_err(|_| anyhow!("`{id}` has no source to move it; use `zone remove` instead"))?;
+    ensure_can_act(state, source_index)?;
+    let source = state.combatants[source_index].name.clone();
+    // 4. DEC-B2-21: no move on the round the zone was created. `--force` never
+    // waives this rule constraint.
+    if state.round == zone.created_round {
+        bail!("`{id}` was created this round; move it on a later turn of {source}");
+    }
+    // 5. The destination must exist, differ from the current origin, and be
+    // within `max_ft`.
+    let (old_origin, old_z_ft) = zone_origin_anchor(state, &zone)
+        .ok_or_else(|| anyhow!("cannot locate the origin of `{id}`"))?;
+    let center = resolve_area_center(state, destination_label)?;
+    let destination = center.position;
+    let label = destination_label.trim().to_string();
+    if destination == old_origin {
+        bail!("`{id}` is already at {label}");
+    }
+    let distance_ft = state
+        .space()
+        .and_then(|space| space.distance(&old_origin, &destination))
+        .ok_or_else(|| {
+            anyhow!("cannot measure the distance from `{id}` to {label} in this scene")
+        })?;
+    if distance_ft > movement.max_ft {
+        bail!(
+            "`{id}` can move at most {} ft; {label} is {distance_ft} ft away",
+            movement.max_ft
+        );
+    }
+    Ok(MovePlan {
+        zone_id: zone.id.clone(),
+        ability: zone.ability.clone(),
+        source_index,
+        source_name: source,
+        activation: movement.activation,
+        destination,
+        destination_label: label,
+        distance_ft,
+        old_origin,
+        old_z_ft,
+    })
+}
+
+/// Pays `ZoneMove.activation`, moves the origin, logs the move and sweeps the
+/// old/new origins. A failed payment leaves the state untouched.
+pub fn apply_move_zone(
+    state: &mut EncounterState,
+    plan: &MovePlan,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(index) = state.zones.iter().position(|zone| zone.id == plan.zone_id) else {
+        bail!("unknown zone `{}`; run `zone list`", plan.zone_id);
+    };
+    // Pay first; `spend_action` refuses before mutating when the action or
+    // bonus action is already spent, so the state stays byte-identical.
+    spend_action(state, plan.source_index, plan.activation, log)?;
+    let facing = match &state.zones[index].origin {
+        ZoneOrigin::Fixed { facing, .. } => *facing,
+        ZoneOrigin::Caster { .. } => None,
+    };
+    state.zones[index].origin = ZoneOrigin::Fixed {
+        position: plan.destination.clone(),
+        facing,
+    };
+    log.log(format_args!(
+        "ZONE MOVED: {} ({}) to {} ({} ft)",
+        plan.zone_id, plan.ability, plan.destination_label, plan.distance_ft
+    ));
+    let zone = state.zones[index].clone();
+    sweep_zone_origin(
+        state,
+        &zone,
+        plan.source_index,
+        None,
+        (&plan.old_origin, plan.old_z_ft),
+        (&plan.destination, 0),
+        rng,
+        log,
+    )
+}
+
+/// Current origin position and vertical offset of `zone`.
+fn zone_origin_anchor(state: &EncounterState, zone: &ActiveZone) -> Option<(Position, i32)> {
+    match &zone.origin {
+        ZoneOrigin::Caster { name } => {
+            let index = state.find_index(name).ok()?;
+            Some((
+                state.combatants[index].position(),
+                combatant_z_ft(state, index),
+            ))
+        }
+        ZoneOrigin::Fixed { position, .. } => Some((position.clone(), 0)),
+    }
+}
+
+/// A validated `zone escape` request (DEC-B2-16). Nothing is paid or changed
+/// until [`apply_escape_zone`] runs.
+#[derive(Debug, Clone)]
+pub struct EscapePlan {
+    pub zone_id: String,
+    pub zone_ability: String,
+    pub creature_index: usize,
+    pub creature_name: String,
+    pub activation: Activation,
+    pub condition: String,
+    pub skill: Option<String>,
+    pub escape_ability: Option<AbilityName>,
+    pub dc: i32,
+}
+
+/// Resolves a `zone escape` request against its data without side effects.
+/// `docs/SPELLCASTING.md` §11.5 fixes the validation order; the caller applies
+/// the creature's turn gate between this plan and [`apply_escape_zone`].
+pub fn plan_escape_zone(
+    state: &EncounterState,
+    id: &str,
+    creature_name: &str,
+) -> Result<EscapePlan> {
+    let zone = state
+        .zones
+        .iter()
+        .find(|zone| zone.id == id)
+        .cloned()
+        .ok_or_else(|| anyhow!("unknown zone `{id}`; run `zone list`"))?;
+    let ability = state
+        .content
+        .abilities
+        .get(&zone.ability)
+        .cloned()
+        .ok_or_else(|| {
+            anyhow!(
+                "`{}` is not in the loaded content; `{id}` cannot be escaped",
+                zone.ability
+            )
+        })?;
+    let escape = ability
+        .zone
+        .as_ref()
+        .and_then(|spec| spec.escape.clone())
+        .ok_or_else(|| {
+            anyhow!(
+                "`{}` has no `zone.escape`; `{id}` cannot be escaped",
+                zone.ability
+            )
+        })?;
+    let creature_index = state
+        .find_index(creature_name)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    let creature = state.combatants[creature_index].name.clone();
+    let has_condition = state.combatants[creature_index]
+        .conditions
+        .iter()
+        .any(|active| active.condition.eq_ignore_ascii_case(&escape.condition));
+    if !has_condition {
+        bail!(
+            "`{creature}` does not have {}; there is nothing to escape",
+            escape.condition
+        );
+    }
+    ensure_can_act(state, creature_index)?;
+    let Some(dc) = zone.dc else {
+        bail!("`{id}` has no DC recorded; `{creature}` cannot attempt an escape");
+    };
+    Ok(EscapePlan {
+        zone_id: zone.id.clone(),
+        zone_ability: zone.ability.clone(),
+        creature_index,
+        creature_name: creature,
+        activation: escape.activation,
+        condition: escape.condition,
+        skill: escape.skill,
+        escape_ability: escape.ability,
+        dc,
+    })
+}
+
+/// Pays `escape.activation` and settles the data-driven check. Success removes
+/// `escape.condition`; a failure keeps it and still spends the action. Uses a
+/// `RemoveCondition` effect through the shared `Check` pipeline, so the log
+/// keeps the existing check format and `--seed` replays stay byte-identical.
+pub fn apply_escape_zone(
+    state: &mut EncounterState,
+    plan: &EscapePlan,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    spend_action(state, plan.creature_index, plan.activation, log)?;
+    let check = CheckEffect {
+        skill: plan.skill.clone(),
+        ability: plan.escape_ability,
+        // A placeholder: `apply_check_effect` uses `dc_override` first.
+        dc: ExprValue::Number(i64::from(plan.dc)),
+        who: CheckWho::Actor,
+        on_success: vec![Effect::RemoveCondition(RemoveConditionEffect {
+            condition: plan.condition.clone(),
+            from: TargetRef::Target,
+        })],
+        on_fail: Vec::new(),
+    };
+    let context = EffectContext {
+        actor: plan.creature_index,
+        target: Some(plan.creature_index),
+        source: None,
+        attack: None,
+        option: None,
+        crit: false,
+        damage_dealt: 0,
+        damage_scale: 1.0,
+        has_advantage: false,
+        has_disadvantage: false,
+        dc_override: Some(plan.dc),
+    };
+    apply_effects(state, &context, &[Effect::Check(check)], rng, log)
 }
 
 fn expire_reason(zone: &ActiveZone) -> String {
@@ -682,6 +976,64 @@ fn is_immune(zone: &ActiveZone, name: &str) -> bool {
         .any(|exempt| exempt.eq_ignore_ascii_case(name))
 }
 
+/// Number of zones covering `position` that are harmful to `mover` (DEC-B2-19).
+///
+/// A zone is harmful when a trigger list carries `damage` / `save` /
+/// `apply_condition` / `forced_move`, or when it is tagged `speed_halved` /
+/// `difficult_terrain`. Zones `mover` is immune to do not count. Used only as a
+/// tie-break by the AI; with no zones every position scores 0.
+pub(crate) fn zone_threat_at(state: &EncounterState, position: &Position, mover: usize) -> u32 {
+    let name = &state.combatants[mover].name;
+    let z_ft = combatant_z_ft(state, mover);
+    let mut threat = 0;
+    for zone in &state.zones {
+        if is_immune(zone, name) || !zone_is_harmful(state, zone) {
+            continue;
+        }
+        if position_in_zone_with_origin(state, zone, position, z_ft, Some(mover), None)
+            .unwrap_or(false)
+        {
+            threat += 1;
+        }
+    }
+    threat
+}
+
+fn zone_is_harmful(state: &EncounterState, zone: &ActiveZone) -> bool {
+    if zone
+        .tags
+        .iter()
+        .any(|tag| matches!(tag, ZoneTag::SpeedHalved | ZoneTag::DifficultTerrain))
+    {
+        return true;
+    }
+    let Some(spec) = state
+        .content
+        .abilities
+        .get(&zone.ability)
+        .and_then(|ability| ability.zone.as_ref())
+    else {
+        return false;
+    };
+    let harmful = |effects: &[Effect]| effects.iter().any(is_harmful_effect);
+    harmful(&spec.triggers.on_appear)
+        || harmful(&spec.triggers.on_enter)
+        || spec
+            .triggers
+            .on_move
+            .as_ref()
+            .is_some_and(|on_move| harmful(&on_move.effects))
+        || harmful(&spec.triggers.on_turn_start)
+        || harmful(&spec.triggers.on_turn_end)
+}
+
+fn is_harmful_effect(effect: &Effect) -> bool {
+    matches!(
+        effect,
+        Effect::Damage(_) | Effect::Save(_) | Effect::ApplyCondition(_) | Effect::ForcedMove(_)
+    )
+}
+
 fn zone_members_by_id(
     state: &EncounterState,
     zone_id: &str,
@@ -918,6 +1270,92 @@ fn move_subject_lost(state: &EncounterState, mover: usize, new_pos: &Position) -
         || state.combatants[mover].position() != new_pos.clone()
 }
 
+/// Sweeps a zone whose origin moved from `old_origin` to `new_origin`: settles
+/// `on_leave` for creatures no longer covered, and — only when the data sets
+/// `enter_on_moved_into` — `on_enter` for creatures newly covered (DEC-B2-22,
+/// Z-52). Shared by followed emanations and `zone move`.
+fn sweep_zone_origin(
+    state: &mut EncounterState,
+    zone: &ActiveZone,
+    actor: usize,
+    exclude: Option<usize>,
+    old_origin: (&Position, i32),
+    new_origin: (&Position, i32),
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let Some(ability) = state.content.abilities.get(&zone.ability).cloned() else {
+        return Ok(());
+    };
+    let Some(zone_spec) = ability.zone.as_ref() else {
+        return Ok(());
+    };
+    if zone_spec.triggers.on_enter.is_empty() && zone_spec.triggers.on_leave.is_empty() {
+        return Ok(());
+    }
+    let enter_on_moved_into = zone_spec.enter_on_moved_into;
+    let scaled = scale_zone_effects(&ability, zone.cast_level, &zone_spec.triggers.on_enter);
+    let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
+    if let Some(level) = zone.cast_level {
+        effect_source.slot_level = Some(level as i32);
+    }
+    let candidate_count = state.combatants.len();
+    for other in 0..candidate_count {
+        if Some(other) == exclude
+            || state.combatants[other].dormant
+            || state.combatants[other].is_dead()
+            || is_immune(zone, &state.combatants[other].name)
+        {
+            continue;
+        }
+        let other_pos = state.combatants[other].position();
+        let other_z_ft = combatant_z_ft(state, other);
+        let was_in = position_in_zone_with_origin(
+            state,
+            zone,
+            &other_pos,
+            other_z_ft,
+            Some(other),
+            Some((old_origin.0, old_origin.1, None)),
+        )?;
+        let now_in = position_in_zone_with_origin(
+            state,
+            zone,
+            &other_pos,
+            other_z_ft,
+            Some(other),
+            Some((new_origin.0, new_origin.1, None)),
+        )?;
+        if enter_on_moved_into
+            && !was_in
+            && now_in
+            && !zone_spec.triggers.on_enter.is_empty()
+            && mark_fired_if_new(state, &zone.id, other)
+        {
+            let context = EffectContext {
+                actor,
+                target: Some(other),
+                source: Some(effect_source.clone()),
+                attack: None,
+                option: None,
+                crit: false,
+                damage_dealt: 0,
+                damage_scale: 1.0,
+                has_advantage: false,
+                has_disadvantage: false,
+                dc_override: zone.dc,
+            };
+            apply_effects(state, &context, &scaled, rng, log)?;
+        }
+        // DEC-B2-15: a creature swept out of the zone leaves it. `on_leave` is
+        // not bound by `fired`, and it is not gated on `enter_on_moved_into`.
+        if was_in && !now_in {
+            fire_on_leave(state, zone, other, log)?;
+        }
+    }
+    Ok(())
+}
+
 /// Handles zone entry, per-foot movement triggers, followed-emanation sweeps,
 /// and mid-turn `SpeedHalved` adjustments when `mover` moves from `old_pos`
 /// (`old_z_ft`) to `new_pos` (`new_z_ft`).
@@ -945,6 +1383,7 @@ pub(super) fn fire_move(
     zone_ids.sort();
 
     // 1. Followed emanations carried by `mover`: sweep newly covered creatures.
+    // The sweep is shared with `zone move` (DEC-B2-22).
     for zone_id in &zone_ids {
         let Some(zone) = state.zones.iter().find(|z| z.id == *zone_id).cloned() else {
             continue;
@@ -954,69 +1393,16 @@ pub(super) fn fire_move(
         {
             continue;
         }
-        let Some(ability) = state.content.abilities.get(&zone.ability).cloned() else {
-            continue;
-        };
-        let Some(zone_spec) = ability.zone.as_ref() else {
-            continue;
-        };
-        if zone_spec.triggers.on_enter.is_empty() && zone_spec.triggers.on_leave.is_empty() {
-            continue;
-        }
-        let scaled = scale_zone_effects(&ability, zone.cast_level, &zone_spec.triggers.on_enter);
-        let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
-        if let Some(level) = zone.cast_level {
-            effect_source.slot_level = Some(level as i32);
-        }
-        let candidate_count = state.combatants.len();
-        for other in 0..candidate_count {
-            if other == mover
-                || state.combatants[other].dormant
-                || state.combatants[other].is_dead()
-                || is_immune(&zone, &state.combatants[other].name)
-            {
-                continue;
-            }
-            let other_pos = state.combatants[other].position();
-            let other_z_ft = combatant_z_ft(state, other);
-            let was_in = position_in_zone_with_origin(
-                state,
-                &zone,
-                &other_pos,
-                other_z_ft,
-                Some(other),
-                Some((old_pos, old_z_ft, None)),
-            )?;
-            let now_in = position_in_zone_with_origin(
-                state,
-                &zone,
-                &other_pos,
-                other_z_ft,
-                Some(other),
-                Some((new_pos, new_z_ft, None)),
-            )?;
-            if !was_in && now_in && mark_fired_if_new(state, zone_id, other) {
-                let context = EffectContext {
-                    actor: mover,
-                    target: Some(other),
-                    source: Some(effect_source.clone()),
-                    attack: None,
-                    option: None,
-                    crit: false,
-                    damage_dealt: 0,
-                    damage_scale: 1.0,
-                    has_advantage: false,
-                    has_disadvantage: false,
-                    dc_override: zone.dc,
-                };
-                apply_effects(state, &context, &scaled, rng, log)?;
-            }
-            // DEC-B2-15: a creature swept out of the emanation leaves the zone.
-            // `on_leave` is not bound by `fired`.
-            if was_in && !now_in {
-                fire_on_leave(state, &zone, other, log)?;
-            }
-        }
+        sweep_zone_origin(
+            state,
+            &zone,
+            mover,
+            Some(mover),
+            (old_pos, old_z_ft),
+            (new_pos, new_z_ft),
+            rng,
+            log,
+        )?;
     }
 
     // 2a. Zones the mover just left: settle `on_leave` before this step's

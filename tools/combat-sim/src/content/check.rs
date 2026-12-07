@@ -1399,6 +1399,32 @@ impl<'a> Walker<'a> {
                 ));
             }
         }
+        // DEC-B2-22: sweeping the origin onto a creature is meaningless unless
+        // there is an entry trigger to settle.
+        if zone.enter_on_moved_into && zone.triggers.on_enter.is_empty() {
+            self.error(format!(
+                "ability `{id}` zone sets `enter_on_moved_into: true` but `triggers.on_enter` is empty"
+            ));
+        }
+        // DEC-B2-16: exactly one of `skill` / `ability`, a known condition, and
+        // only the two activations that spend a real action economy slot.
+        if let Some(escape) = &zone.escape {
+            match (&escape.skill, &escape.ability) {
+                (Some(_), Some(_)) => self.error(format!(
+                    "ability `{id}` zone `escape` must set exactly one of `skill` or `ability`, not both"
+                )),
+                (None, None) => self.error(format!(
+                    "ability `{id}` zone `escape` must set exactly one of `skill` or `ability`"
+                )),
+                _ => {}
+            }
+            self.condition_ref(&escape.condition);
+            if !matches!(escape.activation, Activation::Action | Activation::Bonus) {
+                self.error(format!(
+                    "ability `{id}` zone `escape.activation` must be `action` or `bonus`"
+                ));
+            }
+        }
         for tag in &zone.tags {
             if matches!(
                 tag,

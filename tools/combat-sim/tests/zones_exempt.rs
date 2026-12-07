@@ -218,6 +218,7 @@ fn options(exempt: &[&str], targets: &[&str]) -> UseOptions {
         targets: targets.iter().map(|name| name.to_string()).collect(),
         zone: ZoneCastOptions {
             exempt: exempt.iter().map(|name| name.to_string()).collect(),
+            unanchored: false,
         },
         ..UseOptions::default()
     }

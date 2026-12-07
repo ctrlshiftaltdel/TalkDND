@@ -410,6 +410,7 @@ fn cast_request(
         nonlethal: false,
         force: false,
         exempt: Vec::new(),
+        unanchored: false,
     }
 }
 

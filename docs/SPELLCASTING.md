@@ -1537,6 +1537,14 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **helper 与调用点。** `engine/abilities.rs` 的 `has_automated_effects(ability)` 紧邻 `check_manual_spell_cast`：`Ability.effects` 或 `zone.triggers` 的 `on_appear` / `on_enter` / `on_move.effects` / `on_turn_start` / `on_turn_end` 任一非 `Note` 效果即算自动，不递归；调用点 `use_resolved_ability` 与 `engine/ready.rs::ready_with_manual_confirmation`；长施法确认未动。
 - **实测。** `manual_gate.rs` 经服务层与 CLI 确认 §11.5 的 11 个条目都不再要求确认；`false-life`、无自动效果却带 `manual`、升环无骰表仍被拒。
 
+**as-built 注（B2a-4b，2026-12-07）。**
+
+- **`zone move` 的两步。** `engine/zones.rs::plan_move_zone` 只做不依赖回合的校验（`id`、非 `follow_caster`、能力的 `zone.move`、来源可行动、非创建当回合、目的地与当前原点不同、距离 ≤ `max_ft`），返回 `MovePlan`；CLI/服务层再对 `plan.source_name` 过 `force_or_deny`（`--force` 只放行这一条并写 WARNING）；`apply_move_zone` 先 `spend_action`，再改原点、写 `ZONE MOVED: {id} ({ability}) to {label} ({n} ft)`、扫掠。任何校验或支付失败都不改状态文件字节。
+- **创建当回合。** `state.round == zone.created_round` 即「施放当回合」（回合门保证此时是来源的回合），`--force` 不放行（DEC-B2-21）；`ActiveZone.created_round` 已在 B2a-1 持久化。
+- **扫掠的抽取与取法。** `sweep_zone_origin(state, zone, actor, exclude, old_origin, new_origin, rng, log)` 由 `fire_move` 第 1 段（跟随型 emanation）与 `apply_move_zone` 共用；`on_leave` 无条件结算，`on_enter` 仅在能力 `ZoneSpec.enter_on_moved_into == true` 时结算（受 `fired` 约束）。能力按 `zone.ability` 从 `state.content` 查，`ActiveZone` 不加字段。`fire_move` 传 `exclude = Some(mover)`，`zone move` 不排除任何生物。
+- **挣脱的结算。** `plan_escape_zone` 依次校验 `id`、`zone.escape`、生物带有 `escape.condition`（不要求仍是区域成员）、`ensure_can_act`、`zone.dc`；CLI/服务层再对**生物**过回合门；`apply_escape_zone` 支付 `escape.activation` 后构造 `Effect::Check`（`on_success: [RemoveCondition]`、`on_fail: []`）配 `dc_override = zone.dc` 交给 `apply_effects`。成功不写 `fired`；失败时动作已消耗；`--seed` 重放逐字一致。
+- **AI 威胁口径。** `engine/zones.rs::zone_threat_at(state, position, mover)` 数「覆盖该位置、对 mover 不免疫、且有害」的区域；有害 = `on_appear` / `on_enter` / `on_move.effects` / `on_turn_start` / `on_turn_end` 任一含 `damage` / `save` / `apply_condition` / `forced_move`，或 `ActiveZone.tags` 含 `speed_halved` / `difficult_terrain`。成员判定复用 `position_in_zone_with_origin`。`ai::advance` 只在主分数严格相等时取威胁小的格；`move_toward_zone` 的键为 `(cost, threat, Position)`。没有区域时威胁恒为 0，既有 AI 用例逐字不变。
+
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
@@ -1688,7 +1696,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）与 B2a-2c（手动结算闸门）已完成。B2a-4b、B2a-5 与 B2b 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）、B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）、B2a-2c（手动结算闸门）与 B2a-4b（`zone move`、`zone escape`、`cast --unanchored`、`ZoneSpec.enter_on_moved_into` 与 AI 同分优先安全格）已完成。B2a-5 与 B2b 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|

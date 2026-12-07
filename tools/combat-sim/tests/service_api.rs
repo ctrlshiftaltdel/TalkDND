@@ -197,6 +197,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         nonlethal: false,
         force: false,
         exempt: Vec::new(),
+        unanchored: false,
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -213,6 +214,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         nonlethal: cast.nonlethal,
         force: cast.force,
         exempt: cast.exempt.clone(),
+        unanchored: cast.unanchored,
     };
     assert_eq!(
         cast.to_command_json(),
@@ -243,6 +245,7 @@ fn old_pending_cast_json_without_exempt_still_parses() {
     let request: CastRequest =
         serde_json::from_value(json).expect("old pending cast JSON without `exempt` must parse");
     assert!(request.exempt.is_empty());
+    assert!(!request.unanchored);
 }
 
 #[test]
@@ -437,6 +440,7 @@ fn cast_goes_through_the_service_layer() {
             nonlethal: false,
             force: false,
             exempt: Vec::new(),
+            unanchored: false,
         },
     )
     .expect("cast resolves");

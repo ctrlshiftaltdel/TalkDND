@@ -1299,7 +1299,7 @@ impl Ai {
         if candidates.is_empty() {
             return Ok(());
         }
-        let mut best: Option<(f64, i32, Position)> = None;
+        let mut best: Option<(f64, u32, Position)> = None;
         for (cost, position) in candidates {
             if !fleeing {
                 if let Some(post) = guard_zone.as_deref() {
@@ -1357,8 +1357,20 @@ impl Ai {
             } else {
                 -f64::from(cost) * 0.01
             };
-            if best.as_ref().is_none_or(|(value, _, _)| score > *value) {
-                best = Some((score, cost, position));
+            // DEC-B2-19: identical scores prefer the position with less zone
+            // threat. With no zones every threat is 0, so the first candidate
+            // still wins and legacy movement is byte-identical; the query is
+            // skipped entirely so a zone-free encounter never touches it.
+            let threat = if state.zones.is_empty() {
+                0
+            } else {
+                engine::zone_threat_at(state, &position, actor)
+            };
+            let better = best.as_ref().is_none_or(|(value, best_threat, _)| {
+                score > *value || (score == *value && threat < *best_threat)
+            });
+            if better {
+                best = Some((score, threat, position));
             }
         }
         let Some((_, _, destination)) = best else {
@@ -1395,7 +1407,7 @@ impl Ai {
             .filter(|(index, combatant)| *index != actor && !combatant.is_dead())
             .map(|(_, combatant)| combatant.position())
             .collect();
-        let mut best: Option<(i32, Position)> = None;
+        let mut best: Option<(i32, u32, Position)> = None;
         for position in space.zone_positions(zone) {
             if position == start || blocked.contains(&position) {
                 continue;
@@ -1406,11 +1418,19 @@ impl Ai {
             if cost > budget {
                 continue;
             }
-            if best.as_ref().is_none_or(|(best_cost, _)| cost < *best_cost) {
-                best = Some((cost, position));
+            let threat = if state.zones.is_empty() {
+                0
+            } else {
+                engine::zone_threat_at(state, &position, actor)
+            };
+            let better = best.as_ref().is_none_or(|(best_cost, best_threat, _)| {
+                cost < *best_cost || (cost == *best_cost && threat < *best_threat)
+            });
+            if better {
+                best = Some((cost, threat, position));
             }
         }
-        let Some((_, destination)) = best else {
+        let Some((_, _, destination)) = best else {
             return Ok(());
         };
         let move_target = match &destination {

@@ -42,7 +42,9 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         Command::Simulate { .. } => "combat-sim:simulate",
         Command::Zone { command } => match command {
             ZoneCommand::List => "combat-sim:status",
-            ZoneCommand::Remove { .. } => "combat-sim:state-write",
+            ZoneCommand::Remove { .. } | ZoneCommand::Move { .. } | ZoneCommand::Escape { .. } => {
+                "combat-sim:state-write"
+            }
         },
         Command::Party { command } => match command {
             PartyCommand::Show => "combat-sim:party-show",
