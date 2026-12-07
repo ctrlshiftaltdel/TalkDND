@@ -227,6 +227,9 @@ pub(super) fn start_turn(
     }
     run_owned_triggers(state, index, TriggerWhen::StartOfTurn, None, rng, log);
     zones::expire_caster_zones(state, index, log);
+    if let Err(error) = zones::auto_move_caster_zones(state, index, rng, log) {
+        log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+    }
     if let Err(error) = zones::fire_turn_start(state, index, rng, log) {
         log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
     }

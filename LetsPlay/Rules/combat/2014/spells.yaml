@@ -1875,3 +1875,327 @@ abilities:
       classes: [bard, cleric, druid]
       range_text: "Touch"
       duration_text: "Instantaneous"
+  - id: stinking-cloud
+    name: Stinking Cloud
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 90
+    target: {type: zone}
+    area: {shape: sphere, radius: 20}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 20}
+      tags: [heavily_obscured]
+      triggers:
+        on_turn_start:
+          - save:
+              ability: con
+              dc: "{spell_dc}"
+              on_fail:
+                - apply_condition: {condition: stinking-cloud-nausea, duration: {rounds: 1}}
+                - note: "2014 Stinking Cloud: failed CON save spends action retching and reeling; creatures immune to poison or that do not need to breathe auto-succeed (DM)."
+    ai: {role: control}
+    spell:
+      level: 3
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a rotten egg or several skunk cabbage leaves"}
+      ritual: false
+      range_text: "90 feet"
+      duration_text: "Up to 1 minute"
+      classes: [bard, sorcerer, wizard]
+    notes: "2014: completely-within-cloud approximated by zone membership (DEC-B3-8); poison immunity / non-breathing auto-success and wind dispersal table (moderate 4r / strong 1r) are DM-adjudicated."
+    manual: "1 action; 90 feet ; V, S, M; Up to 1 minute.\n\nYou create a 20-foot-radius sphere of yellow, nauseating gas centered on a point within range. The cloud spreads around corners, and its area is heavily obscured. The cloud lingers in the air for the duration.\n\nEach creature that is completely within the cloud at the start of its turn must make a constitution saving throw against poison. On a failed save, the creature spends its action that turn retching and reeling. Creatures that don't need to breathe or are immune to poison automatically succeed on this saving throw.\n\nA moderate wind (at least 10 miles per hour) disperses the cloud after 4 rounds. A strong wind (at least 20 miles per hour) disperses it after 1 round."
+    source: "SRD 5.1 Stinking Cloud"
+
+  - id: sleet-storm
+    name: Sleet Storm
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 150
+    target: {type: zone}
+    area: {shape: cylinder, radius: 40, width_ft: 20}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: cylinder, radius: 40, width_ft: 20}
+      tags: [difficult_terrain, heavily_obscured]
+      triggers:
+        on_enter:
+          - save:
+              ability: dex
+              dc: "{spell_dc}"
+              on_fail:
+                - apply_condition: {condition: prone}
+        on_turn_start:
+          - save:
+              ability: dex
+              dc: "{spell_dc}"
+              on_fail:
+                - apply_condition: {condition: prone}
+    ai: {role: control}
+    spell:
+      level: 3
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a pinch of dust and a few drops of water"}
+      ritual: false
+      range_text: "150 feet"
+      duration_text: "Up to 1 minute"
+      classes: [druid, sorcerer, wizard]
+    notes: "2014: 40-ft radius, 20-ft high cylinder; separate CON saving throw to maintain concentration in the area (DEC-B3-5) and dousing exposed flames are DM-adjudicated."
+    manual: "1 action; 150 feet ; V, S, M; Up to 1 minute.\n\nUntil the spell ends, freezing rain and sleet fall in a 20-foot-tall cylinder with a 40-foot radius centered on a point you choose within range. The area is heavily obscured, and exposed flames in the area are doused.\n\nThe ground in the area is covered with slick ice, making it difficult terrain. When a creature enters the spell's area for the first time on a turn or starts its turn there, it must make a dexterity saving throw. On a failed save, it falls prone.\n\nIf a creature is concentrating in the spell's area, the creature must make a successful constitution saving throw against your spell save DC or lose concentration."
+    source: "SRD 5.1 Sleet Storm"
+
+  - id: black-tentacles
+    name: Black Tentacles
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 90
+    target: {type: zone}
+    area: {shape: cube, radius: 20}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: cube, radius: 20}
+      tags: [difficult_terrain]
+      triggers:
+        on_enter:
+          - save:
+              ability: dex
+              dc: "{spell_dc}"
+              on_fail:
+                - damage: {dice: "3d6", type: bludgeoning}
+                - apply_condition: {condition: restrained}
+        on_turn_start:
+          - save:
+              ability: dex
+              dc: "{spell_dc}"
+              on_fail:
+                - damage: {dice: "3d6", type: bludgeoning}
+                - apply_condition: {condition: restrained}
+        on_leave:
+          - remove_condition: {condition: restrained}
+      escape:
+        condition: restrained
+        ability: str
+        alt_ability: dex
+        activation: action
+    ai: {role: control}
+    spell:
+      level: 4
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a piece of tentacle from a giant octopus or a giant squid"}
+      ritual: false
+      range_text: "90 feet"
+      duration_text: "Up to 1 minute"
+      classes: [wizard]
+    notes: "2014: DEX save for 3d6 bludgeoning + restrained; escape chooses higher of STR or DEX check (DEC-B3-6); already-restrained start-of-turn automatic 3d6 bludgeoning is DM-adjudicated."
+    manual: "1 action; 90 feet ; V, S, M; Up to 1 minute.\n\nSquirming, ebony tentacles fill a 20-foot square on ground that you can see within range. For the duration, these tentacles turn the ground in the area into difficult terrain.\n\nWhen a creature enters the affected area for the first time on a turn or starts its turn there, the creature must succeed on a Dexterity saving throw or take 3d6 bludgeoning damage and be restrained by the tentacles until the spell ends. A creature that starts its turn in the area and is already restrained by the tentacles takes 3d6 bludgeoning damage.\n\nA creature restrained by the tentacles can use its action to make a Strength or Dexterity check (its choice) against your spell save DC. On a success, it frees itself."
+    source: "SRD 5.1 Black Tentacles"
+
+  - id: cloudkill
+    name: Cloudkill
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 120
+    target: {type: zone}
+    area: {shape: sphere, radius: 20}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 20}
+      tags: [heavily_obscured]
+      auto_move_away_ft: 10
+      triggers:
+        on_enter:
+          - save:
+              ability: con
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "5d8", type: poison}
+        on_turn_start:
+          - save:
+              ability: con
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "5d8", type: poison}
+    ai: {role: damage}
+    spell:
+      level: 5
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      range_text: "120 feet"
+      duration_text: "Up to 10 minutes"
+      upcast:
+        text: "When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d8 for each slot level above 5th."
+        dice_by_level: {6: "6d8", 7: "7d8", 8: "8d8", 9: "9d8"}
+      classes: [sorcerer, wizard]
+    notes: "2014: moves 10 ft away from caster at start of each subsequent caster turn (DEC-B3-9); does not trigger on zone sweep (enter_on_moved_into: false); sinking down slopes and strong-wind dispersal are DM-adjudicated."
+    manual: "1 action; 120 feet ; V, S; Up to 10 minutes.\n\nYou create a 20-foot-radius sphere of poisonous, yellow-green fog centered on a point you choose within range. The fog spreads around corners. It lasts for the duration or until strong wind disperses the fog, ending the spell. Its area is heavily obscured.\n\nWhen a creature enters the spell's area for the first time on a turn or starts its turn there, that creature must make a constitution saving throw. The creature takes 5d8 poison damage on a failed save, or half as much damage on a successful one. Creatures are affected even if they hold their breath or don't need to breathe.\n\nThe fog moves 10 feet away from you at the start of each of your turns, rolling along the surface of the ground. The vapors, being heavier than air, sink to the lowest level of the land, even pouring down openings.\n\nAt higher levels: When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d8 for each slot level above 5th."
+    source: "SRD 5.1 Cloudkill"
+
+  - id: insect-plague
+    name: Insect Plague
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 300
+    target: {type: zone}
+    area: {shape: sphere, radius: 20}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 20}
+      tags: [difficult_terrain, lightly_obscured]
+      triggers:
+        on_appear:
+          - save:
+              ability: con
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "4d10", type: piercing}
+        on_enter:
+          - save:
+              ability: con
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "4d10", type: piercing}
+        on_turn_end:
+          - save:
+              ability: con
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "4d10", type: piercing}
+    ai: {role: damage}
+    spell:
+      level: 5
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a few grains of sugar, some kernels of grain, and a smear of fat"}
+      ritual: false
+      range_text: "300 feet"
+      duration_text: "Up to 10 minutes"
+      upcast:
+        text: "When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d10 for each slot level above 5th."
+        dice_by_level: {6: "5d10", 7: "6d10", 8: "7d10", 9: "8d10"}
+      classes: [cleric, druid, sorcerer]
+    manual: "1 action; 300 feet ; V, S, M; Up to 10 minutes.\n\nSwarming, biting locusts fill a 20-foot-radius sphere centered on a point you choose within range. The sphere spreads around corners. The sphere remains for the duration, and its area is lightly obscured. The sphere's area is difficult terrain.\n\nWhen the area appears, each creature in it must make a constitution saving throw. A creature takes 4d10 piercing damage on a failed save, or half as much damage on a successful one. A creature must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there.\n\nAt higher levels: When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d10 for each slot level above 5th."
+    source: "SRD 5.1 Insect Plague"
+
+  - id: ice-storm
+    name: Ice Storm
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 300
+    target: {type: zone}
+    area: {shape: cylinder, radius: 20, width_ft: 40}
+    concentration: false
+    duration: {rounds: 1}
+    effects: []
+    zone:
+      area: {shape: cylinder, radius: 20, width_ft: 40}
+      tags: [difficult_terrain]
+      triggers:
+        on_appear:
+          - save:
+              ability: dex
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "2d8", type: bludgeoning}
+                - damage: {dice: "4d6", type: cold}
+    ai: {role: damage}
+    spell:
+      level: 4
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a pinch of dust and a few drops of water"}
+      ritual: false
+      range_text: "300 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "When you cast this spell using a spell slot of 5th level or higher, the bludgeoning damage increases by 1d8 for each slot level above 4th."
+        dice_by_level: {5: "3d8", 6: "4d8", 7: "5d8", 8: "6d8", 9: "7d8"}
+      classes: [druid, sorcerer, wizard]
+    notes: "2014: instantaneous hailstorm modeled as a 1-round non-concentration difficult-terrain zone (expires at start of caster's next turn; end-of-next-turn edge approximated as 1 round); upcast scales bludgeoning dice only (DEC-B3-11)."
+    manual: "1 action; 300 feet ; V, S, M; Instantaneous.\n\nA hail of rock-hard ice pounds to the ground in a 20-foot-radius, 40-foot-high cylinder centered on a point within range. Each creature in the cylinder must make a dexterity saving throw. A creature takes 2d8 bludgeoning damage and 4d6 cold damage on a failed save, or half as much damage on a successful one.\n\nHailstones turn the storm's area of effect into difficult terrain until the end of your next turn.\n\nAt higher levels: When you cast this spell using a spell slot of 5th level or higher, the bludgeoning damage increases by 1d8 for each slot level above 4th."
+    source: "SRD 5.1 Ice Storm"
+
+  - id: guardian-of-faith
+    name: Guardian of Faith
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 30
+    target: {type: zone}
+    area: {shape: sphere, radius: 10}
+    concentration: false
+    duration: {minutes: 480}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 10}
+      hostile_only: true
+      damage_pool: 60
+      triggers:
+        on_enter:
+          - save:
+              ability: dex
+              dc: "{spell_dc}"
+              half: true
+              on_fail:
+                - damage: {dice: "20", type: radiant}
+    ai: {role: damage}
+    spell:
+      level: 4
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      range_text: "30 feet"
+      duration_text: "8 hours"
+      classes: [cleric]
+    notes: "2014: non-concentration 8-hour hostile-only zone (DEC-B3-13) with 60-damage pool; triggers on hostile entry within 10 ft."
+    manual: "1 action; 30 feet ; V; 8 hours.\n\nA Large spectral guardian appears and hovers for the duration in an unoccupied space of your choice that you can see within range. The guardian occupies that space and is indistinct except for a gleaming sword and shield emblazoned with the symbol of your deity.\n\nAny creature hostile to you that moves to a space within 10 feet of the guardian for the first time on a turn must succeed on a dexterity saving throw. The creature takes 20 radiant damage on a failed save, or half as much damage on a successful one. The guardian vanishes when it has dealt a total of 60 damage."
+    source: "SRD 5.1 Guardian of Faith"

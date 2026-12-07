@@ -1444,10 +1444,40 @@ impl<'a> Walker<'a> {
                 )),
                 _ => {}
             }
+            if let Some(alt) = escape.alt_ability {
+                match escape.ability {
+                    None => self.error(format!(
+                        "ability `{id}` zone `escape.alt_ability` requires `escape.ability`"
+                    )),
+                    Some(primary) if primary == alt => self.error(format!(
+                        "ability `{id}` zone `escape.alt_ability` must differ from `escape.ability`"
+                    )),
+                    _ => {}
+                }
+            }
             self.condition_ref(&escape.condition);
             if !matches!(escape.activation, Activation::Action | Activation::Bonus) {
                 self.error(format!(
                     "ability `{id}` zone `escape.activation` must be `action` or `bonus`"
+                ));
+            }
+        }
+        if let Some(ft) = zone.auto_move_away_ft {
+            if ft <= 0 || ft % 5 != 0 {
+                self.error(format!(
+                    "ability `{id}` zone `auto_move_away_ft` must be a positive multiple of 5"
+                ));
+            }
+            if zone.follow_caster {
+                self.error(format!(
+                    "ability `{id}` zone `auto_move_away_ft` cannot be combined with `follow_caster: true`"
+                ));
+            }
+        }
+        if let Some(pool) = zone.damage_pool {
+            if pool <= 0 {
+                self.error(format!(
+                    "ability `{id}` zone `damage_pool` must be positive"
                 ));
             }
         }

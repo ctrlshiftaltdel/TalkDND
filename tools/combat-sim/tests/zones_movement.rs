@@ -546,6 +546,7 @@ fn push_fixed_zone(
         anchored: true,
         immune: vec![],
         manual: None,
+        damage_pool_remaining: None,
     });
 }
 
@@ -1368,6 +1369,7 @@ fn z28_wall_height_excludes_high_flyer() {
         anchored: true,
         immune: vec![],
         manual: None,
+        damage_pool_remaining: None,
     });
 
     // Runner flying at 15 ft (< 20 ft wall height) -> takes fire damage on turn end

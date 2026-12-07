@@ -155,6 +155,7 @@ fn push_zone(
         anchored: true,
         immune: vec![],
         manual: None,
+        damage_pool_remaining: None,
     });
 }
 

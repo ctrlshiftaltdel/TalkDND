@@ -109,6 +109,7 @@ fn install_zone(state: &mut EncounterState, cell: (i32, i32), harmful: bool) {
         anchored: true,
         immune: Vec::new(),
         manual: None,
+        damage_pool_remaining: None,
     });
 }
 
