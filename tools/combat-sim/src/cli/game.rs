@@ -580,6 +580,66 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                     },
                 )
             }
+            ZoneCommand::Move {
+                id,
+                destination,
+                force,
+            } => {
+                let path = state_path(&sources, state.as_deref());
+                run_state_command(
+                    &path,
+                    save.as_deref(),
+                    seed,
+                    &invocation,
+                    |state, rng, lines| {
+                        let plan = crate::engine::plan_move_zone(state, &id, &destination)?;
+                        // The source performs the move; `--force` only waives this
+                        // turn gate (Z-46).
+                        if let Some(active) = crate::service::turn::active_combatant(state) {
+                            if !active.eq_ignore_ascii_case(&plan.source_name) {
+                                force_or_deny(
+                                    state,
+                                    &plan.source_name,
+                                    &format!("move zone `{id}`"),
+                                    "",
+                                    force,
+                                    lines,
+                                )?;
+                            }
+                        }
+                        crate::engine::apply_move_zone(state, &plan, rng, lines)
+                    },
+                )
+            }
+            ZoneCommand::Escape {
+                id,
+                creature,
+                force,
+            } => {
+                let path = state_path(&sources, state.as_deref());
+                run_state_command(
+                    &path,
+                    save.as_deref(),
+                    seed,
+                    &invocation,
+                    |state, rng, lines| {
+                        let plan = crate::engine::plan_escape_zone(state, &id, &creature)?;
+                        if let Some(active) = crate::service::turn::active_combatant(state) {
+                            if !active.eq_ignore_ascii_case(&plan.creature_name) {
+                                force_or_deny(
+                                    state,
+                                    &plan.creature_name,
+                                    &format!("escape `{id}`"),
+                                    "",
+                                    force,
+                                    lines,
+                                )?;
+                            }
+                        }
+                        crate::engine::apply_escape_zone(state, &plan, rng, lines)
+                    },
+                )
+            }
         },
         Command::Encounter { action } => {
             run_encounter_lifecycle(&path, save.as_deref(), action, player)
@@ -1066,6 +1126,7 @@ fn run_service_command(
             nonlethal,
             force,
             exempt,
+            unanchored,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1082,6 +1143,7 @@ fn run_service_command(
                 nonlethal: *nonlethal,
                 force: *force,
                 exempt: exempt.clone(),
+                unanchored: *unanchored,
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

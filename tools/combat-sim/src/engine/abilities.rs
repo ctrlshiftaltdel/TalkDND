@@ -1135,6 +1135,7 @@ pub(super) fn use_resolved_ability(
             targets,
             zone_center,
             &cast.zone.exempt,
+            cast.zone.unanchored,
             rng,
             log,
         )?;
@@ -1252,6 +1253,14 @@ pub(crate) fn use_ability_with_manual_confirmation(
     let mut zone = options.zone.clone();
     let exempt = resolve_exempt(state, &resolved.ability, &zone.exempt)?;
     zone.exempt = exempt;
+    // DEC-B2-17: only zone abilities can be unanchored; validate before any
+    // slot/action is paid, next to the `--exempt` check.
+    if zone.unanchored && resolved.ability.zone.is_none() {
+        bail!(
+            "`{}` has no persistent zone; `--unanchored` is only valid for zone abilities",
+            resolved.ability.display_name()
+        );
+    }
     let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
     let target_type = resolved
         .ability

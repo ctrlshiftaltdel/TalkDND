@@ -345,3 +345,108 @@ fn z41_on_leave_whitelist_and_legacy_round_trip() {
     assert_eq!(ability, reloaded);
     assert_eq!(serde_json::to_value(&reloaded).unwrap(), serialized);
 }
+
+/// Z-48 (DEC-B2-16): `zone.escape` requires exactly one of `skill` / `ability`,
+/// a known condition, and only action/bonus activations.
+#[test]
+fn z48_escape_shape_is_validated() {
+    let mut valid = valid_zone_ability();
+    valid["zone"]["escape"] = json!({
+        "condition": "snared",
+        "skill": "athletics",
+        "activation": "action"
+    });
+    let (errors, text) = check_ability_value(valid.clone());
+    assert_eq!(errors, 0, "a skill escape passes: {text}");
+
+    let mut ability = valid.clone();
+    ability["zone"]["escape"]["ability"] = json!("str");
+    let (errors, text) = check_ability_value(ability);
+    assert!(
+        errors > 0 && text.contains("exactly one of `skill` or `ability`"),
+        "skill + ability must be rejected: {text}"
+    );
+
+    let mut ability = valid.clone();
+    ability["zone"]["escape"]
+        .as_object_mut()
+        .unwrap()
+        .remove("skill");
+    let (errors, text) = check_ability_value(ability);
+    assert!(
+        errors > 0 && text.contains("exactly one of `skill` or `ability`"),
+        "neither skill nor ability must be rejected: {text}"
+    );
+
+    let mut ability = valid.clone();
+    ability["zone"]["escape"]["condition"] = json!("test-unknown-condition");
+    let (errors, text) = check_ability_value(ability);
+    assert!(
+        errors > 0 && text.contains("unknown condition"),
+        "an unknown escape condition must be rejected: {text}"
+    );
+
+    let mut ability = valid.clone();
+    ability["zone"]["escape"]["activation"] = json!("reaction");
+    let (errors, text) = check_ability_value(ability);
+    assert!(
+        errors > 0 && text.contains("must be `action` or `bonus`"),
+        "reaction escapes must be rejected: {text}"
+    );
+
+    // The block round-trips when present and is omitted when absent.
+    let ability: Ability = serde_json::from_value(valid).expect("escape ability loads");
+    let serialized = serde_json::to_value(&ability).expect("serialize");
+    assert_eq!(
+        serialized["zone"]["escape"],
+        json!({
+            "condition": "snared",
+            "skill": "athletics",
+            "activation": "action"
+        })
+    );
+    let legacy = valid_zone_ability();
+    let ability: Ability = serde_json::from_value(legacy).expect("legacy loads");
+    let serialized = serde_json::to_value(&ability).expect("serialize");
+    assert!(
+        serialized["zone"].get("escape").is_none(),
+        "no escape block is serialized when absent: {serialized}"
+    );
+}
+
+/// Z-52 (DEC-B2-22): `enter_on_moved_into: true` requires a non-empty
+/// `on_enter`; the field is additive and omitted when false.
+#[test]
+fn z52_enter_on_moved_into_shape_is_validated() {
+    let mut ability = valid_zone_ability();
+    ability["zone"]["enter_on_moved_into"] = json!(true);
+    let (errors, text) = check_ability_value(ability);
+    assert!(
+        errors > 0 && text.contains("enter_on_moved_into") && text.contains("triggers.on_enter"),
+        "true with an empty on_enter must be rejected: {text}"
+    );
+
+    let mut ability = valid_zone_ability();
+    ability["zone"]["enter_on_moved_into"] = json!(true);
+    ability["zone"]["triggers"]["on_enter"] = json!([{"note": "enter"}]);
+    let (errors, text) = check_ability_value(ability);
+    assert_eq!(errors, 0, "true with an on_enter passes: {text}");
+
+    // Absent (legacy) and explicit false both load; false is not serialized.
+    let legacy = valid_zone_ability();
+    let ability: Ability = serde_json::from_value(legacy.clone()).expect("legacy loads");
+    assert!(!ability.zone.as_ref().unwrap().enter_on_moved_into);
+    let serialized = serde_json::to_value(&ability).expect("serialize");
+    assert!(
+        serialized["zone"].get("enter_on_moved_into").is_none(),
+        "false must not be serialized: {serialized}"
+    );
+    let mut explicit_false = legacy;
+    explicit_false["zone"]["enter_on_moved_into"] = json!(false);
+    let ability: Ability = serde_json::from_value(explicit_false).expect("explicit false loads");
+    let serialized = serde_json::to_value(&ability).expect("serialize");
+    assert!(
+        serialized["zone"].get("enter_on_moved_into").is_none(),
+        "false must not be serialized: {serialized}"
+    );
+}

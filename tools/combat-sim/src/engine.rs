@@ -183,6 +183,9 @@ const TURN_SLOT_SPELL: &str = "casting-turn:slot-spell";
 pub struct ZoneCastOptions {
     /// Creatures the new zone's persistent triggers never affect.
     pub exempt: Vec<String>,
+    /// `cast --unanchored` (DEC-B2-17): the zone is not anchored to solid
+    /// ground and collapses at the start of the caster's next turn.
+    pub unanchored: bool,
 }
 
 /// Ability/use command options.
@@ -296,4 +299,10 @@ use spatial::*;
 pub use status::*;
 pub use triggers::*;
 pub use turns::*;
-pub use zones::{remove_zone, zone_status, zone_status_line, ZoneStatus};
+/// Shared with `crate::ai`: the planner's tie-break counts harmful zones with
+/// the same membership rule as the engine (DEC-B2-19).
+pub(crate) use zones::zone_threat_at;
+pub use zones::{
+    apply_escape_zone, apply_move_zone, plan_escape_zone, plan_move_zone, remove_zone, zone_status,
+    zone_status_line, EscapePlan, MovePlan, ZoneStatus,
+};

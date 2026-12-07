@@ -1576,6 +1576,22 @@ pub struct ZoneTriggers {
     pub on_turn_end: Vec<Effect>,
 }
 
+/// Data-driven escape check for a persistent zone (`docs/SPELLCASTING.md`
+/// §11.3, DEC-B2-16). Exactly one of `skill` / `ability` is required by
+/// `content check`; the engine adds no edition branch.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneEscape {
+    /// Condition the escaping creature must already carry.
+    pub condition: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ability: Option<AbilityName>,
+    #[serde(default)]
+    pub activation: Activation,
+}
+
 /// Persistent zone specification attached to an [`Ability`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1595,6 +1611,14 @@ pub struct ZoneSpec {
     pub movement: Option<ZoneMove>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side: Option<ZoneSide>,
+    /// Whether moving the zone origin onto a creature counts as that creature
+    /// entering the zone (DEC-B2-22). Defaults to `false`: sweeping the origin
+    /// over a creature then only settles `on_leave` for creatures left behind.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub enter_on_moved_into: bool,
+    /// How a creature inside the zone escapes `condition` (DEC-B2-16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escape: Option<ZoneEscape>,
 }
 
 /// A spell, feature, item action or trap effect.

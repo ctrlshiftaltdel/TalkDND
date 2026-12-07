@@ -278,6 +278,8 @@ const WRITE_HELP: &[&[&str]] = &[
     &["condition", "remove", "--help"],
     &["move", "--help"],
     &["zone", "remove", "--help"],
+    &["zone", "move", "--help"],
+    &["zone", "escape", "--help"],
     &["ready", "--help"],
     &["trigger", "--help"],
     &["ready-clear", "--help"],

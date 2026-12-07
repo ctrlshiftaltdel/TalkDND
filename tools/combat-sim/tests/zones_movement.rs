@@ -100,6 +100,7 @@ fn build_registry(scene_val: Value, members: Vec<Value>) -> ContentRegistry {
             "zone": {
                 "area": {"shape": "emanation", "radius": 10},
                 "follow_caster": true,
+                "enter_on_moved_into": true,
                 "tags": ["speed_halved"],
                 "triggers": {
                     "on_enter": [{
