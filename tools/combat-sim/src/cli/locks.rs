@@ -40,6 +40,10 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         Command::Scene => "combat-sim:scene",
         Command::Log { .. } => "combat-sim:log",
         Command::Simulate { .. } => "combat-sim:simulate",
+        Command::Zone { command } => match command {
+            ZoneCommand::List => "combat-sim:status",
+            ZoneCommand::Remove { .. } => "combat-sim:state-write",
+        },
         Command::Party { command } => match command {
             PartyCommand::Show => "combat-sim:party-show",
             PartyCommand::Rest { .. } | PartyCommand::SetHp { .. } | PartyCommand::Sync { .. } => {
@@ -261,5 +265,17 @@ mod tests {
             write_targets(&roll, save.as_deref(), state.as_deref(), &sources),
             "roll targets"
         );
+
+        let zone_list = Command::Zone {
+            command: ZoneCommand::List,
+        };
+        assert_eq!(gate_entry(&zone_list), "combat-sim:status");
+
+        let zone_remove = Command::Zone {
+            command: ZoneCommand::Remove {
+                id: "test-zone-1".into(),
+            },
+        };
+        assert_eq!(gate_entry(&zone_remove), "combat-sim:state-write");
     }
 }

@@ -1104,6 +1104,7 @@ pub(super) fn use_resolved_ability(
             cast_level,
             targets,
             zone_center,
+            &cast.zone.exempt,
             rng,
             log,
         )?;
@@ -1216,6 +1217,11 @@ pub(crate) fn use_ability_with_manual_confirmation(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, actor)?;
     let resolved = state.combatants[actor].find_owned_ability(&state.content, ability_name)?;
+    // Validate `--exempt` before any slot/action is paid (Z-43), then carry the
+    // canonical names through the existing zone options.
+    let mut zone = options.zone.clone();
+    let exempt = resolve_exempt(state, &resolved.ability, &zone.exempt)?;
+    zone.exempt = exempt;
     let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
     let target_type = resolved
         .ability
@@ -1268,6 +1274,7 @@ pub(crate) fn use_ability_with_manual_confirmation(
             material: options.material.clone(),
             ignore_components: options.ignore_components,
             manual_confirmation,
+            zone,
         },
         AbilitySettlement {
             action_spent: false,
@@ -1278,4 +1285,41 @@ pub(crate) fn use_ability_with_manual_confirmation(
     )?;
     log_outcome(state, log);
     Ok(())
+}
+
+/// Resolves `cast --exempt` names to canonical combatant names.
+///
+/// Runs after the ability is resolved and before any slot/action is paid, so
+/// a bad request has zero side effects (Z-43). Duplicates collapse on the
+/// canonical name; `--exempt` only ever feeds the persistent zone.
+fn resolve_exempt(
+    state: &EncounterState,
+    ability: &Ability,
+    names: &[String],
+) -> Result<Vec<String>> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    if ability.zone.is_none() {
+        bail!(
+            "`{}` has no persistent zone; `--exempt` is only valid for zone abilities",
+            ability.display_name()
+        );
+    }
+    let mut exempt = Vec::new();
+    for name in names {
+        // Keep `LookupError`'s text: it distinguishes a missing name from an
+        // ambiguous one and lists the candidates the user must spell out.
+        let index = state
+            .find_index(name)
+            .map_err(|error| anyhow!("`--exempt` {error}"))?;
+        let canonical = state.combatants[index].name.clone();
+        if !exempt
+            .iter()
+            .any(|seen: &String| seen.eq_ignore_ascii_case(&canonical))
+        {
+            exempt.push(canonical);
+        }
+    }
+    Ok(exempt)
 }

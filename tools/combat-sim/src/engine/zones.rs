@@ -1,6 +1,142 @@
 use super::*;
-use crate::content::schema::{AreaSpec, ZoneSpec, ZoneTag};
+use crate::content::schema::{AreaSpec, ZoneSide, ZoneSpec, ZoneTag};
 use crate::state::{ActiveZone, ZoneGeometry, ZoneOrigin};
+
+/// Read-only projection of one active zone (`docs/SPELLCASTING.md` §11.5).
+///
+/// Field order is the JSON contract shared by `status --json` and
+/// `zone list --json`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ZoneStatus {
+    pub id: String,
+    pub ability: String,
+    pub shape: String,
+    pub size_ft: i32,
+    pub ring: bool,
+    pub origin: String,
+    pub facing: Option<Facing>,
+    pub remaining_rounds: Option<u32>,
+    pub side: Option<ZoneSide>,
+    pub tags: Vec<ZoneTag>,
+    pub concentration: bool,
+    pub manual: Option<String>,
+}
+
+/// Projects every active zone by `id` (ascending), the shared order of every
+/// zone view (`status` text, `status --json`, `zone list`).
+pub fn zone_status(state: &EncounterState) -> Vec<ZoneStatus> {
+    let mut zones: Vec<&ActiveZone> = state.zones.iter().collect();
+    zones.sort_by(|a, b| a.id.cmp(&b.id));
+    zones.into_iter().map(project_zone).collect()
+}
+
+fn project_zone(zone: &ActiveZone) -> ZoneStatus {
+    let (shape, size_ft, ring, facing_capable) = match &zone.geometry {
+        ZoneGeometry::Area { shape, size_ft, .. } => (
+            area_shape_label(*shape).to_string(),
+            *size_ft,
+            false,
+            matches!(shape, AreaShape::Cone | AreaShape::Line | AreaShape::Cube),
+        ),
+        ZoneGeometry::Wall {
+            length_ft, ring, ..
+        } => ("line".to_string(), *length_ft, *ring, true),
+    };
+    let (origin, facing) = match &zone.origin {
+        ZoneOrigin::Caster { name } => (name.clone(), None),
+        ZoneOrigin::Fixed { position, facing } => {
+            let origin = match position {
+                Position::Cell { x, y } => format!("({x},{y})"),
+                Position::Zone { zone } => zone.clone(),
+            };
+            (origin, facing.filter(|_| facing_capable))
+        }
+    };
+    ZoneStatus {
+        id: zone.id.clone(),
+        ability: zone.ability.clone(),
+        shape,
+        size_ft,
+        ring,
+        origin,
+        facing,
+        remaining_rounds: zone.remaining_rounds,
+        side: zone.side,
+        tags: zone.tags.clone(),
+        concentration: zone.concentration,
+        manual: zone.manual.clone(),
+    }
+}
+
+/// One line of the zone view shared by `status` text and `zone list`.
+pub fn zone_status_line(status: &ZoneStatus) -> String {
+    let mut line = format!(
+        "Zone {}: {} ({} {} ft) at {}",
+        status.id, status.ability, status.shape, status.size_ft, status.origin
+    );
+    if let Some(facing) = status.facing {
+        line.push_str(&format!(" facing {}", facing_label(facing)));
+    }
+    if let Some(rounds) = status.remaining_rounds {
+        line.push_str(&format!(" — {rounds}r"));
+    }
+    if !status.tags.is_empty() {
+        let tags = status
+            .tags
+            .iter()
+            .map(|tag| zone_tag_label(*tag))
+            .collect::<Vec<_>>()
+            .join(", ");
+        line.push_str(&format!(" [{tags}]"));
+    }
+    if let Some(side) = status.side {
+        line.push_str(&format!(" side: {}", zone_side_label(side)));
+    }
+    if let Some(manual) = &status.manual {
+        // The text views are line-oriented (per-line masking and DC hiding),
+        // so a multi-line manual clause is collapsed; JSON keeps it verbatim.
+        let manual = manual.split_whitespace().collect::<Vec<_>>().join(" ");
+        line.push_str(&format!(" | manual: {manual}"));
+    }
+    line
+}
+
+fn area_shape_label(shape: AreaShape) -> &'static str {
+    match shape {
+        AreaShape::Sphere => "sphere",
+        AreaShape::Cone => "cone",
+        AreaShape::Cube => "cube",
+        AreaShape::Cylinder => "cylinder",
+        AreaShape::Line => "line",
+        AreaShape::Emanation => "emanation",
+    }
+}
+
+fn facing_label(facing: Facing) -> &'static str {
+    match facing {
+        Facing::North => "north",
+        Facing::East => "east",
+        Facing::South => "south",
+        Facing::West => "west",
+    }
+}
+
+fn zone_side_label(side: ZoneSide) -> &'static str {
+    match side {
+        ZoneSide::Near => "near",
+        ZoneSide::Far => "far",
+    }
+}
+
+fn zone_tag_label(tag: ZoneTag) -> &'static str {
+    match tag {
+        ZoneTag::DifficultTerrain => "difficult terrain",
+        ZoneTag::SpeedHalved => "speed halved",
+        ZoneTag::LightlyObscured => "lightly obscured",
+        ZoneTag::HeavilyObscured => "heavily obscured",
+        ZoneTag::Opaque => "opaque",
+    }
+}
 
 /// Creates a persistent zone from `ability` + `zone_spec` and fires `on_appear`.
 pub(super) fn create_zone(
@@ -12,6 +148,7 @@ pub(super) fn create_zone(
     cast_level: Option<u32>,
     targets: &[usize],
     zone_center: Option<&AreaCenter>,
+    exempt: &[String],
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
@@ -94,7 +231,7 @@ pub(super) fn create_zone(
         created_round: state.round,
         side: zone_spec.side,
         anchored: true,
-        immune: Vec::new(),
+        immune: exempt.to_vec(),
         manual: ability.manual.clone(),
     };
 
@@ -256,7 +393,7 @@ pub(super) fn end_concentration_zones(
 /// DEC-B2-18: unified removal entry. Fires `on_leave` for current members,
 /// removes the zone, writes `ZONE EXPIRED: {id} ({ability}) ({reason})`, and
 /// ends the source's concentration when this zone backed it.
-pub(super) fn remove_zone(
+pub fn remove_zone(
     state: &mut EncounterState,
     id: &str,
     reason: &str,

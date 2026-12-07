@@ -24,6 +24,11 @@ pub fn status_lines(state: &EncounterState) -> Vec<String> {
             state.current_index() == Some(index),
         ));
     }
+    lines.extend(
+        super::zone_status(state)
+            .iter()
+            .map(super::zone_status_line),
+    );
     lines
 }
 

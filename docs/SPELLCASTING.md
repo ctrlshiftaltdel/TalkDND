@@ -1779,6 +1779,12 @@ YAML 示例使用**合成 id**，不拿真实法术名做骨架；真实法术�
 - **触发失败留痕。** `start_turn`、两个到期函数与 `end_concentration_zones` 在区域触发 / 移除返回 `Err` 时写 `ZONE TRIGGER ERROR: {error}`；`start_turn` 仍返回 `bool`，命令本身照常成功。成员判定或某个成员的 `on_leave` 失败不阻止移除：`remove_zone` 记录错误后照常移除、写 `ZONE EXPIRED` 并执行专注规则（`end_concentration_zones` 行为相同）。
 - **`remove_condition` 不按来源过滤（已知近似）。** `Effect::RemoveCondition` 的 `from` 只选「谁的条件」（目标 / 自己），不区分施加者：`on_leave` 会移除目标身上同名的全部条件，不管是谁施加的（`engine/effects.rs` → `remove_condition_from`）。Web 数据（B2b-3）要把这一点考虑进去。
 
+**as-built 注（B2a-4a，2026-12-07）。**
+
+- **区域投影。** `engine/zones.rs::ZoneStatus` 同时是 `status --json` 的 `zones[]` 与 `zone list --json` 的元素，结构体的声明顺序与 §11.5 一致；实际 JSON 的键按字母序输出，消费者不要依赖键序。`zone_status(state)` 按 `id` 升序；`zone_status_line` 是 `status` 文本末尾区域行与 `zone list` 文本共用的唯一格式化函数。`origin`：`ZoneOrigin::Caster` 写施法者名；`Fixed` 的 `Position::Cell` 写 `(x,y)`、`Position::Zone` 写区域名。`facing` 只在能保存朝向的形状（cone / line / cube 与 `Wall`）上取 `ZoneOrigin::Fixed.facing`，其余为 `null`；它来自创建时的 `engine/abilities.rs::zone_area_facing`。文本里的标签小写、下划线换空格；JSON 原样保留数据的 snake_case。
+- **遮蔽的做法。** `status` 文本逐行过 `PlayerMask::line`，区域行不需要额外代码；`status --json` 的 `zones[].origin` 只在原点是 `Caster` 时与 `combatants[].name` 用同一组 `replacements`（`player.rs::mask_zone_origins`），`Fixed` 原点原样保留。`zone list --json` 是**单独分支**（全局 `--json` 对不少命令静默忽略），按数组输出、没有区域时输出 `[]`；`status --json` 的 `zones` 为空时省略，旧消费者不受影响。
+- **`--exempt` 的校验位置。** `cast` 经 `ZoneCastOptions { exempt }` 结构体一路传到 `engine/abilities.rs::use_ability_with_manual_confirmation`；拿到 `resolved` 之后、调用 `use_resolved_ability`（扣槽位 / 动作）之前，`resolve_exempt` 校验：能力没有 `zone` 时报错；每个名字必须能用 `find_index` 解析，否则报错并带上原名；重复名去重后存规范名。`--exempt` 只写进 `zones::create_zone` 的 `ActiveZone.immune`，`Ability.effects` 的瞬时结算照常。`use` 不接受它（传 `ZoneCastOptions::default()`）。`CastRequest.exempt` 带 `#[serde(default)]`，旧的待决反应 JSON 照常解析。
+
 ### 11.5 CLI、玩家窗口与重放/续档（D-B11、D-B13）
 
 **命令面（修订，2026-12-07：原 B2a-4 拆成 B2a-4a / B2a-4b，另加内核补丁 B2a-2b，分包见 §11.7）。** 新增：
@@ -1921,7 +1927,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.7 实现分包（B2a 内核 → B2b 数据 → AI 最小项）与门禁
 
-**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）与 B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）已完成。B2a-4a、B2a-4b、B2a-5 与 B2b 待实现。
+**实现进度（2026-12-07 更新）**：B2a-1（`ActiveZone` / `ZoneSpec` / `ZoneGeometry`、`EncounterState.zones` + 手写 `PartialEq`、旧状态兼容与 `content check` 规则）、B2a-2（`create_zone`、`on_appear`、`on_turn_start` / `on_turn_end`、持续时间到期、专注清理与 `dc_override` 两个求值点）、B2a-3（`on_enter` / `on_move` 移动与强制移动钩子、坠落落地、困难地形、速度减半与墙体高度判定，PR #503）、B2a-2b（统一移除入口 `zones::remove_zone`、`on_leave` 触发、触发失败留痕）与 B2a-4a（`zone list` / `zone remove`、`status` 文本 / JSON 区域投影与 `cast --exempt`）已完成。B2a-4b、B2a-5 与 B2b 待实现。
 
 | 任务 | 单一目标 | 依赖 | 主要允许路径 | 关键正负用例 |
 |------|----------|------|--------------|--------------|
