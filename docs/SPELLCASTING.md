@@ -1896,6 +1896,8 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 **B3a as-built（2026-12-07）。** 四个法术进入两版手写层，2014 的四个生成占位已删除，2024 由手写层覆盖 pack。`manual` 全部逐字复制各自 pack（`hold-monster` 的 2014 勘误钉子继续通过）。顶层 `Choice` 的 `--option` 现在在 `use_resolved_ability` 扣动作/槽位之前校验：缺失或越界直接报错、零副作用，结算分支与本校验共用同一个 `choice_index` helper（空分支仍是 no-op，单分支仍自动选 1）。`protection-from-energy` 的分支固定为 acid / cold / fire / lightning / thunder（`--option 1..5`），抗性由 `common/conditions.yaml` 里五个 `damage_taken` + `damage_type` 过滤的辅助条件提供。`hold-monster` 两版都用 `save_ends {at: end_of_turn}`；2014 的不死免疫与 30 尺聚簇只写 `notes`（DEC-B3-1 / DEC-B3-2），不写 `upcast`，`--slot 6+` 走既有 `UPCAST NOT MODELED` + `--confirm-manual` 路径。
 
+**B3b-1 as-built（2026-12-07）。** 七个纯数据法术（`fear`、`hypnotic-pattern`、`blight`、`slow`、`mass-cure-wounds`、`flame-strike`、`stoneskin`）进入两版手写层，2014 的七个生成占位从 `2014/srd/srd-spells.yaml` 删除，2024 由手写层覆盖 pack；`manual` 全部逐字复制各自 pack。`common/conditions.yaml` 新增三个共享辅助条件：`hypnotic-pattern-stupor`（`implies: [charmed, incapacitated]`、`speed_zero`）、`slow-spell`（`speed_halved`、`no_reactions`、AC -2、DEX 豁免 -2）与 `stoneskin`（钝击/穿刺/斩击抗性）。`mass-cure-wounds` 2014 按官方勘误写 `school: evocation`、两版 `range: 60`、`target: {type: creature, side: ally, count: 6}`；`flame-strike` 不写 `upcast`，升环走 `UPCAST NOT MODELED` + `--confirm-manual`（DEC-B3-15）；`stoneskin` 两版 `school: transmutation`、材料 `cost_gp: 100, consumed: true`、2014 的仅非魔法限制写 `notes`（DEC-B3-16）。无引擎改动。
+
 ### 12.5 与路线图 Phase B 第 1、4 条的对应
 
 | 路线图要求 | 本节 | 可核对形式 |
