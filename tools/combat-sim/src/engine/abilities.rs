@@ -888,6 +888,16 @@ pub(super) fn use_resolved_ability(
             }
         }
     }
+    // Validate a top-level `Choice` selection before any action or cost is
+    // spent, so a rejected `--option` has zero side effects. Empty branch
+    // lists stay a no-op and a single branch still auto-selects option 1.
+    for effect in &ability.effects {
+        if let Effect::Choice(options) = effect {
+            if !options.is_empty() {
+                super::effects::choice_index(options, option)?;
+            }
+        }
+    }
     // Spell settlement (v1.6 T4): validate slot/material/casting-time rules
     // for abilities that carry spell metadata and compute the effective cost
     // before any state mutation. Abilities without spell metadata and prepaid

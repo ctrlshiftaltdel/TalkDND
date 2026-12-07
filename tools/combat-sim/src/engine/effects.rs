@@ -19,6 +19,48 @@ pub(super) struct EffectContext {
     pub(super) dc_override: Option<i32>,
 }
 
+/// Resolves a `--option N` selection against a top-level `Choice` listing.
+///
+/// Shared by the settlement pre-check in `use_resolved_ability` and the
+/// effect executor so the rejection text cannot drift. Callers handle an empty
+/// branch list themselves (it is a no-op); a single branch auto-selects 1.
+pub(super) fn choice_index(options: &[Vec<Effect>], option: Option<usize>) -> Result<usize> {
+    debug_assert!(!options.is_empty(), "empty choice lists are a no-op");
+    let index = match option {
+        Some(option) if option >= 1 && option <= options.len() => option - 1,
+        Some(option) => {
+            bail!(
+                "choice option {option} is out of range; choose 1-{}",
+                options.len()
+            )
+        }
+        None if options.len() == 1 => 0,
+        None => {
+            let listing = options
+                .iter()
+                .enumerate()
+                .map(|(index, option)| {
+                    let first_note = option.iter().find_map(|effect| match effect {
+                        Effect::Note(text) => Some(text.clone()),
+                        _ => None,
+                    });
+                    format!(
+                        "{}: {}",
+                        index + 1,
+                        first_note.unwrap_or_else(|| "effect".to_string())
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            bail!(
+                "this ability requires --option N (1-{}): {listing}",
+                options.len()
+            )
+        }
+    };
+    Ok(index)
+}
+
 pub(super) fn apply_effects(
     state: &mut EncounterState,
     context: &EffectContext,
@@ -231,38 +273,7 @@ pub(super) fn apply_effect(
             if options.is_empty() {
                 return Ok(());
             }
-            let index = match context.option {
-                Some(option) if option >= 1 && option <= options.len() => option - 1,
-                Some(option) => {
-                    bail!(
-                        "choice option {option} is out of range; choose 1-{}",
-                        options.len()
-                    )
-                }
-                None if options.len() == 1 => 0,
-                None => {
-                    let listing = options
-                        .iter()
-                        .enumerate()
-                        .map(|(index, option)| {
-                            let first_note = option.iter().find_map(|effect| match effect {
-                                Effect::Note(text) => Some(text.clone()),
-                                _ => None,
-                            });
-                            format!(
-                                "{}: {}",
-                                index + 1,
-                                first_note.unwrap_or_else(|| "effect".to_string())
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("; ");
-                    bail!(
-                        "this ability requires --option N (1-{}): {listing}",
-                        options.len()
-                    )
-                }
-            };
+            let index = choice_index(options, context.option)?;
             apply_effects(state, context, &options[index], rng, log)
         }
         Effect::Note(text) => {
