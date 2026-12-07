@@ -1359,8 +1359,13 @@ impl Ai {
             };
             // DEC-B2-19: identical scores prefer the position with less zone
             // threat. With no zones every threat is 0, so the first candidate
-            // still wins and legacy movement is byte-identical.
-            let threat = engine::zone_threat_at(state, &position, actor);
+            // still wins and legacy movement is byte-identical; the query is
+            // skipped entirely so a zone-free encounter never touches it.
+            let threat = if state.zones.is_empty() {
+                0
+            } else {
+                engine::zone_threat_at(state, &position, actor)
+            };
             let better = best.as_ref().is_none_or(|(value, best_threat, _)| {
                 score > *value || (score == *value && threat < *best_threat)
             });
@@ -1413,7 +1418,11 @@ impl Ai {
             if cost > budget {
                 continue;
             }
-            let threat = engine::zone_threat_at(state, &position, actor);
+            let threat = if state.zones.is_empty() {
+                0
+            } else {
+                engine::zone_threat_at(state, &position, actor)
+            };
             let better = best.as_ref().is_none_or(|(best_cost, best_threat, _)| {
                 cost < *best_cost || (cost == *best_cost && threat < *best_threat)
             });
