@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use combat_sim::ai::Ai;
 use combat_sim::content::schema::{
-    Ability, AbilityName, AreaSpec, Creature, Direction, Effect, TargetType,
+    Ability, AbilityName, Activation, AreaSpec, Creature, Direction, Effect, TargetType,
 };
 use combat_sim::content::{self, ContentSources, ItemKind};
 use combat_sim::dice;
@@ -160,6 +160,7 @@ fn srd_area_shapes_cover_the_frozen_shape_set() {
     let moonbeam = area(&y2014, "moonbeam");
     assert_eq!(moonbeam.shape, Some(AreaShape::Cylinder));
     assert_eq!(moonbeam.radius, 5);
+    assert_eq!(moonbeam.width_ft, Some(40));
     let lightning = area(&y2014, "lightning-bolt");
     assert_eq!(lightning.shape, Some(AreaShape::Line));
     assert_eq!(lightning.radius, 100);
@@ -256,7 +257,7 @@ fn srd_2024_area_overlays_match_the_pack() {
             AreaSpec {
                 radius: 5,
                 shape: Some(AreaShape::Cylinder),
-                width_ft: None,
+                width_ft: Some(40),
             },
         ),
         (
@@ -327,14 +328,84 @@ fn srd_2024_area_overlays_match_the_pack() {
             // The concentration spells additionally recorded their
             // persistent-area upcast limitation in `todo`; assert it, then
             // normalize both sides.
+            // B2b-1: Moonbeam is now a structured point-centred persistent
+            // area. Assert the new shape first, then normalize the fields that
+            // intentionally diverge from the pack's manual note.
             "moonbeam" => {
+                const MANUAL: &str = "A creature that is shape-shifted reverts to its true form if it fails the save; the DM settles that clause.";
                 assert_eq!(
-                    actual.todo,
-                    ["Persistent area: initial and recurring CON saves are manual; upcast (+1d10 per slot above 2) has no structured main effect, so no dice table (higher slots keep base effects)"],
-                    "moonbeam todo"
+                    actual.area,
+                    Some(AreaSpec {
+                        radius: 5,
+                        shape: Some(AreaShape::Cylinder),
+                        width_ft: Some(40),
+                    }),
+                    "moonbeam area"
                 );
-                actual.todo.clear();
-                expected.todo.clear();
+                assert_eq!(
+                    actual.target.as_ref().map(|target| target.target_type),
+                    Some(TargetType::Zone),
+                    "moonbeam must be a point-centred area"
+                );
+                let duration = actual.duration.as_ref().expect("moonbeam duration");
+                assert_eq!(duration.minutes, Some(1));
+                assert_eq!(duration.rounds, None);
+                assert_eq!(duration.until, None);
+                assert_eq!(duration.permanent, None);
+                assert_eq!(duration.ends_on, [], "moonbeam duration ends_on");
+                assert!(actual.effects.is_empty(), "moonbeam effects");
+                let zone = actual.zone.as_ref().expect("moonbeam zone");
+                assert_eq!(
+                    zone.area,
+                    AreaSpec {
+                        radius: 5,
+                        shape: Some(AreaShape::Cylinder),
+                        width_ft: Some(40),
+                    },
+                    "moonbeam zone area"
+                );
+                assert!(!zone.follow_caster, "moonbeam zone follow_caster");
+                assert!(zone.tags.is_empty(), "moonbeam zone tags");
+                assert!(zone.side.is_none(), "moonbeam zone side");
+                assert!(zone.height_ft.is_none(), "moonbeam zone height_ft");
+                assert!(!zone.ring, "moonbeam zone ring");
+                assert!(zone.enter_on_moved_into, "moonbeam enter_on_moved_into");
+                let movement = zone.movement.as_ref().expect("moonbeam zone move");
+                assert_eq!(movement.activation, Activation::Action);
+                assert_eq!(movement.max_ft, 60);
+                let triggers = &zone.triggers;
+                for (label, list) in [
+                    ("on_appear", &triggers.on_appear),
+                    ("on_enter", &triggers.on_enter),
+                    ("on_turn_end", &triggers.on_turn_end),
+                ] {
+                    let [Effect::Save(save)] = list.as_slice() else {
+                        panic!("moonbeam {label} must be one structured save");
+                    };
+                    assert_eq!(save.ability, AbilityName::Con, "moonbeam {label} ability");
+                    assert_eq!(save.dc.as_text(), "{spell_dc}", "moonbeam {label} dc");
+                    assert!(save.half, "moonbeam {label} half");
+                    let [Effect::Damage(damage)] = save.on_fail.as_slice() else {
+                        panic!("moonbeam {label} on_fail must be damage");
+                    };
+                    assert_eq!(damage.dice.as_text(), "2d10", "moonbeam {label} dice");
+                    assert_eq!(damage.damage_type.as_str(), "radiant");
+                }
+                assert!(triggers.on_turn_start.is_empty());
+                assert!(triggers.on_leave.is_empty());
+                assert!(triggers.on_move.is_none());
+                assert!(actual.todo.is_empty(), "moonbeam todo");
+                assert_eq!(actual.manual.as_deref(), Some(MANUAL), "moonbeam manual");
+                actual.target = None;
+                expected.target = None;
+                actual.duration = None;
+                expected.duration = None;
+                actual.effects.clear();
+                expected.effects.clear();
+                actual.zone = None;
+                expected.zone = None;
+                actual.manual = None;
+                expected.manual = None;
             }
             "spirit-guardians" => {
                 assert_eq!(

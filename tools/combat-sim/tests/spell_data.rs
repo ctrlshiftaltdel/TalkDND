@@ -788,6 +788,23 @@ const EXPECTED_2014: &[Expectation] = &[
         duration_text: "Instantaneous",
     },
     Expectation {
+        id: "moonbeam",
+        level: 2,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "several seeds of any moonseed plant and a piece of opalescent feldspar",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "120 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
         id: "dispel-magic",
         level: 3,
         school: ABJURATION,
@@ -1773,13 +1790,35 @@ fn upcast_tables_cover_every_slot_level() {
         "2024 thunderwave",
     );
 
+    // B2b-1: Moonbeam's persistent-area upcast table is a main-dice table in
+    // both editions (+1d10 per slot above 2), so it is pinned like Fireball.
+    for (registry, label) in [(&y2014, "2014"), (&y2024, "2024")] {
+        assert_table(
+            &spell(registry, "moonbeam")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[
+                (3, "3d10"),
+                (4, "4d10"),
+                (5, "5d10"),
+                (6, "6d10"),
+                (7, "7d10"),
+                (8, "8d10"),
+                (9, "9d10"),
+            ],
+            &format!("{label} moonbeam"),
+        );
+    }
+
     // Upcast that is not a main-damage/heal dice table stays unmodelled: an
     // upcast block without the slot's key fails closed in cast --slot, so
     // extra darts/targets/pools and persistent areas keep manual handling.
     for (registry, ids) in [
         (
             &y2014,
-            [
+            &[
                 "magic-missile",
                 "sleep",
                 "bless",
@@ -1787,19 +1826,18 @@ fn upcast_tables_cover_every_slot_level() {
                 "mage-armor",
                 "shield",
                 "sanctuary",
-            ],
+            ][..],
         ),
         (
             &y2024,
-            [
+            &[
                 "magic-missile",
                 "sleep",
                 "bless",
                 "sanctuary",
                 "shield",
-                "moonbeam",
                 "spirit-guardians",
-            ],
+            ][..],
         ),
     ] {
         for id in ids {
@@ -1916,19 +1954,85 @@ fn coverage_matrix_has_structured_samples() {
         effect,
         Effect::ApplyCondition(condition) if condition.condition == "incapacitated"
     )));
-    // persistent areas and the 2014 HP pool stay note + manual
-    for id in ["moonbeam", "spirit-guardians"] {
-        let spell = ability(&y2024, id);
-        assert!(
-            matches!(spell.effects[0], Effect::Note(_)),
-            "{id} stays manual"
+    // Persistent areas: spirit-guardians stays note + manual until B2b-2.
+    let spirit = ability(&y2024, "spirit-guardians");
+    assert!(
+        matches!(spirit.effects[0], Effect::Note(_)),
+        "spirit-guardians stays manual"
+    );
+    assert!(spirit
+        .manual
+        .as_deref()
+        .unwrap_or_default()
+        .contains("At higher levels"));
+
+    // B2b-1: Moonbeam is a structured persistent area in both editions; the
+    // edition difference lives entirely in the zone trigger set.
+    for (registry, label, on_appear, on_turn_start, on_turn_end) in [
+        (&y2014, "2014", false, true, false),
+        (&y2024, "2024", true, false, true),
+    ] {
+        let moonbeam = ability(registry, "moonbeam");
+        assert!(moonbeam.effects.is_empty(), "{label} moonbeam effects");
+        assert!(moonbeam.todo.is_empty(), "{label} moonbeam todo");
+        let zone = moonbeam
+            .zone
+            .as_ref()
+            .unwrap_or_else(|| panic!("{label} moonbeam zone"));
+        assert_eq!(zone.area.radius, 5, "{label} moonbeam radius");
+        assert_eq!(zone.area.width_ft, Some(40), "{label} moonbeam height");
+        assert_eq!(
+            !zone.triggers.on_appear.is_empty(),
+            on_appear,
+            "{label} moonbeam on_appear"
         );
-        assert!(spell
-            .manual
-            .as_deref()
-            .unwrap_or_default()
-            .contains("At higher levels"));
+        assert!(
+            !zone.triggers.on_enter.is_empty(),
+            "{label} moonbeam on_enter"
+        );
+        assert_eq!(
+            !zone.triggers.on_turn_start.is_empty(),
+            on_turn_start,
+            "{label} moonbeam on_turn_start"
+        );
+        assert_eq!(
+            !zone.triggers.on_turn_end.is_empty(),
+            on_turn_end,
+            "{label} moonbeam on_turn_end"
+        );
+        assert_eq!(
+            zone.movement.as_ref().map(|movement| movement.max_ft),
+            Some(60),
+            "{label} moonbeam zone move"
+        );
     }
+    assert!(
+        ability(&y2024, "moonbeam")
+            .zone
+            .as_ref()
+            .unwrap()
+            .enter_on_moved_into,
+        "2024 moonbeam treats a swept origin as entering"
+    );
+    assert!(
+        !ability(&y2014, "moonbeam")
+            .zone
+            .as_ref()
+            .unwrap()
+            .enter_on_moved_into,
+        "2014 moonbeam has no enter_on_moved_into"
+    );
+    assert!(ability(&y2014, "moonbeam")
+        .manual
+        .as_deref()
+        .unwrap_or_default()
+        .contains("disadvantage"));
+    assert!(ability(&y2024, "moonbeam")
+        .manual
+        .as_deref()
+        .unwrap_or_default()
+        .contains("shape-shifted"));
+
     assert!(matches!(
         ability(&y2014, "sleep").effects[0],
         Effect::Note(_)

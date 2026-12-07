@@ -238,12 +238,19 @@ fn real_point_centred_areas_target_a_point() {
         (
             RULES_2014,
             "2014",
-            &["fireball", "shatter", "web", "faerie-fire"],
+            &["fireball", "shatter", "web", "faerie-fire", "moonbeam"],
         ),
         (
             RULES_2024,
             "2024",
-            &["fireball", "shatter", "web", "faerie-fire", "acid-splash"],
+            &[
+                "fireball",
+                "shatter",
+                "web",
+                "faerie-fire",
+                "acid-splash",
+                "moonbeam",
+            ],
         ),
     ];
     for (manifest, edition, expected) in cases {
