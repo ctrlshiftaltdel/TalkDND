@@ -198,6 +198,9 @@ fn request_json_matches_the_cli_reaction_protocol() {
         force: false,
         exempt: Vec::new(),
         unanchored: false,
+        ring: false,
+        side: None,
+        facing: None,
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -215,6 +218,9 @@ fn request_json_matches_the_cli_reaction_protocol() {
         force: cast.force,
         exempt: cast.exempt.clone(),
         unanchored: cast.unanchored,
+        ring: cast.ring,
+        side: None,
+        facing: None,
     };
     assert_eq!(
         cast.to_command_json(),
@@ -441,6 +447,9 @@ fn cast_goes_through_the_service_layer() {
             force: false,
             exempt: Vec::new(),
             unanchored: false,
+            ring: false,
+            side: None,
+            facing: None,
         },
     )
     .expect("cast resolves");

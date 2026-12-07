@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ai::Ai;
 use crate::content::loader::Ruleset;
+use crate::content::schema::ZoneSide;
 use crate::content::{self, ContentSources, ItemKind, ShownItem};
 use crate::dice::{DiceRng, RollMode};
 use crate::engine::{
@@ -24,7 +25,7 @@ use crate::engine::{
 };
 use crate::playtest::{self, Outcome, Stage};
 use crate::sim::{self, SimulationConfig};
-use crate::space::FallAbility;
+use crate::space::{Facing, FallAbility};
 use crate::state::{
     resolve_state_path, AddSpec, EncounterState, NewEncounter, ReadyResponse, ReadyTrigger,
 };
@@ -338,6 +339,18 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         unanchored: bool,
+        /// Place a `line`-shaped zone as a ring wall (DEC-B2-24).
+        #[arg(long)]
+        #[serde(default)]
+        ring: bool,
+        /// Selected side of a wall: `near` or `far` (DEC-B2-25).
+        #[arg(long, value_enum, value_name = "near|far")]
+        #[serde(default)]
+        side: Option<ZoneSideArg>,
+        /// A straight wall's near-side normal (DEC-B2-23).
+        #[arg(long, value_enum, value_name = "north|east|south|west")]
+        #[serde(default)]
+        facing: Option<FacingArg>,
     },
 
     /// Use an owned ability or a creature attack.
@@ -847,6 +860,42 @@ pub enum ReadyTriggerArg {
     Attacked,
     Ability,
     TurnStart,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ZoneSideArg {
+    Near,
+    Far,
+}
+
+impl From<ZoneSideArg> for ZoneSide {
+    fn from(value: ZoneSideArg) -> Self {
+        match value {
+            ZoneSideArg::Near => Self::Near,
+            ZoneSideArg::Far => Self::Far,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FacingArg {
+    North,
+    East,
+    South,
+    West,
+}
+
+impl From<FacingArg> for Facing {
+    fn from(value: FacingArg) -> Self {
+        match value {
+            FacingArg::North => Self::North,
+            FacingArg::East => Self::East,
+            FacingArg::South => Self::South,
+            FacingArg::West => Self::West,
+        }
+    }
 }
 
 impl From<ReadyTriggerArg> for ReadyTrigger {

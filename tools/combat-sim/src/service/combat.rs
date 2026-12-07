@@ -13,10 +13,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::schema::ZoneSide;
 use crate::dice::RollMode;
 use crate::engine::{self, AttackOptions, UnarmedOptions, UseOptions};
 use crate::reactions::PendingCommand;
 use crate::roll::RollOutcome;
+use crate::space::Facing;
 use crate::state::EncounterState;
 
 use super::context::Context;
@@ -139,6 +141,16 @@ pub struct CastRequest {
     /// `cast --unanchored`: the zone collapses at the caster's next turn.
     #[serde(default)]
     pub unanchored: bool,
+    /// `cast --ring`: place a `line` zone as a ring wall.
+    #[serde(default)]
+    pub ring: bool,
+    /// `cast --side near|far`: selected side of a wall.
+    #[serde(default)]
+    pub side: Option<ZoneSide>,
+    /// `cast --facing north|east|south|west`: a straight wall's near-side
+    /// normal.
+    #[serde(default)]
+    pub facing: Option<Facing>,
 }
 
 /// Answer to a pending reaction.
@@ -270,6 +282,9 @@ impl CastRequest {
                 "force": self.force,
                 "exempt": self.exempt,
                 "unanchored": self.unanchored,
+                "ring": self.ring,
+                "side": self.side,
+                "facing": self.facing,
             }
         })
     }
@@ -483,6 +498,9 @@ fn run_cast(
                 zone: crate::engine::ZoneCastOptions {
                     exempt: request.exempt.clone(),
                     unanchored: request.unanchored,
+                    ring: request.ring,
+                    side: request.side,
+                    facing: request.facing,
                 },
             };
             state.nonlethal_request = request.nonlethal;

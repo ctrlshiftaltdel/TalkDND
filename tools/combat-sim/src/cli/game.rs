@@ -1127,6 +1127,9 @@ fn run_service_command(
             force,
             exempt,
             unanchored,
+            ring,
+            side,
+            facing,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1144,6 +1147,9 @@ fn run_service_command(
                 force: *force,
                 exempt: exempt.clone(),
                 unanchored: *unanchored,
+                ring: *ring,
+                side: side.map(Into::into),
+                facing: facing.map(Into::into),
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

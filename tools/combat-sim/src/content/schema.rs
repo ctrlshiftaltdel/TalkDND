@@ -1574,6 +1574,22 @@ pub struct ZoneTriggers {
     pub on_turn_start: Vec<Effect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_turn_end: Vec<Effect>,
+    /// Settled at end of turn when the creature is inside the wall or within
+    /// `within_ft` of its selected side (DEC-B2-25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_turn_end_side: Option<ZoneSideTrigger>,
+}
+
+/// End-of-turn damage on a wall's selected side (`docs/SPELLCASTING.md`
+/// §11.2, DEC-B2-25).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneSideTrigger {
+    /// Band width in feet on the selected side; `content check` requires a
+    /// positive multiple of 5.
+    pub within_ft: i32,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
 }
 
 /// Data-driven escape check for a persistent zone (`docs/SPELLCASTING.md`
@@ -1599,6 +1615,11 @@ pub struct ZoneSpec {
     pub area: AreaSpec,
     #[serde(default)]
     pub ring: bool,
+    /// Diameter of the ring wall when `--ring` / `ring: true` is used
+    /// (`docs/SPELLCASTING.md` §11.3, DEC-B2-24). Only valid on `line` zones;
+    /// absent keeps the historical `length_ft` diameter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ring_diameter_ft: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub height_ft: Option<i32>,
     #[serde(default)]

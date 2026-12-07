@@ -148,8 +148,7 @@ pub(super) fn create_zone(
     cast_level: Option<u32>,
     targets: &[usize],
     zone_center: Option<&AreaCenter>,
-    exempt: &[String],
-    unanchored: bool,
+    zone_options: &ZoneCastOptions,
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
@@ -166,10 +165,19 @@ pub(super) fn create_zone(
     let id = next_zone_id(state, &ability.id);
     let shape = zone_spec.area.shape.unwrap_or(AreaShape::Sphere);
     let geometry = if shape == AreaShape::Line {
+        // DEC-B2-24: `--ring` asks for the ring wall; data `ring: true` still
+        // means the zone can only ever be a ring. A ring may carry its own
+        // diameter; absent keeps the historical diameter = length_ft.
+        let ring = zone_options.ring || zone_spec.ring;
+        let length_ft = if ring {
+            zone_spec.ring_diameter_ft.unwrap_or(zone_spec.area.radius)
+        } else {
+            zone_spec.area.radius
+        };
         ZoneGeometry::Wall {
-            length_ft: zone_spec.area.radius,
+            length_ft,
             height_ft: zone_spec.height_ft.unwrap_or(20),
-            ring: zone_spec.ring,
+            ring,
         }
     } else {
         ZoneGeometry::Area {
@@ -197,13 +205,21 @@ pub(super) fn create_zone(
                 }
             }
         });
-        let facing = zone_area_facing(
-            state,
-            actor,
-            &center.position,
-            center.creature,
-            Some(&zone_spec.area),
-        );
+        let facing = zone_options.facing.or_else(|| {
+            if shape == AreaShape::Line {
+                // DEC-B2-23: `Fixed.facing` on a wall is its near-side normal.
+                // The default points from the wall centre back at the caster.
+                wall_near_facing(state, actor, &center.position)
+            } else {
+                zone_area_facing(
+                    state,
+                    actor,
+                    &center.position,
+                    center.creature,
+                    Some(&zone_spec.area),
+                )
+            }
+        });
         ZoneOrigin::Fixed {
             position: center.position,
             facing,
@@ -213,7 +229,7 @@ pub(super) fn create_zone(
     let dc = score_context(&state.combatants[actor]).spell_dc;
     // DEC-B2-17: an unanchored zone collapses at the start of the caster's
     // next turn, overriding the declared duration.
-    let remaining_rounds = if unanchored {
+    let remaining_rounds = if zone_options.unanchored {
         Some(1)
     } else {
         ability
@@ -236,14 +252,15 @@ pub(super) fn create_zone(
         concentration: ability.concentration,
         fired: BTreeMap::new(),
         created_round: state.round,
-        side: zone_spec.side,
-        anchored: !unanchored,
-        immune: exempt.to_vec(),
+        // DEC-B2-25: a cast-time `--side` overrides the data's side.
+        side: zone_options.side.or(zone_spec.side),
+        anchored: !zone_options.unanchored,
+        immune: zone_options.exempt.clone(),
         manual: ability.manual.clone(),
     };
 
     state.zones.push(zone);
-    if unanchored {
+    if zone_options.unanchored {
         log.log(format_args!(
             "ZONE CREATED: {id} ({}) (unanchored: collapses at the start of {caster_name}'s next turn)",
             ability.id
@@ -277,6 +294,17 @@ pub(super) fn create_zone(
     }
 
     Ok(())
+}
+
+/// Near-side normal of a straight wall: the direction from the wall centre
+/// back towards the caster (DEC-B2-23).
+fn wall_near_facing(state: &EncounterState, actor: usize, center: &Position) -> Option<Facing> {
+    facing_towards_position(state, actor, center).map(|facing| match facing {
+        Facing::North => Facing::South,
+        Facing::East => Facing::West,
+        Facing::South => Facing::North,
+        Facing::West => Facing::East,
+    })
 }
 
 /// Fires `on_turn_start` for `actor` across all active zones (sorted by `id`).
@@ -808,6 +836,10 @@ pub(super) fn zone_has_scalable_main_dice(zone: &ZoneSpec) -> bool {
             .is_some_and(|on_move| has_scalable_main_dice(&on_move.effects))
         || has_scalable_main_dice(&triggers.on_turn_start)
         || has_scalable_main_dice(&triggers.on_turn_end)
+        || triggers
+            .on_turn_end_side
+            .as_ref()
+            .is_some_and(|side| has_scalable_main_dice(&side.effects))
 }
 
 /// Replaces all main damage/heal dice instances in `effects` with `dice`.
@@ -833,6 +865,11 @@ pub(super) fn replace_all_main_dice(effects: &[Effect], dice: &str) -> Vec<Effec
                 let mut heal = heal.clone();
                 heal.dice = ExprValue::Text(dice.to_string());
                 Effect::Heal(heal)
+            }
+            Effect::Damage(damage) => {
+                let mut damage = damage.clone();
+                damage.dice = ExprValue::Text(dice.to_string());
+                Effect::Damage(damage)
             }
             other => other.clone(),
         })
@@ -868,47 +905,98 @@ fn fire_turn_phase(
         let Some(zone_spec) = ability.zone.as_ref() else {
             continue;
         };
-        let trigger_effects = match phase {
-            ZoneTurnPhase::Start => &zone_spec.triggers.on_turn_start,
-            ZoneTurnPhase::End => &zone_spec.triggers.on_turn_end,
-        };
-        if trigger_effects.is_empty() {
-            continue;
+        match phase {
+            ZoneTurnPhase::Start => {
+                if zone_spec.triggers.on_turn_start.is_empty() {
+                    continue;
+                }
+                let members = zone_members_by_id(state, &zone_id, log)?;
+                if members.contains(&actor) && mark_fired_if_new(state, &zone_id, actor) {
+                    apply_zone_turn_effects(
+                        state,
+                        actor,
+                        &zone,
+                        &ability,
+                        &zone_spec.triggers.on_turn_start,
+                        rng,
+                        log,
+                    )?;
+                }
+            }
+            ZoneTurnPhase::End => {
+                // `on_turn_end_side` settles after the ordinary `on_turn_end`
+                // (DEC-B2-25). Both share the same `fired` key (DEC-B2-26).
+                if !zone_spec.triggers.on_turn_end.is_empty() {
+                    let members = zone_members_by_id(state, &zone_id, log)?;
+                    if members.contains(&actor) && mark_fired_if_new(state, &zone_id, actor) {
+                        apply_zone_turn_effects(
+                            state,
+                            actor,
+                            &zone,
+                            &ability,
+                            &zone_spec.triggers.on_turn_end,
+                            rng,
+                            log,
+                        )?;
+                    }
+                }
+                if let Some(side_trigger) = &zone_spec.triggers.on_turn_end_side {
+                    if !side_trigger.effects.is_empty() {
+                        let members = wall_side_band_members(state, &zone, side_trigger.within_ft)?;
+                        if members.contains(&actor) && mark_fired_if_new(state, &zone_id, actor) {
+                            apply_zone_turn_effects(
+                                state,
+                                actor,
+                                &zone,
+                                &ability,
+                                &side_trigger.effects,
+                                rng,
+                                log,
+                            )?;
+                        }
+                    }
+                }
+            }
         }
-        let members = zone_members_by_id(state, &zone_id, log)?;
-        if !members.contains(&actor) {
-            continue;
-        }
-        if !mark_fired_if_new(state, &zone_id, actor) {
-            continue;
-        }
-        let scaled = scale_zone_effects(&ability, zone.cast_level, trigger_effects);
-        let source_actor = zone
-            .source
-            .as_deref()
-            .and_then(|name| state.find_index(name).ok())
-            .unwrap_or(actor);
-        let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
-        if let Some(level) = zone.cast_level {
-            effect_source.slot_level = Some(level as i32);
-        }
-        let context = EffectContext {
-            actor: source_actor,
-            target: Some(actor),
-            source: Some(effect_source),
-            attack: None,
-            option: None,
-            crit: false,
-            damage_dealt: 0,
-            damage_scale: 1.0,
-            has_advantage: false,
-            has_disadvantage: false,
-            dc_override: zone.dc,
-        };
-        apply_effects(state, &context, &scaled, rng, log)?;
     }
 
     Ok(())
+}
+
+/// Applies one zone turn-trigger list to `actor`.
+fn apply_zone_turn_effects(
+    state: &mut EncounterState,
+    actor: usize,
+    zone: &ActiveZone,
+    ability: &Ability,
+    trigger_effects: &[Effect],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let scaled = scale_zone_effects(ability, zone.cast_level, trigger_effects);
+    let source_actor = zone
+        .source
+        .as_deref()
+        .and_then(|name| state.find_index(name).ok())
+        .unwrap_or(actor);
+    let mut effect_source = EffectSource::from_ability(ability, &BTreeMap::new());
+    if let Some(level) = zone.cast_level {
+        effect_source.slot_level = Some(level as i32);
+    }
+    let context = EffectContext {
+        actor: source_actor,
+        target: Some(actor),
+        source: Some(effect_source),
+        attack: None,
+        option: None,
+        crit: false,
+        damage_dealt: 0,
+        damage_scale: 1.0,
+        has_advantage: false,
+        has_disadvantage: false,
+        dc_override: zone.dc,
+    };
+    apply_effects(state, &context, &scaled, rng, log)
 }
 
 fn next_zone_id(state: &EncounterState, ability_id: &str) -> String {
@@ -934,6 +1022,9 @@ fn has_scalable_main_dice(effects: &[Effect]) -> bool {
             .iter()
             .any(|inner| matches!(inner, Effect::Damage(_))),
         Effect::Heal(_) => true,
+        // A bare top-level damage (e.g. Wall of Fire's chosen-side tick) is a
+        // main instance too (Z-23).
+        Effect::Damage(_) => true,
         _ => false,
     })
 }
@@ -1147,18 +1238,8 @@ fn zone_members_by_id(
             }
         }
         ZoneGeometry::Wall {
-            length_ft,
-            height_ft,
-            ring,
-        } => wall_members(
-            state,
-            &origin_pos,
-            origin_facing,
-            origin_creature,
-            *length_ft,
-            *height_ft,
-            *ring,
-        )?,
+            height_ft, ring, ..
+        } => wall_members(state, zone, *height_ft, *ring)?,
     };
 
     Ok(raw_members
@@ -1171,85 +1252,51 @@ fn zone_members_by_id(
 
 fn wall_members(
     state: &EncounterState,
-    origin_pos: &Position,
-    origin_facing: Option<Facing>,
-    origin_creature: Option<usize>,
-    length_ft: i32,
+    zone: &ActiveZone,
     height_ft: i32,
     ring: bool,
 ) -> Result<Vec<usize>> {
-    let profile = state.effective_spatial_profile();
-    let origin_pose =
-        spatial_pose_for_position(state, origin_pos, origin_creature).unwrap_or(match origin_pos {
-            Position::Cell { x, y } => SpatialPose {
-                cell: CellPos { x: *x, y: *y, z: 0 },
-                footprint: Footprint::ONE,
-                facing: origin_facing,
-            },
-            Position::Zone { .. } => {
-                let area_spec = AreaSpec {
-                    shape: Some(AreaShape::Sphere),
-                    radius: length_ft,
-                    width_ft: None,
-                };
-                return area_targets(
-                    state,
-                    origin_pos,
-                    origin_creature,
-                    Some(&area_spec),
-                    origin_facing,
-                );
-            }
-        });
-    let cell_size_ft = 5;
-    let origin_z_ft = origin_pose.cell.z;
-    if ring {
-        let radius_ft = (length_ft / 2).max(cell_size_ft);
-        let min_r = (radius_ft - cell_size_ft).max(0);
-        let max_r = radius_ft;
-        return Ok(state
-            .combatants
-            .iter()
-            .enumerate()
-            .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
-            .filter(|(index, _)| {
-                let Some(body) = spatial_body_for(state, *index) else {
-                    return false;
-                };
-                let body_z_ft = body.pose.cell.z;
-                if body_z_ft < origin_z_ft || body_z_ft >= origin_z_ft + height_ft {
-                    return false;
-                }
-                let dx = (body.pose.cell.x - origin_pose.cell.x).abs() * cell_size_ft;
-                let dy = (body.pose.cell.y - origin_pose.cell.y).abs() * cell_size_ft;
-                let dist = dx.max(dy);
-                dist >= min_r && dist <= max_r
-            })
-            .map(|(index, _)| index)
-            .collect());
-    }
-
-    let mut pose = origin_pose;
-    if origin_facing.is_some() {
-        pose.facing = origin_facing;
-    }
-    let spec = AreaSpecV1 {
-        shape: AreaShape::Line,
-        size_ft: length_ft,
-        width_ft: Some(cell_size_ft),
+    let Some((origin_pos, origin_z_ft, origin_facing, origin_creature, _)) =
+        resolve_zone_origin(state, zone, None)
+    else {
+        return Ok(Vec::new());
     };
-    let area = crate::space::area_cells(&spec, &pose, &profile)
-        .map_err(|error| anyhow!("wall line: {error}"))?;
-    let cells: BTreeSet<(i32, i32)> = area.cells.iter().map(|cell| (cell.x, cell.y)).collect();
+    let ZoneGeometry::Wall { length_ft, .. } = &zone.geometry else {
+        return Ok(Vec::new());
+    };
+    // A pure zone graph has no horizontal footprint: keep the existing
+    // radius approximation.
+    if matches!(origin_pos, Position::Zone { .. }) {
+        let area_spec = AreaSpec {
+            shape: Some(AreaShape::Sphere),
+            radius: *length_ft,
+            width_ft: None,
+        };
+        return area_targets(
+            state,
+            &origin_pos,
+            origin_creature,
+            Some(&area_spec),
+            origin_facing,
+        );
+    }
+    let cells = wall_cells(state, zone, None)?;
     Ok(state
         .combatants
         .iter()
         .enumerate()
         .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
         .filter(|(index, combatant)| {
-            let z_ft = spatial_body_for(state, *index)
-                .map(|body| body.pose.cell.z)
-                .unwrap_or(0);
+            let z_ft = if ring {
+                let Some(body) = spatial_body_for(state, *index) else {
+                    return false;
+                };
+                body.pose.cell.z
+            } else {
+                spatial_body_for(state, *index)
+                    .map(|body| body.pose.cell.z)
+                    .unwrap_or(0)
+            };
             if z_ft < origin_z_ft || z_ft >= origin_z_ft + height_ft {
                 return false;
             }
@@ -1260,6 +1307,99 @@ fn wall_members(
         })
         .map(|(index, _)| index)
         .collect())
+}
+
+/// Horizontal cell footprint of a wall zone, in grid coordinates.
+///
+/// The single implementation shared by `wall_members`, `zone_grid_cells` and
+/// `position_in_zone_with_origin` (U-B2-13). `origin` overrides the stored
+/// origin position and its z in feet (sweeps use the old/new origin). A
+/// `Position::Zone` origin has no grid footprint: it returns an empty set and
+/// callers keep their pure-zone-graph approximation.
+fn wall_cells(
+    state: &EncounterState,
+    zone: &ActiveZone,
+    origin: Option<(&Position, i32)>,
+) -> Result<BTreeSet<(i32, i32)>> {
+    let ZoneGeometry::Wall {
+        length_ft, ring, ..
+    } = &zone.geometry
+    else {
+        bail!("zone `{}` is not a wall", zone.id);
+    };
+    let (origin_pos, origin_z_ft, origin_facing, origin_creature) = match origin {
+        // A moved origin keeps the wall's stored near-side normal.
+        Some((position, z_ft)) => {
+            let facing = match &zone.origin {
+                ZoneOrigin::Fixed { facing, .. } => *facing,
+                ZoneOrigin::Caster { .. } => None,
+            };
+            (position.clone(), z_ft, facing, None)
+        }
+        None => {
+            let Some((position, z_ft, facing, creature, _)) =
+                resolve_zone_origin(state, zone, None)
+            else {
+                return Ok(BTreeSet::new());
+            };
+            (position, z_ft, facing, creature)
+        }
+    };
+    let Position::Cell { x, y } = origin_pos else {
+        return Ok(BTreeSet::new());
+    };
+    let mut origin_pose =
+        spatial_pose_for_position(state, &origin_pos, origin_creature).unwrap_or(SpatialPose {
+            cell: CellPos {
+                x,
+                y,
+                z: origin_z_ft,
+            },
+            footprint: Footprint::ONE,
+            facing: origin_facing,
+        });
+    if origin_facing.is_some() {
+        origin_pose.facing = origin_facing;
+    }
+
+    let cell_size_ft = 5;
+    if *ring {
+        let radius_ft = (length_ft / 2).max(cell_size_ft);
+        let min_r = (radius_ft - cell_size_ft).max(0);
+        let max_cells = radius_ft / cell_size_ft + 1;
+        let mut cells = BTreeSet::new();
+        for dy in -max_cells..=max_cells {
+            for dx in -max_cells..=max_cells {
+                let dist = dx.abs().max(dy.abs()) * cell_size_ft;
+                if dist >= min_r && dist <= radius_ft {
+                    cells.insert((origin_pose.cell.x + dx, origin_pose.cell.y + dy));
+                }
+            }
+        }
+        return Ok(cells);
+    }
+
+    // DEC-B2-23: a straight wall is centred on the target point and runs
+    // perpendicular to its near-side normal. `n = ceil(length_ft / 5)` cells,
+    // offsets `-(n-1)/2 ..= n/2` relative to the centre cell (Cube's centred
+    // convention), one cell thick.
+    let n = ((*length_ft + cell_size_ft - 1) / cell_size_ft).max(1);
+    let left = (n - 1) / 2;
+    let right = n / 2;
+    let near = origin_pose.facing.unwrap_or(Facing::North);
+    let mut cells = BTreeSet::new();
+    for side in -left..=right {
+        let (x, y) = match near {
+            Facing::North | Facing::South => {
+                (origin_pose.cell.x.saturating_add(side), origin_pose.cell.y)
+            }
+            Facing::East | Facing::West => {
+                (origin_pose.cell.x, origin_pose.cell.y.saturating_add(side))
+            }
+        };
+        cells.insert((x, y));
+    }
+    Ok(cells)
 }
 
 /// F2: whether a hook has killed the mover or displaced it from the cell the
@@ -1354,6 +1494,127 @@ fn sweep_zone_origin(
         }
     }
     Ok(())
+}
+
+/// Creatures hit by a wall's `on_turn_end_side`: inside the wall or within
+/// `within_ft` of the selected side (DEC-B2-25).
+///
+/// The band is a four-neighbour flood that starts from the wall cells and
+/// takes at most `within_ft / 5` steps without crossing the wall. A straight
+/// wall keeps the chosen half by the signed coordinate along its near-side
+/// normal (cells on the wall-axis extension at coordinate 0 belong to neither
+/// side); a ring keeps the inner (`near`) or outer (`far`) side by Chebyshev
+/// distance to the centre.
+fn wall_side_band_members(
+    state: &EncounterState,
+    zone: &ActiveZone,
+    within_ft: i32,
+) -> Result<Vec<usize>> {
+    let ZoneGeometry::Wall {
+        length_ft,
+        height_ft,
+        ring,
+    } = &zone.geometry
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(side) = zone.side else {
+        return Ok(Vec::new());
+    };
+    let Some((origin_pos, origin_z_ft, origin_facing, _, _)) =
+        resolve_zone_origin(state, zone, None)
+    else {
+        return Ok(Vec::new());
+    };
+    let Position::Cell {
+        x: origin_x,
+        y: origin_y,
+    } = origin_pos
+    else {
+        return Ok(Vec::new());
+    };
+    let wall = wall_cells(state, zone, None)?;
+    if wall.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let cell_size_ft = 5;
+    let steps = (within_ft / cell_size_ft).max(0);
+    let mut reachable = wall.clone();
+    let mut frontier: Vec<(i32, i32)> = wall.iter().copied().collect();
+    for _ in 0..steps {
+        let mut next = Vec::new();
+        for (x, y) in frontier {
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if wall.contains(&(nx, ny)) || !reachable.insert((nx, ny)) {
+                    continue;
+                }
+                next.push((nx, ny));
+            }
+        }
+        frontier = next;
+        if frontier.is_empty() {
+            break;
+        }
+    }
+
+    let near = origin_facing.unwrap_or(Facing::North);
+    let radius_ft = (*length_ft / 2).max(cell_size_ft);
+    let mut band: BTreeSet<(i32, i32)> = BTreeSet::new();
+    for &(x, y) in &reachable {
+        if wall.contains(&(x, y)) {
+            continue;
+        }
+        let on_side = if *ring {
+            let dist = (x - origin_x).abs().max((y - origin_y).abs()) * cell_size_ft;
+            match side {
+                ZoneSide::Near => dist < radius_ft,
+                ZoneSide::Far => dist > radius_ft,
+            }
+        } else {
+            let signed = signed_along_normal(near, x - origin_x, y - origin_y);
+            match side {
+                ZoneSide::Near => signed > 0,
+                ZoneSide::Far => signed < 0,
+            }
+        };
+        if on_side {
+            band.insert((x, y));
+        }
+    }
+
+    Ok(state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
+        .filter(|(index, combatant)| {
+            if is_immune(zone, &combatant.name) {
+                return false;
+            }
+            let Position::Cell { x, y } = combatant.position() else {
+                return false;
+            };
+            if wall.contains(&(x, y)) {
+                // Inside the wall still respects its vertical extent.
+                let z_ft = combatant_z_ft(state, *index);
+                return z_ft >= origin_z_ft && z_ft < origin_z_ft + *height_ft;
+            }
+            band.contains(&(x, y))
+        })
+        .map(|(index, _)| index)
+        .collect())
+}
+
+/// Signed coordinate of `(dx, dy)` along `facing`'s normal (positive = the
+/// direction the normal points at, which is the wall's near side).
+fn signed_along_normal(facing: Facing, dx: i32, dy: i32) -> i32 {
+    match facing {
+        Facing::North => -dy,
+        Facing::East => dx,
+        Facing::South => dy,
+        Facing::West => -dx,
+    }
 }
 
 /// Handles zone entry, per-foot movement triggers, followed-emanation sweeps,
@@ -1656,35 +1917,7 @@ fn zone_grid_cells(state: &EncounterState, zone: &ActiveZone) -> Result<BTreeSet
                 .map_err(|error| anyhow!("zone grid area {shape:?}: {error}"))?;
             Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
         }
-        ZoneGeometry::Wall {
-            length_ft, ring, ..
-        } => {
-            let cell_size_ft = 5;
-            if *ring {
-                let radius_ft = (length_ft / 2).max(cell_size_ft);
-                let min_r = (radius_ft - cell_size_ft).max(0);
-                let max_r = radius_ft;
-                let max_cells = max_r / cell_size_ft + 1;
-                let mut cells = BTreeSet::new();
-                for dy in -max_cells..=max_cells {
-                    for dx in -max_cells..=max_cells {
-                        let dist = dx.abs().max(dy.abs()) * cell_size_ft;
-                        if dist >= min_r && dist <= max_r {
-                            cells.insert((origin_pose.cell.x + dx, origin_pose.cell.y + dy));
-                        }
-                    }
-                }
-                return Ok(cells);
-            }
-            let spec = AreaSpecV1 {
-                shape: AreaShape::Line,
-                size_ft: *length_ft,
-                width_ft: Some(cell_size_ft),
-            };
-            let area = crate::space::area_cells(&spec, &origin_pose, &profile)
-                .map_err(|error| anyhow!("zone grid wall: {error}"))?;
-            Ok(area.cells.iter().map(|cell| (cell.x, cell.y)).collect())
-        }
+        ZoneGeometry::Wall { .. } => wall_cells(state, zone, None),
     }
 }
 
@@ -1852,7 +2085,7 @@ pub(super) fn position_in_zone_with_origin(
         ZoneGeometry::Wall {
             length_ft,
             height_ft,
-            ring,
+            ..
         } => {
             if z_ft < origin_z_ft || z_ft >= origin_z_ft + *height_ft {
                 return Ok(false);
@@ -1863,42 +2096,12 @@ pub(super) fn position_in_zone_with_origin(
                 };
                 return Ok(space.area_positions(&origin_pos, *length_ft).contains(pos));
             };
-            let cell_size_ft = 5;
-            let origin_pose = spatial_pose_for_position(state, &origin_pos, origin_creature)
-                .unwrap_or(match origin_pos {
-                    Position::Cell { x: ox, y: oy } => SpatialPose {
-                        cell: CellPos {
-                            x: ox,
-                            y: oy,
-                            z: origin_z_ft,
-                        },
-                        footprint: Footprint::ONE,
-                        facing: origin_facing,
-                    },
-                    Position::Zone { .. } => return Ok(false),
-                });
-            if *ring {
-                let radius_ft = (length_ft / 2).max(cell_size_ft);
-                let min_r = (radius_ft - cell_size_ft).max(0);
-                let max_r = radius_ft;
-                let dx = (*x - origin_pose.cell.x).abs() * cell_size_ft;
-                let dy = (*y - origin_pose.cell.y).abs() * cell_size_ft;
-                let dist = dx.max(dy);
-                return Ok(dist >= min_r && dist <= max_r);
-            }
-            let mut pose = origin_pose;
-            if origin_facing.is_some() {
-                pose.facing = origin_facing;
-            }
-            let profile = state.effective_spatial_profile();
-            let spec = AreaSpecV1 {
-                shape: AreaShape::Line,
-                size_ft: *length_ft,
-                width_ft: Some(cell_size_ft),
-            };
-            let area = crate::space::area_cells(&spec, &pose, &profile)
-                .map_err(|error| anyhow!("wall line: {error}"))?;
-            Ok(area.cells.iter().any(|cell| cell.x == *x && cell.y == *y))
+            let cells = wall_cells(
+                state,
+                zone,
+                origin_override.map(|(position, z_ft, _)| (position, z_ft)),
+            )?;
+            Ok(cells.contains(&(*x, *y)))
         }
     }
 }

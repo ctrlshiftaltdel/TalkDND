@@ -1134,8 +1134,7 @@ pub(super) fn use_resolved_ability(
             cast_level,
             targets,
             zone_center,
-            &cast.zone.exempt,
-            cast.zone.unanchored,
+            &cast.zone,
             rng,
             log,
         )?;
@@ -1261,6 +1260,10 @@ pub(crate) fn use_ability_with_manual_confirmation(
             resolved.ability.display_name()
         );
     }
+    // DEC-B2-23 / DEC-B2-24 / DEC-B2-25: validate the wall cast options before
+    // any slot or action is paid, next to the `--exempt` / `--unanchored`
+    // checks.
+    validate_wall_cast_options(&resolved.ability, &zone)?;
     let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
     let target_type = resolved
         .ability
@@ -1323,6 +1326,32 @@ pub(crate) fn use_ability_with_manual_confirmation(
         log,
     )?;
     log_outcome(state, log);
+    Ok(())
+}
+
+/// Validates `--ring` / `--side` / `--facing` before any slot or action is
+/// paid (DEC-B2-23, DEC-B2-24, DEC-B2-25). All three options only make sense
+/// for a `line`-shaped zone, and a zone with an `on_turn_end_side` trigger
+/// needs a side from either the data or `--side`.
+fn validate_wall_cast_options(ability: &Ability, zone: &ZoneCastOptions) -> Result<()> {
+    let line = ability
+        .zone
+        .as_ref()
+        .is_some_and(|spec| matches!(spec.area.shape, Some(AreaShape::Line)));
+    if (zone.ring || zone.side.is_some() || zone.facing.is_some()) && !line {
+        bail!(
+            "`{}` has no `line`-shaped persistent zone; `--ring`, `--side` and `--facing` are only valid for line-shaped zones",
+            ability.display_name()
+        );
+    }
+    if let Some(spec) = &ability.zone {
+        if spec.triggers.on_turn_end_side.is_some() && zone.side.or(spec.side).is_none() {
+            bail!(
+                "`{}` settles damage on a chosen side of its wall; pass `--side near` or `--side far`",
+                ability.display_name()
+            );
+        }
+    }
     Ok(())
 }
 
