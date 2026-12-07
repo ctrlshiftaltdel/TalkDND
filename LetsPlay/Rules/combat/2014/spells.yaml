@@ -1552,3 +1552,247 @@ abilities:
       classes: [bard, sorcerer, warlock, wizard]
       range_text: "90 feet"
       duration_text: "Up to 1 minute"
+  - id: fear
+    name: Fear
+    tags: [spell, illusion]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 0
+    target: {type: self}
+    area: {shape: cone, radius: 30}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: frightened, to: target, duration: {minutes: 1}, save_ends: {ability: wis, dc: "{spell_dc}", at: end_of_turn}}
+    ai: {role: control}
+    source: "SRD 5.1 Fear"
+    manual: |-
+      1 action; Self ; V, S, M; Up to 1 minute.
+
+      You project a phantasmal image of a creature's worst fears. Each creature in a 30-foot cone must succeed on a wisdom saving throw or drop whatever it is holding and become frightened for the duration.
+
+      While frightened by this spell, a creature must take the Dash action and move away from you by the safest available route on each of its turns, unless there is nowhere to move. If the creature ends its turn in a location where it doesn't have line of sight to you, the creature can make a wisdom saving throw. On a successful save, the spell ends for that creature.
+    notes: "Repeat WIS save in data is unconditional (RAW only when out of line of sight of the caster); dropping held items and forced Dash movement are settled by the DM."
+    spell:
+      level: 3
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "A white feather or the heart of a hen."}}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "Self"
+      duration_text: "Up to 1 minute"
+  - id: hypnotic-pattern
+    name: Hypnotic Pattern
+    tags: [spell, illusion]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 120
+    target: {type: zone}
+    area: {shape: cube, radius: 30}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: hypnotic-pattern-stupor, to: target, duration: {minutes: 1}, ends_on: [damage_taken]}
+    ai: {role: control}
+    source: "SRD 5.1 Hypnotic Pattern"
+    manual: |-
+      1 action; 120 feet ; S, M; Up to 1 minute.
+
+      You create a twisting pattern of colors that weaves through the air inside a 30-foot cube within range. The pattern appears for a moment and vanishes. Each creature in the area who sees the pattern must make a wisdom saving throw. On a failed save, the creature becomes charmed for the duration. While charmed by this spell, the creature is incapacitated and has a speed of 0.
+
+      The spell ends for an affected creature if it takes any damage or if someone else uses an action to shake the creature out of its stupor.
+    notes: "Seeing the pattern and using an action to shake an affected creature awake are settled by the DM."
+    spell:
+      level: 3
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: false, somatic: true, material: {text: "A glowing stick of incense or a crystal vial filled with phosphorescent material."}}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "120 feet"
+      duration_text: "Up to 1 minute"
+  - id: blight
+    name: Blight
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 30
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "8d8", type: necrotic}}]}
+    ai: {role: damage}
+    source: "SRD 5.1 Blight"
+    manual: |-
+      1 action; 30 feet ; V, S; Instantaneous.
+
+      Necromantic energy washes over a creature of your choice that you can see within range, draining moisture and vitality from it. The target must make a constitution saving throw. The target takes 8d8 necrotic damage on a failed save, or half as much damage on a successful one. The spell has no effect on undead or constructs.
+
+      If you target a plant creature or a magical plant, it makes the saving throw with disadvantage, and the spell deals maximum damage to it.
+
+      If you target a nonmagical plant that isn't a creature, such as a tree or shrub, it doesn't make a saving throw; it simply withers and dies.
+
+      At higher levels: When you cast this spell using a spell slot of 5th level of higher, the damage increases by 1d8 for each slot level above 4th.
+    notes: "No effect on undead or constructs; a plant creature makes the save with disadvantage and takes maximum damage (settled by the DM)."
+    spell:
+      level: 4
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [druid, sorcerer, warlock, wizard]
+      range_text: "30 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "When you cast this spell using a spell slot of 5th level of higher, the damage increases by 1d8 for each slot level above 4th."
+        dice_by_level: {5: "9d8", 6: "10d8", 7: "11d8", 8: "12d8", 9: "13d8"}
+  - id: slow
+    name: Slow
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 120
+    target: {type: creature, side: enemy, count: 6}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: slow-spell, to: target, duration: {minutes: 1}, save_ends: {ability: wis, dc: "{spell_dc}", at: end_of_turn}}
+    ai: {role: control}
+    source: "SRD 5.1 Slow"
+    manual: |-
+      1 action; 120 feet ; V, S, M; Up to 1 minute.
+
+      You alter time around up to six creatures of your choice in a 40-foot cube within range. Each target must succeed on a wisdom saving throw or be affected by this spell for the duration.
+
+      An affected target's speed is halved, it takes a -2 penalty to AC and dexterity saving throws, and it can't use reactions. On its turn, it can use either an action or a bonus action, not both. Regardless of the creature's abilities or magic items, it can't make more than one melee or ranged attack during its turn.
+
+      If the creature attempts to cast a spell with a casting time of 1 action, roll a d20. On an 11 or higher, the spell doesn't take effect until the creature's next turn, and the creature must use its action on that turn to complete the spell. If it can't, the spell is wasted.
+
+      A creature affected by this spell makes another wisdom saving throw at the end of its turn. On a successful save, the effect ends for it.
+    notes: "40-foot cube clustering is not enforced; action/bonus-action restriction, single attack per turn, and 1-action spell delay (d20 11+) are settled by the DM."
+    spell:
+      level: 3
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "A drop of molasses."}}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "120 feet"
+      duration_text: "Up to 1 minute"
+  - id: mass-cure-wounds
+    name: Mass Cure Wounds
+    tags: [spell, heal, evocation]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 60
+    target: {type: creature, side: ally, count: 6}
+    effects:
+      - heal: {dice: "3d8+{spell_mod}"}
+    ai: {role: heal}
+    source: "SRD 5.1 Mass Cure Wounds"
+    manual: |-
+      1 action; 60 feet ; V, S; Instantaneous.
+
+      A wave of healing energy washes out from a point of your choice within range. Choose up to six creatures in a 30-foot-radius sphere centered on that point. Each target regains hit points equal to 3d8 + your spellcasting ability modifier. This spell has no effect on undead or constructs.
+
+      At higher levels: When you cast this spell using a spell slot of 6th level or higher, the healing increases by 1d8 for each slot level above 5th.
+    notes: "30-foot-radius sphere clustering is not enforced; no effect on undead or constructs (settled by the DM)."
+    spell:
+      level: 5
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, cleric, druid]
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "When you cast this spell using a spell slot of 6th level or higher, the healing increases by 1d8 for each slot level above 5th."
+        dice_by_level:
+          6: "4d8+{spell_mod}"
+          7: "5d8+{spell_mod}"
+          8: "6d8+{spell_mod}"
+          9: "7d8+{spell_mod}"
+  - id: flame-strike
+    name: Flame Strike
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-5, amount: 1}
+    slot_level: 5
+    range: 60
+    target: {type: zone}
+    area: {shape: cylinder, radius: 10, width_ft: 40}
+    effects:
+      - save:
+          ability: dex
+          dc: "{spell_dc}"
+          half: true
+          on_fail:
+            - damage: {dice: "4d6", type: fire}
+            - damage: {dice: "4d6", type: radiant}
+    ai: {role: damage}
+    source: "SRD 5.1 Flame Strike"
+    manual: |-
+      1 action; 60 feet ; V, S, M; Instantaneous.
+
+      A vertical column of divine fire roars down from the heavens in a location you specify. Each creature in a 10-foot-radius, 40-foot-high cylinder centered on a point within range must make a dexterity saving throw. A creature takes 4d6 fire damage and 4d6 radiant damage on a failed save, or half as much damage on a successful one.
+
+      At higher levels: When you cast this spell using a spell slot of 6th level or higher, the fire damage or the radiant damage (your choice) increases by 1d6 for each slot level above 5th.
+    notes: "Upcast adds +1d6 fire or radiant damage (your choice) per slot above 5th (not modeled; resolves via --confirm-manual)."
+    spell:
+      level: 5
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true, material: {text: "Pinch of sulfur."}}
+      ritual: false
+      classes: [cleric]
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+  - id: stoneskin
+    name: Stoneskin
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: stoneskin, to: target, duration: {minutes: 60}}
+    ai: {role: defense}
+    source: "SRD 5.1 Stoneskin"
+    manual: |-
+      1 action; Touch ; V, S, M; Up to 1 hour.
+
+      This spell turns the flesh of a willing creature you touch as hard as stone. Until the spell ends, the target has resistance to nonmagical bludgeoning, piercing, and slashing damage.
+    notes: "Applies only to nonmagical bludgeoning, piercing, and slashing damage (settled by the DM)."
+    spell:
+      level: 4
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Diamond dust worth 100 gp, which the spell consumes.", cost_gp: 100, consumed: true}
+      ritual: false
+      classes: [druid, ranger, sorcerer, wizard]
+      range_text: "Touch"
+      duration_text: "Up to 1 hour"

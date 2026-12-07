@@ -137,5 +137,19 @@ conditions:
     modifiers:
       - {applies: damage_taken, effect: resistance, filter: {damage_type: [thunder]}}
     manual: "Resistance to thunder damage (Protection from Energy)."
+  - id: hypnotic-pattern-stupor
+    implies: [charmed, incapacitated]
+    flags: [speed_zero]
+    manual: "Hypnotic Pattern stupor; an ally can shake the creature free with an action, and any damage ends it (the damage end is automated)."
+  - id: slow-spell
+    flags: [speed_halved, no_reactions]
+    modifiers:
+      - {applies: ac, effect: bonus, value: -2}
+      - {applies: save, effect: bonus, value: -2, filter: {ability: [dex]}}
+    manual: "Slow spell: action/bonus-action choice, one attack per turn and the casting-interference clause are settled by the DM; the speed/AC/save/reaction parts are automated."
+  - id: stoneskin
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [bludgeoning, piercing, slashing]}}
+    manual: "Resistance to B/P/S. 2014 applies only to nonmagical attacks (manual); 2024 applies to all B/P/S."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).

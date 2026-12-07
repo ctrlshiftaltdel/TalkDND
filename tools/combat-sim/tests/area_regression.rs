@@ -5,8 +5,8 @@
 //! grid fight and casts it once:
 //!
 //! * `target: self` aims at a creature five feet away (inside the template);
-//! * `target: zone` centres on a creature thirty feet away, so the caster sits
-//!   outside the sphere/cube while staying inside the spell's range.
+//! * `target: zone` centres on a creature thirty-five feet away, so the caster sits
+//!   outside a 30-ft sphere/cube while staying inside the spell's range.
 //!
 //! The area must affect the creature and must never damage the caster.
 
@@ -97,7 +97,7 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
         "mode": "grid",
         "light": "bright",
         "zones": [{"id": "floor"}],
-        "grid": {"cell": 5, "legend": {".": {}}, "rows": ["........", "........", "........"]}
+        "grid": {"cell": 5, "legend": {".": {}}, "rows": ["............", "............", "............"]}
     }))
     .expect("grid scene");
     registry.scenes.insert(scene.id.clone(), scene, source());
@@ -152,9 +152,9 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
     // Caster at the origin, foe on the same row.
     // Self-origin: one cell east, inside a 15-ft cone/cube/line aimed east and
     // inside every 5-ft-or-larger sphere/emanation.
-    // Point-centred: thirty feet east, so the foe is the centre while the
-    // caster stays outside a 20-ft sphere/cube (the largest handwritten one).
-    let foe_x = if zone_centred { 7 } else { 2 };
+    // Point-centred: thirty-five feet east, so the foe is the centre while the
+    // caster stays outside a 30-ft sphere/cube (e.g. hypnotic-pattern).
+    let foe_x = if zone_centred { 8 } else { 2 };
     state.combatants[caster].set_cell(1, 1, "floor");
     state.combatants[foe].set_cell(foe_x, 1, "floor");
     state.rebuild_caches();
