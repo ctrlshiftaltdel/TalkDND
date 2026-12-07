@@ -1257,36 +1257,6 @@ abilities:
   ai:
     role: none
   area:
-    radius: 60
-    shape: cone
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Cone of Cold (SRD 5.1, manual): see `manual`.'
-  id: cone-of-cold
-  manual: |-
-    1 action; Self ; V, S, M; Instantaneous.
-
-    A blast of cold air erupts from your hands. Each creature in a 60-foot cone must make a constitution saving throw. A creature takes 8d8 cold damage on a failed save, or half as much damage on a successful one.
-
-    A creature killed by this spell becomes a frozen statue until it thaws.
-
-    At higher levels: When you cast this spell using a spell slot of 6th level or higher, the damage increases by 1d8 for each slot level above 5th.
-  name: Cone of Cold
-  range: 0
-  slot_level: 5
-  source: SRD 5.1 Cone of Cold
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
     radius: 10
     shape: sphere
   concentration: true
@@ -3753,30 +3723,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-4
-  effects:
-  - note: 'Greater Invisibility (SRD 5.1, manual): see `manual`.'
-  id: greater-invisibility
-  manual: |-
-    1 action; Touch ; V, S; Up to 1 minute.
-
-    You or a creature you touch becomes invisible until the spell ends. Anything the target is wearing or carrying is invisible as long as it is on the target's person.
-  name: Greater Invisibility
-  range: 5
-  slot_level: 4
-  source: SRD 5.1 Greater Invisibility
-  tags:
-  - spell
-  - srd
-  - illusion
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-5
@@ -4175,32 +4121,6 @@ abilities:
   range: 30
   slot_level: 1
   source: SRD 5.1 Hideous Laughter
-  tags:
-  - spell
-  - srd
-  - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-5
-  effects:
-  - note: 'Hold Monster (SRD 5.1, manual): see `manual`.'
-  id: hold-monster
-  manual: |-
-    1 action; 90 feet ; V, S, M; Up to 1 minute.
-
-    Choose a creature that you can see within range. The target must succeed on a Wisdom saving throw or be paralyzed for the duration. This spell has no effect on undead. At the end of each of its turns, the target can make another Wisdom saving throw. On a success, the spell ends on the target.
-
-    At higher levels: When you cast this spell using a spell slot of 6th level or higher, you can target one additional creature for each slot level above 5th. The creatures must be within 30 feet of each other when you target them.
-  name: Hold Monster
-  range: 90
-  slot_level: 5
-  source: SRD 5.1 Hold Monster
   tags:
   - spell
   - srd
@@ -5964,30 +5884,6 @@ abilities:
   - spell
   - srd
   - illusion
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-3
-  effects:
-  - note: 'Protection From Energy (SRD 5.1, manual): see `manual`.'
-  id: protection-from-energy
-  manual: |-
-    1 action; Touch ; V, S; Up to 1 hour.
-
-    For the duration, the willing creature you touch has resistance to one damage type of your choice: acid, cold, fire, lightning, or thunder.
-  name: Protection From Energy
-  range: 5
-  slot_level: 3
-  source: SRD 5.1 Protection From Energy
-  tags:
-  - spell
-  - srd
-  - abjuration
   target:
     type: self
 - activation: action

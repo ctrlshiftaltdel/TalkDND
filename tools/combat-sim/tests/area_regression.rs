@@ -109,7 +109,9 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
         "resources": {
             "spell-slot-1": {"max": 4, "recharge": "long"},
             "spell-slot-2": {"max": 3, "recharge": "long"},
-            "spell-slot-3": {"max": 2, "recharge": "long"}
+            "spell-slot-3": {"max": 2, "recharge": "long"},
+            "spell-slot-4": {"max": 2, "recharge": "long"},
+            "spell-slot-5": {"max": 2, "recharge": "long"}
         },
         "actions": [{"ref": ability_id}]
     }))
