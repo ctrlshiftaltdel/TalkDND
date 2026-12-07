@@ -411,6 +411,9 @@ fn cast_request(
         force: false,
         exempt: Vec::new(),
         unanchored: false,
+        ring: false,
+        side: None,
+        facing: None,
     }
 }
 

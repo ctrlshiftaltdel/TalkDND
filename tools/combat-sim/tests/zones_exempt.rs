@@ -219,6 +219,9 @@ fn options(exempt: &[&str], targets: &[&str]) -> UseOptions {
         zone: ZoneCastOptions {
             exempt: exempt.iter().map(|name| name.to_string()).collect(),
             unanchored: false,
+            ring: false,
+            side: None,
+            facing: None,
         },
         ..UseOptions::default()
     }

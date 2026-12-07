@@ -1574,6 +1574,22 @@ pub struct ZoneTriggers {
     pub on_turn_start: Vec<Effect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on_turn_end: Vec<Effect>,
+    /// Settled at end of turn when the creature is inside the wall or within
+    /// `within_ft` of its selected side (DEC-B2-25).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_turn_end_side: Option<ZoneSideTrigger>,
+}
+
+/// End-of-turn damage on a wall's selected side (`docs/SPELLCASTING.md`
+/// §11.2, DEC-B2-25).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ZoneSideTrigger {
+    /// Band width in feet on the selected side; `content check` requires a
+    /// positive multiple of 5.
+    pub within_ft: i32,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
 }
 
 /// Data-driven escape check for a persistent zone (`docs/SPELLCASTING.md`

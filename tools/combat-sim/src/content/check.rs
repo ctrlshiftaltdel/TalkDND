@@ -1382,6 +1382,20 @@ impl<'a> Walker<'a> {
                 "ability `{id}` zone `side` is only valid on `line` shapes"
             ));
         }
+        if let Some(side_trigger) = &zone.triggers.on_turn_end_side {
+            if !matches!(shape, Some(AreaShape::Line)) {
+                self.error(format!(
+                    "ability `{id}` zone `on_turn_end_side` is only valid on `line` shapes"
+                ));
+            }
+            if side_trigger.within_ft <= 0 || side_trigger.within_ft % 5 != 0 {
+                self.error(format!(
+                    "ability `{id}` zone `on_turn_end_side.within_ft` must be a positive multiple of 5 (got {})",
+                    side_trigger.within_ft
+                ));
+            }
+            self.effects(&side_trigger.effects);
+        }
         if let Some(on_move) = &zone.triggers.on_move {
             if on_move.per_feet <= 0 {
                 self.error(format!(

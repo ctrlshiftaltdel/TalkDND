@@ -20,7 +20,7 @@ use crate::content::schema::{
     DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule, Light, Modifier,
     ModifierApplies, ModifierEffect, ModifierFilter, Obscurement, OncePer, Predicate, Recharge,
     SaveEffect, SaveEndsAt, SceneMode, ShoveRule, Size, TargetRef, TargetSide, TargetType,
-    ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule, UnarmedStrikeRule,
+    ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule, UnarmedStrikeRule, ZoneSide,
 };
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{seeded_rng, D20Roll, DiceExpr, DiceRng, RollMode, RollRecord};
@@ -186,6 +186,15 @@ pub struct ZoneCastOptions {
     /// `cast --unanchored` (DEC-B2-17): the zone is not anchored to solid
     /// ground and collapses at the start of the caster's next turn.
     pub unanchored: bool,
+    /// `cast --ring` (DEC-B2-24): place a `line` zone as a ring wall. Data
+    /// `ring: true` still means the zone is always a ring.
+    pub ring: bool,
+    /// `cast --side near|far` (DEC-B2-25): selected side of a wall. Overrides
+    /// the data's `ZoneSpec.side`.
+    pub side: Option<ZoneSide>,
+    /// `cast --facing north|east|south|west` (DEC-B2-23): a straight wall's
+    /// near-side normal. Overrides the default (wall centre -> caster).
+    pub facing: Option<Facing>,
 }
 
 /// Ability/use command options.

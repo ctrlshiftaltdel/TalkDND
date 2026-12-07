@@ -148,8 +148,7 @@ pub(super) fn create_zone(
     cast_level: Option<u32>,
     targets: &[usize],
     zone_center: Option<&AreaCenter>,
-    exempt: &[String],
-    unanchored: bool,
+    zone_options: &ZoneCastOptions,
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
@@ -169,7 +168,9 @@ pub(super) fn create_zone(
         ZoneGeometry::Wall {
             length_ft: zone_spec.area.radius,
             height_ft: zone_spec.height_ft.unwrap_or(20),
-            ring: zone_spec.ring,
+            // DEC-B2-24: `--ring` asks for the ring wall; data `ring: true`
+            // still means the zone can only ever be a ring.
+            ring: zone_options.ring || zone_spec.ring,
         }
     } else {
         ZoneGeometry::Area {
@@ -197,19 +198,21 @@ pub(super) fn create_zone(
                 }
             }
         });
-        let facing = if shape == AreaShape::Line {
-            // DEC-B2-23: `Fixed.facing` on a wall is its near-side normal. The
-            // default points from the wall centre back at the caster.
-            wall_near_facing(state, actor, &center.position)
-        } else {
-            zone_area_facing(
-                state,
-                actor,
-                &center.position,
-                center.creature,
-                Some(&zone_spec.area),
-            )
-        };
+        let facing = zone_options.facing.or_else(|| {
+            if shape == AreaShape::Line {
+                // DEC-B2-23: `Fixed.facing` on a wall is its near-side normal.
+                // The default points from the wall centre back at the caster.
+                wall_near_facing(state, actor, &center.position)
+            } else {
+                zone_area_facing(
+                    state,
+                    actor,
+                    &center.position,
+                    center.creature,
+                    Some(&zone_spec.area),
+                )
+            }
+        });
         ZoneOrigin::Fixed {
             position: center.position,
             facing,
@@ -219,7 +222,7 @@ pub(super) fn create_zone(
     let dc = score_context(&state.combatants[actor]).spell_dc;
     // DEC-B2-17: an unanchored zone collapses at the start of the caster's
     // next turn, overriding the declared duration.
-    let remaining_rounds = if unanchored {
+    let remaining_rounds = if zone_options.unanchored {
         Some(1)
     } else {
         ability
@@ -242,14 +245,15 @@ pub(super) fn create_zone(
         concentration: ability.concentration,
         fired: BTreeMap::new(),
         created_round: state.round,
-        side: zone_spec.side,
-        anchored: !unanchored,
-        immune: exempt.to_vec(),
+        // DEC-B2-25: a cast-time `--side` overrides the data's side.
+        side: zone_options.side.or(zone_spec.side),
+        anchored: !zone_options.unanchored,
+        immune: zone_options.exempt.clone(),
         manual: ability.manual.clone(),
     };
 
     state.zones.push(zone);
-    if unanchored {
+    if zone_options.unanchored {
         log.log(format_args!(
             "ZONE CREATED: {id} ({}) (unanchored: collapses at the start of {caster_name}'s next turn)",
             ability.id
@@ -825,6 +829,10 @@ pub(super) fn zone_has_scalable_main_dice(zone: &ZoneSpec) -> bool {
             .is_some_and(|on_move| has_scalable_main_dice(&on_move.effects))
         || has_scalable_main_dice(&triggers.on_turn_start)
         || has_scalable_main_dice(&triggers.on_turn_end)
+        || triggers
+            .on_turn_end_side
+            .as_ref()
+            .is_some_and(|side| has_scalable_main_dice(&side.effects))
 }
 
 /// Replaces all main damage/heal dice instances in `effects` with `dice`.
@@ -885,47 +893,98 @@ fn fire_turn_phase(
         let Some(zone_spec) = ability.zone.as_ref() else {
             continue;
         };
-        let trigger_effects = match phase {
-            ZoneTurnPhase::Start => &zone_spec.triggers.on_turn_start,
-            ZoneTurnPhase::End => &zone_spec.triggers.on_turn_end,
-        };
-        if trigger_effects.is_empty() {
-            continue;
+        match phase {
+            ZoneTurnPhase::Start => {
+                if zone_spec.triggers.on_turn_start.is_empty() {
+                    continue;
+                }
+                let members = zone_members_by_id(state, &zone_id, log)?;
+                if members.contains(&actor) && mark_fired_if_new(state, &zone_id, actor) {
+                    apply_zone_turn_effects(
+                        state,
+                        actor,
+                        &zone,
+                        &ability,
+                        &zone_spec.triggers.on_turn_start,
+                        rng,
+                        log,
+                    )?;
+                }
+            }
+            ZoneTurnPhase::End => {
+                // `on_turn_end_side` settles after the ordinary `on_turn_end`
+                // (DEC-B2-25). Both share the same `fired` key (DEC-B2-26).
+                if !zone_spec.triggers.on_turn_end.is_empty() {
+                    let members = zone_members_by_id(state, &zone_id, log)?;
+                    if members.contains(&actor) && mark_fired_if_new(state, &zone_id, actor) {
+                        apply_zone_turn_effects(
+                            state,
+                            actor,
+                            &zone,
+                            &ability,
+                            &zone_spec.triggers.on_turn_end,
+                            rng,
+                            log,
+                        )?;
+                    }
+                }
+                if let Some(side_trigger) = &zone_spec.triggers.on_turn_end_side {
+                    if !side_trigger.effects.is_empty() {
+                        let members = wall_side_band_members(state, &zone, side_trigger.within_ft)?;
+                        if members.contains(&actor) && mark_fired_if_new(state, &zone_id, actor) {
+                            apply_zone_turn_effects(
+                                state,
+                                actor,
+                                &zone,
+                                &ability,
+                                &side_trigger.effects,
+                                rng,
+                                log,
+                            )?;
+                        }
+                    }
+                }
+            }
         }
-        let members = zone_members_by_id(state, &zone_id, log)?;
-        if !members.contains(&actor) {
-            continue;
-        }
-        if !mark_fired_if_new(state, &zone_id, actor) {
-            continue;
-        }
-        let scaled = scale_zone_effects(&ability, zone.cast_level, trigger_effects);
-        let source_actor = zone
-            .source
-            .as_deref()
-            .and_then(|name| state.find_index(name).ok())
-            .unwrap_or(actor);
-        let mut effect_source = EffectSource::from_ability(&ability, &BTreeMap::new());
-        if let Some(level) = zone.cast_level {
-            effect_source.slot_level = Some(level as i32);
-        }
-        let context = EffectContext {
-            actor: source_actor,
-            target: Some(actor),
-            source: Some(effect_source),
-            attack: None,
-            option: None,
-            crit: false,
-            damage_dealt: 0,
-            damage_scale: 1.0,
-            has_advantage: false,
-            has_disadvantage: false,
-            dc_override: zone.dc,
-        };
-        apply_effects(state, &context, &scaled, rng, log)?;
     }
 
     Ok(())
+}
+
+/// Applies one zone turn-trigger list to `actor`.
+fn apply_zone_turn_effects(
+    state: &mut EncounterState,
+    actor: usize,
+    zone: &ActiveZone,
+    ability: &Ability,
+    trigger_effects: &[Effect],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let scaled = scale_zone_effects(ability, zone.cast_level, trigger_effects);
+    let source_actor = zone
+        .source
+        .as_deref()
+        .and_then(|name| state.find_index(name).ok())
+        .unwrap_or(actor);
+    let mut effect_source = EffectSource::from_ability(ability, &BTreeMap::new());
+    if let Some(level) = zone.cast_level {
+        effect_source.slot_level = Some(level as i32);
+    }
+    let context = EffectContext {
+        actor: source_actor,
+        target: Some(actor),
+        source: Some(effect_source),
+        attack: None,
+        option: None,
+        crit: false,
+        damage_dealt: 0,
+        damage_scale: 1.0,
+        has_advantage: false,
+        has_disadvantage: false,
+        dc_override: zone.dc,
+    };
+    apply_effects(state, &context, &scaled, rng, log)
 }
 
 fn next_zone_id(state: &EncounterState, ability_id: &str) -> String {
@@ -1420,6 +1479,127 @@ fn sweep_zone_origin(
         }
     }
     Ok(())
+}
+
+/// Creatures hit by a wall's `on_turn_end_side`: inside the wall or within
+/// `within_ft` of the selected side (DEC-B2-25).
+///
+/// The band is a four-neighbour flood that starts from the wall cells and
+/// takes at most `within_ft / 5` steps without crossing the wall. A straight
+/// wall keeps the chosen half by the signed coordinate along its near-side
+/// normal (cells on the wall-axis extension at coordinate 0 belong to neither
+/// side); a ring keeps the inner (`near`) or outer (`far`) side by Chebyshev
+/// distance to the centre.
+fn wall_side_band_members(
+    state: &EncounterState,
+    zone: &ActiveZone,
+    within_ft: i32,
+) -> Result<Vec<usize>> {
+    let ZoneGeometry::Wall {
+        length_ft,
+        height_ft,
+        ring,
+    } = &zone.geometry
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(side) = zone.side else {
+        return Ok(Vec::new());
+    };
+    let Some((origin_pos, origin_z_ft, origin_facing, _, _)) =
+        resolve_zone_origin(state, zone, None)
+    else {
+        return Ok(Vec::new());
+    };
+    let Position::Cell {
+        x: origin_x,
+        y: origin_y,
+    } = origin_pos
+    else {
+        return Ok(Vec::new());
+    };
+    let wall = wall_cells(state, zone, None)?;
+    if wall.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let cell_size_ft = 5;
+    let steps = (within_ft / cell_size_ft).max(0);
+    let mut reachable = wall.clone();
+    let mut frontier: Vec<(i32, i32)> = wall.iter().copied().collect();
+    for _ in 0..steps {
+        let mut next = Vec::new();
+        for (x, y) in frontier {
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if wall.contains(&(nx, ny)) || !reachable.insert((nx, ny)) {
+                    continue;
+                }
+                next.push((nx, ny));
+            }
+        }
+        frontier = next;
+        if frontier.is_empty() {
+            break;
+        }
+    }
+
+    let near = origin_facing.unwrap_or(Facing::North);
+    let radius_ft = (*length_ft / 2).max(cell_size_ft);
+    let mut band: BTreeSet<(i32, i32)> = BTreeSet::new();
+    for &(x, y) in &reachable {
+        if wall.contains(&(x, y)) {
+            continue;
+        }
+        let on_side = if *ring {
+            let dist = (x - origin_x).abs().max((y - origin_y).abs()) * cell_size_ft;
+            match side {
+                ZoneSide::Near => dist < radius_ft,
+                ZoneSide::Far => dist > radius_ft,
+            }
+        } else {
+            let signed = signed_along_normal(near, x - origin_x, y - origin_y);
+            match side {
+                ZoneSide::Near => signed > 0,
+                ZoneSide::Far => signed < 0,
+            }
+        };
+        if on_side {
+            band.insert((x, y));
+        }
+    }
+
+    Ok(state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
+        .filter(|(index, combatant)| {
+            if is_immune(zone, &combatant.name) {
+                return false;
+            }
+            let Position::Cell { x, y } = combatant.position() else {
+                return false;
+            };
+            if wall.contains(&(x, y)) {
+                // Inside the wall still respects its vertical extent.
+                let z_ft = combatant_z_ft(state, *index);
+                return z_ft >= origin_z_ft && z_ft < origin_z_ft + *height_ft;
+            }
+            band.contains(&(x, y))
+        })
+        .map(|(index, _)| index)
+        .collect())
+}
+
+/// Signed coordinate of `(dx, dy)` along `facing`'s normal (positive = the
+/// direction the normal points at, which is the wall's near side).
+fn signed_along_normal(facing: Facing, dx: i32, dy: i32) -> i32 {
+    match facing {
+        Facing::North => -dy,
+        Facing::East => dx,
+        Facing::South => dy,
+        Facing::West => -dx,
+    }
 }
 
 /// Handles zone entry, per-foot movement triggers, followed-emanation sweeps,
