@@ -1308,9 +1308,11 @@ fn resolve_exempt(
     }
     let mut exempt = Vec::new();
     for name in names {
+        // Keep `LookupError`'s text: it distinguishes a missing name from an
+        // ambiguous one and lists the candidates the user must spell out.
         let index = state
             .find_index(name)
-            .map_err(|_| anyhow!("`--exempt` creature `{name}` is not in the encounter"))?;
+            .map_err(|error| anyhow!("`--exempt` {error}"))?;
         let canonical = state.combatants[index].name.clone();
         if !exempt
             .iter()

@@ -159,6 +159,16 @@ fn build_registry() -> ContentRegistry {
             "ac": 12, "hp": 120, "speed": {"walk": 30}, "init_bonus": -2,
             "abilities": {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
         }),
+        json!({
+            "id": "guard-1", "name": "Guard 1", "kind": "monster", "side": "enemy",
+            "ac": 12, "hp": 120, "speed": {"walk": 30}, "init_bonus": -3,
+            "abilities": {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+        }),
+        json!({
+            "id": "guard-2", "name": "Guard 2", "kind": "monster", "side": "enemy",
+            "ac": 12, "hp": 120, "speed": {"walk": 30}, "init_bonus": -4,
+            "abilities": {"str": 10, "dex": 10, "con": 10, "int": 10, "wis": 10, "cha": 10}
+        }),
     ] {
         let creature: Creature = from_value(value);
         registry
@@ -175,7 +185,9 @@ fn build_registry() -> ContentRegistry {
             {"creature": "caster", "name": "Caster", "pos": [5, 5]},
             {"creature": "warden", "name": "Warden", "pos": [6, 5]},
             {"creature": "brute", "name": "Brute", "pos": [7, 5]},
-            {"creature": "scout", "name": "Scout", "pos": [18, 5]}
+            {"creature": "scout", "name": "Scout", "pos": [18, 5]},
+            {"creature": "guard-1", "name": "Guard 1", "pos": [18, 6]},
+            {"creature": "guard-2", "name": "Guard 2", "pos": [18, 7]}
         ]
     }));
     registry
@@ -195,7 +207,7 @@ fn new_state() -> EncounterState {
         },
     )
     .expect("encounter initializes");
-    state.initiative = vec![0, 1, 2, 3];
+    state.initiative = vec![0, 1, 2, 3, 4, 5];
     state.round = 1;
     state.turn = 0;
     state
@@ -250,6 +262,30 @@ fn z43_exempt_unknown_creature_fails_before_payment() {
     .expect_err("an unknown --exempt name is refused");
     assert!(error.to_string().contains("Nobody"), "{error}");
     assert_eq!(state, before, "slot, action and log are unchanged");
+}
+
+#[test]
+fn z43_exempt_ambiguous_name_keeps_the_lookup_candidates() {
+    let mut state = new_state();
+    let before = state.clone();
+    let mut log = Vec::new();
+    let error = engine::use_ability(
+        &mut state,
+        "Caster",
+        "test-exempt-field",
+        &options(&["Guard"], &[]),
+        &mut seeded_rng(3),
+        &mut log,
+    )
+    .expect_err("an ambiguous --exempt prefix is refused");
+    let text = error.to_string();
+    assert!(
+        text.contains("Guard 1") && text.contains("Guard 2"),
+        "the refusal lists the candidates: {text}"
+    );
+    assert!(text.contains("ambiguous"), "{text}");
+    assert_eq!(state, before, "slot, action and log are unchanged");
+    assert!(log.is_empty(), "{log:?}");
 }
 
 #[test]
