@@ -1800,80 +1800,10 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 | U-B2-12 | 2014 的结构化条目可以写进 `2014/srd/srd-spells.yaml`，或与生成文件里的占位条目并存 | **已实测，不成立（修订，2026-12-07）**：该文件是 `import-srd` 的生成物；SRD 模式按名字顺序递归加载 `<edition>/`，生成文件排在手写 `spells.yaml` 之后，同一个 id 两处并存时**生成文件那一条生效**（实测 `cast` 输出的是生成条目的 `manual`）；FULL 模式则相反。所以手写新增的同时必须删除占位，见 §11.7「2014 的数据位置」 | B2b-1..5 |
 | U-B2-13 | 墙的水平足迹与高度只在一处实现 | **已核对，不成立（修订，2026-12-07）**：`wall_members`、`zone_grid_cells`、`position_in_zone_with_origin` 的 `Wall` 分支各自实现了一遍。B2a-4c 改口径前先收敛成一个 `wall_cells(几何, 原点 pose) -> BTreeSet<(i32, i32)>`，三处都调它；收敛本身不得改变既有用例结果（单独一个提交，`zones_*` 全部用例逐字不变） | B2a-4c |
 
-### 11.10 修订记录（2026-12-06，按 `main` `cb62b77` 核对）
+### 11.10 修订记录
 
-B1-1 合并后，对本节引用的代码事实做了只读核对（不跑 cargo、不改代码）。下表是原设计与代码不符的 16 处，以及对应的修订；带「修订」标记的段落已按此更新。
-
-| # | 原设计的说法 | 代码事实 | 修订 |
-|---|---|---|---|
-| 1 | U-B2-1：`area_cells` 能表达 40 尺高圆柱与 20 尺高墙 | Cylinder 可以（`width_ft` 是高度）；`AreaShape::Line` 没有高度轴，`AreaSpecV1` 也没有 `height` 字段 | `ZoneGeometry::Wall { ring, height_ft }` 由 zone 模块判定；`ZoneSpec.height_ft` 只用于 `line` |
-| 2 | U-B2-3：`effective_speed` 在所有移动入口都被使用 | 只在回合开始与突进时调用；移动路径只消费 `speed_left` | 回合开始的减半并入 `effective_speed_from`；中途进入 / 离开由移动钩子改 `speed_left`（DEC-B2-6） |
-| 3 | U-B2-4 / DEC-B2-12：`can_see` 自动继承区域遮蔽 | `Grid` 场景下 `obscurement_at` 与 `can_see` 都只读 `scene.obscured` | 延后到 B2a-5；此前 `content check` 拒绝遮蔽标签 |
-| 4 | `on_enter` 复用 `fire_enter_triggers` | 它只处理 `scene.triggers` 的 `OnEnterArea`；空间路径只在格子的区域标签变化时才调 | 新函数 `zones::fire_move`，每个移动步都调（DEC-B2-14） |
-| 5 | 没有考虑不经过移动入口的位置变化 | `fly` 只改 z；坠落落地直接改格子，都不调进入触发 | 落地触发 `on_enter`；起飞 / 改高度不触发（DEC-B2-13） |
-| 6 | DEC-B2-4：区域在施法者回合计时「与条件一致」 | 条件的 `Rounds` / `Minutes` 在被影响者自己的 `end_turn` 递减 | 保留施法者回合计时，删掉「与条件一致」；来源不在场时跨轮递减 |
-| 7 | `dc_override` 只加在 `apply_save_effect` | `ApplyCondition.save_ends.dc` 是第二个求值点 | 两处都优先用 `dc_override` |
-| 8 | 带 `zone` 的能力把 `effects` 留空 | `is_self_source_area` 要求 `effects` 非空且不全是 `Note` | `on_appear` 的成员由 zone 钩子自己算 |
-| 9 | `zone list --json` 自然可用 | `--json` 对 `cast` / `use` 不生效 | `zone list --json` 单独分支 |
-| 10 | 新增 `zones` 后 round-trip 测试自然覆盖 | `EncounterState` 的 `PartialEq` 是手写的 | `zones` 加入 `PartialEq`，并在 B2a-1 的用例里断言 |
-| 11 | `STATE_SCHEMA_VERSION` 保持 1 | 带 `pending_command` / `casting` / `registration` 的状态期望 2–5 | 表述改为「普通状态保持 1」；测试按需写版本 |
-| 12 | 「`Grid` 场景直接调 `area_cells`」 | 空间查询按需启用，没有空间状态的 `Grid` 走旧路径 | 三种场景模式分别说明，旧网格合成一格 pose |
-| 13 | — | `no_content_names` 也扫 `src` 内的单元测试 | `engine/zones.rs` 的单元测试只用合成 id |
-| 14 | `party sync` 不会带走 `zones`（D-B13） | 已确认：`PartyState` 只有 `version` / `members` / `completed_casts` | 无需改动 |
-| 15 | `--exempt` 只是 `cast` 的一个选项 | `cast` 走服务层：`CastRequest` / `to_command_json` / `UseOptions` / 请求映射 | 五处贯通 |
-| 16 | AI 最小项改 `move_for_action` | 候选终点评分在 `advance` 的评分循环与 `move_toward_zone` | 改这两处 |
-
-另外：U-B2-6 由推断变为实测（已发布的 `v1.9.1` 二进制读取带 `zones` 的状态不拒绝，写入后原样保留）；U-B2-7 建议的断言改由 B2a-2 承担（B1-1 没有加，见 §10.8 U-B1-5）。
-
-分包由 B2a-1 / 2 / 3 改为 **B2a-1 → B2a-4**，另加 B2a-5（遮蔽，随 Web 所在的 B2b-3 一起做）。
-
-**第二次修订（2026-12-07，B2a-3 合并后按 `main` `9441ef90` 核对）。** 对 §11.5（CLI）与 §11.7（分包）引用的代码事实做了只读核对。原 B2a-4 同时覆盖 CLI、服务层、引擎与 AI，评审面过大，拆成 **B2a-4a**（投影与免疫）与 **B2a-4b**（移动、挣脱、未锚定、AI），并在它之前插入内核补丁 **B2a-2b**。下表是原设计与代码不符或已漂移的 13 处；带「修订」标记的段落已按此更新。
-
-| # | 原设计的说法 | 代码事实 | 修订 |
-|---|---|---|---|
-| 17 | `status` 示例里的 `zone-7` / `zone-9` | `next_zone_id` 生成 `<ability>-<round>`，同一轮冲突时加 `-2` | 示例改用真实形态（§11.5） |
-| 18 | `--exempt` 五处贯通 | 至少 9 处生产代码 + `tests/service_api.rs` 的请求 JSON 等价测试；待决反应的 JSON 用 serde 反序列化 `CastRequest` | 字段必须 `#[serde(default)]`；逐处清单见 §11.5 |
-| 19 | `zones` 数组不会被既有遮蔽逻辑覆盖，来源名字要显式处理 | 核对确认：`player.rs::mask_status_json`（不在 `service/status.rs`）只替换 `active` 与 `combatants[].name`；文本模式对每行统一 `mask.line` | JSON 的 `zones[].origin` 显式遮蔽；文本无需额外代码 |
-| 20 | `combat-sim zone move <id> <x,y\|creature\|zone>` | `resolve_area_center`（`engine/ready.rs`）只解析 `x,y`、**场景**区域、生物名；`ActiveZone.id` 要另从 `state.zones` 查 | `<id>` 与目的地是两个命名空间（§11.5） |
-| 21 | `zone escape` 复用 `CheckEffect` | 没有公开的「对抗任意 DC 的检定 → 成败 → 应用效果」入口：`apply_check_effect` 是 `pub(super)`，`engine::check` 只返回 `Result<()>`；它优先用 `dc_override` | 在 `engine/zones.rs` 内构造 `Effect::Check` + `dc_override` 结算（§11.5）；数据形状 `ZoneSpec.escape`（DEC-B2-16） |
-| 22 | Web 未锚定时 `remaining_rounds: 1`，但没有入口 | `create_zone` 把 `anchored` 写死 `true`，`ZoneSpec` 没有相关字段 | 施法入口 `cast ... --unanchored`（DEC-B2-17） |
-| 23 | AI 最小项是候选终点评分上的「威胁惩罚」 | `move_toward_zone` 只有 `(cost, Position)`；`advance` 的比较是严格的 `score > value`，没有容差；没有「危险格」helper，`is_immune` / `zone_members_by_id` 都是私有的 | 先暴露 `zones::zone_threat_at`，再把两处比较改成同分优先（DEC-B2-19） |
-| 24 | 新增 `Command::Zone` | `cli/locks.rs::gate_entry` 是穷尽 `match`，新命令必须归类 | `zone list` → `combat-sim:status`；其余 → `combat-sim:state-write`，不新增 advancement-lock 登记行 |
-| 25 | `status --json` 加 `zones` | `tests/service_api.rs::player_projection_and_response_fields_are_explicit` 把顶层键限制为白名单 | 同步把 `zones` 加入白名单 |
-| 26 | 行号引用：`StatusOutput`（`:75`）、`status_lines`（`:14`）、创建钩子（`abilities.rs:1023`）、`replace_main_dice`（`abilities.rs:378`）、`extra`（`state.rs:99`） | 全部已漂移（创建钩子现在在 `abilities.rs:1098`，`replace_main_dice` 在 `:436`） | 改为按函数名定位 |
-| 27 | B2a-4 的允许路径 | `zone move` 要改 `engine/zones.rs`；`escape` 要改 `content/{schema,check}.rs`；`--exempt` 要改 `engine.rs`、`engine/abilities.rs`、`player.rs`、`cli/locks.rs` | §11.7 的允许路径补全 |
-| 28 | 专注区域到期后专注随之结束（隐含） | 已在 `main` 实测：`expire_caster_zones` 只删区域，`state.concentration` 条目与 `concentrating` 条件都还在 | 内核补丁 B2a-2b：统一入口 `zones::remove_zone`（DEC-B2-18） |
-| 29 | `on_leave` 可以用任意 `Effect`（未考虑） | `break_concentration(state, actor, log)` 没有 `rng` 参数 | `on_leave` 只接受确定性效果（DEC-B2-15、U-B2-9） |
-
-分包自 2026-12-07 起为 **B2a-1 → B2a-2 → B2a-3 → B2a-2b → B2a-4a → B2a-4b → B2b**，B2a-5 随 B2b-3；矩阵行从 **Z-39** 起续编（Z-29–Z-38 已被 B2a-3 的第 1 轮评审修订占用）。
-
-**规则矩阵复核（同日）。** §10.1 的 16 行与 §11.1 的 41 行共 57 行对照官方 SRD 5.1 / 5.2.1 PDF：52 行确认、5 行修正——Moonbeam 的进入 / 回合触发（2014「a turn」被误读成「其回合」；2024 数据列漏了「区域移入其空间」）与变形条款（2014 针对 Shapechanger 类型，2024 针对处于变形状态的生物）；Spirit Guardians 的进入 / 回合触发（2024 没有 `on_turn_start`）与「你能看见」（2024 删去）；Spike Growth 的伪装（2014 原文是必须检定）。随包 SRD 文本的全量审计另见 §12.6。
-
-**第三次修订（2026-12-07，B2a-2b 合并后按 `main` `b65022b` 核对，为 B2b 的真实数据做准备）。** 核对范围是 §11.5（CLI 与玩家窗口）、§11.7（分包）与数据加载次序，以及对照官方 SRD 5.1 / 5.2.1 的 Moonbeam、Spirit Guardians、Cloudkill 条目。新增内核补丁 **B2a-2c**（排在 B2a-4a 之后、B2a-4b 之前），并给 B2a-4b 并入两项。下表是原设计与代码不符、遗漏或未写明的 8 处。
-
-| # | 原设计的说法 | 代码事实 | 修订 |
-|---|---|---|---|
-| 30 | B2b 法术保留 `manual`（未自动化子句）只是为了随 `status` 展示 | `check_manual_spell_cast` 对任何带 `manual` 的法术要求 `--confirm-manual`，`notes_only` 也只看 `Ability.effects`；真实 2024 内容的 `fireball` 不带旗标被拒 | DEC-B2-20、B2a-2c；§11.5 新增「手动结算闸门」；Z-50 |
-| 31 | `zone move` 只受回合门与 `max_ft` 约束 | 两版 Moonbeam 原文都是「施放之后的回合」才能移动 | 创建当回合拒绝（DEC-B2-21）；Z-51 |
-| 32 | 跟随型 emanation 被带走、`zone move` 移到生物身上，一律触发 `on_enter` | 2014 的 Moonbeam / Spirit Guardians / Cloudkill 没有「区域移入其空间」的条款，2024 才有 | `ZoneSpec.enter_on_moved_into`（DEC-B2-22）；Z-52；Z-5 的合成夹具补该字段 |
-| 33 | B2b 的 2014 数据写在 `2014/srd/srd-spells.yaml` | 它是 `import-srd` 的生成物；SRD 模式下它排在手写 `spells.yaml` 之后加载，同 id 时它覆盖手写条目（实测） | 2014 条目写进 `2014/spells.yaml` 并删除生成文件里的占位（§11.7「2014 的数据位置」）；U-B2-12 |
-| 34 | （调研笔记）2014 没有 `web` 条目，B2b-3 需要新增 | `2014/spells.yaml` 已有 `web`（与 2024 同形的瞬时豁免 + 束缚，带 `todo`） | B2b-3 是改写两版既有条目，不是新增 |
-| 35 | （设计未写明）B2b 改 2024 条目只需更新 `spell_data.rs` 的期望 | `tests/real_content.rs::srd_2024_area_overlays_match_the_pack` 把 `moonbeam`、`spirit-guardians` 与 pack 逐字段比较 | B2b 改这两个条目时先断言新形状再归一化（§11.7） |
-| 36 | §11.5：只有 cone / line 显示 `facing` | `create_zone` 给 cone / line / cube 与 `Wall` 的 `ZoneOrigin::Fixed.facing` 都保存朝向（`engine/abilities.rs::zone_area_facing` 覆盖 cone / line / cube）；cube 的朝向决定它的格子集合 | 投影与文本行对 cone / line / cube 与 `Wall` 都显示 `facing`（B2a-4a 的 as-built 注） |
-| 37 | （设计未写明）区域行的单行保证与 JSON 键序 | B2a-4a 评审实测：`manual` 带换行时 `status` / `zone list` 的文本行被拆成两行；`serde_json` 未启用 `preserve_order`，实际键序是字母序 | §11.5 写明文本行始终单行（`manual` 折叠空白）、JSON 键不保证声明顺序 |
-
-分包自第三次修订起为 **B2a-1 → B2a-2 → B2a-3 → B2a-2b → B2a-4a → B2a-2c → B2a-4b → B2b**；B2a-2c 不必早于 B2a-4b，但必须先于任何 B2b 数据合并。矩阵行 **Z-50–Z-52** 由第三次修订占用，后续从 Z-53 起续编。
-
-**第四次修订（2026-12-07，B2a-2c 合并后按 `main` `962d751` 核对，为 B2b-5 的 Wall of Fire 做准备）。** 核对官方 SRD 5.1 / 5.2.1 的 Wall of Fire 条目与 `engine/zones.rs` 的墙几何、`engine/abilities.rs::zone_area_facing`、`space/query.rs::area_cells`。新增内核补丁 **B2a-4c**（排在 B2a-4b 之后、B2b-5 之前）。下表是 4 处设计缺口。
-
-| # | 原设计的说法 | 代码事实 | 修订 |
-|---|---|---|---|
-| 38 | 直墙是「以目标点为中心」的屏障 | `area_cells(Line)` 从原点沿朝向向前延伸、原点格不含；`zone_area_facing` 给点中心有向形状的朝向是「施法者 → 中心」，所以直墙是从目标点背离施法者延伸的放射状墙 | DEC-B2-23：以目标点为中心、垂直于近侧法线，`--facing` 可选；Z-53、Z-54 |
-| 39 | 环形墙由数据 `ring: true` 决定 | 原文允许「直墙或环」两种摆法，数据只能写一种 | DEC-B2-24：`cast ... --ring`；Z-55 |
-| 40 | 「选定侧 10 尺内或墙内回合结束」用 `on_turn_end` 的侧向判定 | 所有触发只按「是否位于区域内」判定，没有「该侧 N 尺带内」的几何谓词；`fired` 按 `(zone, creature, round, turn)` 一把键，进入与回合结束共用 | DEC-B2-25：新触发 `on_turn_end_side` + 侧带成员；DEC-B2-26：共用键的近似（所有者知悉）；Z-56、Z-57 |
-| 41 | 墙的几何只有一处实现 | `wall_members`、`zone_grid_cells`、`position_in_zone_with_origin` 的 `Wall` 分支各写了一遍（水平足迹 + 环判定 + 高度） | 先收敛成一个 `wall_cells(...)` 再改口径（U-B2-13） |
-
-分包自第四次修订起为 **B2a-1 → B2a-2 → B2a-3 → B2a-2b → B2a-4a → B2a-2c → B2a-4b → B2a-5 / B2a-4c → B2b**（B2a-5 与 B2a-4c 互不依赖，可并行评审；两者都必须先于使用它们的 B2b-3 / B2b-5）。矩阵行 **Z-53–Z-57** 由第四次修订占用，后续从 Z-58 起续编。
+> 2026-12-06 起的修订记录（#1 起）已原样归档到 [SPELLCASTING-TASK-ARCHIVE.md](SPELLCASTING-TASK-ARCHIVE.md) 的「§11.10 修订记录」一节
+> （2026-12-07 搬出，原因是主文档接近 300 KiB 的检漏上限）。后续修订继续追加在该归档文件末尾。
 
 ## 12. Batch 2 候选清单与分类（设计，未实现）
 
