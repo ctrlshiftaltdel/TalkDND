@@ -40,21 +40,18 @@
   3. ~~使用已发布的 `v1.9.0` 独立包在隔离目录中按真实 DM 视角走查两版（2014 & 2024）完整短流程（开局 → 建卡 → 探索/旅行 → 交涉 → 多轮战斗/反应/反制/长施法 → 检查点恢复），收集 CLI 错误提示不明确、输出冗余或常见误操作的体验问题。~~（**已完成**：两版各一轮，共 57 条发现，逐条在已发布包上复现并落码定性；见 [2026-12-06-v1-9-1-dm-walkthrough-patch.md](decisions/2026-12-06-v1-9-1-dm-walkthrough-patch.md)）
   4. ~~若发现影响体验的小 defect 或文案问题，修复并发布补丁版本 `v1.9.1`。~~（**已完成**：范围法术只命中施法者、`combat-sim` / `talkdnd` 体验缺陷与两处数据更正随 `v1.9.1` 发布；53-EU 验收复跑工具入库，见 `AGENTS.md`）
 
-### Phase B — 法术结算第二批、`Dispel Magic` 与持续区域（`v1.10.0`）
+### Phase B — 法术结算第二批、`Dispel Magic` 与持续区域（`v1.10.0`，已完成）
 
 - **目标**：显著降低中高环常见战斗的手动裁定频率，补齐 `dispel-magic` 与持续地形法术。
 - **具体工作**：
-  1. **Batch 2 手写法术扩充**：在 `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` 中补齐高频 **L3–L5 战斗/控制/治疗/防护法术**，严格区分 2014 与 2024 文本差异，并清理 `2014/srd/srd-spells.yaml` 中被手写层覆盖的旧条目。
-  2. **结构化 `dispel-magic`**：
-     - 替换旧手动占位，按规则结算：目标法术环位 `<= 施法槽位` 自动驱散；高于施法槽位时执行施法关键属性检定（`DC = 10 + 目标法术环位`）。
-     - 同步清理目标身上的魔法状态（`conditions`）及关联专注效果，并保持两版一致的日志可追溯性。
-  3. **持续区域（Persistent AoE / Hazard Zones）基础机制**：
-     - 在空间状态与回合推进管线中支持持续区域效果的附着、进入触发与回合开始/结束触发（覆盖如 `spirit-guardians`、`moonbeam`、`web`、`spike-growth`、`wall-of-fire` 等高频场域法术），随施法者专注结束或持续时间到期自动清理。
-     - 保持旧 `state.json` 向后兼容。
-  4. **边界保持**：复杂叙事、召唤生物、变形、大型幻术、传送与复活类法术继续保持 M3（`--confirm-manual`）。
-  5. **文档与校验**：同步更新 [SPELLCASTING.md](SPELLCASTING.md) 与 [LetsPlay/docs/spellcasting.md](../LetsPlay/docs/spellcasting.md)，通过 `content check` 与双版法术测试套件。
+  1. ~~**Batch 2 手写法术扩充**：在 `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` 中补齐高频 **L3–L5 战斗/控制/治疗/防护法术**，严格区分 2014 与 2024 文本差异，并清理 `2014/srd/srd-spells.yaml` 中被手写层覆盖的旧条目。~~（**已完成**：B3a–B3d 合并 #521/#523/#524/#525/#526，手写法术扩充至 **2014 共 77 个、2024 共 78 个**，双版 `content check` 均为 0 error）
+  2. ~~**结构化 `dispel-magic`**：按规则结算自动驱散与高环施法属性检定（`DC = 10 + 目标法术环位`），同步清理魔法状态与关联专注效果。~~（**已完成**：B1-1..B1-4 合并 #494/#498/#499/#500）
+  3. ~~**持续区域（Persistent AoE / Hazard Zones）基础机制**：支持持续区域附着、进入/移动/回合起止触发、墙体几何与单侧触发及 `BlocksMovement` 寻路阻挡（覆盖 `spirit-guardians`、`moonbeam`、`web`、`spike-growth`、`wall-of-fire`、`cloudkill`、`wall-of-force`、`wall-of-stone`、`antilife-shell` 等），保持 `STATE_SCHEMA_VERSION = 1` 向后兼容。~~（**已完成**：B2a/B2b & B3c/B3d 合并 #501–#520/#525/#526）
+  4. ~~**边界保持与文档校验**：复杂叙事/召唤/变形/大型幻术/传送/复活保持 M3，同步更新 [SPELLCASTING.md](SPELLCASTING.md) 与 [LetsPlay/docs/spellcasting.md](../LetsPlay/docs/spellcasting.md) 并发布 [`v1.10.0`](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.10.0)（#527）。~~（**已完成**）
 
-### Phase C — 怪物与遭遇进阶（`v1.11.0`）
+### Phase C — 怪物与遭遇进阶（`v1.11.0`，设计推进中）
+
+> 详细架构与子阶段拆分见 [MONSTER-BOSS-DESIGN.md](MONSTER-BOSS-DESIGN.md)（C0–C4）。
 
 - **目标**：支持中高层 Boss 战核心机制与标准化的遭遇难度评估。
 - **具体工作**：
