@@ -1,0 +1,120 @@
+creatures:
+  - id: vampire
+    name: Vampire
+    kind: monster
+    side: enemy
+    tags: [srd, undead, boss, cr-13]
+    size: medium
+    creature_type: undead
+    cr: "13"
+    xp: 10000
+    ac: 16
+    hp: 195
+    speed: {walk: 40, climb: 40}
+    init_bonus: 4
+    prof: 5
+    abilities: {str: 18, dex: 18, con: 18, int: 17, wis: 15, cha: 18}
+    saves: {dex: 9, con: 9, wis: 7, cha: 9}
+    skills: {perception: 7, stealth: 9}
+    spellcasting: {ability: cha, dc: 17, attack: 9}
+    resistances: [necrotic]
+    senses: "Darkvision 120 ft.; Passive Perception 17"
+    resources:
+      innate-command: {max: 3, recharge: long}
+    legendary_resistance:
+      max: 3
+      lair_bonus: 1
+      auto_use: auto_on_fail
+    legendary_actions:
+      max: 3
+      lair_bonus: 1
+    attacks:
+      - id: grave-strike
+        name: Grave Strike
+        kind: melee
+        ability: str
+        to_hit: 9
+        damage:
+          - {dice: "1d8+4", type: bludgeoning}
+          - {dice: "2d6", type: necrotic}
+        reach: 5
+        on_hit:
+          - apply_condition:
+              condition: grappled
+              to: target
+              link: true
+              duration: {permanent: true}
+    multiattack: [grave-strike, grave-strike]
+    actions:
+      - id: bite
+        name: Bite
+        activation: action
+        range: 5
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - save:
+              ability: con
+              dc: 17
+              on_fail:
+                - damage: {dice: "1d4+4", type: piercing}
+                - damage: {dice: "3d8", type: necrotic}
+                - heal: {dice: "3d8", to: self}
+                - note: "Target's Hit Point maximum decreases by an amount equal to the Necrotic damage taken."
+        ai: {role: damage}
+        manual: "Targets a willing, Grappled, Incapacitated, or Restrained creature within 5 ft. Multiattack makes two Grave Strikes and uses Bite."
+      - id: charm
+        name: Charm
+        activation: bonus
+        range: 30
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - save:
+              ability: wis
+              dc: 17
+              on_fail:
+                - apply_condition:
+                    condition: charmed
+                    to: target
+                    duration: {permanent: true}
+                - note: "Casts Charm Person (24-hour duration); target is a willing recipient of the vampire's Bite."
+        ai: {role: control}
+      - id: shape-shift
+        name: Shape-Shift
+        activation: bonus
+        target: {type: self}
+        effects:
+          - note: "If not in sunlight or running water, shape-shifts into a Tiny bat, Medium cloud of mist, or vampire form."
+      - {ref: command, cost: {resource: innate-command, amount: 1}}
+      - id: beguile
+        name: Beguile
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 60
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: command
+        ai: {role: control}
+        manual: "Casts Command (DC 17); cannot be taken again until the start of the vampire's next turn."
+      - id: deathless-strike
+        name: Deathless Strike
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 5
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - note: "The vampire moves up to half its Speed (20 ft.) before striking."
+          - use: grave-strike
+        ai: {role: damage}
+    features:
+      - id: spider-climb
+        name: Spider Climb
+        activation: passive
+        manual: "Can climb difficult surfaces, including along ceilings, without an ability check."
+      - id: misty-escape
+        name: Misty Escape
+        activation: passive
+        manual: "When dropped to 0 HP outside its resting place, becomes mist (no action required) and must reach its resting place within 2 hours."
+    ai: {template: skirmisher}
+    source: "SRD 5.2.1 Vampire"
+    manual: "Weaknesses: Forbiddance, Running Water (20 Acid), Stake to the Heart, Sunlight (20 Radiant + Disadvantage)."
+    notes: "SRD 5.2.1 Vampire (Vampire Form), CR 13 (XP 10000), HP 195 (23d8+92), Speed 40/climb 40. Grave Strike + CON-save Bite; Bonus Action Charm; Legendary Resistance 3/day (4 in Lair); Legendary Actions 3/round (4 in Lair, 1 each)."

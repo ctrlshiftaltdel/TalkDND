@@ -1,0 +1,123 @@
+creatures:
+  - id: lich
+    name: Lich
+    kind: monster
+    side: enemy
+    tags: [srd, undead, boss, caster, cr-21]
+    size: medium
+    creature_type: undead
+    cr: "21"
+    xp: 33000
+    ac: 20
+    hp: 315
+    speed: {walk: 30}
+    init_bonus: 3
+    prof: 7
+    abilities: {str: 11, dex: 16, con: 16, int: 21, wis: 14, cha: 16}
+    saves: {dex: 10, con: 10, int: 12, wis: 9}
+    skills: {arcana: 19, history: 12, insight: 9, perception: 9}
+    spellcasting: {ability: int, dc: 20, attack: 12}
+    resistances: [cold, lightning]
+    immunities: [necrotic, poison]
+    condition_immunities: [charmed, exhaustion, frightened, paralyzed, poisoned]
+    senses: "Truesight 120 ft.; Passive Perception 19"
+    resources:
+      innate-detect-magic: {max: 3, recharge: long}
+      innate-dispel-magic: {max: 2, recharge: long}
+      innate-fireball: {max: 2, recharge: long}
+      innate-blight: {max: 2, recharge: long}
+      innate-cloudkill: {max: 1, recharge: long}
+      innate-fear: {max: 2, recharge: long}
+      protective-magic: {max: 3, recharge: long}
+    legendary_resistance:
+      max: 3
+      lair_bonus: 1
+      auto_use: auto_on_fail
+    legendary_actions:
+      max: 3
+      lair_bonus: 1
+    attacks:
+      - id: eldritch-burst
+        name: Eldritch Burst
+        kind: melee_or_ranged
+        ability: int
+        to_hit: 12
+        damage:
+          - {dice: "4d12+5", type: force}
+        reach: 5
+        range: [120, 120]
+      - id: paralyzing-touch
+        name: Paralyzing Touch
+        kind: melee
+        ability: int
+        to_hit: 12
+        damage:
+          - {dice: "3d6+5", type: cold}
+        reach: 5
+        on_hit:
+          - apply_condition:
+              condition: paralyzed
+              to: target
+              duration: {until: start_of_source_next_turn}
+    multiattack: [eldritch-burst, eldritch-burst, eldritch-burst]
+    actions:
+      - {ref: mage-hand}
+      - {ref: detect-magic, cost: {resource: innate-detect-magic, amount: 1}}
+      - {ref: dispel-magic, cost: {resource: innate-dispel-magic, amount: 1}}
+      - {ref: fireball, cost: {resource: innate-fireball, amount: 1}}
+      - {ref: blight, cost: {resource: innate-blight, amount: 1}}
+      - {ref: cloudkill, cost: {resource: innate-cloudkill, amount: 1}}
+      - {ref: fear, cost: {resource: innate-fear, amount: 1}}
+      - {ref: shield, cost: {resource: protective-magic, amount: 1}}
+      - {ref: counterspell, cost: {resource: protective-magic, amount: 1}}
+      - id: deathly-teleport
+        name: Deathly Teleport
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        target: {type: self}
+        area: {shape: sphere, radius: 10}
+        effects:
+          - damage: {dice: "2d10", type: necrotic}
+          - note: "The lich teleports up to 60 ft. to an unoccupied space it can see."
+        ai: {role: damage}
+      - id: disrupt-life
+        name: Disrupt Life
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        target: {type: self}
+        area: {shape: sphere, radius: 20}
+        effects:
+          - save:
+              ability: con
+              dc: 20
+              half: true
+              on_fail:
+                - damage: {dice: "9d6", type: necrotic}
+        ai: {role: damage}
+        manual: "Affects non-Undead creatures in a 20-ft Emanation; cannot be taken again until the start of the lich's next turn."
+      - id: frightening-gaze
+        name: Frightening Gaze
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        target: {type: self}
+        area: {shape: cone, radius: 30}
+        effects:
+          - save:
+              ability: wis
+              dc: 20
+              on_fail:
+                - apply_condition:
+                    condition: frightened
+                    to: target
+                    duration: {minutes: 1}
+                    save_ends: {ability: wis, dc: 20, at: end_of_turn}
+        ai: {role: control}
+        manual: "Casts Fear using Intelligence (DC 20); cannot be taken again until the start of the lich's next turn."
+    features:
+      - id: spirit-jar
+        name: Spirit Jar
+        activation: passive
+        manual: "If destroyed, the lich reforms in 1d10 days with all Hit Points if it has a spirit jar."
+    ai: {template: caster}
+    source: "SRD 5.2.1 Lich"
+    notes: "SRD 5.2.1 Lich, CR 21 (XP 33000), HP 315 (42d8+126), AC 20. Necrotic immunity; Protective Magic reaction (Shield/Counterspell); Legendary Resistance 3/day (4 in Lair); Legendary Actions 3/round (4 in Lair, 1 each)."

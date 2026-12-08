@@ -470,9 +470,18 @@ pub fn monster(m: &Value, label: &str) -> Option<Value> {
         0.125 => "1/8".to_string(),
         0.25 => "1/4".to_string(),
         0.5 => "1/2".to_string(),
+        x if x.fract() == 0.0 && (0.0..=30.0).contains(&x) => format!("{}", x as u32),
         x => format!("{x}"),
     };
     let xp = m.get("xp").and_then(Value::as_i64).unwrap_or(0);
+    if crate::content::schema::Creature::is_valid_cr(&cr_s) {
+        c.insert("cr".into(), json!(cr_s));
+    }
+    if let Ok(xp_u32) = u32::try_from(xp) {
+        if m.get("xp").is_some() {
+            c.insert("xp".into(), json!(xp_u32));
+        }
+    }
     let roll = m
         .get("hit_points_roll")
         .and_then(Value::as_str)

@@ -1,0 +1,110 @@
+creatures:
+  - id: aboleth
+    name: Aboleth
+    kind: monster
+    side: enemy
+    tags: [srd, aberration, boss, cr-10]
+    size: large
+    creature_type: aberration
+    cr: "10"
+    xp: 5900
+    ac: 17
+    hp: 135
+    speed: {walk: 10, swim: 40}
+    init_bonus: -1
+    prof: 4
+    abilities: {str: 21, dex: 9, con: 15, int: 18, wis: 15, cha: 18}
+    saves: {con: 6, int: 8, wis: 6}
+    skills: {history: 12, perception: 10}
+    senses: "Darkvision 120 ft.; Passive Perception 20"
+    resources:
+      enslave: {max: 3, recharge: long}
+    legendary_actions:
+      max: 3
+      lair_bonus: 0
+    attacks:
+      - id: tentacle
+        name: Tentacle
+        kind: melee
+        ability: str
+        to_hit: 9
+        damage:
+          - {dice: "2d6+5", type: bludgeoning}
+        reach: 10
+        on_hit:
+          - save:
+              ability: con
+              dc: 14
+              on_fail:
+                - note: "Target contracts aboleth disease (skin turns translucent/slimy after 1 minute; can only regain HP underwater)."
+      - id: tail
+        name: Tail
+        kind: melee
+        ability: str
+        to_hit: 9
+        damage:
+          - {dice: "3d6+5", type: bludgeoning}
+        reach: 10
+    multiattack: [tentacle, tentacle, tentacle]
+    actions:
+      - id: enslave
+        name: Enslave
+        activation: action
+        cost: {resource: enslave, amount: 1}
+        range: 30
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - save:
+              ability: wis
+              dc: 14
+              on_fail:
+                - apply_condition:
+                    condition: charmed
+                    to: target
+                    duration: {permanent: true}
+                    ends_on: [damage_taken]
+                - note: "Charmed target is under the aboleth's control and repeats the WIS save (DC 14) whenever it takes damage."
+        ai: {role: control}
+      - id: detect
+        name: Detect
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        target: {type: self}
+        effects:
+          - note: "The aboleth makes a Wisdom (Perception) check."
+      - id: tail-swipe
+        name: Tail Swipe
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 10
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: tail
+        ai: {role: damage}
+      - id: psychic-drain
+        name: Psychic Drain
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 2}
+        range: 30
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - damage: {dice: "3d6", type: psychic}
+          - heal: {dice: "3d6", to: self}
+        ai: {role: damage}
+        manual: "Targets one creature charmed by the aboleth; aboleth regains HP equal to psychic damage dealt."
+    features:
+      - id: amphibious
+        name: Amphibious
+        activation: passive
+        manual: "The aboleth can breathe air and water."
+      - id: mucous-cloud
+        name: Mucous Cloud
+        activation: passive
+        manual: "While underwater, a creature touching or hitting the aboleth in melee within 5 ft. must make a DC 14 CON save or be diseased for 1d4 hours (can breathe only underwater)."
+      - id: probing-telepathy
+        name: Probing Telepathy
+        activation: passive
+        manual: "If a creature communicates telepathically with the aboleth, the aboleth learns its greatest desires."
+    ai: {template: brute}
+    source: "SRD 5.1 Aboleth"
+    notes: "SRD 5.1 Aboleth, CR 10 (XP 5900), HP 135 (18d10+36). No Legendary Resistance in 2014; 3 Legendary Action points (Detect 1, Tail Swipe 1, Psychic Drain 2)."

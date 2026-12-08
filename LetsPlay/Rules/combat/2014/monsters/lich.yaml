@@ -1,0 +1,134 @@
+creatures:
+  - id: lich
+    name: Lich
+    kind: monster
+    side: enemy
+    tags: [srd, undead, boss, caster, cr-21]
+    size: medium
+    creature_type: undead
+    cr: "21"
+    xp: 33000
+    ac: 17
+    hp: 135
+    speed: {walk: 30}
+    init_bonus: 3
+    prof: 7
+    abilities: {str: 11, dex: 16, con: 16, int: 20, wis: 14, cha: 16}
+    saves: {con: 10, int: 12, wis: 9}
+    skills: {arcana: 18, history: 12, insight: 9, perception: 9}
+    spellcasting: {ability: int, dc: 20, attack: 12}
+    resistances: [cold, lightning, necrotic]
+    immunities: [poison]
+    condition_immunities: [charmed, exhaustion, frightened, paralyzed, poisoned]
+    senses: "Truesight 120 ft.; Passive Perception 19"
+    resources:
+      spell-slot-1: {max: 4, recharge: long}
+      spell-slot-2: {max: 3, recharge: long}
+      spell-slot-3: {max: 3, recharge: long}
+      spell-slot-4: {max: 3, recharge: long}
+      spell-slot-5: {max: 3, recharge: long}
+      spell-slot-6: {max: 1, recharge: long}
+      spell-slot-7: {max: 1, recharge: long}
+      spell-slot-8: {max: 1, recharge: long}
+      spell-slot-9: {max: 1, recharge: long}
+    legendary_resistance:
+      max: 3
+      lair_bonus: 0
+      auto_use: auto_on_fail
+    legendary_actions:
+      max: 3
+      lair_bonus: 0
+    attacks:
+      - id: paralyzing-touch
+        name: Paralyzing Touch
+        kind: melee
+        ability: int
+        to_hit: 12
+        damage:
+          - {dice: "3d6", type: cold}
+        reach: 5
+        on_hit:
+          - save:
+              ability: con
+              dc: 18
+              on_fail:
+                - apply_condition:
+                    condition: paralyzed
+                    to: target
+                    duration: {minutes: 1}
+                    save_ends: {ability: con, dc: 18, at: end_of_turn}
+    actions:
+      - {ref: ray-of-frost}
+      - {ref: mage-hand}
+      - {ref: detect-magic}
+      - {ref: magic-missile}
+      - {ref: shield}
+      - {ref: thunderwave}
+      - {ref: acid-arrow}
+      - {ref: counterspell}
+      - {ref: dispel-magic}
+      - {ref: fireball}
+      - {ref: blight}
+      - {ref: cloudkill}
+      - id: cantrip
+        name: Cantrip
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 60
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: ray-of-frost
+        ai: {role: damage}
+      - id: legendary-paralyzing-touch
+        name: Paralyzing Touch (Legendary)
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 2}
+        range: 5
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: paralyzing-touch
+        ai: {role: control}
+      - id: frightening-gaze
+        name: Frightening Gaze
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 2}
+        range: 10
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - save:
+              ability: wis
+              dc: 18
+              on_fail:
+                - apply_condition:
+                    condition: frightened
+                    to: target
+                    duration: {minutes: 1}
+                    save_ends: {ability: wis, dc: 18, at: end_of_turn}
+        ai: {role: control}
+      - id: disrupt-life
+        name: Disrupt Life
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 3}
+        target: {type: self}
+        area: {shape: sphere, radius: 20}
+        effects:
+          - save:
+              ability: con
+              dc: 18
+              half: true
+              on_fail:
+                - damage: {dice: "6d6", type: necrotic}
+        ai: {role: damage}
+    features:
+      - id: rejuvenation
+        name: Rejuvenation
+        activation: passive
+        manual: "If it has a phylactery, a destroyed lich gains a new body in 1d10 days, regaining all its hit points."
+      - id: turn-resistance
+        name: Turn Resistance
+        activation: passive
+        manual: "The lich has advantage on saving throws against any effect that turns undead."
+    ai: {template: caster}
+    source: "SRD 5.1 Lich"
+    manual: "Immunities also include bludgeoning, piercing, and slashing from nonmagical weapons. Additional prepared spells (6th-9th): disintegrate, globe of invulnerability, finger of death, plane shift, dominate monster, power word stun, power word kill."
+    notes: "SRD 5.1 Lich, CR 21 (XP 33000), HP 135 (18d8+54). 18th-level Wizard spellcaster (DC 20, +12). Legendary Resistance 3/day; 3 Legendary Action points (Cantrip 1, Paralyzing Touch 2, Frightening Gaze 2, Disrupt Life 3)."

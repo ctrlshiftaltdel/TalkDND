@@ -1,0 +1,54 @@
+creatures:
+  - id: mage
+    name: Mage
+    kind: monster
+    side: enemy
+    tags: [srd, humanoid, caster, cr-6]
+    size: medium
+    creature_type: humanoid
+    cr: "6"
+    xp: 2300
+    ac: 12
+    hp: 40
+    speed: {walk: 30}
+    init_bonus: 2
+    prof: 3
+    abilities: {str: 9, dex: 14, con: 11, int: 17, wis: 12, cha: 11}
+    saves: {int: 6, wis: 4}
+    skills: {arcana: 6, history: 6}
+    spellcasting: {ability: int, dc: 14, attack: 6}
+    senses: "Passive Perception 11"
+    resources:
+      spell-slot-1: {max: 4, recharge: long}
+      spell-slot-2: {max: 3, recharge: long}
+      spell-slot-3: {max: 3, recharge: long}
+      spell-slot-4: {max: 3, recharge: long}
+      spell-slot-5: {max: 1, recharge: long}
+    attacks:
+      - id: dagger
+        name: Dagger
+        kind: melee_or_ranged
+        ability: dex
+        to_hit: 5
+        damage:
+          - {dice: "1d4+2", type: piercing}
+        reach: 5
+        range: [20, 60]
+        properties: [finesse, light, thrown]
+    actions:
+      - {ref: fire-bolt}
+      - {ref: mage-hand}
+      - {ref: detect-magic}
+      - {ref: mage-armor}
+      - {ref: magic-missile}
+      - {ref: shield}
+      - {ref: misty-step}
+      - {ref: counterspell}
+      - {ref: fireball}
+      - {ref: greater-invisibility}
+      - {ref: ice-storm}
+      - {ref: cone-of-cold}
+    ai: {template: caster}
+    source: "SRD 5.1 Mage"
+    manual: "AC is 15 with Mage Armor active. Additional prepared SRD spells: light, prestidigitation, suggestion, fly."
+    notes: "SRD 5.1 Mage, CR 6 (XP 2300), HP 40 (9d8). 9th-level Wizard spellcaster (DC 14, +6) reusing Phase B handcrafted spells."

@@ -1,0 +1,122 @@
+creatures:
+  - id: adult-red-dragon
+    name: Adult Red Dragon
+    kind: monster
+    side: enemy
+    tags: [srd, dragon, boss, cr-17]
+    size: huge
+    creature_type: dragon
+    cr: "17"
+    xp: 18000
+    ac: 19
+    hp: 256
+    speed: {walk: 40, climb: 40, fly: 80}
+    init_bonus: 0
+    prof: 6
+    abilities: {str: 27, dex: 10, con: 25, int: 16, wis: 13, cha: 21}
+    saves: {dex: 6, con: 13, wis: 7, cha: 11}
+    skills: {perception: 13, stealth: 6}
+    immunities: [fire]
+    senses: "Blindsight 60 ft.; Darkvision 120 ft.; Passive Perception 23"
+    resources:
+      fire-breath: {max: 1, recharge: "recharge 5-6"}
+    legendary_resistance:
+      max: 3
+      lair_bonus: 0
+      auto_use: auto_on_fail
+    legendary_actions:
+      max: 3
+      lair_bonus: 0
+    attacks:
+      - id: bite
+        name: Bite
+        kind: melee
+        ability: str
+        to_hit: 14
+        damage:
+          - {dice: "2d10+8", type: piercing}
+          - {dice: "2d6", type: fire}
+        reach: 10
+      - id: claw
+        name: Claw
+        kind: melee
+        ability: str
+        to_hit: 14
+        damage:
+          - {dice: "2d6+8", type: slashing}
+        reach: 5
+      - id: tail
+        name: Tail
+        kind: melee
+        ability: str
+        to_hit: 14
+        damage:
+          - {dice: "2d8+8", type: bludgeoning}
+        reach: 15
+    multiattack: [bite, claw, claw]
+    actions:
+      - id: fire-breath
+        name: Fire Breath
+        activation: action
+        cost: {resource: fire-breath, amount: 1}
+        target: {type: self}
+        area: {shape: cone, radius: 60}
+        effects:
+          - save:
+              ability: dex
+              dc: 21
+              half: true
+              on_fail:
+                - damage: {dice: "18d6", type: fire}
+        ai: {role: damage}
+      - id: frightful-presence
+        name: Frightful Presence
+        activation: action
+        range: 120
+        target: {type: creature, side: enemy, count: 6}
+        effects:
+          - save:
+              ability: wis
+              dc: 19
+              on_fail:
+                - apply_condition:
+                    condition: frightened
+                    to: target
+                    duration: {minutes: 1}
+                    save_ends: {ability: wis, dc: 19, at: end_of_turn}
+        ai: {role: control}
+        manual: "SRD 5.1: A creature that succeeds or ends the effect is immune to the dragon's Frightful Presence for 24 hours."
+      - id: detect
+        name: Detect
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        target: {type: self}
+        effects:
+          - note: "The dragon makes a Wisdom (Perception) check."
+      - id: tail-attack
+        name: Tail Attack
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 15
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: tail
+        ai: {role: damage}
+      - id: wing-attack
+        name: Wing Attack
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 2}
+        target: {type: self}
+        area: {shape: sphere, radius: 10}
+        effects:
+          - save:
+              ability: dex
+              dc: 22
+              on_fail:
+                - damage: {dice: "2d6+8", type: bludgeoning}
+                - apply_condition: {condition: prone, to: target}
+          - note: "The dragon can then fly up to half its flying speed (40 ft.)."
+        ai: {role: damage}
+    ai: {template: brute}
+    source: "SRD 5.1 Adult Red Dragon"
+    notes: "SRD 5.1 Adult Red Dragon, CR 17 (XP 18000), HP 256 (19d12+133). Legendary Resistance 3/day; 3 Legendary Action points (Detect 1, Tail Attack 1, Wing Attack 2)."
