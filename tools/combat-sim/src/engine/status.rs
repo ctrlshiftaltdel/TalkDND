@@ -117,6 +117,12 @@ pub(super) fn combatant_status_line(
                 } else {
                     Some(format!("LR: {}/{}", resource.current, resource.max))
                 }
+            } else if name == LEGENDARY_ACTIONS_RESOURCE {
+                if player_view {
+                    None
+                } else {
+                    Some(format!("LA: {}/{}", resource.current, resource.max))
+                }
             } else {
                 Some(format!("{name} {}/{}", resource.current, resource.max))
             }

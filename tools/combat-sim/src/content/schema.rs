@@ -150,6 +150,8 @@ pub enum Activation {
     Reaction,
     Passive,
     Free,
+    Legendary,
+    Lair,
 }
 
 /// Whether a limited-use resource resets.
@@ -1032,6 +1034,9 @@ pub struct Creature {
     /// Legendary Resistance specification (optional; data-driven across editions).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legendary_resistance: Option<LegendaryResistanceSpec>,
+    /// Legendary Actions pool specification (optional; data-driven across editions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legendary_actions: Option<LegendaryActionsSpec>,
     #[serde(default)]
     pub attacks: Option<Vec<Attack>>,
     #[serde(default)]
@@ -1101,6 +1106,7 @@ impl Creature {
         replace!(senses);
         merge_map(&mut self.resources, child.resources);
         replace!(legendary_resistance);
+        replace!(legendary_actions);
         replace!(attacks);
         replace!(actions);
         replace!(features);
@@ -1246,6 +1252,52 @@ pub struct LegendaryResistanceSpec {
     /// Trigger policy: automatic on failure or explicit manual use.
     #[serde(default, skip_serializing_if = "LegendaryResistancePolicy::is_default")]
     pub auto_use: LegendaryResistancePolicy,
+}
+
+/// Legendary Actions pool specification on a [`Creature`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegendaryActionsSpec {
+    /// Base legendary action points/uses per round (for example, `3`).
+    pub max: u32,
+    /// Additional points/uses while fighting in the creature's lair (for
+    /// example, `1` in 2024; defaults to `0`).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub lair_bonus: u32,
+}
+
+fn default_lair_initiative() -> i32 {
+    20
+}
+
+fn is_default_lair_initiative(value: &i32) -> bool {
+    *value == default_lair_initiative()
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// Lair Actions specification on a [`Scene`] or [`Encounter`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LairActionsSpec {
+    /// Initiative count on which the lair acts (losing ties; defaults to `20`).
+    #[serde(
+        default = "default_lair_initiative",
+        skip_serializing_if = "is_default_lair_initiative"
+    )]
+    pub initiative_count: i32,
+    /// Optional owning Boss instance name or creature id; if set and the owner
+    /// is dead or incapacitated, the lair action does not trigger.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+    /// Disallow selecting the same lair action two rounds in a row (defaults to `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub no_consecutive_repeat: bool,
+    /// Lair action abilities (references or inline abilities).
+    #[serde(default)]
+    pub actions: Vec<AbilityEntry>,
 }
 
 fn default_walk_speed() -> i32 {
@@ -2807,6 +2859,9 @@ pub struct Scene {
     /// Scene-level spatial rules override.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spatial_profile: Option<SpatialProfile>,
+    /// Optional lair actions active in this scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lair_actions: Option<LairActionsSpec>,
     #[serde(default)]
     pub notes: Option<String>,
     #[serde(default)]
@@ -3079,6 +3134,9 @@ pub struct Encounter {
     #[serde(default)]
     pub party_zone: Option<String>,
     pub members: Vec<EncounterMember>,
+    /// Optional lair actions override for this encounter (overrides `Scene::lair_actions`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lair_actions: Option<LairActionsSpec>,
     #[serde(default)]
     pub notes: Option<String>,
     #[serde(default)]

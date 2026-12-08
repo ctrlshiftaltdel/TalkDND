@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::schema::{
     AbilityName, AiAssignment, ConditionDef, Creature, CreatureKind, Duration, DurationUntil,
-    EndsOn, LegendaryResistancePolicy, Recharge, ResourceDef, Rules, SaveEndsAt, Scene, SceneMode,
-    SceneTrigger, Side, Speed, ZoneSide, ZoneTag,
+    EndsOn, LairActionsSpec, LegendaryResistancePolicy, Recharge, ResourceDef, Rules, SaveEndsAt,
+    Scene, SceneMode, SceneTrigger, Side, Speed, ZoneSide, ZoneTag,
 };
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{D20Roll, DiceRng, RollMode};
@@ -44,6 +44,9 @@ pub const STATE_SUFFIX: &str = ".state.json";
 
 /// Reserved resource pool key for Legendary Resistance uses.
 pub const LEGENDARY_RESISTANCE_RESOURCE: &str = "legendary_resistance";
+
+/// Reserved resource pool key for Legendary Actions points/uses.
+pub const LEGENDARY_ACTIONS_RESOURCE: &str = "legendary_actions";
 
 /// A persisted encounter.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -101,6 +104,13 @@ pub struct EncounterState {
     /// Whether this encounter takes place in a boss creature's lair (`--in-lair`).
     #[serde(default, skip_serializing_if = "is_false")]
     pub in_lair: bool,
+    /// Monotonic counter incremented each time a combatant's turn ends. Used to
+    /// enforce at most one Legendary Action per boss after each ended turn.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub turn_token: u64,
+    /// Runtime state for Lair Actions (initiative-20 trigger & repeat tracking).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lair: Option<LairRuntimeState>,
     #[serde(skip)]
     pub(crate) reaction_replay: Option<crate::reactions::ReactionReplay>,
     /// Unknown top-level fields from compatible extensions, preserved on save
@@ -159,6 +169,8 @@ impl PartialEq for EncounterState {
             && self.registration == other.registration
             && self.zones == other.zones
             && self.in_lair == other.in_lair
+            && self.turn_token == other.turn_token
+            && self.lair == other.lair
             && self.extra == other.extra
     }
 }
@@ -364,6 +376,27 @@ impl EncounterState {
     }
 }
 
+/// Runtime state for encounter/scene Lair Actions.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct LairRuntimeState {
+    /// Effective lair actions spec (encounter override, or copied from scene).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<LairActionsSpec>,
+    /// Most recently executed lair action ability id (for `no_consecutive_repeat`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_action_id: Option<String>,
+    /// Round number in which a lair action was already executed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggered_round: Option<u32>,
+    /// Round number for which a lair action window was opened by initiative crossing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_round: Option<u32>,
+    /// Round number in which the lair action readiness notice was already emitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub noticed_round: Option<u32>,
+}
+
 /// Concentration bookkeeping for one caster.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ConcentrationState {
@@ -408,6 +441,10 @@ fn is_false(value: &bool) -> bool {
 }
 
 fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+fn is_zero_u64(value: &u64) -> bool {
     *value == 0
 }
 
@@ -555,6 +592,10 @@ pub struct CombatantState {
     /// ready, and the field is skipped when empty so old files stay stable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready: Option<ReadyState>,
+    /// Turn token of the most recent turn after which this combatant used a
+    /// Legendary Action. Additive: omitted in legacy states.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legendary_after_turn_token: Option<u64>,
 }
 
 impl CombatantState {
@@ -1325,6 +1366,17 @@ impl EncounterState {
         let name_index = Arc::new(NameIndex::build(&combatants));
         let static_modifier_sources = Arc::new(static_modifier_sources(&content, &combatants));
         let scene = Arc::new(scene);
+        let lair_spec = encounter
+            .lair_actions
+            .clone()
+            .or_else(|| scene.lair_actions.clone());
+        let lair = lair_spec.map(|spec| LairRuntimeState {
+            spec: Some(spec),
+            last_action_id: None,
+            triggered_round: None,
+            pending_round: None,
+            noticed_round: None,
+        });
         let mut state = Self {
             schema_version: STATE_SCHEMA_VERSION,
             content,
@@ -1360,6 +1412,8 @@ impl EncounterState {
             registration: None,
             zones: Vec::new(),
             in_lair: options.in_lair,
+            turn_token: 0,
+            lair,
             reaction_replay: None,
         };
         state.refresh_initial_conditions()?;
@@ -1637,6 +1691,19 @@ impl EncounterState {
 
     pub fn rules(&self) -> &Rules {
         &self.content.rules
+    }
+
+    /// Effective Lair Actions spec for this encounter (encounter override if
+    /// present in `self.lair`, otherwise falling back to `Scene::lair_actions`).
+    pub fn effective_lair_actions(&self) -> Option<&LairActionsSpec> {
+        self.lair
+            .as_ref()
+            .and_then(|lair| lair.spec.as_ref())
+            .or_else(|| {
+                self.scene
+                    .as_deref()
+                    .and_then(|scene| scene.lair_actions.as_ref())
+            })
     }
 
     pub fn condition_def(&self, id: &str) -> Option<&ConditionDef> {
@@ -2182,6 +2249,21 @@ fn combatant_from_creature(
             },
         );
     }
+    if let Some(spec) = &creature.legendary_actions {
+        let total = spec
+            .max
+            .saturating_add(if in_lair { spec.lair_bonus } else { 0 });
+        let max = i32::try_from(total).unwrap_or(i32::MAX);
+        resources.insert(
+            LEGENDARY_ACTIONS_RESOURCE.to_string(),
+            ResourceState {
+                current: max,
+                max,
+                recharge: Recharge::Turn,
+                short_rest_regain: None,
+            },
+        );
+    }
     CombatantState {
         creature: Arc::new(creature.clone()),
         name,
@@ -2210,6 +2292,7 @@ fn combatant_from_creature(
         dead: false,
         knocked_out: false,
         ready: None,
+        legendary_after_turn_token: None,
     }
 }
 

@@ -421,6 +421,139 @@ pub enum Command {
         use_legendary_resist: bool,
     },
 
+    /// Execute an off-turn Legendary Action for a boss creature.
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Legendary {
+        boss: String,
+        ability: String,
+        targets: Vec<String>,
+        /// Area center (`X,Y` cell, zone id, or combatant name).
+        #[arg(long, value_name = "POS", conflicts_with = "aim")]
+        #[serde(default)]
+        pos: Option<String>,
+        /// Aim anchor for a directional self-origin area.
+        #[arg(long, value_name = "TARGET", conflicts_with = "pos")]
+        #[serde(default)]
+        aim: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        option: Option<usize>,
+        #[arg(long)]
+        #[serde(default)]
+        slot: Option<i32>,
+        #[arg(long, value_name = "TEXT")]
+        #[serde(default)]
+        material: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        ignore_components: bool,
+        #[arg(long, action = clap::ArgAction::SetTrue)]
+        #[serde(default)]
+        confirm_manual: Option<bool>,
+        #[arg(long)]
+        #[serde(default)]
+        adv: bool,
+        #[arg(long)]
+        #[serde(default)]
+        dis: bool,
+        #[arg(long)]
+        #[serde(default)]
+        no_reactions: bool,
+        #[arg(long)]
+        #[serde(default)]
+        nonlethal: bool,
+        #[arg(long = "exempt", value_name = "NAME")]
+        #[serde(default)]
+        exempt: Vec<String>,
+        #[arg(long)]
+        #[serde(default)]
+        unanchored: bool,
+        #[arg(long)]
+        #[serde(default)]
+        ring: bool,
+        #[arg(long, value_enum, value_name = "near|far")]
+        #[serde(default)]
+        side: Option<ZoneSideArg>,
+        #[arg(long, value_enum, value_name = "north|east|south|west")]
+        #[serde(default)]
+        facing: Option<FacingArg>,
+        /// Do not automatically spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "use_legendary_resist")]
+        #[serde(default)]
+        no_legendary_resist: bool,
+        /// Explicitly spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "no_legendary_resist")]
+        #[serde(default)]
+        use_legendary_resist: bool,
+    },
+
+    /// Execute a Lair Action at the initiative-20 lair node.
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Lair {
+        ability: String,
+        targets: Vec<String>,
+        /// Area center (`X,Y` cell, zone id, or combatant name).
+        #[arg(long, value_name = "POS", conflicts_with = "aim")]
+        #[serde(default)]
+        pos: Option<String>,
+        /// Aim anchor for a directional self-origin area.
+        #[arg(long, value_name = "TARGET", conflicts_with = "pos")]
+        #[serde(default)]
+        aim: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        option: Option<usize>,
+        #[arg(long)]
+        #[serde(default)]
+        slot: Option<i32>,
+        #[arg(long, value_name = "TEXT")]
+        #[serde(default)]
+        material: Option<String>,
+        #[arg(long)]
+        #[serde(default)]
+        ignore_components: bool,
+        #[arg(long, action = clap::ArgAction::SetTrue)]
+        #[serde(default)]
+        confirm_manual: Option<bool>,
+        #[arg(long)]
+        #[serde(default)]
+        adv: bool,
+        #[arg(long)]
+        #[serde(default)]
+        dis: bool,
+        #[arg(long)]
+        #[serde(default)]
+        no_reactions: bool,
+        #[arg(long)]
+        #[serde(default)]
+        nonlethal: bool,
+        #[arg(long = "exempt", value_name = "NAME")]
+        #[serde(default)]
+        exempt: Vec<String>,
+        #[arg(long)]
+        #[serde(default)]
+        unanchored: bool,
+        #[arg(long)]
+        #[serde(default)]
+        ring: bool,
+        #[arg(long, value_enum, value_name = "near|far")]
+        #[serde(default)]
+        side: Option<ZoneSideArg>,
+        #[arg(long, value_enum, value_name = "north|east|south|west")]
+        #[serde(default)]
+        facing: Option<FacingArg>,
+        /// Do not automatically spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "use_legendary_resist")]
+        #[serde(default)]
+        no_legendary_resist: bool,
+        /// Explicitly spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "no_legendary_resist")]
+        #[serde(default)]
+        use_legendary_resist: bool,
+    },
+
     /// Add or remove a condition.
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。

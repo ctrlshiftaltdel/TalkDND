@@ -428,7 +428,10 @@ impl<'a> Planner<'a> {
             }
             if matches!(
                 action.activation,
-                Activation::Passive | Activation::Reaction
+                Activation::Passive
+                    | Activation::Reaction
+                    | Activation::Legendary
+                    | Activation::Lair
             ) {
                 continue;
             }

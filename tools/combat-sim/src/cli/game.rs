@@ -502,6 +502,147 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 },
             )
         }
+        Command::Legendary {
+            boss,
+            ability,
+            mut targets,
+            pos,
+            aim,
+            option,
+            slot,
+            material,
+            ignore_components,
+            confirm_manual,
+            adv,
+            dis,
+            no_reactions,
+            nonlethal,
+            exempt,
+            unanchored,
+            ring,
+            side,
+            facing,
+            no_legendary_resist,
+            use_legendary_resist,
+        } => {
+            if let Some(anchor) = pos.or(aim) {
+                if !targets.is_empty() {
+                    return Err(anyhow!(
+                        "pass either positional targets or `--pos`/`--aim`, not both"
+                    ));
+                }
+                targets.push(anchor);
+            }
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let boss = canonical_name(state, &boss)?;
+                    let options = UseOptions {
+                        targets: targets.clone(),
+                        option,
+                        slot_level: slot,
+                        material,
+                        ignore_components,
+                        advantage: adv,
+                        disadvantage: dis,
+                        no_reactions,
+                        nonlethal,
+                        zone: crate::engine::ZoneCastOptions {
+                            exempt,
+                            unanchored,
+                            ring,
+                            side: side.map(Into::into),
+                            facing: facing.map(Into::into),
+                        },
+                        no_legendary_resist,
+                        use_legendary_resist,
+                    };
+                    state.nonlethal_request = nonlethal;
+                    engine::use_legendary_action_with_manual_confirmation(
+                        state,
+                        &boss,
+                        &ability,
+                        &options,
+                        confirm_manual,
+                        rng,
+                        lines,
+                    )
+                },
+            )
+        }
+        Command::Lair {
+            ability,
+            mut targets,
+            pos,
+            aim,
+            option,
+            slot,
+            material,
+            ignore_components,
+            confirm_manual,
+            adv,
+            dis,
+            no_reactions,
+            nonlethal,
+            exempt,
+            unanchored,
+            ring,
+            side,
+            facing,
+            no_legendary_resist,
+            use_legendary_resist,
+        } => {
+            if let Some(anchor) = pos.or(aim) {
+                if !targets.is_empty() {
+                    return Err(anyhow!(
+                        "pass either positional targets or `--pos`/`--aim`, not both"
+                    ));
+                }
+                targets.push(anchor);
+            }
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let options = UseOptions {
+                        targets: targets.clone(),
+                        option,
+                        slot_level: slot,
+                        material,
+                        ignore_components,
+                        advantage: adv,
+                        disadvantage: dis,
+                        no_reactions,
+                        nonlethal,
+                        zone: crate::engine::ZoneCastOptions {
+                            exempt,
+                            unanchored,
+                            ring,
+                            side: side.map(Into::into),
+                            facing: facing.map(Into::into),
+                        },
+                        no_legendary_resist,
+                        use_legendary_resist,
+                    };
+                    state.nonlethal_request = nonlethal;
+                    engine::use_lair_action_with_manual_confirmation(
+                        state,
+                        &ability,
+                        &options,
+                        confirm_manual,
+                        rng,
+                        lines,
+                    )
+                },
+            )
+        }
         Command::Condition { command } => match command {
             ConditionCommand::Add {
                 who,

@@ -1278,7 +1278,7 @@ pub(super) fn spend_action(
         Activation::Reaction => {
             spend_reaction(state, index, log)?;
         }
-        Activation::Free | Activation::Passive => {}
+        Activation::Free | Activation::Passive | Activation::Legendary | Activation::Lair => {}
     }
     Ok(())
 }

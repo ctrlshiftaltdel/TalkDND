@@ -68,7 +68,7 @@ pub(super) fn build_plan(state: &EncounterState, actor: usize) -> CombatantPlan 
         let ability = &resolved.ability;
         if matches!(
             ability.activation,
-            Activation::Passive | Activation::Reaction
+            Activation::Passive | Activation::Reaction | Activation::Legendary | Activation::Lair
         ) {
             continue;
         }

@@ -35,6 +35,7 @@ pub fn play(
 ) -> Result<RunOutcome> {
     if state.initiative.is_empty() {
         engine::init(&mut state, &[], rng, log)?;
+        let _ = ai.try_lair_action(&mut state, rng, log);
     }
     let mut timed_out = false;
     loop {
@@ -63,6 +64,12 @@ pub fn play(
                 let _ = error;
                 break;
             }
+        }
+        if engine::combat_outcome(&state).is_none() {
+            let _ = ai.try_lair_action(&mut state, rng, log);
+        }
+        if engine::combat_outcome(&state).is_none() {
+            let _ = ai.try_legendary_actions(&mut state, actor, rng, log);
         }
     }
     let outcome = engine::combat_outcome(&state).or_else(|| state.outcome.clone());

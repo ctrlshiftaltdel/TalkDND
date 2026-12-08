@@ -26,11 +26,18 @@ pub fn init_with_modes(
     state.initiative.clear();
     state.round = 1;
     state.turn = 0;
+    state.turn_token = 0;
     state.outcome = None;
+    if let Some(lair) = &mut state.lair {
+        lair.triggered_round = None;
+        lair.pending_round = None;
+        lair.noticed_round = None;
+    }
 
     let mut rows: Vec<(usize, i32, bool)> = Vec::new();
     for (index, combatant) in state.combatants.iter_mut().enumerate() {
         combatant.initiative_total = None;
+        combatant.legendary_after_turn_token = None;
         if combatant.dormant || combatant.is_dead() {
             continue;
         }
@@ -90,6 +97,15 @@ pub fn init_with_modes(
     }
 
     let first = state.initiative[0];
+    if let Some(count) = state
+        .effective_lair_actions()
+        .map(|spec| spec.initiative_count)
+    {
+        let first_init = state.combatants[first].initiative_total.unwrap_or(0);
+        if first_init < count {
+            maybe_notify_lair_ready(state, state.round, log);
+        }
+    }
     let _ = start_turn(state, first, rng, log);
     if let Some(combatant) = state.combatants.get(first) {
         log.log(format_args!(
@@ -118,11 +134,16 @@ pub fn next_turn(
         .get(state.turn)
         .copied()
         .ok_or_else(|| anyhow!("turn index is outside the initiative order"))?;
+    let old_round = state.round;
+    let prev_init = state.combatants[current].initiative_total.unwrap_or(0);
     end_turn(state, current, rng, log)?;
 
     let len = state.initiative.len();
     let mut position = state.turn;
     let mut wrapped = false;
+    let lair_count = state
+        .effective_lair_actions()
+        .map(|spec| spec.initiative_count);
     loop {
         let mut found = None;
         for _ in 0..len {
@@ -147,6 +168,18 @@ pub fn next_turn(
         state.turn = position;
         if !wrapped && state.round == 0 {
             state.round = 1;
+        }
+        if let Some(count) = lair_count {
+            let next_init = state.combatants[next_index].initiative_total.unwrap_or(0);
+            if wrapped {
+                if prev_init >= count {
+                    maybe_notify_lair_ready(state, old_round, log);
+                } else if next_init < count {
+                    maybe_notify_lair_ready(state, state.round, log);
+                }
+            } else if prev_init >= count && next_init < count {
+                maybe_notify_lair_ready(state, state.round, log);
+            }
         }
         if !start_turn(state, next_index, rng, log) {
             // The automatic death save at the start of the turn killed this
@@ -193,6 +226,7 @@ pub(super) fn start_turn(
         combatant.action_used = false;
         combatant.bonus_action_used = false;
         combatant.reaction_round = None;
+        combatant.legendary_after_turn_token = None;
         combatant.speed_left = speed;
         combatant
             .once_used
@@ -257,7 +291,119 @@ pub(super) fn end_turn(
     zones::fire_turn_end(state, index, rng, log)?;
     expire_conditions(state, index, rng, log)?;
     expire_subject_conditions(state, index, UntilPhase::End, log);
+    state.turn_token = state.turn_token.saturating_add(1);
+    let ended_name = state.combatants[index].name.clone();
+    let available: Vec<String> = (0..state.combatants.len())
+        .filter(|&i| i != index)
+        .filter_map(|i| {
+            let combatant = &state.combatants[i];
+            if !combatant.is_active() || is_incapacitated(state, i) {
+                return None;
+            }
+            let pool = combatant.resources.get(LEGENDARY_ACTIONS_RESOURCE)?;
+            if pool.current > 0 {
+                Some(format!(
+                    "{} ({}/{})",
+                    combatant.name, pool.current, pool.max
+                ))
+            } else {
+                None
+            }
+        })
+        .collect();
+    if !available.is_empty() {
+        log.log(format_args!(
+            "Legendary actions available after {ended_name}'s turn: {}",
+            available.join(", ")
+        ));
+    }
     Ok(())
+}
+
+/// Resolves `LairActionsSpec::owner` (instance name or creature id) to a combatant index.
+pub(super) fn resolve_lair_owner(state: &EncounterState, owner: &str) -> Option<usize> {
+    let needle = owner.trim();
+    if needle.is_empty() {
+        return None;
+    }
+    if let Some(index) = state
+        .combatants
+        .iter()
+        .position(|combatant| combatant.name.eq_ignore_ascii_case(needle))
+    {
+        return Some(index);
+    }
+    if let Some(index) = state.combatants.iter().position(|combatant| {
+        combatant.creature.id.eq_ignore_ascii_case(needle) && combatant.is_active()
+    }) {
+        return Some(index);
+    }
+    if let Some(index) = state
+        .combatants
+        .iter()
+        .position(|combatant| combatant.creature.id.eq_ignore_ascii_case(needle))
+    {
+        return Some(index);
+    }
+    state.find_index(needle).ok()
+}
+
+pub(super) fn lair_owner_available(state: &EncounterState, spec: &LairActionsSpec) -> bool {
+    let Some(owner) = spec.owner.as_deref() else {
+        return true;
+    };
+    let Some(index) = resolve_lair_owner(state, owner) else {
+        return false;
+    };
+    state.combatants[index].is_active() && !is_incapacitated(state, index)
+}
+
+fn maybe_notify_lair_ready(state: &mut EncounterState, round: u32, log: &mut dyn LogSink) {
+    let Some(spec) = state.effective_lair_actions().cloned() else {
+        return;
+    };
+    if spec.actions.is_empty() {
+        return;
+    }
+    if state.lair.as_ref().is_some_and(|lair| {
+        lair.triggered_round == Some(round) || lair.noticed_round == Some(round)
+    }) {
+        return;
+    }
+    if !lair_owner_available(state, &spec) {
+        return;
+    }
+    let last_id = state
+        .lair
+        .as_ref()
+        .and_then(|lair| lair.last_action_id.clone());
+    let available: Vec<String> = spec
+        .actions
+        .iter()
+        .filter_map(|entry| state.content.resolve_ability(entry).ok())
+        .filter(|resolved| {
+            !(spec.no_consecutive_repeat
+                && last_id
+                    .as_deref()
+                    .is_some_and(|last| last.eq_ignore_ascii_case(&resolved.ability.id)))
+        })
+        .map(|resolved| resolved.ability.id)
+        .collect();
+    if available.is_empty() {
+        return;
+    }
+    let lair = state.lair.get_or_insert_with(|| LairRuntimeState {
+        spec: Some(spec.clone()),
+        ..LairRuntimeState::default()
+    });
+    lair.pending_round = Some(round);
+    lair.noticed_round = Some(round);
+    log.log(format_args!(
+        "Lair action ready (initiative {}, round {}): {} — use `lair <ability-id> [targets...]`",
+        spec.initiative_count,
+        round,
+        available.join(", ")
+    ));
 }
 
 pub(super) fn expire_conditions(

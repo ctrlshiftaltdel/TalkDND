@@ -634,6 +634,7 @@ pub(in crate::ai::tactics) fn hash_state(state: &EncounterState) -> u64 {
         combatant.opening_used.hash(&mut hasher);
         combatant.dead.hash(&mut hasher);
         combatant.knocked_out.hash(&mut hasher);
+        combatant.legendary_after_turn_token.hash(&mut hasher);
         combatant.death_saves.successes.hash(&mut hasher);
         combatant.death_saves.failures.hash(&mut hasher);
         combatant.death_saves.stable.hash(&mut hasher);
