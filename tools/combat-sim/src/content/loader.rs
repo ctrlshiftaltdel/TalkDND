@@ -674,6 +674,12 @@ impl ContentSources {
     /// registry. The edition's SRD libraries load first, then the unlocked
     /// full packs (FULL rulesets), then adventures and characters.
     pub fn load(&self) -> Result<ContentRegistry> {
+        self.load_with_ruleset(None)
+    }
+
+    /// Loads content sources with an optional ruleset/edition override (e.g.
+    /// from `--rules 2014` or `--rules 2024`).
+    pub fn load_with_ruleset(&self, ruleset_override: Option<&str>) -> Result<ContentRegistry> {
         let mut registry = ContentRegistry::default();
         let mut libraries = Vec::new();
         let mut adventures = Vec::new();
@@ -717,9 +723,23 @@ impl ContentSources {
                 .map(|path| resolve_relative(base, path.as_path()));
         }
 
+        if let Some(value) = ruleset_override {
+            ruleset = Ruleset::parse(value).with_context(|| format!("for `--rules {value}`"))?;
+        }
+
         libraries.extend(self.libraries.iter().cloned());
         adventures.extend(self.adventures.iter().cloned());
         characters.extend(self.characters.iter().cloned());
+
+        if libraries.is_empty()
+            && adventures.is_empty()
+            && characters.is_empty()
+            && ruleset_override.is_some()
+        {
+            if let Some(default_lib) = default_combat_library() {
+                libraries.push(default_lib);
+            }
+        }
 
         if libraries.is_empty() && adventures.is_empty() && characters.is_empty() {
             bail!(
@@ -1592,6 +1612,24 @@ impl<'a> ShownItem<'a> {
             item: item.to_json(),
         }
     }
+}
+
+/// Default layered combat library (`Rules/combat`) used when `--rules` is
+/// passed without an explicit `--lib` or `--campaign`.
+pub fn default_combat_library() -> Option<PathBuf> {
+    if let Some(root) = play_root() {
+        let candidate = root.join("Rules/combat");
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    for rel in ["Rules/combat", "LetsPlay/Rules/combat"] {
+        let candidate = PathBuf::from(rel);
+        if candidate.is_dir() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 /// The play folder this binary belongs to: `TALKDND_ROOT`, else the parent of

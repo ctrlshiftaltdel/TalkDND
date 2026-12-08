@@ -493,6 +493,80 @@ pub struct Rules {
     /// 2014. The engine never reads this; `talkdnd` does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spellcasting: Option<SpellcastingRules>,
+    /// Data-driven encounter budget & difficulty assessment tables (DEC-C5).
+    /// Each edition (`2014` / `2024`) supplies its own tables; never falls back
+    /// across editions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encounter_budget: Option<EncounterBudgetRules>,
+}
+
+/// Encounter difficulty evaluation semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EncounterBudgetMode {
+    /// Lower-bound thresholds (2014 DMG: Trivial / Easy / Medium / Hard / Deadly).
+    Thresholds,
+    /// Upper-bound XP budgets (2024 DMG: Below Low / Low / Moderate / High / Above High).
+    Budgets,
+}
+
+/// One named difficulty tier in [`EncounterBudgetRules`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterBudgetTier {
+    pub id: String,
+    pub label: String,
+}
+
+/// One monster-count bracket referencing a step index in [`EncounterMultiplierRules::steps`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterMultiplierBracket {
+    pub min_monsters: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_monsters: Option<u32>,
+    pub step: usize,
+}
+
+/// Monster-count multiplier ladder and party-size shift rules (2014 DMG p.82).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterMultiplierRules {
+    /// Ordered multiplier ladder (e.g. `[0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0]`).
+    pub steps: Vec<f64>,
+    /// Monster-count brackets mapping counts to indices in `steps`.
+    pub brackets: Vec<EncounterMultiplierBracket>,
+    /// Parties with `<= small_party_max` PCs shift up one step (capped at last step).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small_party_max: Option<usize>,
+    /// Parties with `>= large_party_min` PCs shift down one step (clamped to step 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub large_party_min: Option<usize>,
+}
+
+/// Data-driven encounter budget & difficulty assessment tables (DEC-C5).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterBudgetRules {
+    /// Optional human/machine edition label (e.g. `"2014"` or `"2024"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<String>,
+    /// Thresholds (2014) vs Budgets (2024).
+    pub mode: EncounterBudgetMode,
+    /// Ordered difficulty tiers from lowest to highest.
+    pub tiers: Vec<EncounterBudgetTier>,
+    /// Rating label when XP falls below the first tier (e.g. `"Trivial"` or `"Below Low"`).
+    pub below_first_label: String,
+    /// Rating label when XP exceeds the highest tier (required for `budgets` mode, e.g. `"Above High"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above_last_label: Option<String>,
+    /// Per-character XP thresholds/budgets keyed by PC level (`1`..=`20`) and tier id.
+    pub per_character_xp: BTreeMap<u32, BTreeMap<String, u32>>,
+    /// Optional monster-count multiplier rules (present in 2014, omitted in 2024).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multipliers: Option<EncounterMultiplierRules>,
+    /// Challenge Rating (`"0"`, `"1/8"`, `"1/4"`, `"1/2"`, `"1"`..=`"30"`) to XP lookup.
+    pub cr_xp: BTreeMap<String, u32>,
 }
 
 /// Spellcasting rules supplied by data. Deliberately minimal (v1.6 T2): the
@@ -584,6 +658,9 @@ impl Rules {
                 Some(existing) => existing.merge_from(other),
                 slot @ None => *slot = Some(other),
             }
+        }
+        if other.encounter_budget.is_some() {
+            self.encounter_budget = other.encounter_budget;
         }
     }
 }

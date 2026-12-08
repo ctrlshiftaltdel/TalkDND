@@ -72,6 +72,12 @@ pub struct Cli {
     #[arg(long = "campaign", global = true, value_name = "FILE")]
     pub campaign: Option<PathBuf>,
 
+    /// Rules edition override (`2014` or `2024`, or ruleset id such as `5e-srd` / `5.5e-srd`).
+    /// Selects the edition layer in layered libraries; if no `--lib` or `--campaign`
+    /// is passed, auto-discovers `Rules/combat`.
+    #[arg(long = "rules", global = true, value_name = "EDITION")]
+    pub rules: Option<String>,
+
     /// Player-facing view: unidentified monsters show an appearance
     /// description instead of their real name (status/log/simulate).
     #[arg(long, global = true)]
@@ -796,6 +802,21 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         in_lair: bool,
+    },
+
+    /// Assess encounter XP budget and difficulty (read-only; writes no files).
+    Budget {
+        /// Comma-separated PC levels (1–20), e.g. `5,5,5,5`.
+        #[arg(long, value_name = "LEVELS")]
+        party: String,
+        /// Comma-separated monster specs `id[:count]` (repeatable), e.g. `troll:2,mage:1`.
+        #[arg(long = "monsters", value_name = "ID[:N],...")]
+        #[serde(default)]
+        monsters: Vec<String>,
+        /// Comma-separated raw CR specs `cr[:count]` (repeatable), e.g. `3:2,5:1`.
+        #[arg(long = "cr", value_name = "CR[:N],...")]
+        #[serde(default)]
+        cr: Vec<String>,
     },
 }
 

@@ -30,13 +30,16 @@ $CS --state v13 cast Milo sleep "Museum Guard 3"    # 新专注自动结束旧�
 $CS --state v13 cast Milo <带区域的技能> --exempt "Milo"  # 区域内不受影响的生物（可重复）
 $CS --state v13 move Will tables                    # 高度差自动加攀爬消耗
 $CS --state v13 condition add Will carrying --permanent   # 扛人：速度减半
-$CS --state v13 save "Museum Guard 3" wis 13
+$CS --state v13 save "Museum Guard 3" wis 13 [--no-legendary-resist|--use-legendary-resist]
+$CS --state v13 legendary "Adult Red Dragon" tail-attack Will  # 回合外传奇动作（可用 --pos/--aim）
+$CS --state v13 lair magma-eruption --pos 4,3                  # 先攻 20 巢穴动作
 $CS --state v13 check Rina stealth 12
 $CS --state v13 damage "Museum Guard 2" 6 --nonlethal
 $CS --state v13 heal Will 1d10+1                    # 第二阵风等非法术治疗
 $CS --state v13 next                                # 结束当前回合
 $CS --state v13 log --tail 30
-$CS simulate --encounter v13-gemstone-guards --runs 2000   # 胜率预估（只给 DM 参考）
+$CS --rules 2024 budget --party 5,5,5,5 --monsters troll:2,mage:1 [--cr 3:2] [--json]  # 只读遭遇难度评估
+$CS simulate --encounter v13-gemstone-guards --runs 2000 [--in-lair]  # 胜率预估（只给 DM 参考）
 $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 ```
 
@@ -77,6 +80,17 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 ## 临时遭遇：`combat-sim quick`
 
 没有现成遭遇时不用写 YAML：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`；`--distance` 是队伍列与敌人列的实际相距英尺（向下取整到 5 尺格，最小 5 尺）。2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
+
+## Boss 机制与遭遇预算
+
+- **巢穴战斗（`--in-lair`）**：`new`、`quick`、`simulate` 支持 `--in-lair`，按怪物数据自动套用巢穴加成（例如 2024 Boss 的传奇抗性与传奇动作次数 `+1`），并配合场景或遭遇里的 `lair_actions` 运行。
+- **传奇抗性**：`save`、`cast`、`use`、`legendary`、`lair` 支持 `--no-legendary-resist`（本次豁免失败不自动消耗，留给 DM 决定）与 `--use-legendary-resist`（手动策略下显式消耗一次将失败改为成功）。`status` 在 DM 视图显示 `LR: 剩余/上限`，`--player` 视图隐藏。
+- **传奇动作（`combat-sim legendary`）**：其他生物回合结束后，`next` 日志会提示尚有剩余点数的 Boss；DM 用 `$CS --state <名字> legendary <Boss> <能力 id> [目标...] [--pos X,Y|--aim 目标]` 执行回合外传奇动作。自身回合开始自动回满点数；同一生物回合末每名 Boss 最多执行 1 项，失能或死亡时不可用；复用统一结算管线，自动接入玩家反应窗口。`status` 在 DM 视图显示 `LA: 剩余/上限`，`--player` 视图隐藏。
+- **巢穴动作（`combat-sim lair`）**：当 `next` 跨过先攻 20（同值居后）且所属 Boss 存活且未失能时，日志提示巢穴节点就绪；用 `$CS --state <名字> lair <能力 id> [目标...] [--pos X,Y|--aim 目标]` 结算（默认不可连续两轮选同一项，每轮限 1 次）。
+- **遭遇预算评估（`combat-sim budget`，只读）**：不读写任何存档或状态文件，直接按当前版本 `Rules/combat/<edition>/rules.yaml` 里的表评估难度：
+  - 示例：`$CS --rules 2014 budget --party 5,5,5,5 --monsters troll:2,mage:1`、`$CS --rules 2024 budget --party 17,17,17,17 --monsters adult-red-dragon:1`、`$CS --rules 2024 budget --party 5,5,5,5 --cr 3:2,5:1 --json`。
+  - `--monsters` 与 `--cr` 可单独使用也可组合；怪物优先读取 `xp`，缺省时按 `cr` 查同版本 CR→XP 表（全部 SRD 怪物开箱即用）。
+  - 2014 按每名 PC 的 `Easy`/`Medium`/`Hard`/`Deadly` 阈值累计，并根据怪物总数与队伍人数乘数（`<3` 人升一档上限 `×4.0`，`>=6` 人降一档下限 `×0.5`）评为 `Trivial`/`Easy`/`Medium`/`Hard`/`Deadly`；2024 无数量乘数，直接累加原始 XP 对比 `Low`/`Moderate`/`High` 预算，输出 `Below Low`/`Low`/`Moderate`/`High`/`Above High` 与剩余预算空间。
 
 ## 登记与结束遭遇
 
