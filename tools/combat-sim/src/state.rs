@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::schema::{
     AbilityName, AiAssignment, ConditionDef, Creature, CreatureKind, Duration, DurationUntil,
-    EndsOn, ResourceDef, Rules, SaveEndsAt, Scene, SceneMode, SceneTrigger, Side, Speed, ZoneSide,
-    ZoneTag,
+    EndsOn, LegendaryResistancePolicy, Recharge, ResourceDef, Rules, SaveEndsAt, Scene, SceneMode,
+    SceneTrigger, Side, Speed, ZoneSide, ZoneTag,
 };
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{D20Roll, DiceRng, RollMode};
@@ -41,6 +41,9 @@ fn default_state_schema_version() -> u32 {
 
 /// Suffix appended to bare state names.
 pub const STATE_SUFFIX: &str = ".state.json";
+
+/// Reserved resource pool key for Legendary Resistance uses.
+pub const LEGENDARY_RESISTANCE_RESOURCE: &str = "legendary_resistance";
 
 /// A persisted encounter.
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -95,6 +98,9 @@ pub struct EncounterState {
     /// Active persistent zones in the encounter (`docs/SPELLCASTING.md` §11.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<ActiveZone>,
+    /// Whether this encounter takes place in a boss creature's lair (`--in-lair`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub in_lair: bool,
     #[serde(skip)]
     pub(crate) reaction_replay: Option<crate::reactions::ReactionReplay>,
     /// Unknown top-level fields from compatible extensions, preserved on save
@@ -111,6 +117,12 @@ pub struct EncounterState {
     /// Transient: the current `use`/`cast` command asked for non-lethal attacks.
     #[serde(skip)]
     pub nonlethal_request: bool,
+    /// Transient: the current `use`/`cast` command suppressed automatic Legendary Resistance.
+    #[serde(skip)]
+    pub no_legendary_resist_request: bool,
+    /// Transient: the current `use`/`cast` command requested spending Legendary Resistance.
+    #[serde(skip)]
+    pub use_legendary_resist_request: bool,
     /// Transient: a readied response is resolving, so it cannot recursively
     /// trigger another ready action.
     #[serde(skip)]
@@ -146,6 +158,7 @@ impl PartialEq for EncounterState {
             && self.casting == other.casting
             && self.registration == other.registration
             && self.zones == other.zones
+            && self.in_lair == other.in_lair
             && self.extra == other.extra
     }
 }
@@ -388,6 +401,10 @@ impl fmt::Display for CombatOutcome {
             Self::Draw => f.write_str("draw"),
         }
     }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn is_zero_u32(value: &u32) -> bool {
@@ -633,6 +650,15 @@ impl CombatantState {
 
     pub fn is_dead(&self) -> bool {
         self.dead || self.death_saves.dead
+    }
+
+    /// Configured Legendary Resistance trigger policy for this combatant.
+    pub fn legendary_resistance_policy(&self) -> LegendaryResistancePolicy {
+        self.creature
+            .legendary_resistance
+            .as_ref()
+            .map(|spec| spec.auto_use)
+            .unwrap_or_default()
     }
 
     /// A member counts as active when it is awake, alive and not dormant.
@@ -1120,6 +1146,7 @@ pub struct NewEncounter {
     pub party: Vec<String>,
     pub party_zone: Option<String>,
     pub adds: Vec<AddSpec>,
+    pub in_lair: bool,
 }
 
 impl EncounterState {
@@ -1220,6 +1247,7 @@ impl EncounterState {
                 side,
                 dormant,
                 ai,
+                options.in_lair,
                 &mut placement_log,
                 "encounter member",
             )?;
@@ -1247,6 +1275,7 @@ impl EncounterState {
                 Side::new("party"),
                 false,
                 ai,
+                options.in_lair,
                 &mut placement_log,
                 "party member",
             )?;
@@ -1281,6 +1310,7 @@ impl EncounterState {
                 side,
                 dormant,
                 ai,
+                options.in_lair,
                 &mut placement_log,
                 "--add",
             )?;
@@ -1322,11 +1352,14 @@ impl EncounterState {
             static_modifier_sources,
             nonlethal_active: false,
             nonlethal_request: false,
+            no_legendary_resist_request: false,
+            use_legendary_resist_request: false,
             ready_in_progress: false,
             pending_command: None,
             casting: None,
             registration: None,
             zones: Vec::new(),
+            in_lair: options.in_lair,
             reaction_replay: None,
         };
         state.refresh_initial_conditions()?;
@@ -1483,6 +1516,7 @@ impl EncounterState {
                 side,
                 false,
                 ai,
+                self.in_lair,
                 log,
                 "add",
             )?;
@@ -2037,6 +2071,7 @@ fn append_instances(
     side: Side,
     dormant: bool,
     ai: Option<AiAssignment>,
+    in_lair: bool,
     log: &mut Vec<String>,
     label: &str,
 ) -> Result<()> {
@@ -2053,7 +2088,7 @@ fn append_instances(
         };
         let (zone, pos) = placement.place(scene, request, log, label)?;
         let mut runtime =
-            combatant_from_creature(&creature, name, side.clone(), &zone, pos, dormant);
+            combatant_from_creature(&creature, name, side.clone(), &zone, pos, dormant, in_lair);
         runtime.ai = ai.clone();
         combatants.push(runtime);
     }
@@ -2118,10 +2153,11 @@ fn combatant_from_creature(
     zone: &str,
     pos: Position,
     dormant: bool,
+    in_lair: bool,
 ) -> CombatantState {
     let max_hp = creature.max_hp().max(1);
     let hp = creature.current_hp().clamp(0, max_hp);
-    let resources = creature
+    let mut resources: BTreeMap<String, ResourceState> = creature
         .resources
         .as_ref()
         .map(|resources| {
@@ -2131,6 +2167,21 @@ fn combatant_from_creature(
                 .collect()
         })
         .unwrap_or_default();
+    if let Some(spec) = &creature.legendary_resistance {
+        let total = spec
+            .max
+            .saturating_add(if in_lair { spec.lair_bonus } else { 0 });
+        let max = i32::try_from(total).unwrap_or(i32::MAX);
+        resources.insert(
+            LEGENDARY_RESISTANCE_RESOURCE.to_string(),
+            ResourceState {
+                current: max,
+                max,
+                recharge: Recharge::Long,
+                short_rest_regain: None,
+            },
+        );
+    }
     CombatantState {
         creature: Arc::new(creature.clone()),
         name,

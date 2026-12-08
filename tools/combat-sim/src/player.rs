@@ -362,6 +362,9 @@ pub fn mask_status_json(value: &mut serde_json::Value, state: &EncounterState, m
             if let Some(name) = c.get("name").and_then(|v| v.as_str()).map(str::to_string) {
                 c["name"] = serde_json::Value::String(mask.line(&name, &replacements));
             }
+            if let Some(resources) = c.get_mut("resources").and_then(|v| v.as_object_mut()) {
+                resources.remove(crate::state::LEGENDARY_RESISTANCE_RESOURCE);
+            }
         }
     }
     if let Some(zones) = value.get_mut("zones") {

@@ -141,6 +141,7 @@ fn state(ruleset: &str, caster: (i32, i32), foe: (i32, i32)) -> EncounterState {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("spirit-guardians encounter builds");

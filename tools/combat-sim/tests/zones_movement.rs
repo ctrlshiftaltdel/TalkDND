@@ -448,6 +448,7 @@ fn state_from_scene_party(
             party: Vec::new(),
             party_zone: party_zone.map(str::to_string),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .unwrap();
@@ -1129,6 +1130,7 @@ fn z15_zone_only_scene_approximates_radius_and_logs() {
             party: Vec::new(),
             party_zone: Some("alpha".into()),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .unwrap();

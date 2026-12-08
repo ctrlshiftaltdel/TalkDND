@@ -226,6 +226,7 @@ fn encounter_state(party: &[&str]) -> EncounterState {
         party: party.iter().map(|name| name.to_string()).collect(),
         party_zone: None,
         adds: Vec::<AddSpec>::new(),
+        in_lair: false,
     };
     EncounterState::from_encounter(registry(), &options)
         .expect("probe fixture encounter should build")

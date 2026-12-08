@@ -1090,13 +1090,15 @@ fn check_creature_content(
         {
             use_refs.insert(entry.id().to_string());
         }
-        let resources = Some(
-            creature
-                .resources
-                .as_ref()
-                .map(|resources| resources.keys().cloned().collect())
-                .unwrap_or_default(),
-        );
+        let mut resource_ids: BTreeSet<String> = creature
+            .resources
+            .as_ref()
+            .map(|resources| resources.keys().cloned().collect())
+            .unwrap_or_default();
+        if creature.legendary_resistance.is_some() {
+            resource_ids.insert(crate::state::LEGENDARY_RESISTANCE_RESOURCE.to_string());
+        }
+        let resources = Some(resource_ids);
         let mut walker = Walker::new(
             registry,
             source.as_ref(),
@@ -1123,13 +1125,15 @@ fn check_unresolved_creature_content(
             continue;
         };
         let source = registry.creatures.source(id).cloned();
-        let resources = Some(
-            creature
-                .resources
-                .as_ref()
-                .map(|resources| resources.keys().cloned().collect())
-                .unwrap_or_default(),
-        );
+        let mut resource_ids: BTreeSet<String> = creature
+            .resources
+            .as_ref()
+            .map(|resources| resources.keys().cloned().collect())
+            .unwrap_or_default();
+        if creature.legendary_resistance.is_some() {
+            resource_ids.insert(crate::state::LEGENDARY_RESISTANCE_RESOURCE.to_string());
+        }
+        let resources = Some(resource_ids);
         let mut walker = Walker::new(
             registry,
             source.as_ref(),
@@ -1243,6 +1247,11 @@ impl<'a> Walker<'a> {
         }
         if creature.extra_attacks.is_some_and(|extra| extra > 10) {
             self.error("extra_attacks must be at most 10");
+        }
+        if let Some(spec) = &creature.legendary_resistance {
+            if spec.max == 0 && spec.lair_bonus == 0 {
+                self.error("legendary_resistance must grant at least 1 use (max or lair_bonus)");
+            }
         }
         if let Some(ai) = &creature.ai {
             check_ai_assignment(

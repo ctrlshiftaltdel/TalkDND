@@ -179,6 +179,7 @@ fn state(ruleset: &str, dc: i32, members: &[(&str, &str, (i32, i32))]) -> Encoun
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("web encounter builds");

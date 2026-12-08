@@ -393,38 +393,49 @@ pub(super) fn apply_save_effect(
             }
         }
     }
-    if auto_fail {
+    let mut success = if auto_fail {
         log.log(format_args!(
             "{} automatically fails the {} save (DC {dc})",
             state.combatants[target].name,
             effect.ability.as_str().to_uppercase()
         ));
-        let fail_context = EffectContext {
-            damage_scale: context.damage_scale,
-            ..context.clone()
-        };
-        apply_effects(state, &fail_context, &effect.on_fail, rng, log)?;
-        return Ok(());
+        false
+    } else {
+        let base = state.combatants[target].save_bonus(effect.ability);
+        let result = roll_d20(
+            state,
+            target,
+            base,
+            mode,
+            bonuses,
+            adv_sources,
+            dis_sources,
+            rng,
+        );
+        let passed = result.total >= dc;
+        let name = state.combatants[target].name.clone();
+        log.log(format_args!(
+            "{name} {} save: {} vs DC {dc} {}",
+            effect.ability.as_str().to_uppercase(),
+            result.text(),
+            if passed { "PASS" } else { "FAIL" }
+        ));
+        passed
+    };
+    if !success
+        && try_legendary_resistance(
+            state,
+            target,
+            effect.ability,
+            dc,
+            state.no_legendary_resist_request,
+            state.use_legendary_resist_request,
+            false,
+            log,
+        )
+    {
+        success = true;
     }
-    let base = state.combatants[target].save_bonus(effect.ability);
-    let result = roll_d20(
-        state,
-        target,
-        base,
-        mode,
-        bonuses,
-        adv_sources,
-        dis_sources,
-        rng,
-    );
-    let success = result.total >= dc;
-    let name = state.combatants[target].name.clone();
-    log.log(format_args!(
-        "{name} {} save: {} vs DC {dc} {}",
-        effect.ability.as_str().to_uppercase(),
-        result.text(),
-        if success { "PASS" } else { "FAIL" }
-    ));
     if success {
         if effect.half {
             let mut half_context = context.clone();

@@ -85,6 +85,7 @@ fn encounter(scratch: &Scratch, label: &str, party: &[&str]) -> PathBuf {
             party: party.iter().map(|id| id.to_string()).collect(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("synthetic encounter builds");
@@ -201,6 +202,8 @@ fn request_json_matches_the_cli_reaction_protocol() {
         ring: false,
         side: None,
         facing: None,
+        no_legendary_resist: false,
+        use_legendary_resist: false,
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -221,6 +224,8 @@ fn request_json_matches_the_cli_reaction_protocol() {
         ring: cast.ring,
         side: None,
         facing: None,
+        no_legendary_resist: cast.no_legendary_resist,
+        use_legendary_resist: cast.use_legendary_resist,
     };
     assert_eq!(
         cast.to_command_json(),
@@ -416,6 +421,7 @@ fn cast_goes_through_the_service_layer() {
             party: vec!["caster-c".to_string()],
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("encounter builds");
@@ -450,6 +456,8 @@ fn cast_goes_through_the_service_layer() {
             ring: false,
             side: None,
             facing: None,
+            no_legendary_resist: false,
+            use_legendary_resist: false,
         },
     )
     .expect("cast resolves");
@@ -811,6 +819,7 @@ impl Protected {
                 party: vec!["striker-a".to_string(), "warden-b".to_string()],
                 party_zone: None,
                 adds: Vec::new(),
+                in_lair: false,
             },
         )
         .expect("protected encounter builds");

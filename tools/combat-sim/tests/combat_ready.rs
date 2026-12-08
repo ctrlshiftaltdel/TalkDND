@@ -273,6 +273,7 @@ fn make_state(edition: &str) -> EncounterState {
             party: vec!["hero".to_string()],
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("synthetic encounter should build")
@@ -562,6 +563,7 @@ fn magic_missile_offers_one_shield_per_target_before_resolving_any_dart() {
                 party: vec!["hero".into()],
                 party_zone: None,
                 adds: Vec::new(),
+                in_lair: false,
             },
         )
         .unwrap();
@@ -729,6 +731,7 @@ fn cli_hit_reaction_saves_the_hit_roll_and_commits_cost_and_damage_at_most_once(
                 party: vec!["hero".into()],
                 party_zone: None,
                 adds: Vec::new(),
+                in_lair: false,
             },
         )
         .unwrap();

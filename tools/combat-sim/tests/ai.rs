@@ -38,6 +38,7 @@ fn encounter_state(encounter: &str, party: &[&str], adds: &[(&str, &str)]) -> En
                 zone: Some(zone.to_string()),
             })
             .collect(),
+        in_lair: false,
     };
     EncounterState::from_encounter(registry(), &options).expect("fixture encounter should build")
 }

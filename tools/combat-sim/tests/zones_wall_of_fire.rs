@@ -147,6 +147,7 @@ fn state(ruleset: &str, caster: (i32, i32), probes: &[(i32, i32)]) -> EncounterS
             party: Vec::new(),
             party_zone: Some("floor".into()),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("wall-of-fire encounter builds");

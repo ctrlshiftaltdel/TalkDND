@@ -209,6 +209,7 @@ fn build(scene: Scene, party_zone: &str, members_zone: &str) -> EncounterState {
             party_zone: Some(party_zone.to_string()),
             party: vec!["area-caster".to_string(), "area-ally".to_string()],
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("area fixture encounter should build")

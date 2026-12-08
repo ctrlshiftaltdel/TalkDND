@@ -709,6 +709,7 @@ fn real_campaign_loads_checks_and_simulates_once() {
             party: PARTY.iter().map(ToString::to_string).collect(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         };
         let state = EncounterState::from_encounter_shared(content.clone(), &options)
             .unwrap_or_else(|error| panic!("failed to build `{encounter}`: {error:#}"));
@@ -781,6 +782,7 @@ fn srd_unarmed_strike_is_one_plus_strength_in_both_editions() {
                 party: vec!["guard".to_string()],
                 party_zone: None,
                 adds: Vec::new(),
+                in_lair: false,
             },
         )
         .expect("the SRD unarmed duel should build");

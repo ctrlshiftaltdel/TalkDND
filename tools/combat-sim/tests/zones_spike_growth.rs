@@ -162,6 +162,7 @@ fn build_state(ruleset: &str, scene_members: Vec<Value>) -> EncounterState {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("spike-growth encounter builds");
@@ -254,6 +255,7 @@ fn zone_graph_state(ruleset: &str) -> EncounterState {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("spike-growth zone graph builds");

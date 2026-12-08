@@ -314,6 +314,7 @@ fn wall_state(caster: (i32, i32), probes: &[(i32, i32)]) -> EncounterState {
             party: Vec::new(),
             party_zone: Some("floor".into()),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .unwrap();

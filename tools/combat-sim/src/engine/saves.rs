@@ -14,12 +14,47 @@ pub fn save(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    save_with_options(
+        state,
+        who,
+        ability,
+        dc,
+        &SaveOptions {
+            mode,
+            ..SaveOptions::default()
+        },
+        rng,
+        log,
+    )
+}
+
+/// CLI `save` with Legendary Resistance and voluntary-failure options.
+pub fn save_with_options(
+    state: &mut EncounterState,
+    who: &str,
+    ability: &str,
+    dc: i32,
+    options: &SaveOptions,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if options.no_legendary_resist && options.use_legendary_resist {
+        bail!("--no-legendary-resist and --use-legendary-resist cannot be used together");
+    }
     let index = state
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
     let ability = ability_from_text(ability).ok_or_else(|| {
         anyhow!("unknown ability `{ability}`; use str, dex, con, int, wis or cha")
     })?;
+    if options.voluntary_fail {
+        log.log(format_args!(
+            "{} voluntarily fails the {} save (DC {dc})",
+            state.combatants[index].name,
+            ability.as_str().to_uppercase()
+        ));
+        return Ok(());
+    }
     let (modifier_mode, bonuses, advantages, disadvantages, auto_fail) = save_modifiers(
         state,
         index,
@@ -27,13 +62,23 @@ pub fn save(
         &score_context(&state.combatants[index]),
         rng,
     )?;
-    let mode = combine_modes(mode, modifier_mode);
+    let mode = combine_modes(options.mode, modifier_mode);
     if auto_fail {
         log.log(format_args!(
             "{} automatically fails the {} save (DC {dc})",
             state.combatants[index].name,
             ability.as_str().to_uppercase()
         ));
+        try_legendary_resistance(
+            state,
+            index,
+            ability,
+            dc,
+            options.no_legendary_resist,
+            options.use_legendary_resist,
+            false,
+            log,
+        );
         return Ok(());
     }
     let base = state.combatants[index].save_bonus(ability);
@@ -47,14 +92,81 @@ pub fn save(
         disadvantages,
         rng,
     );
+    let passed = result.total >= dc;
     log.log(format_args!(
         "{} {} save: {} vs DC {dc} {}",
         state.combatants[index].name,
         ability.as_str().to_uppercase(),
         result.text(),
-        if result.total >= dc { "PASS" } else { "FAIL" }
+        if passed { "PASS" } else { "FAIL" }
     ));
+    if !passed {
+        try_legendary_resistance(
+            state,
+            index,
+            ability,
+            dc,
+            options.no_legendary_resist,
+            options.use_legendary_resist,
+            false,
+            log,
+        );
+    }
     Ok(())
+}
+
+fn is_combatant_dead(state: &EncounterState, target: usize) -> bool {
+    let combatant = &state.combatants[target];
+    combatant.is_dead()
+        || (combatant.hp <= 0 && !combatant.knocked_out && !combatant.makes_death_saves())
+        || combatant.has_condition(&state.content, "dead")
+        || state
+            .content
+            .rules
+            .dead_monster_condition
+            .as_deref()
+            .is_some_and(|id| combatant.has_condition(&state.content, id))
+}
+
+/// Attempts to convert a failed saving throw into a success by spending one
+/// Legendary Resistance use. Never triggers for dead targets or voluntary fails.
+pub(super) fn try_legendary_resistance(
+    state: &mut EncounterState,
+    target: usize,
+    ability: AbilityName,
+    dc: i32,
+    no_legendary_resist: bool,
+    use_legendary_resist: bool,
+    voluntary_fail: bool,
+    log: &mut dyn LogSink,
+) -> bool {
+    if voluntary_fail || is_combatant_dead(state, target) {
+        return false;
+    }
+    let policy = state.combatants[target].legendary_resistance_policy();
+    let should_trigger = use_legendary_resist
+        || (policy == LegendaryResistancePolicy::AutoOnFail && !no_legendary_resist);
+    if !should_trigger {
+        return false;
+    }
+    let Some(resource) = state.combatants[target]
+        .resources
+        .get_mut(LEGENDARY_RESISTANCE_RESOURCE)
+    else {
+        return false;
+    };
+    if resource.current <= 0 {
+        return false;
+    }
+    resource.current -= 1;
+    let rem = resource.current;
+    let max = resource.max;
+    let name = state.combatants[target].name.clone();
+    log.log(format_args!(
+        "{name} uses Legendary Resistance to succeed on the {} save (DC {dc}; {rem}/{max} remaining)",
+        ability.as_str().to_uppercase()
+    ));
+    true
 }
 
 pub(super) fn combine_modes(a: RollMode, b: RollMode) -> RollMode {

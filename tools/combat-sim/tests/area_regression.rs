@@ -144,6 +144,7 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
             party_zone: Some("floor".to_string()),
             party: vec!["guard-caster".to_string()],
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("regression state");

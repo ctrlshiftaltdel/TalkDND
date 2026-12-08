@@ -38,6 +38,7 @@ fn encounter_state() -> EncounterState {
         party: vec!["ai-striker".to_string()],
         party_zone: None,
         adds: Vec::new(),
+        in_lair: false,
     };
     EncounterState::from_encounter(registry(), &options).expect("fixture encounter should build")
 }

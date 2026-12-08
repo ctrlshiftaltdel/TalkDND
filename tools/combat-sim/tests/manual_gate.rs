@@ -361,6 +361,7 @@ fn synthetic_state(scratch: &Scratch, sources: &ContentSources) -> PathBuf {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("synthetic encounter builds");
@@ -414,6 +415,8 @@ fn cast_request(
         ring: false,
         side: None,
         facing: None,
+        no_legendary_resist: false,
+        use_legendary_resist: false,
     }
 }
 
@@ -823,6 +826,7 @@ fn real_state(ruleset: &str, spell_id: &str) -> EncounterState {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("real caster encounter builds");

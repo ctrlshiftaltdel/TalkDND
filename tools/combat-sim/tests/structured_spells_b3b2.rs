@@ -205,6 +205,7 @@ fn state(ruleset: &str) -> EncounterState {
             party: Vec::new(),
             party_zone: Some("floor".into()),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("B3b-2 encounter builds");
