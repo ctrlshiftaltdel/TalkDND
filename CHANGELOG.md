@@ -4,6 +4,43 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.10.0 — 2026-12-08
+
+### 新功能
+
+- **两版 `Dispel Magic` 自动与交互结算（#494，#498，#499，#500）**：条件与专注记录施法环级 `cast_level`；`Effect::DispelMagic` 按来源分组，自动解除不超过施法环级的法术效果，对高环效果执行施法属性检定（DC = 10 + 法术环级）；新增 `UpcastSpec.dice_unchanged` 支持无主伤害/治疗骰的升环；双版 `dispel-magic` 结构化入库并移除 2014 旧占位。
+- **持续区域与墙体内核（#501，#502，#503，#505，#507，#508，#511，#512，#515）**：`combat-sim` 新增持续区域（`ZoneSpec` / `ActiveZone`）、静态与移动触发（`on_appear`、`on_enter`、`on_leave`、`on_turn_start`、`on_turn_end`、`on_move`）、墙体几何与单侧触发（直线墙、`--ring` 环形墙、`--facing`、`--side near|far`、`on_turn_end_side`）、区域命令（`zone list|move|escape|remove`、`--exempt`、`--unanchored`）以及区域遮蔽接入 `can_see`。
+- **首批持续区域法术（#513，#514，#518，#519，#520）**：双版 `moonbeam`、`spirit-guardians`、`spike-growth`、`web`、`wall-of-fire` 升级为结构化持续区域，严格区分 2014 与 2024 的形状、触发时机与脱困检定差异。
+- **Batch 2（L3–L5）结构化法术扩充（#521，#523，#524，#525，#526）**：
+  - **B3a（#521）**：双版 `cone-of-cold`、`greater-invisibility`、`protection-from-energy`（顶层 `Choice` `--option 1..5` 预扣费校验与单属性抗性条件）、`hold-monster`。
+  - **B3b-1（#523）**：双版 `fear`、`hypnotic-pattern`、`blight`、`slow`、`mass-cure-wounds`、`flame-strike`、`stoneskin` 及三个共享辅助条件。
+  - **B3b-2（#524）**：`HealEffect` 新增按实际造成伤害一半治疗施法者（`half_damage_dealt`），新增 `Effect::AdjustExhaustion`；双版 `vampiric-touch`、`greater-restoration` 入库。
+  - **B3c（#525）**：区域内核新增 `auto_move_away_ft`、`hostile_only`、`damage_pool`、`ZoneEscape.alt_ability` 与多段伤害首段升环；双版 `stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith` 入库。
+  - **B3d（#526）**：区域内核新增 `ZoneTag::BlocksMovement` 接入移动寻路（尊重免疫、敌方限定、跟随施法者排除与墙体垂直高度）；双版 `plant-growth`、`wind-wall`、`wall-of-force`、`wall-of-stone`、`antilife-shell` 入库。
+  - 手写法术层扩充至 **2014 共 77 个、2024 共 78 个**；双版 `content check` 均为 0 error（2014 256 warning，2024 23 warning）。
+
+### 变更
+
+- **手动结算闸门收窄（#508）**：`cast` / `use` / `ready --ability` 仅在法术无任何自动化效果或无升环骰表的升环时要求 `--confirm-manual`；主效果已自动结算的法术直接执行并以 `MANUAL:` 日志提醒未自动化条款。
+- **法术设计与游玩文档同步（#489，#496，#504，#506，#509，#510，#517，#522）**：`docs/SPELLCASTING.md`、`docs/SPELLCASTING-TASK-ARCHIVE.md` 与 `LetsPlay/docs/spellcasting.md` 同步 Phase B 契约、决策记录与区域法术用法。
+
+### 修复
+
+- **SRD 法术勘误与依赖安全更新（#497，#516）**：修正两版 SRD 法术包已知勘误，并更新 `serde_json` 以修复安全通告。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.10.0` 发布包覆盖到现有游玩目录，存档目录原样保留。本版无存档 schema 变更（仍为 schema 10；已启用成长协议的 Linux ext4 存档仍为 schema 11）；战斗状态 `STATE_SCHEMA_VERSION` 保持 1，新增区域与施法环级字段均向后兼容。
+- 四 crate 版本同步从 `1.9.1` 升至 `1.10.0`。
+
+### 已知限制
+
+- `death-ward`、`beacon-of-hope`、`remove-curse` 及未入批的复杂叙事 / 召唤 / 变形 / 幻术法术保持 M3 手动裁定。
+- `content check` 暂不按规则版的 `SpatialProfile` 静态校验 `zone.area.shape`（如 2014 误写 `emanation` 会在运行期报错）。
+- 墙体面板 AC/HP、不透明度/全掩护视线阻挡、永久化及特殊生物类型豁免（如 `antilife-shell` 对构装体/不死生物）仍通过 `notes`/`manual` 由 DM 裁定。
+- 确认后的角色卡仍没有设置子职的 CLI 命令（`chargen set subclass` 只改建卡草稿）。
+- Windows / macOS 的受保护成长提交保持冻结，采用角色卡维护 + `integrity accept --reason` 留痕（M3.5）；macOS 实机未手工实测（以 GitHub Actions `macos-15` CI 与发布构建为准）。
+
 ## v1.9.1 — 2026-12-06
 
 ### 修复
