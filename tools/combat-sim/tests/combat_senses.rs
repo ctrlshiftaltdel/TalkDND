@@ -284,6 +284,7 @@ fn encounter(registry: ContentRegistry, id: &str) -> EncounterState {
             ],
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("synthetic encounter should build")

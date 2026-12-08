@@ -882,6 +882,9 @@ pub(crate) fn use_entry_with_manual_confirmation(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    if options.no_legendary_resist && options.use_legendary_resist {
+        bail!("--no-legendary-resist and --use-legendary-resist cannot be used together");
+    }
     let actor = state
         .find_index(actor_name)
         .map_err(|error| anyhow!(error.to_string()))?;
@@ -898,16 +901,34 @@ pub(crate) fn use_entry_with_manual_confirmation(
         spend_action(state, actor, Activation::Action, log)?;
         let attack = state.combatants[actor].find_attack(name)?.clone();
         let profile = AttackProfile::from_attack(&attack);
-        let options = AttackOptions {
+        let attack_options = AttackOptions {
             advantage: options.advantage,
             disadvantage: options.disadvantage,
             multi: false,
             no_reactions: options.no_reactions,
             nonlethal: options.nonlethal,
         };
-        resolve_attack(
-            state, actor, target, &profile, None, &options, rng, log, false, false,
-        )?;
+        let prev_lr = (
+            state.no_legendary_resist_request,
+            state.use_legendary_resist_request,
+        );
+        state.no_legendary_resist_request = options.no_legendary_resist;
+        state.use_legendary_resist_request = options.use_legendary_resist;
+        let result = resolve_attack(
+            state,
+            actor,
+            target,
+            &profile,
+            None,
+            &attack_options,
+            rng,
+            log,
+            false,
+            false,
+        );
+        state.no_legendary_resist_request = prev_lr.0;
+        state.use_legendary_resist_request = prev_lr.1;
+        result?;
         log_outcome(state, log);
         return Ok(());
     }

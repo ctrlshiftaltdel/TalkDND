@@ -264,6 +264,7 @@ fn new_state(spatial: bool, members: Vec<Value>) -> EncounterState {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("encounter initializes");

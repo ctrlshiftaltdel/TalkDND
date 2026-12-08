@@ -173,6 +173,7 @@ fn state(caster: (i32, i32), foe: (i32, i32)) -> EncounterState {
         party: Vec::new(),
         party_zone: Some("floor".into()),
         adds: Vec::new(),
+        in_lair: false,
     };
     let mut state = EncounterState::from_encounter(registry, &options).expect("state builds");
     assert_eq!(state.combatants.len(), 2, "two encounter members");

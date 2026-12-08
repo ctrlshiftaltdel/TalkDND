@@ -17,10 +17,11 @@ use crate::content::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, Attack,
     AttackEffect, AttackKind, AttackProperty, BasicAction, CastingUnit, CheckEffect, CheckWho,
     ConditionFlag, Cover, CritMode, DamageEffect, DamagePart, DamageType, Direction, Duration,
-    DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule, Light, Modifier,
-    ModifierApplies, ModifierEffect, ModifierFilter, Obscurement, OncePer, Predicate, Recharge,
-    SaveEffect, SaveEndsAt, SceneMode, ShoveRule, Size, TargetRef, TargetSide, TargetType,
-    ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule, UnarmedStrikeRule, ZoneSide,
+    DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule,
+    LegendaryResistancePolicy, Light, Modifier, ModifierApplies, ModifierEffect, ModifierFilter,
+    Obscurement, OncePer, Predicate, Recharge, SaveEffect, SaveEndsAt, SceneMode, ShoveRule, Size,
+    TargetRef, TargetSide, TargetType, ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule,
+    UnarmedStrikeRule, ZoneSide,
 };
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{seeded_rng, D20Roll, DiceExpr, DiceRng, RollMode, RollRecord};
@@ -35,7 +36,7 @@ use crate::space::{
 use crate::state::{
     ability_from_text, active_duration, ActiveCondition, ActiveDuration, ActiveSaveEnds,
     CombatOutcome, CombatantState, DeathSaves, EncounterState, ReadyResponse, ReadyState,
-    ReadyTrigger,
+    ReadyTrigger, LEGENDARY_RESISTANCE_RESOURCE,
 };
 
 /// Destination for engine log lines.
@@ -217,6 +218,22 @@ pub struct UseOptions {
     pub ignore_components: bool,
     /// Persistent-zone options (`cast --exempt`).
     pub zone: ZoneCastOptions,
+    /// Suppress automatic Legendary Resistance on failed saves triggered by this command.
+    pub no_legendary_resist: bool,
+    /// Explicitly spend Legendary Resistance on failed saves triggered by this command.
+    pub use_legendary_resist: bool,
+}
+
+/// Saving throw command options.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SaveOptions {
+    pub mode: RollMode,
+    /// Suppress automatic Legendary Resistance if the save fails.
+    pub no_legendary_resist: bool,
+    /// Explicitly spend Legendary Resistance if the save fails (including `Manual` policy).
+    pub use_legendary_resist: bool,
+    /// Voluntarily fail the saving throw (never triggers Legendary Resistance).
+    pub voluntary_fail: bool,
 }
 
 /// Spell-cast parameters carried into the shared executor

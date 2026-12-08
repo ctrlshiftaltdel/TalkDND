@@ -145,6 +145,7 @@ fn build_grid_encounter(
             party: Vec::new(),
             party_zone: Some("floor".into()),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("build B3c encounter");

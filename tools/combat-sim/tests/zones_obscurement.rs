@@ -104,6 +104,7 @@ fn state() -> EncounterState {
             party: Vec::new(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("synthetic obscurement encounter should build");

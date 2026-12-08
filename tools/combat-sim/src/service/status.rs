@@ -64,7 +64,7 @@ pub fn status(ctx: &Context, request: StatusRequest) -> Result<StatusResponse, D
         Vec::new()
     };
     let mut lines = Vec::new();
-    for line in engine::status_lines(&state) {
+    for line in engine::status_lines_for_view(&state, ctx.player) {
         let line = mask.line(&line, &replacements);
         lines.push(if request.hide_dc {
             crate::player::hide_dcs(&line)

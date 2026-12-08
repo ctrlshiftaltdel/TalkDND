@@ -264,6 +264,7 @@ fn state_for(
                     zone: Some(zone.to_string()),
                 })
                 .collect(),
+            in_lair: false,
         },
     )
     .expect("synthetic encounter should build")

@@ -104,6 +104,10 @@ pub enum Command {
         /// Extra members: `id[:count][@zone]` (repeatable).
         #[arg(long = "add", value_name = "ID[:N][@ZONE]")]
         add: Vec<String>,
+        /// Fight inside a boss creature's lair (applies lair bonuses).
+        #[arg(long)]
+        #[serde(default)]
+        in_lair: bool,
     },
 
     /// Start an ad-hoc encounter without writing scene/encounter YAML:
@@ -125,6 +129,10 @@ pub enum Command {
         /// Light: bright, dim or dark.
         #[arg(long, default_value = "bright")]
         light: String,
+        /// Fight inside a boss creature's lair (applies lair bonuses).
+        #[arg(long)]
+        #[serde(default)]
+        in_lair: bool,
     },
 
     /// Roll initiative.
@@ -263,6 +271,14 @@ pub enum Command {
         adv: bool,
         #[arg(long)]
         dis: bool,
+        /// Do not automatically spend Legendary Resistance if this save fails.
+        #[arg(long, conflicts_with = "use_legendary_resist")]
+        #[serde(default)]
+        no_legendary_resist: bool,
+        /// Explicitly spend Legendary Resistance if this save fails (including Manual policy).
+        #[arg(long, conflicts_with = "no_legendary_resist")]
+        #[serde(default)]
+        use_legendary_resist: bool,
     },
 
     /// Roll a skill or ability check.
@@ -351,6 +367,14 @@ pub enum Command {
         #[arg(long, value_enum, value_name = "north|east|south|west")]
         #[serde(default)]
         facing: Option<FacingArg>,
+        /// Do not automatically spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "use_legendary_resist")]
+        #[serde(default)]
+        no_legendary_resist: bool,
+        /// Explicitly spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "no_legendary_resist")]
+        #[serde(default)]
+        use_legendary_resist: bool,
     },
 
     /// Use an owned ability or a creature attack.
@@ -387,6 +411,14 @@ pub enum Command {
         /// Act outside your turn with a non-reaction ability (readied action, DM ruling).
         #[arg(long)]
         force: bool,
+        /// Do not automatically spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "use_legendary_resist")]
+        #[serde(default)]
+        no_legendary_resist: bool,
+        /// Explicitly spend Legendary Resistance on failed saves from this command.
+        #[arg(long, conflicts_with = "no_legendary_resist")]
+        #[serde(default)]
+        use_legendary_resist: bool,
     },
 
     /// Add or remove a condition.
@@ -627,6 +659,10 @@ pub enum Command {
         /// Worker threads for a Monte Carlo run (default: all cores).
         #[arg(long)]
         threads: Option<usize>,
+        /// Fight inside a boss creature's lair when building `--encounter`.
+        #[arg(long)]
+        #[serde(default)]
+        in_lair: bool,
     },
 }
 

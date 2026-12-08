@@ -43,6 +43,7 @@ fn encounter_state(encounter: &str, party: &[&str], adds: &[(&str, &str)]) -> En
                 zone: Some(zone.to_string()),
             })
             .collect(),
+        in_lair: false,
     };
     EncounterState::from_encounter(registry(), &options).expect("fixture encounter should build")
 }
@@ -2139,6 +2140,7 @@ fn grid_zone_placement_falls_back_to_the_nearest_free_cell() {
             count: 1,
             zone: Some("tables".to_string()),
         }],
+        in_lair: false,
     };
     let state = EncounterState::from_encounter(registry(), &options).unwrap();
     let cells: Vec<[i32; 2]> = state

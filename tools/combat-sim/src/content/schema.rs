@@ -1029,6 +1029,9 @@ pub struct Creature {
     pub senses: Option<String>,
     #[serde(default)]
     pub resources: Option<BTreeMap<String, ResourceDef>>,
+    /// Legendary Resistance specification (optional; data-driven across editions).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legendary_resistance: Option<LegendaryResistanceSpec>,
     #[serde(default)]
     pub attacks: Option<Vec<Attack>>,
     #[serde(default)]
@@ -1097,6 +1100,7 @@ impl Creature {
         replace!(condition_immunities);
         replace!(senses);
         merge_map(&mut self.resources, child.resources);
+        replace!(legendary_resistance);
         replace!(attacks);
         replace!(actions);
         replace!(features);
@@ -1204,6 +1208,44 @@ fn is_false(value: &bool) -> bool {
 
 fn is_zero(value: &i32) -> bool {
     *value == 0
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
+/// Trigger policy for Legendary Resistance on a failed saving throw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegendaryResistancePolicy {
+    /// Automatically spend Legendary Resistance when failing a save unless
+    /// suppressed with `--no-legendary-resist`.
+    #[default]
+    AutoOnFail,
+    /// Only spend Legendary Resistance when explicitly requested via
+    /// `--use-legendary-resist`.
+    Manual,
+}
+
+impl LegendaryResistancePolicy {
+    fn is_default(&self) -> bool {
+        matches!(self, Self::AutoOnFail)
+    }
+}
+
+/// Legendary Resistance specification on a [`Creature`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegendaryResistanceSpec {
+    /// Base daily uses (for example, `3`).
+    pub max: u32,
+    /// Additional uses while fighting in the creature's lair (for example,
+    /// `1` in 2024; defaults to `0`).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub lair_bonus: u32,
+    /// Trigger policy: automatic on failure or explicit manual use.
+    #[serde(default, skip_serializing_if = "LegendaryResistancePolicy::is_default")]
+    pub auto_use: LegendaryResistancePolicy,
 }
 
 fn default_walk_speed() -> i32 {

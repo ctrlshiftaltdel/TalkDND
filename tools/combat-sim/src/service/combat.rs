@@ -151,6 +151,12 @@ pub struct CastRequest {
     /// normal.
     #[serde(default)]
     pub facing: Option<Facing>,
+    /// `cast --no-legendary-resist`: suppress automatic Legendary Resistance on failed saves.
+    #[serde(default)]
+    pub no_legendary_resist: bool,
+    /// `cast --use-legendary-resist`: explicitly spend Legendary Resistance on failed saves.
+    #[serde(default)]
+    pub use_legendary_resist: bool,
 }
 
 /// Answer to a pending reaction.
@@ -285,6 +291,8 @@ impl CastRequest {
                 "ring": self.ring,
                 "side": self.side,
                 "facing": self.facing,
+                "no_legendary_resist": self.no_legendary_resist,
+                "use_legendary_resist": self.use_legendary_resist,
             }
         })
     }
@@ -502,6 +510,8 @@ fn run_cast(
                     side: request.side,
                     facing: request.facing,
                 },
+                no_legendary_resist: request.no_legendary_resist,
+                use_legendary_resist: request.use_legendary_resist,
             };
             state.nonlethal_request = request.nonlethal;
             engine::use_ability_with_manual_confirmation(

@@ -50,6 +50,7 @@ pub fn quick_yaml(foes: &[String], distance: i32, light: &str) -> Result<String>
     ))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn quick_state(
     sources: &ContentSources,
     requested: Option<&Path>,
@@ -57,6 +58,7 @@ pub(super) fn quick_state(
     party: Option<String>,
     distance: i32,
     light: &str,
+    in_lair: bool,
 ) -> Result<()> {
     let yaml = quick_yaml(foes, distance, light)?;
     let dir = std::env::temp_dir().join(format!("combat-sim-quick-{}", std::process::id()));
@@ -65,11 +67,20 @@ pub(super) fn quick_state(
     crate::fsutil::atomic_write(&file, yaml.as_bytes())?;
     let mut sources = sources.clone();
     sources.adventures.push(file);
-    let result = new_state(&sources, requested, "quick".into(), party, None, Vec::new());
+    let result = new_state(
+        &sources,
+        requested,
+        "quick".into(),
+        party,
+        None,
+        Vec::new(),
+        in_lair,
+    );
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn new_state(
     sources: &ContentSources,
     requested: Option<&Path>,
@@ -77,6 +88,7 @@ pub(super) fn new_state(
     party: Option<String>,
     party_zone: Option<String>,
     add: Vec<String>,
+    in_lair: bool,
 ) -> Result<()> {
     let content = load_content(sources)?;
     let party = resolve_party(sources, party).unwrap_or_else(|error| {
@@ -92,6 +104,7 @@ pub(super) fn new_state(
         party,
         party_zone,
         adds,
+        in_lair,
     };
     let mut state = EncounterState::from_encounter(content, &options)?;
     let state_dir = manifest_state_dir(sources);
@@ -190,6 +203,7 @@ pub(super) fn run_simulate(
     runs: u32,
     max_rounds: u32,
     threads: Option<usize>,
+    in_lair: bool,
 ) -> Result<()> {
     if runs == 0 {
         return Err(anyhow!("--runs must be at least 1"));
@@ -205,6 +219,7 @@ pub(super) fn run_simulate(
             party,
             party_zone: None,
             adds: Vec::new(),
+            in_lair,
         };
         EncounterState::from_encounter_shared(Arc::new(content), &options)?
     } else if let Some(name) = from_state {

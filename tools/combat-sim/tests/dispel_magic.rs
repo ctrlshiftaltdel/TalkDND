@@ -345,6 +345,7 @@ fn state(ruleset: &str, concentration_condition: Option<&str>) -> EncounterState
         .collect(),
         party_zone: None,
         adds: Vec::<AddSpec>::new(),
+        in_lair: false,
     };
     EncounterState::from_encounter(registry(ruleset, concentration_condition), &options)
         .expect("dispel fixture encounter should build")

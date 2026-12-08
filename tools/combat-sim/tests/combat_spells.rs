@@ -426,6 +426,7 @@ fn encounter_state(party: &[&str]) -> EncounterState {
         party: party.iter().map(|name| name.to_string()).collect(),
         party_zone: None,
         adds: Vec::<AddSpec>::new(),
+        in_lair: false,
     };
     EncounterState::from_encounter(registry(), &options)
         .expect("spell fixture encounter should build")
@@ -1514,6 +1515,7 @@ fn counterspell_state(ruleset: &str, party: &[&str], _foes: &[(&str, &str)]) -> 
             party_zone: Some("alpha".to_string()),
             party: party.iter().map(|id| (*id).to_string()).collect(),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("counterspell state");
@@ -1967,6 +1969,7 @@ fn batch1_two_edition_spell_settlement_differences() {
                 party_zone: Some("alpha".to_string()),
                 party: vec!["b1-caster".to_string(), "b1-ally".to_string()],
                 adds: Vec::new(),
+                in_lair: false,
             },
         )
         .expect("batch1 state");

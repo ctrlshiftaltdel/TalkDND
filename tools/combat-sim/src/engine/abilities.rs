@@ -1257,6 +1257,9 @@ pub(crate) fn use_ability_with_manual_confirmation(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    if options.no_legendary_resist && options.use_legendary_resist {
+        bail!("--no-legendary-resist and --use-legendary-resist cannot be used together");
+    }
     let actor = state
         .find_index(actor_name)
         .map_err(|error| anyhow!(error.to_string()))?;
@@ -1317,7 +1320,13 @@ pub(crate) fn use_ability_with_manual_confirmation(
         no_reactions: options.no_reactions,
         nonlethal: options.nonlethal,
     };
-    use_resolved_ability(
+    let prev_lr = (
+        state.no_legendary_resist_request,
+        state.use_legendary_resist_request,
+    );
+    state.no_legendary_resist_request = options.no_legendary_resist;
+    state.use_legendary_resist_request = options.use_legendary_resist;
+    let result = use_resolved_ability(
         state,
         actor,
         &resolved,
@@ -1339,7 +1348,10 @@ pub(crate) fn use_ability_with_manual_confirmation(
         },
         rng,
         log,
-    )?;
+    );
+    state.no_legendary_resist_request = prev_lr.0;
+    state.use_legendary_resist_request = prev_lr.1;
+    result?;
     log_outcome(state, log);
     Ok(())
 }

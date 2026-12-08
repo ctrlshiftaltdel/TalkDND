@@ -182,6 +182,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             party,
             party_zone,
             add,
+            in_lair,
         } => new_state(
             &sources,
             state.as_deref(),
@@ -189,13 +190,23 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             party,
             party_zone,
             add,
+            in_lair,
         ),
         Command::Quick {
             foes,
             party,
             distance,
             light,
-        } => quick_state(&sources, state.as_deref(), &foes, party, distance, &light),
+            in_lair,
+        } => quick_state(
+            &sources,
+            state.as_deref(),
+            &foes,
+            party,
+            distance,
+            &light,
+            in_lair,
+        ),
         Command::Init {
             set,
             surprised,
@@ -381,6 +392,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             dc,
             adv,
             dis,
+            no_legendary_resist,
+            use_legendary_resist,
         } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
@@ -390,15 +403,13 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 &invocation,
                 |state, rng, lines| {
                     let who = canonical_name(state, &who)?;
-                    engine::save(
-                        state,
-                        &who,
-                        &ability,
-                        dc,
-                        RollMode::from_flags(adv, dis),
-                        rng,
-                        lines,
-                    )
+                    let options = engine::SaveOptions {
+                        mode: RollMode::from_flags(adv, dis),
+                        no_legendary_resist,
+                        use_legendary_resist,
+                        voluntary_fail: false,
+                    };
+                    engine::save_with_options(state, &who, &ability, dc, &options, rng, lines)
                 },
             )
         }
@@ -451,6 +462,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             no_reactions,
             nonlethal,
             force,
+            no_legendary_resist,
+            use_legendary_resist,
         } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
@@ -472,6 +485,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         no_reactions,
                         nonlethal,
                         zone: crate::engine::ZoneCastOptions::default(),
+                        no_legendary_resist,
+                        use_legendary_resist,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_entry_with_manual_confirmation(
@@ -1005,6 +1020,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             runs,
             max_rounds,
             threads,
+            in_lair,
         } => run_simulate(
             &sources,
             state.as_deref(),
@@ -1018,6 +1034,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             runs,
             max_rounds,
             threads,
+            in_lair,
         ),
     };
     let result = if result.is_err() && !save_locks.is_empty() {
@@ -1130,6 +1147,8 @@ fn run_service_command(
             ring,
             side,
             facing,
+            no_legendary_resist,
+            use_legendary_resist,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1150,6 +1169,8 @@ fn run_service_command(
                 ring: *ring,
                 side: side.map(Into::into),
                 facing: facing.map(Into::into),
+                no_legendary_resist: *no_legendary_resist,
+                use_legendary_resist: *use_legendary_resist,
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

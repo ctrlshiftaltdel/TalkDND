@@ -369,6 +369,7 @@ fn encounter(registry: ContentRegistry, id: &str, party: &[&str]) -> EncounterSt
             party: party.iter().map(|name| name.to_string()).collect(),
             party_zone: None,
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("synthetic encounter should build")

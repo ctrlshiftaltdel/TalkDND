@@ -223,6 +223,7 @@ fn state(ruleset: &str) -> EncounterState {
             party: Vec::new(),
             party_zone: Some("floor".into()),
             adds: Vec::new(),
+            in_lair: false,
         },
     )
     .expect("B3a encounter builds");
@@ -945,6 +946,8 @@ fn cast_request(
         ring: false,
         side: None,
         facing: None,
+        no_legendary_resist: false,
+        use_legendary_resist: false,
     }
 }
 
