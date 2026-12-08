@@ -389,6 +389,8 @@ pub(super) fn activation_label(activation: Activation) -> &'static str {
         Activation::Reaction => "reaction",
         Activation::Passive => "passive",
         Activation::Free => "free",
+        Activation::Legendary => "legendary-action",
+        Activation::Lair => "lair-action",
     }
 }
 

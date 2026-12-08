@@ -12,8 +12,8 @@ use super::loader::{ContentRegistry, ContentSource};
 use super::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, AiAssignment,
     AiParams, Attack, AttackEffect, ConditionDef, Creature, Duration, Effect, ExprValue,
-    MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta, Trigger, ZoneSpec,
-    ZoneTag,
+    LairActionsSpec, MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta,
+    Trigger, ZoneSpec, ZoneTag,
 };
 use crate::space::AreaShape;
 
@@ -997,6 +997,9 @@ fn check_scenes(
         for trigger in &scene.triggers {
             walker.scene_trigger(trigger);
         }
+        if let Some(lair_actions) = &scene.lair_actions {
+            walker.lair_actions(lair_actions);
+        }
         report.issues.extend(walker.finish().issues);
     }
 }
@@ -1063,6 +1066,16 @@ fn check_encounters(registry: &ContentRegistry, report: &mut CheckReport) {
                 );
             }
         }
+        if let Some(lair_actions) = &encounter.lair_actions {
+            let mut walker = Walker::new(
+                registry,
+                Some(&sourced.source),
+                format!("encounter `{id}`"),
+                None,
+            );
+            walker.lair_actions(lair_actions);
+            report.issues.extend(walker.finish().issues);
+        }
     }
 }
 
@@ -1098,6 +1111,9 @@ fn check_creature_content(
         if creature.legendary_resistance.is_some() {
             resource_ids.insert(crate::state::LEGENDARY_RESISTANCE_RESOURCE.to_string());
         }
+        if creature.legendary_actions.is_some() {
+            resource_ids.insert(crate::state::LEGENDARY_ACTIONS_RESOURCE.to_string());
+        }
         let resources = Some(resource_ids);
         let mut walker = Walker::new(
             registry,
@@ -1132,6 +1148,9 @@ fn check_unresolved_creature_content(
             .unwrap_or_default();
         if creature.legendary_resistance.is_some() {
             resource_ids.insert(crate::state::LEGENDARY_RESISTANCE_RESOURCE.to_string());
+        }
+        if creature.legendary_actions.is_some() {
+            resource_ids.insert(crate::state::LEGENDARY_ACTIONS_RESOURCE.to_string());
         }
         let resources = Some(resource_ids);
         let mut walker = Walker::new(
@@ -1253,6 +1272,19 @@ impl<'a> Walker<'a> {
                 self.error("legendary_resistance must grant at least 1 use (max or lair_bonus)");
             }
         }
+        if let Some(spec) = &creature.legendary_actions {
+            if spec.max == 0 {
+                self.error("legendary_actions.max must be at least 1");
+            }
+            if creature.resources.as_ref().is_some_and(|resources| {
+                resources.contains_key(crate::state::LEGENDARY_ACTIONS_RESOURCE)
+            }) {
+                self.error(format!(
+                    "creature defines both `legendary_actions` and a manual `{}` resource pool",
+                    crate::state::LEGENDARY_ACTIONS_RESOURCE
+                ));
+            }
+        }
         if let Some(ai) = &creature.ai {
             check_ai_assignment(
                 &mut self.report,
@@ -1291,7 +1323,14 @@ impl<'a> Walker<'a> {
                 let resolved = self.registry.resolve_ability(entry);
                 match resolved {
                     Ok(resolved) => {
-                        if let Some(cost) = entry.cost().or(resolved.ability.cost.as_ref()) {
+                        let effective_cost = entry.cost().or(resolved.ability.cost.as_ref());
+                        if resolved.ability.activation == Activation::Legendary {
+                            self.check_legendary_cost(
+                                effective_cost,
+                                &format!("ability `{}`", reference.reference),
+                            );
+                        }
+                        if let Some(cost) = effective_cost {
                             self.cost(cost, &format!("ability `{}`", reference.reference));
                         }
                         for (index, trigger) in resolved.ability.triggers.iter().enumerate() {
@@ -1315,6 +1354,9 @@ impl<'a> Walker<'a> {
     }
 
     fn ability(&mut self, ability: &'a Ability) {
+        if ability.activation == Activation::Legendary {
+            self.check_legendary_cost(ability.cost.as_ref(), &format!("ability `{}`", ability.id));
+        }
         if let Some(cost) = &ability.cost {
             self.cost(cost, &format!("ability `{}`", ability.id));
         }
@@ -1970,6 +2012,39 @@ impl<'a> Walker<'a> {
                     cost.resource
                 ));
             }
+        }
+    }
+
+    fn check_legendary_cost(&mut self, cost: Option<&AbilityCost>, label: &str) {
+        match cost {
+            None => self.error(format!(
+                "legendary {label} must declare `cost` with resource `{}`",
+                crate::state::LEGENDARY_ACTIONS_RESOURCE
+            )),
+            Some(cost) => {
+                if cost.resource != crate::state::LEGENDARY_ACTIONS_RESOURCE {
+                    self.error(format!(
+                        "legendary {label} must use resource `{}`, found `{}`",
+                        crate::state::LEGENDARY_ACTIONS_RESOURCE,
+                        cost.resource
+                    ));
+                }
+                if cost.amount == 0 {
+                    self.error(format!(
+                        "legendary {label} cost amount must be at least 1, found {}",
+                        cost.amount
+                    ));
+                }
+            }
+        }
+    }
+
+    fn lair_actions(&mut self, lair: &'a LairActionsSpec) {
+        if lair.actions.is_empty() {
+            self.warning("lair_actions has no actions");
+        }
+        for entry in &lair.actions {
+            self.ability_entry(entry);
         }
     }
 

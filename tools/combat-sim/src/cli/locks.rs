@@ -14,6 +14,8 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         | Command::Check { .. }
         | Command::Cast { .. }
         | Command::Use { .. }
+        | Command::Legendary { .. }
+        | Command::Lair { .. }
         | Command::Condition { .. }
         | Command::Move { .. }
         | Command::Ready { .. }

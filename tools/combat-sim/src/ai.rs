@@ -259,6 +259,204 @@ impl Ai {
         self.search.as_ref()
     }
 
+    /// Executes an eligible non-repeating Lair Action when a lair window is
+    /// pending (used by automated simulation in `sim::play`).
+    pub fn try_lair_action(
+        &self,
+        state: &mut EncounterState,
+        rng: &mut dyn DiceRng,
+        log: &mut dyn LogSink,
+    ) -> Result<bool> {
+        if state
+            .lair
+            .as_ref()
+            .and_then(|lair| lair.pending_round)
+            .is_none()
+        {
+            return Ok(false);
+        }
+        let Some(spec) = state.effective_lair_actions().cloned() else {
+            return Ok(false);
+        };
+        let last_id = state
+            .lair
+            .as_ref()
+            .and_then(|lair| lair.last_action_id.clone());
+        let owner_side = spec.owner.as_deref().and_then(|owner| {
+            state
+                .combatants
+                .iter()
+                .find(|c| {
+                    c.name.eq_ignore_ascii_case(owner) || c.creature.id.eq_ignore_ascii_case(owner)
+                })
+                .map(|c| c.side.clone())
+        });
+        for entry in &spec.actions {
+            let Ok(resolved) = state.content.resolve_ability(entry) else {
+                continue;
+            };
+            if spec.no_consecutive_repeat
+                && last_id
+                    .as_deref()
+                    .is_some_and(|last| last.eq_ignore_ascii_case(&resolved.ability.id))
+            {
+                continue;
+            }
+            let target_spec = resolved.ability.target.clone().unwrap_or_default();
+            let targets = match target_spec.target_type {
+                TargetType::SelfTarget if !engine::is_self_source_area(&resolved.ability) => {
+                    Vec::new()
+                }
+                _ => {
+                    let count = if target_spec.target_type == TargetType::Zone
+                        || engine::is_self_source_area(&resolved.ability)
+                    {
+                        1
+                    } else {
+                        target_spec.count.unwrap_or(1).max(1) as usize
+                    };
+                    let mut chosen: Vec<String> = state
+                        .combatants
+                        .iter()
+                        .filter(|c| c.is_active())
+                        .filter(|c| match (&owner_side, target_spec.side) {
+                            (_, Some(TargetSide::Any)) => true,
+                            (Some(side), Some(TargetSide::Ally)) => &c.side == side,
+                            (Some(side), Some(TargetSide::Enemy) | None) => &c.side != side,
+                            (None, _) => c.side.as_str() == "party",
+                        })
+                        .take(count)
+                        .map(|c| c.name.clone())
+                        .collect();
+                    if chosen.is_empty() {
+                        if let Some(any) = state.combatants.iter().find(|c| c.is_active()) {
+                            chosen.push(any.name.clone());
+                        }
+                    }
+                    chosen
+                }
+            };
+            let options = engine::UseOptions {
+                targets,
+                ..engine::UseOptions::default()
+            };
+            if engine::use_lair_action(state, &resolved.ability.id, &options, rng, log).is_ok() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// Executes up to one eligible Legendary Action per boss after another
+    /// creature's turn ends (used by automated simulation in `sim::play`).
+    pub fn try_legendary_actions(
+        &self,
+        state: &mut EncounterState,
+        ended_actor: usize,
+        rng: &mut dyn DiceRng,
+        log: &mut dyn LogSink,
+    ) -> Result<()> {
+        let count = state.combatants.len();
+        for boss_idx in 0..count {
+            if boss_idx == ended_actor || state.current_index() == Some(boss_idx) {
+                continue;
+            }
+            if engine::combat_outcome(state).is_some() {
+                break;
+            }
+            let (boss_name, boss_side, remaining) = {
+                let boss = &state.combatants[boss_idx];
+                if !boss.is_active() || boss.legendary_after_turn_token == Some(state.turn_token) {
+                    continue;
+                }
+                let rem = boss
+                    .resources
+                    .get(crate::state::LEGENDARY_ACTIONS_RESOURCE)
+                    .map(|pool| pool.current)
+                    .unwrap_or(0);
+                if rem <= 0 {
+                    continue;
+                }
+                (boss.name.clone(), boss.side.clone(), rem)
+            };
+            let entries: Vec<_> = state.combatants[boss_idx]
+                .creature
+                .actions
+                .iter()
+                .flatten()
+                .chain(
+                    state.combatants[boss_idx]
+                        .creature
+                        .features
+                        .iter()
+                        .flatten(),
+                )
+                .cloned()
+                .collect();
+            for entry in &entries {
+                let Ok(resolved) = state.content.resolve_ability(entry) else {
+                    continue;
+                };
+                if resolved.ability.activation != Activation::Legendary {
+                    continue;
+                }
+                let cost = resolved
+                    .ability
+                    .cost
+                    .as_ref()
+                    .map(|c| c.amount)
+                    .unwrap_or(1);
+                if i32::try_from(cost).unwrap_or(i32::MAX) > remaining {
+                    continue;
+                }
+                let target_spec = resolved.ability.target.clone().unwrap_or_default();
+                let targets = match target_spec.target_type {
+                    TargetType::SelfTarget if !engine::is_self_source_area(&resolved.ability) => {
+                        Vec::new()
+                    }
+                    _ => {
+                        let max_targets = if target_spec.target_type == TargetType::Zone
+                            || engine::is_self_source_area(&resolved.ability)
+                        {
+                            1
+                        } else {
+                            target_spec.count.unwrap_or(1).max(1) as usize
+                        };
+                        state
+                            .combatants
+                            .iter()
+                            .filter(|c| c.is_active())
+                            .filter(|c| match target_spec.side {
+                                Some(TargetSide::Ally) => c.side == boss_side,
+                                Some(TargetSide::Any) => true,
+                                Some(TargetSide::Enemy) | None => c.side != boss_side,
+                            })
+                            .take(max_targets)
+                            .map(|c| c.name.clone())
+                            .collect()
+                    }
+                };
+                let options = engine::UseOptions {
+                    targets,
+                    ..engine::UseOptions::default()
+                };
+                if engine::use_legendary_action(
+                    state,
+                    &boss_name,
+                    &resolved.ability.id,
+                    &options,
+                    rng,
+                    log,
+                )
+                .is_ok()
+                {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Plays the current combatant's turn through the generic engine.
     pub fn take_turn(
         &self,

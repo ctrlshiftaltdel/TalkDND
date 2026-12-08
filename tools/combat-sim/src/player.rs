@@ -364,6 +364,7 @@ pub fn mask_status_json(value: &mut serde_json::Value, state: &EncounterState, m
             }
             if let Some(resources) = c.get_mut("resources").and_then(|v| v.as_object_mut()) {
                 resources.remove(crate::state::LEGENDARY_RESISTANCE_RESOURCE);
+                resources.remove(crate::state::LEGENDARY_ACTIONS_RESOURCE);
             }
         }
     }

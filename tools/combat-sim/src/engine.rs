@@ -17,7 +17,7 @@ use crate::content::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, Attack,
     AttackEffect, AttackKind, AttackProperty, BasicAction, CastingUnit, CheckEffect, CheckWho,
     ConditionFlag, Cover, CritMode, DamageEffect, DamagePart, DamageType, Direction, Duration,
-    DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule,
+    DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule, LairActionsSpec,
     LegendaryResistancePolicy, Light, Modifier, ModifierApplies, ModifierEffect, ModifierFilter,
     Obscurement, OncePer, Predicate, Recharge, SaveEffect, SaveEndsAt, SceneMode, ShoveRule, Size,
     TargetRef, TargetSide, TargetType, ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule,
@@ -35,8 +35,8 @@ use crate::space::{
 };
 use crate::state::{
     ability_from_text, active_duration, ActiveCondition, ActiveDuration, ActiveSaveEnds,
-    CombatOutcome, CombatantState, DeathSaves, EncounterState, ReadyResponse, ReadyState,
-    ReadyTrigger, LEGENDARY_RESISTANCE_RESOURCE,
+    CombatOutcome, CombatantState, DeathSaves, EncounterState, LairRuntimeState, ReadyResponse,
+    ReadyState, ReadyTrigger, LEGENDARY_ACTIONS_RESOURCE, LEGENDARY_RESISTANCE_RESOURCE,
 };
 
 /// Destination for engine log lines.

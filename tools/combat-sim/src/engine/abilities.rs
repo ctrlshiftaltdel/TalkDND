@@ -1265,6 +1265,72 @@ pub(crate) fn use_ability_with_manual_confirmation(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, actor)?;
     let resolved = state.combatants[actor].find_owned_ability(&state.content, ability_name)?;
+    if resolved.ability.activation == Activation::Legendary {
+        bail!(
+            "`{}` is a legendary action; use `legendary {} {}`",
+            resolved.ability.display_name(),
+            state.combatants[actor].name,
+            resolved.ability.id
+        );
+    }
+    if resolved.ability.activation == Activation::Lair {
+        bail!(
+            "`{}` is a lair action; use `lair {}`",
+            resolved.ability.display_name(),
+            resolved.ability.id
+        );
+    }
+    let prepared = prepare_ability_use(state, actor, &resolved, options)?;
+    let prev_lr = (
+        state.no_legendary_resist_request,
+        state.use_legendary_resist_request,
+    );
+    state.no_legendary_resist_request = options.no_legendary_resist;
+    state.use_legendary_resist_request = options.use_legendary_resist;
+    let result = use_resolved_ability(
+        state,
+        actor,
+        &resolved,
+        &prepared.source,
+        &prepared.targets,
+        prepared.zone_center.as_ref(),
+        &prepared.attack_options,
+        options.option,
+        &CastParams {
+            slot_level: options.slot_level,
+            material: options.material.clone(),
+            ignore_components: options.ignore_components,
+            manual_confirmation,
+            zone: prepared.zone,
+        },
+        AbilitySettlement {
+            action_spent: false,
+            ..AbilitySettlement::default()
+        },
+        rng,
+        log,
+    );
+    state.no_legendary_resist_request = prev_lr.0;
+    state.use_legendary_resist_request = prev_lr.1;
+    result?;
+    log_outcome(state, log);
+    Ok(())
+}
+
+struct PreparedAbilityUse {
+    source: EffectSource,
+    targets: Vec<usize>,
+    zone_center: Option<AreaCenter>,
+    attack_options: AttackOptions,
+    zone: ZoneCastOptions,
+}
+
+fn prepare_ability_use(
+    state: &EncounterState,
+    actor: usize,
+    resolved: &ResolvedAbility,
+    options: &UseOptions,
+) -> Result<PreparedAbilityUse> {
     // Validate `--exempt` before any slot/action is paid (Z-43), then carry the
     // canonical names through the existing zone options.
     let mut zone = options.zone.clone();
@@ -1320,6 +1386,114 @@ pub(crate) fn use_ability_with_manual_confirmation(
         no_reactions: options.no_reactions,
         nonlethal: options.nonlethal,
     };
+    Ok(PreparedAbilityUse {
+        source,
+        targets,
+        zone_center,
+        attack_options,
+        zone,
+    })
+}
+
+/// Executes an off-turn Legendary Action (`combat-sim legendary`) through the
+/// unified ability/effect pipeline (DEC-C3), preserving reaction windows.
+pub fn use_legendary_action(
+    state: &mut EncounterState,
+    boss_name: &str,
+    ability_name: &str,
+    options: &UseOptions,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    use_legendary_action_with_manual_confirmation(
+        state,
+        boss_name,
+        ability_name,
+        options,
+        None,
+        rng,
+        log,
+    )
+}
+
+pub(crate) fn use_legendary_action_with_manual_confirmation(
+    state: &mut EncounterState,
+    boss_name: &str,
+    ability_name: &str,
+    options: &UseOptions,
+    manual_confirmation: Option<bool>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if options.no_legendary_resist && options.use_legendary_resist {
+        bail!("--no-legendary-resist and --use-legendary-resist cannot be used together");
+    }
+    if state.initiative.is_empty() {
+        bail!("initiative has not been rolled; run `init` first");
+    }
+    let actor = state
+        .find_index(boss_name)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    if state.current_index() == Some(actor) {
+        bail!(
+            "`{}` cannot use a legendary action on its own turn",
+            state.combatants[actor].name
+        );
+    }
+    if state.combatants[actor].dormant {
+        bail!("`{}` is dormant", state.combatants[actor].name);
+    }
+    if state.combatants[actor].is_dead() || state.combatants[actor].hp <= 0 {
+        bail!(
+            "`{}` cannot use a legendary action while dead or at 0 HP",
+            state.combatants[actor].name
+        );
+    }
+    if is_incapacitated(state, actor) {
+        bail!(
+            "`{}` is incapacitated and cannot use legendary actions",
+            state.combatants[actor].name
+        );
+    }
+    if state.combatants[actor].legendary_after_turn_token == Some(state.turn_token) {
+        bail!(
+            "`{}` has already used a legendary action after this turn",
+            state.combatants[actor].name
+        );
+    }
+    let mut resolved = state.combatants[actor].find_owned_ability(&state.content, ability_name)?;
+    if resolved.ability.activation != Activation::Legendary {
+        bail!(
+            "`{}` is not a legendary action (activation is {:?})",
+            resolved.ability.display_name(),
+            resolved.ability.activation
+        );
+    }
+    match &resolved.ability.cost {
+        Some(cost) => {
+            if cost.resource != LEGENDARY_ACTIONS_RESOURCE {
+                bail!(
+                    "legendary action `{}` must cost `{}`, found `{}`",
+                    resolved.ability.display_name(),
+                    LEGENDARY_ACTIONS_RESOURCE,
+                    cost.resource
+                );
+            }
+            if cost.amount == 0 {
+                bail!(
+                    "legendary action `{}` must cost at least 1 point",
+                    resolved.ability.display_name()
+                );
+            }
+        }
+        None => {
+            resolved.ability.cost = Some(AbilityCost {
+                resource: LEGENDARY_ACTIONS_RESOURCE.to_string(),
+                amount: 1,
+            });
+        }
+    }
+    let prepared = prepare_ability_use(state, actor, &resolved, options)?;
     let prev_lr = (
         state.no_legendary_resist_request,
         state.use_legendary_resist_request,
@@ -1330,21 +1504,22 @@ pub(crate) fn use_ability_with_manual_confirmation(
         state,
         actor,
         &resolved,
-        &source,
-        &targets,
-        zone_center.as_ref(),
-        &attack_options,
+        &prepared.source,
+        &prepared.targets,
+        prepared.zone_center.as_ref(),
+        &prepared.attack_options,
         options.option,
         &CastParams {
             slot_level: options.slot_level,
             material: options.material.clone(),
             ignore_components: options.ignore_components,
             manual_confirmation,
-            zone,
+            zone: prepared.zone,
         },
         AbilitySettlement {
-            action_spent: false,
-            ..AbilitySettlement::default()
+            action_spent: true,
+            cost_paid: false,
+            concentration_started: false,
         },
         rng,
         log,
@@ -1352,6 +1527,167 @@ pub(crate) fn use_ability_with_manual_confirmation(
     state.no_legendary_resist_request = prev_lr.0;
     state.use_legendary_resist_request = prev_lr.1;
     result?;
+    state.combatants[actor].legendary_after_turn_token = Some(state.turn_token);
+    log_outcome(state, log);
+    Ok(())
+}
+
+fn find_lair_ability(
+    content: &ContentRegistry,
+    entries: &[AbilityEntry],
+    query: &str,
+) -> Result<ResolvedAbility> {
+    let needle = query.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        bail!("lair action name cannot be empty");
+    }
+    let mut exact = Vec::new();
+    let mut prefix = Vec::new();
+    for entry in entries {
+        let resolved = content.resolve_ability(entry)?;
+        let id = &resolved.ability.id;
+        let name = resolved.ability.display_name();
+        if id.eq_ignore_ascii_case(&needle) || name.eq_ignore_ascii_case(&needle) {
+            exact.push(resolved);
+        } else if id.to_ascii_lowercase().starts_with(&needle)
+            || name.to_ascii_lowercase().starts_with(&needle)
+        {
+            prefix.push(resolved);
+        }
+    }
+    let mut matches = if !exact.is_empty() { exact } else { prefix };
+    match matches.len() {
+        1 => Ok(matches.remove(0)),
+        0 => bail!("no lair action matches `{query}`"),
+        _ => bail!(
+            "lair action `{query}` is ambiguous; matches: {}",
+            matches
+                .iter()
+                .map(|resolved| resolved.ability.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// Executes a Lair Action (`combat-sim lair`) through the unified
+/// ability/effect pipeline (DEC-C3), preserving reaction windows.
+pub fn use_lair_action(
+    state: &mut EncounterState,
+    ability_name: &str,
+    options: &UseOptions,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    use_lair_action_with_manual_confirmation(state, ability_name, options, None, rng, log)
+}
+
+pub(crate) fn use_lair_action_with_manual_confirmation(
+    state: &mut EncounterState,
+    ability_name: &str,
+    options: &UseOptions,
+    manual_confirmation: Option<bool>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if options.no_legendary_resist && options.use_legendary_resist {
+        bail!("--no-legendary-resist and --use-legendary-resist cannot be used together");
+    }
+    if state.initiative.is_empty() {
+        bail!("initiative has not been rolled; run `init` first");
+    }
+    let spec = state
+        .effective_lair_actions()
+        .cloned()
+        .ok_or_else(|| anyhow!("this encounter has no lair actions configured"))?;
+    let actor = if let Some(owner) = spec.owner.as_deref() {
+        let owner_idx = resolve_lair_owner(state, owner)
+            .ok_or_else(|| anyhow!("lair action owner `{owner}` is not in the encounter"))?;
+        if !state.combatants[owner_idx].is_active() || is_incapacitated(state, owner_idx) {
+            bail!(
+                "lair action owner `{}` is dead or incapacitated and cannot trigger lair actions",
+                state.combatants[owner_idx].name
+            );
+        }
+        owner_idx
+    } else {
+        state
+            .combatants
+            .iter()
+            .enumerate()
+            .find(|(index, combatant)| combatant.is_active() && !is_incapacitated(state, *index))
+            .map(|(index, _)| index)
+            .ok_or_else(|| anyhow!("no active combatant remains for lair action context"))?
+    };
+    let effective_round = state
+        .lair
+        .as_ref()
+        .and_then(|lair| lair.pending_round)
+        .unwrap_or(state.round);
+    if state.lair.as_ref().and_then(|lair| lair.triggered_round) == Some(effective_round) {
+        bail!("a lair action has already been used in round {effective_round}");
+    }
+    let resolved = find_lair_ability(&state.content, &spec.actions, ability_name)?;
+    if spec.no_consecutive_repeat
+        && state
+            .lair
+            .as_ref()
+            .and_then(|lair| lair.last_action_id.as_deref())
+            .is_some_and(|last| last.eq_ignore_ascii_case(&resolved.ability.id))
+    {
+        bail!(
+            "lair action `{}` cannot be used on two consecutive rounds",
+            resolved.ability.display_name()
+        );
+    }
+    let prepared = prepare_ability_use(state, actor, &resolved, options)?;
+    log.log(format_args!(
+        "Lair action (initiative {}, round {}): {}",
+        spec.initiative_count,
+        effective_round,
+        resolved.ability.display_name()
+    ));
+    let prev_lr = (
+        state.no_legendary_resist_request,
+        state.use_legendary_resist_request,
+    );
+    state.no_legendary_resist_request = options.no_legendary_resist;
+    state.use_legendary_resist_request = options.use_legendary_resist;
+    let result = use_resolved_ability(
+        state,
+        actor,
+        &resolved,
+        &prepared.source,
+        &prepared.targets,
+        prepared.zone_center.as_ref(),
+        &prepared.attack_options,
+        options.option,
+        &CastParams {
+            slot_level: options.slot_level,
+            material: options.material.clone(),
+            ignore_components: options.ignore_components,
+            manual_confirmation,
+            zone: prepared.zone,
+        },
+        AbilitySettlement {
+            action_spent: true,
+            cost_paid: false,
+            concentration_started: false,
+        },
+        rng,
+        log,
+    );
+    state.no_legendary_resist_request = prev_lr.0;
+    state.use_legendary_resist_request = prev_lr.1;
+    result?;
+    let lair = state.lair.get_or_insert_with(|| LairRuntimeState {
+        spec: Some(spec),
+        ..LairRuntimeState::default()
+    });
+    lair.last_action_id = Some(resolved.ability.id.clone());
+    lair.triggered_round = Some(effective_round);
+    lair.pending_round = None;
+    lair.noticed_round = Some(effective_round);
     log_outcome(state, log);
     Ok(())
 }
