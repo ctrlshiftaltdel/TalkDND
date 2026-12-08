@@ -49,17 +49,17 @@
   3. ~~**持续区域（Persistent AoE / Hazard Zones）基础机制**：支持持续区域附着、进入/移动/回合起止触发、墙体几何与单侧触发及 `BlocksMovement` 寻路阻挡（覆盖 `spirit-guardians`、`moonbeam`、`web`、`spike-growth`、`wall-of-fire`、`cloudkill`、`wall-of-force`、`wall-of-stone`、`antilife-shell` 等），保持 `STATE_SCHEMA_VERSION = 1` 向后兼容。~~（**已完成**：B2a/B2b & B3c/B3d 合并 #501–#520/#525/#526）
   4. ~~**边界保持与文档校验**：复杂叙事/召唤/变形/大型幻术/传送/复活保持 M3，同步更新 [SPELLCASTING.md](SPELLCASTING.md) 与 [LetsPlay/docs/spellcasting.md](../LetsPlay/docs/spellcasting.md) 并发布 [`v1.10.0`](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.10.0)（#527）。~~（**已完成**）
 
-### Phase C — 怪物与遭遇进阶（`v1.11.0`，设计推进中）
+### Phase C — 怪物与遭遇进阶（`v1.11.0`，已完成）
 
-> 详细架构与子阶段拆分见 [MONSTER-BOSS-DESIGN.md](MONSTER-BOSS-DESIGN.md)（C0–C4）。
+> 详细架构与子阶段拆分见 [MONSTER-BOSS-DESIGN.md](MONSTER-BOSS-DESIGN.md)（C0–C4，合并 #528–#532）。
 
 - **目标**：支持中高层 Boss 战核心机制与标准化的遭遇难度评估。
 - **具体工作**：
-  1. **传奇抗性（Legendary Resistance）**：数据化次数池，生物豁免失败时支持自动/策略消耗次数改为成功，并在战斗日志明确记录剩余次数。
-  2. **传奇动作（Legendary Actions）与巢穴动作（Lair Actions）**：支持回合外传奇动作点池（于自身回合开始重置）及先攻 20 巢穴动作触发，同时保持与玩家反应窗口兼容。
-  3. **怪物施法与高 CR SRD 怪物补全**：数据化常见施法怪物与高 CR 关键特质（抗性/免疫/再生/多连击等）。
-  4. **遭遇预算/难度评估只读 CLI**：新增遭遇评估入口，严格隔离 2014（DMG XP 乘数表）与 2024（2024 DMG 预算表、无数量乘数）。
-  5. **文档更新**：同步更新 [LetsPlay/docs/combat.md](../LetsPlay/docs/combat.md)。
+  1. ~~**传奇抗性（Legendary Resistance）**：数据化次数池，生物豁免失败时支持自动/策略消耗次数改为成功，并在战斗日志明确记录剩余次数。~~（**已完成**：#529）
+  2. ~~**传奇动作（Legendary Actions）与巢穴动作（Lair Actions）**：支持回合外传奇动作点池（于自身回合开始重置）及先攻 20 巢穴动作触发，同时保持与玩家反应窗口兼容。~~（**已完成**：#530）
+  3. ~~**怪物施法与高 CR SRD 怪物补全**：数据化常见施法怪物与高 CR 关键特质（抗性/免疫/再生/多连击等）。~~（**已完成**：#531，`cr`/`xp` 元数据 + 双版 SRD 全量回填 + 6 种双版高 CR/施法 SRD 怪物）
+  4. ~~**遭遇预算/难度评估只读 CLI**：新增遭遇评估入口，严格隔离 2014（DMG XP 乘数表）与 2024（2024 DMG 预算表、无数量乘数）。~~（**已完成**：#532，`combat-sim budget`）
+  5. ~~**文档更新**：同步更新 [LetsPlay/docs/combat.md](../LetsPlay/docs/combat.md)。~~（**已完成**：#532）
 
 ### Phase D — 战术 AI 基准评测与默认化决策（`v1.12.0`）
 
