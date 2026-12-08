@@ -4,6 +4,35 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.11.0 — 2026-12-08
+
+### 新功能
+
+- **传奇抗性（Legendary Resistance，#529）**：`Creature` 新增数据驱动的 `legendary_resistance`（`max`、`lair_bonus`、`auto_use: auto_on_fail|manual`），战斗初始化新增 `--in-lair` 标志以支持 2024 巢穴额外次数；豁免失败前自动或按 `--use-legendary-resist` / `--no-legendary-resist` 拦截改为 `PASS` 并输出标准日志（死亡状态、死亡豁免与主动放弃豁免不触发）；`status` 在 DM 视图展示 `LR: <rem>/<max>`，在 `--player` 视图隐藏未公开次数。
+- **传奇动作与巢穴动作（Legendary & Lair Actions，#530）**：`Activation` 新增 `legendary` / `lair`，`Creature` 新增 `legendary_actions`，`Scene` 与 `Encounter` 新增 `lair_actions`（支持遭遇层覆写、先攻 20 同值居后触发与 `no_consecutive_repeat`）；新增 `combat-sim legendary <boss> <ability>` 与 `combat-sim lair <ability>`，统一走既有能力执行管线并完整兼容玩家反应窗口与重放；回合结束不阻塞 `next` 推进，仅提示可用传奇动作点数；自动化模拟接入 `Ai::try_lair_action` 与 `Ai::try_legendary_actions`。
+- **CR / XP 元数据与双版高 CR / 施法 SRD 怪物补全（#531）**：`Creature` 新增可选 `cr` 与 `xp` 元数据并在加载期自动回填两版 SRD 怪物包全部 334 / 341 种生物（不改写 `.pack.json` 与 FNV-1a 哈希）；新增数据驱动的伤害类型触发条件与 `regeneration-suppressed` 状态；在 `LetsPlay/Rules/combat/{2014,2024}/monsters/` 补齐 6 种代表性高 CR / 施法 SRD 怪物（`adult-red-dragon`、`lich`、`aboleth`、`troll`、`vampire`、`mage`），严格保留两版数值、施法、传奇动作费用与巢穴加成差异。
+- **遭遇预算与难度评估只读 CLI（#532）**：在两版 `rules.yaml` 分别落盘独立的 `encounter_budget` 规则表（2014 Basic Rules/DMG 阈值与数量/人数乘数表；2024 DMG `Low`/`Moderate`/`High` 直接预算表、无数量乘数）及 CR→XP 映射表；新增只读子命令 `combat-sim [--rules 2014|2024] budget --party <levels> [--monsters ...] [--cr ...] [--json]`，支持手写与全部 SRD 怪物开箱评估。
+
+### 变更
+
+- **Phase C 架构与游玩文档同步（#528，#532）**：新增 `docs/MONSTER-BOSS-DESIGN.md`，同步更新 `LetsPlay/docs/combat.md`（传奇抗性、传奇/巢穴动作与遭遇预算用法）与 `docs/POST-V1.9-ROADMAP.md`；`LetsPlay/AGENTS.md` 维持 150 行上限。
+- **内容加载三层优先级收口（#531）**：明确 `*.pack.json` → `srd/` & `srd-*` 覆盖层 → 手写内容的加载优先级，确保两版手写怪物确定性覆盖 SRD 基线。
+
+### 修复
+
+- 无（本版为 Phase C 怪物与遭遇进阶功能发布）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.11.0` 发布包覆盖到现有游玩目录，存档目录原样保留。本版无存档 schema 变更（仍为 schema 10；已启用成长协议的 Linux ext4 存档仍为 schema 11）；战斗状态 `STATE_SCHEMA_VERSION` 保持 1，新增 `in_lair`、`turn_token`、`lair` 与 `legendary_after_turn_token` 字段均向后兼容。
+- 四 crate 版本同步从 `1.10.0` 升至 `1.11.0`。
+
+### 已知限制
+
+- 复杂 Boss 区域效应、定制巢穴地形变化与非 SRD 怪物仍由 DM 按规则文本裁定或通过战役本地 `combat/` 扩展。
+- 确认后的角色卡仍没有设置子职的 CLI 命令（`chargen set subclass` 只改建卡草稿）。
+- Windows / macOS 的受保护成长提交保持冻结，采用角色卡维护 + `integrity accept --reason` 留痕（M3.5）；macOS 实机未手工实测（以 GitHub Actions `macos-15` CI 与发布构建为准）。
+
 ## v1.10.0 — 2026-12-08
 
 ### 新功能

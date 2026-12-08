@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-08 — v1.11.0 Phase C release (#528–#532)
+
+Bumped the Cargo workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.10.0` to `1.11.0`, added the matching `v1.11.0` section to `CHANGELOG.md`, and marked Phase C complete in `docs/POST-V1.9-ROADMAP.md` following completion of Phase C (C0 design doc #528, C1 Legendary Resistance & `--in-lair` #529, C2 Legendary Actions & Lair Actions #530, C3 `cr`/`xp` metadata, SRD pack backfill & 6 dual-edition high-CR/spellcasting SRD monsters #531, and C4 edition-isolated `combat-sim budget` read-only CLI & `LetsPlay/docs/combat.md` update #532; dual-edition `content check` passes with 0 errors and all `.pack.json` hashes stay unchanged). Save schema remains 10 (11 on admitted Linux ext4 saves) and `STATE_SCHEMA_VERSION` remains 1.
+
 ### 2026-12-08 — v1.10.0 Phase B release (#483)
 
 Bumped the Cargo workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.9.1` to `1.10.0` and added the matching `v1.10.0` section to `CHANGELOG.md` following completion of Phase B (B1 `dispel-magic`, B2a/B2b persistent zones and walls, and B3a–B3d Batch 2 L3–L5 structured spells; handwritten spell totals reach 77 in 2014 and 78 in 2024 with 0 content-check errors). Save schema remains 10 (11 on admitted Linux ext4 saves) and `STATE_SCHEMA_VERSION` remains 1. Tracking Issue #483.
