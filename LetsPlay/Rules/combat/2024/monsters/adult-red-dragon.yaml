@@ -1,0 +1,97 @@
+creatures:
+  - id: adult-red-dragon
+    name: Adult Red Dragon
+    kind: monster
+    side: enemy
+    tags: [srd, dragon, boss, caster, cr-17]
+    size: huge
+    creature_type: dragon
+    cr: "17"
+    xp: 18000
+    ac: 19
+    hp: 256
+    speed: {walk: 40, climb: 40, fly: 80}
+    init_bonus: 0
+    prof: 6
+    abilities: {str: 27, dex: 10, con: 25, int: 16, wis: 13, cha: 23}
+    saves: {dex: 6, wis: 7}
+    skills: {perception: 13, stealth: 6}
+    spellcasting: {ability: cha, dc: 20, attack: 12}
+    immunities: [fire]
+    senses: "Blindsight 60 ft.; Darkvision 120 ft.; Passive Perception 23"
+    resources:
+      fire-breath: {max: 1, recharge: "recharge 5-6"}
+      innate-command: {max: 2, recharge: long}
+      innate-detect-magic: {max: 2, recharge: long}
+      innate-scorching-ray: {max: 2, recharge: long}
+      innate-fireball: {max: 1, recharge: long}
+    legendary_resistance:
+      max: 3
+      lair_bonus: 1
+      auto_use: auto_on_fail
+    legendary_actions:
+      max: 3
+      lair_bonus: 1
+    attacks:
+      - id: rend
+        name: Rend
+        kind: melee
+        ability: str
+        to_hit: 14
+        damage:
+          - {dice: "1d10+8", type: slashing}
+          - {dice: "2d4", type: fire}
+        reach: 10
+    multiattack: [rend, rend, rend]
+    actions:
+      - id: fire-breath
+        name: Fire Breath
+        activation: action
+        cost: {resource: fire-breath, amount: 1}
+        target: {type: self}
+        area: {shape: cone, radius: 60}
+        effects:
+          - save:
+              ability: dex
+              dc: 21
+              half: true
+              on_fail:
+                - damage: {dice: "17d6", type: fire}
+        ai: {role: damage}
+      - {ref: command, cost: {resource: innate-command, amount: 1}}
+      - {ref: detect-magic, cost: {resource: innate-detect-magic, amount: 1}}
+      - {ref: scorching-ray, cost: {resource: innate-scorching-ray, amount: 1}}
+      - {ref: fireball, cost: {resource: innate-fireball, amount: 1}}
+      - id: commanding-presence
+        name: Commanding Presence
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 60
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: command
+        ai: {role: control}
+        manual: "Casts Command (level 2 version); cannot be taken again until the start of the dragon's next turn."
+      - id: fiery-rays
+        name: Fiery Rays
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 120
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: scorching-ray
+        ai: {role: damage}
+        manual: "Casts Scorching Ray; cannot be taken again until the start of the dragon's next turn."
+      - id: pounce
+        name: Pounce
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 10
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - note: "The dragon moves up to half its Speed before striking."
+          - use: rend
+        ai: {role: damage}
+    ai: {template: brute}
+    source: "SRD 5.2.1 Adult Red Dragon"
+    notes: "SRD 5.2.1 Adult Red Dragon, CR 17 (XP 18000), HP 256 (19d12+133). Legendary Resistance 3/day (4/day in Lair); Legendary Actions 3/round (4/round in Lair, 1 each); innate Charisma spellcasting (DC 20, +12)."

@@ -38,9 +38,13 @@ pub(super) fn apply_damage_rolls(
     }
     let mut total = 0;
     let mut parts = Vec::new();
+    let mut dealt_types = Vec::new();
     for (damage_type, (raw, formulas)) in grouped {
         let amount = mitigate(state, target, source, raw, &damage_type, source_tags)?;
         total += amount;
+        if amount > 0 {
+            dealt_types.push(damage_type.clone());
+        }
         if logging {
             parts.push(format!("{amount} {damage_type} ({})", formulas.join(", ")));
         }
@@ -87,7 +91,7 @@ pub(super) fn apply_damage_rolls(
         // 2024 PHB "Knocking Out a Creature": Unconscious and stable instead.
         knock_out(state, target, source, log);
         concentration_damage_check(state, target, total, rng, log)?;
-        run_damage_taken_triggers(state, target, source, total, rng, log);
+        run_damage_taken_triggers(state, target, source, total, &dealt_types, rng, log);
         fire_ends_on(state, target, EndsOn::DamageTaken, log);
         return Ok(total);
     }
@@ -150,7 +154,7 @@ pub(super) fn apply_damage_rolls(
 
     // Damage-taken triggers and concentration.
     concentration_damage_check(state, target, total, rng, log)?;
-    run_damage_taken_triggers(state, target, source, total, rng, log);
+    run_damage_taken_triggers(state, target, source, total, &dealt_types, rng, log);
     fire_ends_on(state, target, EndsOn::DamageTaken, log);
     Ok(total)
 }
@@ -286,6 +290,7 @@ pub(super) fn run_damage_taken_triggers(
     target: usize,
     source: usize,
     damage: i32,
+    damage_types: &[String],
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) {
@@ -293,6 +298,11 @@ pub(super) fn run_damage_taken_triggers(
     if abilities.is_empty() {
         return;
     }
+    let damage_type = if damage_types.is_empty() {
+        None
+    } else {
+        Some(damage_types.join(","))
+    };
     for resolved in abilities {
         for (index, trigger) in resolved.ability.triggers.iter().enumerate() {
             if trigger.on != TriggerWhen::OnDamageTaken {
@@ -320,7 +330,7 @@ pub(super) fn run_damage_taken_triggers(
                 current_attack_total: None,
                 current_ac: None,
                 ability: None,
-                damage_type: None,
+                damage_type: damage_type.clone(),
                 source_tags: resolved.ability.tags.clone(),
                 source_has_any_component: false,
             };

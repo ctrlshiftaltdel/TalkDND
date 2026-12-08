@@ -1264,6 +1264,13 @@ impl<'a> Walker<'a> {
                 }
             }
         }
+        if let Some(cr) = &creature.cr {
+            if !Creature::is_valid_cr(cr) {
+                self.error(format!(
+                    "invalid cr `{cr}`; expected \"0\", \"1/8\", \"1/4\", \"1/2\", or an integer \"1\"..=\"30\""
+                ));
+            }
+        }
         if creature.extra_attacks.is_some_and(|extra| extra > 10) {
             self.error("extra_attacks must be at most 10");
         }

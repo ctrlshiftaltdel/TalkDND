@@ -51,6 +51,20 @@ fn pack_burrow(notes: &str) -> i32 {
         .unwrap_or(0)
 }
 
+fn pack_cr(notes: &str) -> Option<String> {
+    let rest = notes.split("CR ").nth(1)?;
+    let token = rest
+        .split(|c: char| !(c.is_ascii_digit() || c == '/'))
+        .next()?;
+    Creature::is_valid_cr(token).then(|| token.to_string())
+}
+
+fn pack_xp(notes: &str) -> Option<u32> {
+    let rest = notes.split("(XP ").nth(1)?;
+    let digits = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+    digits.parse().ok()
+}
+
 fn load_ruleset(manifest: &str) -> content::ContentRegistry {
     let sources = ContentSources {
         campaign: Some(manifest.into()),
@@ -224,6 +238,12 @@ fn srd_2024_spatial_monster_overlay_matches_the_pack() {
         speed.hover = hover;
         speed.burrow = burrow;
         expected.speed = Some(speed);
+        // C3 backfills read-only `cr` and `xp` metadata onto SRD creatures at
+        // load time without modifying the on-disk `.pack.json` hashes.
+        expected.cr = pack_cr(notes);
+        expected.xp = pack_xp(notes);
+        assert!(expected.cr.is_some(), "pack notes for `{id}` missing CR");
+        assert!(expected.xp.is_some(), "pack notes for `{id}` missing XP");
         assert_eq!(actual, &expected, "overlay mismatch for `{id}`");
         checked += 1;
     }

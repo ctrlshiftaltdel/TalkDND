@@ -1,0 +1,50 @@
+creatures:
+  - id: mage
+    name: Mage
+    kind: monster
+    side: enemy
+    tags: [srd, humanoid, caster, cr-6]
+    size: medium
+    creature_type: humanoid
+    cr: "6"
+    xp: 2300
+    ac: 15
+    hp: 81
+    speed: {walk: 30}
+    init_bonus: 2
+    prof: 3
+    abilities: {str: 9, dex: 14, con: 11, int: 17, wis: 12, cha: 11}
+    saves: {int: 6, wis: 4}
+    skills: {arcana: 6, history: 6, perception: 4}
+    spellcasting: {ability: int, dc: 14, attack: 6}
+    senses: "Passive Perception 14"
+    resources:
+      innate-detect-magic: {max: 2, recharge: long}
+      innate-fireball: {max: 2, recharge: long}
+      innate-ice-storm: {max: 1, recharge: long}
+      innate-cone-of-cold: {max: 1, recharge: long}
+      innate-misty-step: {max: 2, recharge: long}
+      protective-magic: {max: 3, recharge: long}
+    attacks:
+      - id: arcane-burst
+        name: Arcane Burst
+        kind: melee_or_ranged
+        ability: int
+        to_hit: 6
+        damage:
+          - {dice: "3d8+3", type: force}
+        reach: 5
+        range: [120, 120]
+    multiattack: [arcane-burst, arcane-burst, arcane-burst]
+    actions:
+      - {ref: mage-hand}
+      - {ref: detect-magic, cost: {resource: innate-detect-magic, amount: 1}}
+      - {ref: fireball, cost: {resource: innate-fireball, amount: 1}}
+      - {ref: ice-storm, cost: {resource: innate-ice-storm, amount: 1}}
+      - {ref: cone-of-cold, cost: {resource: innate-cone-of-cold, amount: 1}}
+      - {ref: misty-step, cost: {resource: innate-misty-step, amount: 1}}
+      - {ref: shield, cost: {resource: protective-magic, amount: 1}}
+      - {ref: counterspell, cost: {resource: protective-magic, amount: 1}}
+    ai: {template: caster}
+    source: "SRD 5.2.1 Mage"
+    notes: "SRD 5.2.1 Mage, CR 6 (XP 2300), HP 81 (18d8), AC 15. Multiattack 3 Arcane Bursts; Protective Magic reaction (Shield/Counterspell); innate Intelligence spellcasting (DC 14, +6) reusing Phase B handcrafted spells."

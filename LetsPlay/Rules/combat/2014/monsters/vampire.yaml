@@ -1,0 +1,126 @@
+creatures:
+  - id: vampire
+    name: Vampire
+    kind: monster
+    side: enemy
+    tags: [srd, undead, boss, cr-13]
+    size: medium
+    creature_type: undead
+    cr: "13"
+    xp: 10000
+    ac: 16
+    hp: 144
+    speed: {walk: 30}
+    init_bonus: 4
+    prof: 5
+    abilities: {str: 18, dex: 18, con: 18, int: 17, wis: 15, cha: 18}
+    saves: {dex: 9, wis: 7, cha: 9}
+    skills: {perception: 7, stealth: 9}
+    resistances: [necrotic]
+    senses: "Darkvision 120 ft.; Passive Perception 17"
+    legendary_resistance:
+      max: 3
+      lair_bonus: 0
+      auto_use: auto_on_fail
+    legendary_actions:
+      max: 3
+      lair_bonus: 0
+    attacks:
+      - id: unarmed-strike
+        name: Unarmed Strike
+        kind: melee
+        ability: str
+        to_hit: 9
+        damage:
+          - {dice: "1d8+4", type: bludgeoning}
+        reach: 5
+        manual: "Instead of dealing damage, the vampire can grapple the target (escape DC 18)."
+      - id: bite
+        name: Bite
+        kind: melee
+        ability: str
+        to_hit: 9
+        damage:
+          - {dice: "1d6+4", type: piercing}
+          - {dice: "3d6", type: necrotic}
+        reach: 5
+        on_hit:
+          - heal: {dice: "3d6", to: self}
+          - note: "Target's hit point maximum is reduced by the necrotic damage taken until it finishes a long rest."
+    multiattack: [unarmed-strike, bite]
+    actions:
+      - id: charm
+        name: Charm
+        activation: action
+        range: 30
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - save:
+              ability: wis
+              dc: 17
+              on_fail:
+                - apply_condition:
+                    condition: charmed
+                    to: target
+                    duration: {permanent: true}
+                - note: "Charmed for 24 hours; target regards the vampire as a trusted friend and is a willing target for Bite."
+        ai: {role: control}
+      - id: move
+        name: Move
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        target: {type: self}
+        effects:
+          - note: "The vampire moves up to its speed (30 ft.) without provoking opportunity attacks."
+      - id: legendary-unarmed-strike
+        name: Unarmed Strike (Legendary)
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 1}
+        range: 5
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: unarmed-strike
+        ai: {role: damage}
+      - id: legendary-bite
+        name: Bite (Legendary)
+        activation: legendary
+        cost: {resource: legendary_actions, amount: 2}
+        range: 5
+        target: {type: creature, side: enemy, count: 1}
+        effects:
+          - use: bite
+        ai: {role: damage}
+    features:
+      - id: vampire-regeneration
+        name: Regeneration
+        activation: passive
+        triggers:
+          - on: on_damage_taken
+            when: {damage_type: [radiant]}
+            effects:
+              - apply_condition:
+                  condition: regeneration-suppressed
+                  to: self
+                  duration: {permanent: true}
+          - on: start_of_turn
+            when: {not: {self_has_condition: regeneration-suppressed}}
+            effects:
+              - heal: {dice: "20", to: self}
+          - on: start_of_turn
+            when: {self_has_condition: regeneration-suppressed}
+            effects:
+              - remove_condition: {condition: regeneration-suppressed, from: self}
+              - note: "Vampire regeneration is suppressed this turn by radiant damage."
+        manual: "Regains 20 HP at the start of its turn if it has at least 1 HP and isn't in sunlight or running water; suppressed by radiant damage or holy water."
+      - id: spider-climb
+        name: Spider Climb
+        activation: passive
+        manual: "Can climb difficult surfaces, including upside down on ceilings, without an ability check."
+      - id: misty-escape
+        name: Misty Escape
+        activation: passive
+        manual: "When dropped to 0 HP outside its resting place (not in sunlight/running water), transforms into mist and must reach its resting place within 2 hours."
+    ai: {template: skirmisher}
+    source: "SRD 5.1 Vampire"
+    manual: "Resistances also include bludgeoning, piercing, and slashing from nonmagical weapons. Weaknesses: Forbiddance, Running Water (20 acid), Stake to the Heart, Sunlight Hypersensitivity (20 radiant + disadvantage)."
+    notes: "SRD 5.1 Vampire (Vampire Form), CR 13 (XP 10000), HP 144 (17d8+68). Regeneration 20 HP/turn (suppressed by radiant); Legendary Resistance 3/day; 3 Legendary Action points (Move 1, Unarmed Strike 1, Bite 2)."

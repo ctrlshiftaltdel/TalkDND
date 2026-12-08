@@ -998,6 +998,12 @@ pub struct Creature {
     pub creature_type: Option<String>,
     #[serde(default)]
     pub level: Option<i32>,
+    /// Challenge Rating metadata (`"0"`, `"1/8"`, `"1/4"`, `"1/2"`, or `"1"`..=`"30"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cr: Option<String>,
+    /// Experience Points metadata (used by encounter budget tools).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xp: Option<u32>,
     #[serde(default)]
     pub ac: Option<i32>,
     /// Maximum hit points.
@@ -1089,6 +1095,8 @@ impl Creature {
         replace!(size);
         replace!(creature_type);
         replace!(level);
+        replace!(cr);
+        replace!(xp);
         replace!(ac);
         replace!(hp);
         replace!(hp_current);
@@ -1167,6 +1175,18 @@ impl Creature {
 
     pub fn level(&self) -> i32 {
         self.level.unwrap_or(1)
+    }
+
+    /// Returns whether `cr` is a valid D&D 5e Challenge Rating string:
+    /// `"0"`, `"1/8"`, `"1/4"`, `"1/2"`, or an integer `"1"`..=`"30"`.
+    pub fn is_valid_cr(cr: &str) -> bool {
+        if matches!(cr, "0" | "1/8" | "1/4" | "1/2") {
+            return true;
+        }
+        if cr.starts_with('0') || !cr.bytes().all(|b| b.is_ascii_digit()) {
+            return false;
+        }
+        cr.parse::<u32>().is_ok_and(|n| (1..=30).contains(&n))
     }
 
     /// Ability modifier for a score; defaults to 10 (modifier 0) when absent.
@@ -2490,6 +2510,7 @@ pub enum Predicate {
     WouldMissWithAcBonus(i32),
     TargetSizeMax(Size),
     SourceHasAnyComponent(Flag),
+    DamageType(Vec<DamageType>),
 }
 
 const PREDICATE_KEYS: &[&str] = &[
@@ -2520,6 +2541,7 @@ const PREDICATE_KEYS: &[&str] = &[
     "would_miss_with_ac_bonus",
     "target_size_max",
     "source_has_any_component",
+    "damage_type",
 ];
 
 impl<'de> Deserialize<'de> for Predicate {
@@ -2580,6 +2602,7 @@ impl<'de> Deserialize<'de> for Predicate {
                     "source_has_any_component" => {
                         Predicate::SourceHasAnyComponent(map.next_value()?)
                     }
+                    "damage_type" => Predicate::DamageType(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, PREDICATE_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {

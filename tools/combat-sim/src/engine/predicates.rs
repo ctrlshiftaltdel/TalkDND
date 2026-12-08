@@ -175,6 +175,13 @@ pub(super) fn eval_predicate(
             check_size_limit(state.combatants[target].creature.size(), Some(*maximum))
         }),
         Predicate::SourceHasAnyComponent(flag) => context.source_has_any_component == flag.get(),
+        Predicate::DamageType(types) => context.damage_type.as_deref().is_some_and(|raw| {
+            raw.split(',').any(|dealt| {
+                types
+                    .iter()
+                    .any(|expected| expected.as_str().eq_ignore_ascii_case(dealt.trim()))
+            })
+        }),
     }
 }
 

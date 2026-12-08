@@ -156,5 +156,8 @@ conditions:
   - id: stinking-cloud-poisoned
     implies: [poisoned]
     manual: "Stinking Cloud (2024): Poisoned until end of current turn and cannot take an action or Bonus Action (DM enforces action/Bonus Action block)."
+  - id: regeneration-suppressed
+    name: Regeneration Suppressed
+    notes: "Suppresses start-of-turn Regeneration on the creature's next turn (cleared automatically when that turn begins)."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).
