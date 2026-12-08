@@ -16,6 +16,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
         adventure,
         chars,
         campaign,
+        rules,
         player,
         save,
         command,
@@ -1152,7 +1153,12 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 },
             )
         }
-        Command::Content { command } => run_content(&sources, command),
+        Command::Content { command } => run_content(&sources, rules.as_deref(), command),
+        Command::Budget {
+            party,
+            monsters,
+            cr,
+        } => run_budget(&sources, rules.as_deref(), json, &party, &monsters, &cr),
         Command::Party { command } => run_party(&sources, state.as_deref(), seed, command),
         Command::Simulate {
             encounter,

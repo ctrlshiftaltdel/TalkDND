@@ -9,10 +9,65 @@ pub(super) fn load_content(sources: &ContentSources) -> Result<content::ContentR
     sources.load().context("failed to load content")
 }
 
-pub(super) fn run_content(sources: &ContentSources, command: ContentCommand) -> Result<()> {
+pub(super) fn load_content_with_ruleset(
+    sources: &ContentSources,
+    ruleset: Option<&str>,
+) -> Result<content::ContentRegistry> {
+    sources
+        .load_with_ruleset(ruleset)
+        .context("failed to load content")
+}
+
+pub(super) fn run_budget(
+    sources: &ContentSources,
+    ruleset: Option<&str>,
+    json: bool,
+    party_raw: &str,
+    monsters_raw: &[String],
+    cr_raw: &[String],
+) -> Result<()> {
+    let party_levels = crate::budget::parse_party_levels(party_raw)?;
+    let mut monsters = Vec::new();
+    for item in monsters_raw {
+        monsters.extend(crate::budget::parse_monster_specs(item)?);
+    }
+    let mut crs = Vec::new();
+    for item in cr_raw {
+        crs.extend(crate::budget::parse_cr_specs(item)?);
+    }
+    if monsters.is_empty() && crs.is_empty() {
+        bail!("specify at least one monster via `--monsters` or `--cr`");
+    }
+
+    let registry = load_content_with_ruleset(sources, ruleset)?;
+    let report = crate::budget::evaluate_budget(
+        &registry,
+        &crate::budget::BudgetRequest {
+            party_levels,
+            monsters,
+            crs,
+        },
+    )?;
+
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).context("failed to serialize budget report")?
+        );
+    } else {
+        println!("{}", crate::budget::format_budget_report(&report));
+    }
+    Ok(())
+}
+
+pub(super) fn run_content(
+    sources: &ContentSources,
+    ruleset: Option<&str>,
+    command: ContentCommand,
+) -> Result<()> {
     match command {
         ContentCommand::List { kind } => {
-            let registry = load_content(sources)?;
+            let registry = load_content_with_ruleset(sources, ruleset)?;
             let filter = match kind {
                 Some(kind) => Some(ItemKind::parse(&kind).ok_or_else(|| {
                     anyhow!(
@@ -33,7 +88,7 @@ pub(super) fn run_content(sources: &ContentSources, command: ContentCommand) -> 
             Ok(())
         }
         ContentCommand::Show { id } => {
-            let registry = load_content(sources)?;
+            let registry = load_content_with_ruleset(sources, ruleset)?;
             let item = registry
                 .find_any(&id)
                 .ok_or_else(|| anyhow!("no content item with id `{id}`"))?;
@@ -125,7 +180,7 @@ pub(super) fn run_content(sources: &ContentSources, command: ContentCommand) -> 
             Ok(())
         }
         ContentCommand::Check => {
-            let registry = load_content(sources)?;
+            let registry = load_content_with_ruleset(sources, ruleset)?;
             let report = content::check(&registry);
             for issue in &report.issues {
                 println!("{issue}");

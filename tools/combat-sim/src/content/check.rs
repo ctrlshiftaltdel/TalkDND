@@ -103,6 +103,7 @@ pub fn check(registry: &ContentRegistry) -> CheckReport {
     check_condition_behaviors(registry, &mut report);
     check_combat_actions(registry, &mut report);
     check_ready(registry, &mut report);
+    check_encounter_budget(registry, &mut report);
 
     let (resolved, unresolved) = resolve_creatures(registry, &mut report);
     let creature_refs = collect_creature_refs(registry, &resolved);
@@ -555,6 +556,225 @@ fn check_ready(registry: &ContentRegistry, report: &mut CheckReport) {
     }
     if !ready.expires_at_start_of_next_turn() {
         report.error(source, "rules.ready.expires must be `start_of_next_turn`");
+    }
+}
+
+fn check_encounter_budget(registry: &ContentRegistry, report: &mut CheckReport) {
+    let Some(budget) = &registry.rules.encounter_budget else {
+        return;
+    };
+    let source = registry.rules_source.as_ref();
+
+    if budget.tiers.is_empty() {
+        report.error(source, "rules.encounter_budget.tiers must not be empty");
+    }
+    let mut tier_ids = BTreeSet::new();
+    for (idx, tier) in budget.tiers.iter().enumerate() {
+        if tier.id.trim().is_empty() {
+            report.error(
+                source,
+                format!("rules.encounter_budget.tiers[{idx}].id must not be empty"),
+            );
+        } else if !tier_ids.insert(tier.id.as_str()) {
+            report.error(
+                source,
+                format!(
+                    "rules.encounter_budget.tiers has duplicate id `{}`",
+                    tier.id
+                ),
+            );
+        }
+        if tier.label.trim().is_empty() {
+            report.error(
+                source,
+                format!("rules.encounter_budget.tiers[{idx}].label must not be empty"),
+            );
+        }
+    }
+    if budget.below_first_label.trim().is_empty() {
+        report.error(
+            source,
+            "rules.encounter_budget.below_first_label must not be empty",
+        );
+    }
+    if budget.mode == super::schema::EncounterBudgetMode::Budgets
+        && budget
+            .above_last_label
+            .as_deref()
+            .is_none_or(|label| label.trim().is_empty())
+    {
+        report.error(
+            source,
+            "rules.encounter_budget.above_last_label is required in `budgets` mode",
+        );
+    }
+
+    for level in 1..=20u32 {
+        let Some(row) = budget.per_character_xp.get(&level) else {
+            report.error(
+                source,
+                format!("rules.encounter_budget.per_character_xp is missing level {level}"),
+            );
+            continue;
+        };
+        let mut previous = None;
+        for tier in &budget.tiers {
+            match row.get(&tier.id) {
+                Some(&xp) => {
+                    if xp == 0 {
+                        report.error(
+                            source,
+                            format!(
+                                "rules.encounter_budget.per_character_xp[{level}].{} must be positive",
+                                tier.id
+                            ),
+                        );
+                    }
+                    if let Some(prev) = previous {
+                        if xp < prev {
+                            report.error(
+                                source,
+                                format!(
+                                    "rules.encounter_budget.per_character_xp[{level}].{} ({xp}) must not be less than previous tier ({prev})",
+                                    tier.id
+                                ),
+                            );
+                        }
+                    }
+                    previous = Some(xp);
+                }
+                None => report.error(
+                    source,
+                    format!(
+                        "rules.encounter_budget.per_character_xp[{level}] is missing tier `{}`",
+                        tier.id
+                    ),
+                ),
+            }
+        }
+        for key in row.keys() {
+            if !tier_ids.contains(key.as_str()) {
+                report.error(
+                    source,
+                    format!(
+                        "rules.encounter_budget.per_character_xp[{level}] has unknown tier `{key}`"
+                    ),
+                );
+            }
+        }
+    }
+    for &level in budget.per_character_xp.keys() {
+        if !(1..=20).contains(&level) {
+            report.error(
+                source,
+                format!("rules.encounter_budget.per_character_xp has out-of-range level {level} (expected 1..=20)"),
+            );
+        }
+    }
+
+    if let Some(mult) = &budget.multipliers {
+        if mult.steps.is_empty() {
+            report.error(
+                source,
+                "rules.encounter_budget.multipliers.steps must not be empty",
+            );
+        }
+        for (idx, &step) in mult.steps.iter().enumerate() {
+            if !step.is_finite() || step <= 0.0 {
+                report.error(
+                    source,
+                    format!("rules.encounter_budget.multipliers.steps[{idx}] must be finite and positive"),
+                );
+            }
+            if idx > 0 && step <= mult.steps[idx - 1] {
+                report.error(
+                    source,
+                    format!("rules.encounter_budget.multipliers.steps[{idx}] ({step}) must be strictly greater than previous step ({})", mult.steps[idx - 1]),
+                );
+            }
+        }
+        if mult.brackets.is_empty() {
+            report.error(
+                source,
+                "rules.encounter_budget.multipliers.brackets must not be empty",
+            );
+        } else {
+            let mut expected_min = 1u32;
+            for (idx, bracket) in mult.brackets.iter().enumerate() {
+                if bracket.min_monsters != expected_min {
+                    report.error(
+                        source,
+                        format!(
+                            "rules.encounter_budget.multipliers.brackets[{idx}].min_monsters must be {expected_min}, got {}",
+                            bracket.min_monsters
+                        ),
+                    );
+                }
+                if bracket.step >= mult.steps.len() {
+                    report.error(
+                        source,
+                        format!(
+                            "rules.encounter_budget.multipliers.brackets[{idx}].step ({}) is out of bounds for steps length {}",
+                            bracket.step,
+                            mult.steps.len()
+                        ),
+                    );
+                }
+                let is_last = idx + 1 == mult.brackets.len();
+                match bracket.max_monsters {
+                    Some(max) => {
+                        if max < bracket.min_monsters {
+                            report.error(
+                                source,
+                                format!(
+                                    "rules.encounter_budget.multipliers.brackets[{idx}].max_monsters ({max}) must be >= min_monsters ({})",
+                                    bracket.min_monsters
+                                ),
+                            );
+                        }
+                        if is_last {
+                            report.error(
+                                source,
+                                "rules.encounter_budget.multipliers.brackets last entry must omit max_monsters to cover unbounded counts",
+                            );
+                        }
+                        expected_min = max.saturating_add(1);
+                    }
+                    None => {
+                        if !is_last {
+                            report.error(
+                                source,
+                                format!(
+                                    "rules.encounter_budget.multipliers.brackets[{idx}] omits max_monsters before the final bracket"
+                                ),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if let (Some(small), Some(large)) = (mult.small_party_max, mult.large_party_min) {
+            if small >= large {
+                report.error(
+                    source,
+                    format!(
+                        "rules.encounter_budget.multipliers.small_party_max ({small}) must be less than large_party_min ({large})"
+                    ),
+                );
+            }
+        }
+    }
+
+    if budget.cr_xp.is_empty() {
+        report.error(source, "rules.encounter_budget.cr_xp must not be empty");
+    }
+    for cr in budget.cr_xp.keys() {
+        if !Creature::is_valid_cr(cr) {
+            report.error(
+                source,
+                format!("rules.encounter_budget.cr_xp has invalid CR key `{cr}`"),
+            );
+        }
     }
 }
 

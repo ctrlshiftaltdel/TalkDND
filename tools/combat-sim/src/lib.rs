@@ -17,6 +17,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 pub mod ai;
+pub mod budget;
 pub mod campaign_time;
 pub mod cli;
 pub mod content;
