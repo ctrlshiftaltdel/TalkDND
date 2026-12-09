@@ -231,6 +231,13 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-09 — Post-v1.12.0 Phase H3 module-size governance, zero production `unwrap()`, and pending RFCs
+
+Completed the engineering-governance deliverables of Phase H3 in [docs/POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) with zero CLI behavior, save-schema, `STATE_SCHEMA_VERSION`, content-pack, or dependency changes:
+- **Module-size governance (`>2,500` lines → cohesive submodules)**: split all six oversized Rust source files across the workspace so no `.rs` source file in `tools/*/src/` exceeds 2,500 lines — `tools/talkdnd/src/savedb.rs` (`967182d`), `tools/talkdnd/src/lib.rs` (`41b77ba`), `tools/combat-sim/src/content/schema.rs` (`4a5bb95`, read-only permissions restored), `tools/advancement-lock/src/save_lock.rs` (`757acec`), `tools/talkdnd/src/library.rs` (`888e649`), and `tools/talkdnd/src/classdata.rs` (`7ceef8d`).
+- **Production-path `.unwrap()` elimination**: removed all remaining production-path `.unwrap()` calls across `tools/*/src/**/*.rs` (`061ba11`, `PROD_UNWRAP_COUNT = 0`).
+- **Owner-gated Phase H3 RFCs (Proposed, not yet approved)**: drafted [2026-12-09-phase-h3-optional-rules-engine-rfc.md](decisions/2026-12-09-phase-h3-optional-rules-engine-rfc.md) (`settings.optional_rules` & `settings.hardness` data-driven `combat-sim` integration) and [2026-12-09-phase-h3-multiclassing-rfc.md](decisions/2026-12-09-phase-h3-multiclassing-rfc.md) (additive multiclassing model, 2014/2024 spell-slot isolation, and schema-11 D-protocol boundary). Both stay proposal-only until the owner resolves their decision gates.
+
 ### 2026-12-09 — Post-v1.12.0 Phases H0–H2.4 delivered; `optional_rules` / `hardness` engine wiring deferred
 
 Completed Phases H0–H2.4 of [docs/POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) without changing the save schema, `STATE_SCHEMA_VERSION`, or third-party dependencies:
