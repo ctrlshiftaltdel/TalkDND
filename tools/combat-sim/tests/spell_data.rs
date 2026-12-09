@@ -1214,6 +1214,115 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Self",
         duration_text: "Up to 1 hour",
     },
+    // B4a: L6-9 instant spells.
+    Expectation {
+        id: "circle-of-death",
+        level: 6,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "The powder of a crushed black pearl worth at least 500 gp.",
+            Some(500),
+            false,
+        )),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "disintegrate",
+        level: 6,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A lodestone and a pinch of dust.", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "freezing-sphere",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A small crystal sphere.", None, false)),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "300 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "heal",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_DRUID,
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "finger-of-death",
+        level: 7,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "fire-storm",
+        level: 7,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["cleric", "druid", "sorcerer"],
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "sunburst",
+        level: 8,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("Fire and a piece of sunstone.", None, false)),
+        ritual: false,
+        classes: &["druid", "sorcerer", "wizard"],
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "meteor-swarm",
+        level: 9,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "1 mile",
+        duration_text: "Instantaneous",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -2245,6 +2354,115 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Self",
         duration_text: "up to 1 hour",
     },
+    // B4a: L6-9 instant spells.
+    Expectation {
+        id: "circle-of-death",
+        level: 6,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "the powder of a crushed black pearl worth 500+ GP",
+            Some(500),
+            false,
+        )),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "disintegrate",
+        level: 6,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a lodestone and dust", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "freezing-sphere",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a miniature crystal sphere", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "300 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "heal",
+        level: 6,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_DRUID,
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "finger-of-death",
+        level: 7,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "fire-storm",
+        level: 7,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["cleric", "druid", "sorcerer"],
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "sunburst",
+        level: 8,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a piece of sunstone", None, false)),
+        ritual: false,
+        classes: &["cleric", "druid", "sorcerer", "wizard"],
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "meteor-swarm",
+        level: 9,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "1 mile",
+        duration_text: "Instantaneous",
+    },
 ];
 
 #[test]
@@ -2584,6 +2802,60 @@ fn upcast_tables_cover_every_slot_level() {
             ],
             &format!("{label} spirit-guardians"),
         );
+    }
+
+    // B4a: L6-9 instant spells with a main-dice table. The edition difference
+    // lives only in the data (2014 Circle of Death rolls d6, 2024 d8).
+    for (registry, label) in [(&y2014, "2014"), (&y2024, "2024")] {
+        let circle_dice = if label == "2014" {
+            [(7, "10d6"), (8, "12d6"), (9, "14d6")]
+        } else {
+            [(7, "10d8"), (8, "12d8"), (9, "14d8")]
+        };
+        assert_table(
+            &spell(registry, "circle-of-death")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &circle_dice,
+            &format!("{label} circle-of-death"),
+        );
+        assert_table(
+            &spell(registry, "disintegrate")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[(7, "13d6+40"), (8, "16d6+40"), (9, "19d6+40")],
+            &format!("{label} disintegrate"),
+        );
+        assert_table(
+            &spell(registry, "freezing-sphere")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[(7, "11d6"), (8, "12d6"), (9, "13d6")],
+            &format!("{label} freezing-sphere"),
+        );
+        assert_table(
+            &spell(registry, "heal")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[(7, "80"), (8, "90"), (9, "100")],
+            &format!("{label} heal"),
+        );
+        // The pack has no "At higher levels" paragraph for these four, so the
+        // handwritten layer writes no table and `--slot` stays manual.
+        for id in ["finger-of-death", "fire-storm", "sunburst", "meteor-swarm"] {
+            assert!(
+                spell(registry, id).upcast.is_none(),
+                "{label} `{id}` must not carry an upcast table"
+            );
+        }
     }
 
     // Upcast that is not a main-damage/heal dice table stays unmodelled: an
