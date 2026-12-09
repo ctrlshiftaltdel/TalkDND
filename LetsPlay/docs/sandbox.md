@@ -50,3 +50,26 @@ bin/talkdnd sandbox poi status POI-001 visited
 bin/talkdnd sandbox fact add "酒馆老板老莫是我多年前在边防军里的旧识"
 bin/talkdnd sandbox show
 ```
+
+## 3. 势力与威胁时钟（`talkdnd clock`）
+
+用**局势沙盒**取代线性剧本：只定义各势力动机与反派在无干预下的行动时间线，不预设过关路径。时钟存放在 `Saves/<slot>/clocks.yaml`（纳入完整性校验）：
+
+```bash
+# 新建势力/威胁时钟（可设 --cadence-days 随 `talkdnd time advance` 自动推进，--dm-only 隐藏于玩家视图）
+bin/talkdnd clock add "红手渗透城门" --faction "红手盗贼团" --segments 6 --cadence-days 2 --consequence "夜半内应打开北门"
+bin/talkdnd clock add "巫妖聚魂仪式" --faction "灰塔密教" --segments 8 --cadence-days 3 --consequence "墓园亡灵苏醒" --dm-only
+
+# 查看时钟（默认玩家视图，--all 显示 DM 视图含 [DM]）
+bin/talkdnd clock list
+bin/talkdnd clock list --all
+bin/talkdnd clock show CLK-001
+
+# 因果推进（+N）或玩家干预延缓（-N），填满自动变为 triggered 并输出后果
+bin/talkdnd clock tick CLK-001 --steps 1 --reason "玩家绕道耽搁一夜"
+bin/talkdnd clock tick CLK-001 --steps -1 --reason "玩家截获内应密信"
+
+# 结局收敛
+bin/talkdnd clock resolve CLK-001 --outcome "内应被捕，盗贼团转入地下"
+```
+

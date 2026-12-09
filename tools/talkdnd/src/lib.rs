@@ -28,6 +28,7 @@ pub mod charsheet;
 pub mod check;
 pub mod checkpoint;
 pub mod classdata;
+pub mod clocks;
 pub mod data;
 pub mod diff;
 pub mod entity;
@@ -382,6 +383,13 @@ enum Cmd {
     Sandbox {
         #[command(subcommand)]
         cmd: sandbox::Cmd,
+    },
+    /// Faction and threat clocks (situation-sandbox agendas that advance on ticks or world time)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Clock {
+        #[command(subcommand)]
+        cmd: clocks::Cmd,
     },
     /// Table settings (dice display, style, automation, hardness, world tone)
     ///
@@ -1230,6 +1238,12 @@ fn gate_entry(cli: &Cli) -> &'static str {
                 cmd: sandbox::FactCmd::Add { .. },
             } => "talkdnd:sandbox-write",
         },
+        Cmd::Clock { cmd } => match cmd {
+            clocks::Cmd::List { .. } | clocks::Cmd::Show { .. } => "talkdnd:clock-read",
+            clocks::Cmd::Add { .. } | clocks::Cmd::Tick { .. } | clocks::Cmd::Resolve { .. } => {
+                "talkdnd:clock-write"
+            }
+        },
         Cmd::Reveal { cmd } => match cmd {
             RevealCmd::Add { .. } => "talkdnd:reveal-add",
             RevealCmd::List { .. } | RevealCmd::Check { .. } => "talkdnd:reveal-read",
@@ -2012,6 +2026,10 @@ fn dispatch(
         Cmd::Sandbox { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             sandbox::run(&s, cmd)?;
+        }
+        Cmd::Clock { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            clocks::run(&s, cmd)?;
         }
         Cmd::Reveal { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
