@@ -25,7 +25,7 @@
 
 规则硬度存在 `save-meta.yaml` 的 `settings.hardness`（`tactical` 重战术 / `narrative` 重叙事，默认 `tactical`），同样支持 **遭遇 > 场景 > 存档默认** 覆盖。DM 用 `talkdnd settings hardness [show|set|reset]` 查看或切换；`narrative` 档推荐配合 `combat-sim quick --mode totm`（剧场思维距离带）与 `combat-sim aoe`（DMG p.249 范围法术估算），核心骰子与资源账本仍由程序照常记录。
 
-战役基调护栏存在 `save-meta.yaml` 的 `settings.tone`（`magic` / `tech` / `style` + `boundaries` 硬性护栏），用 `talkdnd settings tone [show|set|boundary]` 查看与设置。脱离冒险书的原创沙盒团（`adventure none`）可将起始城镇、周边 2–3 个兴趣点、当前危机与玩家共创设定保存在 `sandbox.yaml`（`talkdnd sandbox`），玩家共创设定同时追加到 `canon.md` 与会话日志；势力与威胁倒计时时钟保存在 `clocks.yaml`（`talkdnd clock`），可绑定世界时间并随 `talkdnd time advance` 自动推进，详见 `docs/sandbox.md`。
+战役基调护栏存在 `save-meta.yaml` 的 `settings.tone`（`magic` / `tech` / `style` + `boundaries` 硬性护栏），用 `talkdnd settings tone [show|set|boundary]` 查看与设置。脱离冒险书的原创沙盒团（`adventure none`）可将起始城镇、周边 2–3 个兴趣点、当前危机与玩家共创设定保存在 `sandbox.yaml`（`talkdnd sandbox`），玩家共创设定同时追加到 `canon.md` 与会话日志；势力与威胁倒计时时钟保存在 `clocks.yaml`（`talkdnd clock`），可绑定世界时间并随 `talkdnd time advance` 自动推进，详见 `docs/sandbox.md`。官方剧本存档若因玩家选择产生分支或彻底脱离原书，也可用 `talkdnd original branch|premise add|detach` 升级偏离模式（`anchored / branching / detached`），详见 `docs/deviation.md`。
 
 角色卡的结构化数据 `sheets/<id>.yaml` 在 `save-meta.yaml` 的 `schema: 10` 起多一个 `spells` 块：职业施法模式（`mode: known|prepared|spellbook`）、施法属性与 `cantrips` / `prepared` / `known` / `book` / `always_prepared` / `arcanum` / `legacy` 列表（全部存法术 id）。它是法术列表的唯一数据源，角色卡 Markdown 的 `## 法术` 段只是展示。旧存档迁移（schema 9→10）先整份备份到 `Saves/_backups/`，再从 `chargen.json` 或正文精确对号入座，对不上的进 `legacy`；手改过的角色卡不会被重写。字段与校验规则见 `docs/character-data.md`「法术列表」。
 

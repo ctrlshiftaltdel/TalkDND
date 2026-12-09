@@ -563,6 +563,39 @@ enum OriginalCmd {
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Plan,
+    /// Transition deviation mode from anchored to branching (allows recording rewritten premises)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Branch {
+        #[arg(long)]
+        reason: String,
+    },
+    /// Manage rewritten adventure premises (requires branching or detached mode)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Premise {
+        #[command(subcommand)]
+        cmd: OriginalPremiseCmd,
+    },
+    /// Transition deviation mode to detached (situation sandbox; lifts per-chapter ratio ceilings)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Detach {
+        #[arg(long)]
+        reason: String,
+    },
+}
+
+#[derive(Subcommand, Clone)]
+enum OriginalPremiseCmd {
+    /// Record a rewritten adventure premise caused by player decisions
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Add {
+        text: Vec<String>,
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Subcommand, Clone)]
@@ -1159,6 +1192,9 @@ fn gate_entry(cli: &Cli) -> &'static str {
         Cmd::Original { cmd } => match cmd {
             OriginalCmd::Add { .. } => "talkdnd:original-add",
             OriginalCmd::Plan => "talkdnd:original-plan",
+            OriginalCmd::Branch { .. }
+            | OriginalCmd::Premise { .. }
+            | OriginalCmd::Detach { .. } => "talkdnd:original-mode",
             OriginalCmd::List | OriginalCmd::Status => "talkdnd:original-read",
         },
         Cmd::Adventure { cmd } => match cmd {
@@ -1864,6 +1900,13 @@ fn dispatch(
                 OriginalCmd::List => original::list(&s)?,
                 OriginalCmd::Status => original::status_lines(&s)?,
                 OriginalCmd::Plan => vec![original::plan(&s)?],
+                OriginalCmd::Branch { reason } => original::branch(&s, &reason)?,
+                OriginalCmd::Premise { cmd } => match cmd {
+                    OriginalPremiseCmd::Add { text, reason } => {
+                        original::add_premise(&s, &text.join(" "), &reason)?
+                    }
+                },
+                OriginalCmd::Detach { reason } => original::detach(&s, &reason)?,
             };
             for l in lines {
                 println!("{l}");

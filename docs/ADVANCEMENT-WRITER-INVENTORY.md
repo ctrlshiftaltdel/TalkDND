@@ -288,7 +288,7 @@
 | §2.5 日志追加（`save::append`、`rolls::append`、`player::append_*`） | 随调用方 | — | 协议存档上未持有 SAVE 则拒绝且不追加；未初始化存档保持原行为 |
 | §2.6 `identify` | `talkdnd:identify` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `reveal add` | `talkdnd:reveal-add` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
-| §2.6 `original add` / `original plan` | `talkdnd:original-add` / `talkdnd:original-plan` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
+| §2.6 `original add` / `original plan` / `original branch|premise|detach` | `talkdnd:original-add` / `talkdnd:original-plan` / `talkdnd:original-mode` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `entity add/rename/retire` | `talkdnd:entity-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `relation add/end` | `talkdnd:relation-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `time enable/disable/set/advance/event add/done/skip` | `talkdnd:time-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
