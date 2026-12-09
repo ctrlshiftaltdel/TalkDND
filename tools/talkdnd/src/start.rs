@@ -656,7 +656,9 @@ pub fn digest_with(
     );
     d += &format!("- 自动化：{}\n", crate::settings::automation_digest(save)?);
     d += &format!("- 规则硬度：{}\n", crate::settings::hardness_digest(save)?);
-    d += &format!("- 战役基调：{}\n", crate::settings::tone_digest(save)?);
+    if let Some(tone) = crate::settings::tone_digest_if_custom(save)? {
+        d += &format!("- 战役基调：{tone}\n");
+    }
     d += &rules_source_line(root, &rs);
     let pack_digest = crate::library::pack_digest_line(root, save)?;
     d += &format!("- 完整书内容包：{pack_digest}\n");

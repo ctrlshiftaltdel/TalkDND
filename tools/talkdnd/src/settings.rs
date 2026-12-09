@@ -803,13 +803,18 @@ pub fn hardness_digest(save_dir: &Path) -> Result<String> {
     let known = known_ids(save_dir);
     let scene = progress::scene(save_dir).map(|label| known.scene_for_label(&label));
     let resolved = resolve_hardness(&meta.settings, scene.as_deref(), None, None);
+    let scenes = meta.settings.hardness.scenes.len();
+    let encounters = meta.settings.hardness.encounters.len();
+    if scenes == 0 && encounters == 0 {
+        return Ok(format!("{}（{}）", resolved.tier, resolved.tier.zh()));
+    }
     Ok(format!(
         "{}（{}）{}；覆盖：场景 {}、遭遇 {}（`talkdnd settings hardness` 查看来源）",
         resolved.tier,
         resolved.tier.zh(),
         resolved.source.short(),
-        meta.settings.hardness.scenes.len(),
-        meta.settings.hardness.encounters.len()
+        scenes,
+        encounters
     ))
 }
 
@@ -1083,13 +1088,26 @@ pub enum ToneBoundaryCmd {
     },
 }
 
-/// One deterministic line for `talkdnd start` digest and bare `settings`.
+/// One deterministic line for bare `settings`.
 pub fn tone_digest(save_dir: &Path) -> Result<String> {
     let meta = migrate::load(save_dir)?.unwrap_or_default();
     Ok(format!(
         "{}（`talkdnd settings tone` 查看护栏）",
         meta.settings.tone.describe()
     ))
+}
+
+/// Compact digest line for `talkdnd start` only when the save has customized
+/// world-tone guardrails (keeps default `digest.md` within its byte budget).
+pub fn tone_digest_if_custom(save_dir: &Path) -> Result<Option<String>> {
+    let meta = migrate::load(save_dir)?.unwrap_or_default();
+    if meta.settings.tone == Tone::default() {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "{}（`talkdnd settings tone` 查看护栏）",
+        meta.settings.tone.describe()
+    )))
 }
 
 /// `settings tone show` lines.
