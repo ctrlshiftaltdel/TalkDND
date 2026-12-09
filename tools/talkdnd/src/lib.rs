@@ -1524,6 +1524,22 @@ fn writer_lists(targets: &str, name: &str) -> bool {
 }
 
 pub fn run<I: IntoIterator<Item = OsString>>(args: I) -> Result<()> {
+    // The clap command tree is large in debug builds and the Windows main
+    // thread has a 1 MiB stack. Parse and dispatch on a thread with headroom so
+    // every subcommand starts reliably on every platform.
+    let args: Vec<OsString> = args.into_iter().collect();
+    let handle = std::thread::Builder::new()
+        .name("talkdnd-cli".to_string())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(move || run_cli(args))
+        .context("start talkdnd CLI thread")?;
+    match handle.join() {
+        Ok(result) => result,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+fn run_cli(args: Vec<OsString>) -> Result<()> {
     let cli = Cli::parse_from(args);
     let root = save::find_root(cli.root.as_deref())?;
     let stage = if combat_sim::playtest::enabled() {
