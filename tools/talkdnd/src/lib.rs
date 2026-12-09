@@ -50,6 +50,7 @@ pub mod reveal;
 pub mod rolls;
 pub mod sandbox;
 pub mod save;
+pub mod savedb;
 pub mod secret;
 pub mod service;
 pub mod settings;
@@ -390,6 +391,13 @@ enum Cmd {
     Clock {
         #[command(subcommand)]
         cmd: clocks::Cmd,
+    },
+    /// Embedded SQLite + FTS5 shadow read-only index (`Saves/<slot>/save.db`)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Db {
+        #[command(subcommand)]
+        cmd: savedb::Cmd,
     },
     /// Table settings (dice display, style, automation, hardness, world tone)
     ///
@@ -1280,6 +1288,10 @@ fn gate_entry(cli: &Cli) -> &'static str {
                 "talkdnd:clock-write"
             }
         },
+        Cmd::Db { cmd } => match cmd {
+            savedb::Cmd::Status { .. } | savedb::Cmd::Search { .. } => "talkdnd:db-read",
+            savedb::Cmd::Rebuild { .. } => "talkdnd:db-rebuild",
+        },
         Cmd::Reveal { cmd } => match cmd {
             RevealCmd::Add { .. } => "talkdnd:reveal-add",
             RevealCmd::List { .. } | RevealCmd::Check { .. } => "talkdnd:reveal-read",
@@ -2073,6 +2085,10 @@ fn dispatch(
         Cmd::Clock { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             clocks::run(&s, cmd)?;
+        }
+        Cmd::Db { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            savedb::run(&root, &s, cmd)?;
         }
         Cmd::Reveal { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
