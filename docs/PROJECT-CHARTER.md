@@ -231,6 +231,16 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-10 — Documentation drift corrected against the `v1.14.0` code (v1.15.0 item 4, #556)
+
+Docs-only corrections found while planning `v1.15.0`. No program behaviour, schema, version or dependency changed.
+
+- **SQLite RFC as-built status**: [2026-12-09-phase-f-sqlite-storage-rfc.md](decisions/2026-12-09-phase-f-sqlite-storage-rfc.md) said "Implemented (F0–F3)" and that `combat-sim::integrity` fingerprints `save.db`. On `v1.14.0` the integrity manifest does not include `save.db` (it is a derived, rebuildable index; `talkdnd db verify` / `db rebuild` cover it), the WAL checkpoint runs before checkpoint snapshot, checkpoint restore and the migration backup but not before every integrity snapshot, YAML and Markdown remain the source of truth, and the F3 goal (YAML ledgers demoted to migration input) is not implemented. The RFC status line and its new §7 now say so; switching any write path to SQLite still needs its own design and owner decision.
+- **DM guide index**: `LetsPlay/docs/entities.md` and `LetsPlay/docs/campaign-continuity.md` were reachable only through second-level docs. Two rows of the index table in `LetsPlay/AGENTS.md` now point to them; the file stays at 150 lines.
+- **53-EU harness**: `acceptance_53eu` carries an `#[ignore]` reason naming the environment variables it needs.
+
+The stale hand-written spell counts in `docs/SPELLCASTING.md` §1.4 are corrected together with the Batch 3 data change that moves them again (#556, item 2).
+
 ### 2026-12-09 — v1.14.0 Phase H3 Optional Rules & Multiclassing release
 
 Bumped the Cargo workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.13.0` to `1.14.0` and added the matching `v1.14.0` section to `CHANGELOG.md` following delivery of both owner-approved Phase H3 features: Optional Rules & Hardness Engine Wiring (#553) and Edition-Accurate Multiclassing M1 + M2 (#554). Save schema remains 10 (11 on admitted Linux ext4 saves), single-class sheets remain `CharFile.version = 1` while multiclass sheets isolate via per-card `CharFile.version = 2`, `STATE_SCHEMA_VERSION` remains 1, and default combat AI remains `LegacyHeuristic`.
