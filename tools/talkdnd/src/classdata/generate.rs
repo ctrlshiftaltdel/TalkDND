@@ -79,14 +79,77 @@ pub fn slots(caster: &str, rs: &str, lvl: i32) -> Vec<i32> {
         "full" => lvl,
         "half" if rs == "2014" && lvl < 2 => 0,
         "half" => (lvl + 1) / 2,
+        "third" if lvl < 3 => 0,
+        "third" => (lvl + 2) / 3,
         _ => 0,
     };
     if eff <= 0 {
         return Vec::new();
     }
-    let row = FULL[(eff.min(20) - 1) as usize];
+    slots_for_ecl(eff)
+}
+
+/// Standard Spellcasting slot row for an Effective Caster Level (1..=20).
+pub fn slots_for_ecl(ecl: i32) -> Vec<i32> {
+    if ecl <= 0 {
+        return Vec::new();
+    }
+    let row = FULL[(ecl.min(20) - 1) as usize];
     let n = row.iter().rposition(|x| *x > 0).map(|i| i + 1).unwrap_or(0);
     row[..n].to_vec()
+}
+
+/// Combined Effective Caster Level (ECL) and standard Spellcasting slots for a
+/// multiclass character, strictly isolated by edition:
+/// - Single standard-casting class (even if multiclassed with non-casters or
+///   Warlock Pact Magic): uses that class's own slot table (`slots()`).
+/// - Two or more standard-casting classes:
+///   - `full`: +level
+///   - `half`: +floor(level/2) in 2014 (SRD 5.1) vs +ceil(level/2) in 2024 (SRD 5.2.1)
+///   - `third`: +floor(level/3)
+///   - `pact` / `none`: excluded (Pact Magic is tracked separately)
+pub fn multiclass_slots(classes: &[(String, i32)], book: &Book, rs: &str) -> (i32, Vec<i32>) {
+    let casters: Vec<(&str, i32)> = classes
+        .iter()
+        .filter_map(|(cid, lvl)| {
+            if *lvl <= 0 {
+                return None;
+            }
+            let caster = book.class(cid).and_then(|cd| cd.caster.as_deref())?;
+            match caster {
+                "full" | "half" | "third" => Some((caster, *lvl)),
+                _ => None,
+            }
+        })
+        .collect();
+    if casters.is_empty() {
+        return (0, Vec::new());
+    }
+    if casters.len() == 1 {
+        let (caster, lvl) = casters[0];
+        let s = slots(caster, rs, lvl);
+        let ecl = match caster {
+            "full" => lvl,
+            "half" if rs == "2014" && lvl < 2 => 0,
+            "half" => (lvl + 1) / 2,
+            "third" if lvl < 3 => 0,
+            "third" => (lvl + 2) / 3,
+            _ => 0,
+        };
+        return (ecl, s);
+    }
+    let mut ecl = 0i32;
+    for (caster, lvl) in casters {
+        ecl += match caster {
+            "full" => lvl,
+            "half" if rs == "2024" => (lvl + 1) / 2,
+            "half" => lvl / 2,
+            "third" => lvl / 3,
+            _ => 0,
+        };
+    }
+    let ecl = ecl.clamp(0, 20);
+    (ecl, slots_for_ecl(ecl))
 }
 
 pub fn pact(lvl: i32) -> (i32, i32) {

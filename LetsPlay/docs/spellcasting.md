@@ -27,7 +27,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 - **两版反制法术（Counterspell）**：满足可见、60 尺内、有可用反应与 ≥3 环法术位时自动提供反制窗口（PC 经 `reaction <ID> take|pass` 确认，NPC 自动反制；支持 LIFO 反制链）。**2014** 对 3 环及以下（或不超过所用反制槽位）自动成功，更高环作施法属性检定（DC = 10 + 法术环级），被反制者仍消耗动作与法术位；**2024** 仅对含 V/S/M 成分的法术触发，由施法者作体质豁免（DC = 反制者法术豁免 DC），失败则法术消散且**退回法术位并清除本回合已用槽记录**（包括 2024 Ready 预付或长施法完成时被反制的情况）。
 - 有逐级骰表时，升环替换主伤害骰或治疗骰。没有骰表时，DM 用 `--confirm-manual` 确认自己处理额外飞弹、多目标或睡眠池等升环效果，程序按所选环级扣槽并结算基础效果。除此之外，主要效果已由程序结算、只是带有未自动化子句的法术（例如 Fireball 里未持握的易燃物起火）不需要确认，直接施放即可，日志用 `MANUAL: …` 行提醒 DM 处理剩余部分。
 - 戏法不能 `--slot`；伤害戏法（Fire Bolt、Shocking Grasp、Sacred Flame）按角色等级 5/11/17 自动换骰。
-- 契约施法者（Warlock）的 ref 已被 `spells sync` 覆盖为契约环，`--slot` 会被拒绝；Mystic Arcanum 消耗 `arcanum-N`，同样拒绝 `--slot`。
+- 契约施法者（Warlock）的 ref 已被 `spells sync` 覆盖为契约环，`--slot` 会被拒绝；Mystic Arcanum 消耗 `arcanum-N`，同样拒绝 `--slot`。兼职把普通施法与邪术师组合时，普通法术位按当前版本的有效施法者等级（ECL：2014 半施法向下取整，2024 SRD 5.2.1 半施法向上取整；若启用 `optional_rules.spell_points` 则转为法术点数）合并计算，契约魔法独立记在 `pact-slot` 中；多职业管理各职业法术列表时在 `talkdnd char <名字> spells|prepare|unprepare|learn|scribe|ritual` 上加 `--class <职业>`。
 - 分钟或小时级的法术走下文的长施法流程。
 
 ## 材料与成分（声明制）

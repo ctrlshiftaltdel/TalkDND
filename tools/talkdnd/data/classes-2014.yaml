@@ -9,6 +9,8 @@ ruleset: "2014"
 classes:
   barbarian:
     caster: none
+    multiclass_prereq: {all: {str: 13}}
+    multiclass_proficiencies: {armor: [shields], weapons: [simple, martial]}
     weapons: [simple, martial]
     features:
       - [1, Rage, 附赠动作进入狂暴：力量攻击伤害加值、钝击/穿刺/挥砍抗性、力量检定与豁免优势]
@@ -158,6 +160,8 @@ classes:
       - {grant: any_class, from_level: 14, count: 2, counts: true}
       - {grant: any_class, from_level: 18, count: 2, counts: true}
     caster: full
+    multiclass_prereq: {all: {cha: 13}}
+    multiclass_proficiencies: {armor: [light], tools: ["one musical instrument"], skills_choose: 1}
     weapons: [simple, hand-crossbow, longsword, rapier, shortsword]
     cantrips: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     known: [4,5,6,7,8,9,10,11,12,14,15,15,16,18,19,19,20,22,22,22]
@@ -297,6 +301,8 @@ classes:
     # 2014 仪式资格按职业（2024 走 edition 级 rules.spellcasting.ritual）。
     ritual: prepared
     caster: full
+    multiclass_prereq: {all: {wis: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields]}
     weapons: [simple]
     cantrips: [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5]
     prepared: wis+level
@@ -445,6 +451,8 @@ classes:
     # 2014 仪式资格按职业（2024 走 edition 级 rules.spellcasting.ritual）。
     ritual: prepared
     caster: full
+    multiclass_prereq: {all: {wis: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields]}
     weapons: [club, dagger, dart, javelin, mace, quarterstaff, scimitar, sickle, sling, spear]
     cantrips: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     prepared: wis+level
@@ -529,6 +537,8 @@ classes:
           - [14, "Nature's Sanctuary", 野兽与植物攻击你前需感知豁免]
   fighter:
     caster: none
+    multiclass_prereq: {any: {str: 13, dex: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields], weapons: [simple, martial]}
     weapons: [simple, martial]
     asi: [4,6,8,12,14,16,19]
     features:
@@ -553,6 +563,8 @@ classes:
           - [18, Survivor, HP 不足一半时每回合恢复 5 + 体质]
   monk:
     caster: none
+    multiclass_prereq: {all: {dex: 13, wis: 13}}
+    multiclass_proficiencies: {weapons: [simple, shortsword]}
     weapons: [simple, shortsword]
     martial_arts: [4,4,4,4,6,6,6,6,6,6,8,8,8,8,8,8,10,10,10,10]
     features:
@@ -622,6 +634,8 @@ classes:
     # 2014 仪式资格按职业（2024 走 edition 级 rules.spellcasting.ritual）。
     ritual: none
     caster: half
+    multiclass_prereq: {all: {str: 13, cha: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields], weapons: [simple, martial]}
     weapons: [simple, martial]
     prepared: cha+half
     features:
@@ -706,6 +720,8 @@ classes:
     # 2014 仪式资格按职业（2024 走 edition 级 rules.spellcasting.ritual）。
     ritual: none
     caster: half
+    multiclass_prereq: {all: {dex: 13, wis: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields], weapons: [simple, martial], skills_choose: 1}
     weapons: [simple, martial]
     known: [0,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11]
     features:
@@ -731,6 +747,8 @@ classes:
           - [15, "Superior Hunter's Defense", 选择一种高级防御]
   rogue:
     caster: none
+    multiclass_prereq: {all: {dex: 13}}
+    multiclass_proficiencies: {armor: [light], tools: ["thieves' tools"], skills_choose: 1}
     weapons: [simple, hand-crossbow, longsword, rapier, shortsword]
     asi: [4,8,10,12,16,19]
     features:
@@ -882,6 +900,7 @@ classes:
     # 2014 仪式资格按职业（2024 走 edition 级 rules.spellcasting.ritual）。
     ritual: none
     caster: full
+    multiclass_prereq: {all: {cha: 13}}
     weapons: [dagger, dart, sling, quarterstaff, light-crossbow]
     cantrips: [4,4,4,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6]
     known: [2,3,4,5,6,7,8,9,10,11,12,12,13,13,14,14,15,15,15,15]
@@ -976,6 +995,8 @@ classes:
     # Mystic Arcanum：11/13/15/17 级解锁 arcanum-6..9（长休各 1 次）。
     arcanum: true
     caster: pact
+    multiclass_prereq: {all: {cha: 13}}
+    multiclass_proficiencies: {armor: [light], weapons: [simple]}
     weapons: [simple]
     cantrips: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     known: [2,3,4,5,6,7,8,9,10,10,11,11,12,12,13,13,14,14,15,15]
@@ -1221,6 +1242,7 @@ classes:
     # 抄书成本（SRD：每法术环级 2 小时 + 50 gp）。
     scribe: {hours_per_level: 2, cost_gp_per_level: 50}
     caster: full
+    multiclass_prereq: {all: {int: 13}}
     weapons: [dagger, dart, sling, quarterstaff, light-crossbow]
     cantrips: [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5]
     prepared: int+level

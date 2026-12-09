@@ -843,6 +843,7 @@ fn grant_levels_gate_sources_but_rings_stay_with_max_castable() {
         &save,
         "war",
         Op::Learn {
+            class: None,
             spell: "blindness-deafness".into(),
         },
     )
@@ -856,6 +857,7 @@ fn grant_levels_gate_sources_but_rings_stay_with_max_castable() {
         &save,
         "war",
         Op::Learn {
+            class: None,
             spell: "counterspell".into(),
         },
     )
@@ -1199,6 +1201,7 @@ fn prepare_and_unprepare_cover_all_eight_casting_classes() {
                     &save,
                     "hero",
                     Op::Learn {
+                        class: None,
                         spell: spell.clone(),
                     },
                 )
@@ -1208,6 +1211,7 @@ fn prepare_and_unprepare_cover_all_eight_casting_classes() {
                     &save,
                     "hero",
                     Op::Prepare {
+                        class: None,
                         spell: spell.clone(),
                     },
                 )
@@ -1233,6 +1237,7 @@ fn prepare_and_unprepare_cover_all_eight_casting_classes() {
                     &save,
                     "hero",
                     Op::Unprepare {
+                        class: None,
                         spell: spell.clone(),
                     },
                 )
@@ -1246,6 +1251,7 @@ fn prepare_and_unprepare_cover_all_eight_casting_classes() {
                     &save,
                     "hero",
                     Op::Unprepare {
+                        class: None,
                         spell: spell.clone(),
                     },
                 )
@@ -1285,6 +1291,7 @@ fn source_and_book_checks_refuse_and_write_nothing() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "fire-bolt".into(),
         },
     )
@@ -1298,6 +1305,7 @@ fn source_and_book_checks_refuse_and_write_nothing() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "no-such-spell".into(),
         },
     )
@@ -1311,6 +1319,7 @@ fn source_and_book_checks_refuse_and_write_nothing() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "guidance".into(),
         },
     )
@@ -1321,6 +1330,7 @@ fn source_and_book_checks_refuse_and_write_nothing() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "spiritual-weapon".into(),
         },
     )
@@ -1331,6 +1341,7 @@ fn source_and_book_checks_refuse_and_write_nothing() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -1368,6 +1379,7 @@ fn over_capacity_prepare_is_refused() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "guiding-bolt".into(),
         },
     )
@@ -1404,6 +1416,7 @@ fn spellbook_prepare_needs_the_book_and_scribe_costs_gold() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "shield".into(),
         },
     )
@@ -1415,6 +1428,7 @@ fn spellbook_prepare_needs_the_book_and_scribe_costs_gold() {
         &save,
         "hero",
         Op::Scribe {
+            class: None,
             spell: "shield".into(),
             hours: None,
             cost_gp: None,
@@ -1437,6 +1451,7 @@ fn spellbook_prepare_needs_the_book_and_scribe_costs_gold() {
         &save,
         "hero",
         Op::Scribe {
+            class: None,
             spell: "shield".into(),
             hours: None,
             cost_gp: None,
@@ -1455,6 +1470,7 @@ fn spellbook_prepare_needs_the_book_and_scribe_costs_gold() {
         &save,
         "hero",
         Op::Scribe {
+            class: None,
             spell: "shield".into(),
             hours: None,
             cost_gp: None,
@@ -1487,6 +1503,7 @@ fn always_prepared_refuses_unprepare_and_prepare() {
         &save,
         "hero",
         Op::Unprepare {
+            class: None,
             spell: "cure-wounds".into(),
         },
     )
@@ -1496,6 +1513,7 @@ fn always_prepared_refuses_unprepare_and_prepare() {
         &save,
         "hero",
         Op::Prepare {
+            class: None,
             spell: "cure-wounds".into(),
         },
     )
@@ -1525,6 +1543,7 @@ fn warlock_arcanum_routes_learn_and_limits_rings() {
         &save,
         "hero",
         Op::Learn {
+            class: None,
             spell: "eyebite".into(),
         },
     )
@@ -1537,6 +1556,7 @@ fn warlock_arcanum_routes_learn_and_limits_rings() {
         &save,
         "hero",
         Op::Learn {
+            class: None,
             spell: "eyebite".into(),
         },
     )
@@ -1547,6 +1567,7 @@ fn warlock_arcanum_routes_learn_and_limits_rings() {
         &save,
         "hero",
         Op::Learn {
+            class: None,
             spell: "circle-of-death".into(),
         },
     )
@@ -1572,6 +1593,7 @@ fn warlock_arcanum_routes_learn_and_limits_rings() {
         &save,
         "hero",
         Op::Learn {
+            class: None,
             spell: "eyebite".into(),
         },
     )
@@ -1581,6 +1603,7 @@ fn warlock_arcanum_routes_learn_and_limits_rings() {
         &save,
         "hero",
         Op::Learn {
+            class: None,
             spell: "hellish-rebuke".into(),
         },
     )
@@ -1591,6 +1614,7 @@ fn warlock_arcanum_routes_learn_and_limits_rings() {
         &save,
         "hero",
         Op::Learn {
+            class: None,
             spell: "hellish-rebuke".into(),
         },
     )
@@ -1645,6 +1669,7 @@ fn sync_adds_managed_refs_keeps_unmanaged_and_dry_run_writes_nothing() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: true }),
         },
@@ -1661,6 +1686,7 @@ fn sync_adds_managed_refs_keeps_unmanaged_and_dry_run_writes_nothing() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -1730,6 +1756,7 @@ fn sync_removes_stale_union_refs_and_keeps_unmanaged() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: true }),
         },
@@ -1750,6 +1777,7 @@ fn sync_removes_stale_union_refs_and_keeps_unmanaged() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -1792,6 +1820,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "wix",
         Op::Learn {
+            class: None,
             spell: "fireball".into(),
         },
     )
@@ -1818,6 +1847,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "wix",
         Op::Learn {
+            class: None,
             spell: "fireball".into(),
         },
     )
@@ -1843,6 +1873,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "thorn",
         Op::Prepare {
+            class: None,
             spell: "slow".into(),
         },
     )
@@ -1864,6 +1895,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "thorn",
         Op::Prepare {
+            class: None,
             spell: "slow".into(),
         },
     )
@@ -1876,6 +1908,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -1902,6 +1935,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "thorn",
         Op::Unprepare {
+            class: None,
             spell: "slow".into(),
         },
     )
@@ -1925,6 +1959,7 @@ fn unselected_subclass_sources_are_refused_but_selected_work() {
         &save,
         "mel",
         Op::Learn {
+            class: None,
             spell: "spirit-guardians".into(),
         },
     )
@@ -1955,6 +1990,7 @@ fn sync_overrides_costs_for_pact_and_arcanum_only() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -2002,6 +2038,7 @@ fn sync_overrides_costs_for_pact_and_arcanum_only() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -2036,6 +2073,7 @@ fn sync_dedupes_managed_refs_and_unprepare_drops_the_ref() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -2056,6 +2094,7 @@ fn sync_dedupes_managed_refs_and_unprepare_drops_the_ref() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -2075,6 +2114,7 @@ fn sync_dedupes_managed_refs_and_unprepare_drops_the_ref() {
         &save,
         "hero",
         Op::Unprepare {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -2111,6 +2151,7 @@ fn prepared_refs_resolve_and_unprepared_do_not() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -2205,6 +2246,7 @@ fn adopt_maps_precisely_and_keeps_unmatched_legacy() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Adopt { maps: vec![] }),
         },
@@ -2225,6 +2267,7 @@ fn adopt_maps_precisely_and_keeps_unmatched_legacy() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Adopt {
                 maps: vec!["治疗真言=healing-word".into()],
@@ -2243,6 +2286,7 @@ fn adopt_maps_precisely_and_keeps_unmatched_legacy() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Adopt {
                 maps: vec!["神秘未知术=magic-missile".into()],
@@ -2259,6 +2303,7 @@ fn adopt_maps_precisely_and_keeps_unmatched_legacy() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Adopt {
                 maps: vec!["不存在=healing-word".into()],
@@ -2296,6 +2341,7 @@ fn adopt_creates_the_block_from_the_body_and_keeps_body_intact() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Adopt { maps: vec![] }),
         },
@@ -2387,6 +2433,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "detect-magic".into(),
         },
     )
@@ -2399,6 +2446,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -2409,6 +2457,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "sanctuary".into(),
         },
     )
@@ -2436,6 +2485,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "detect-magic".into(),
         },
     )
@@ -2467,6 +2517,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "detect-magic".into(),
         },
     )
@@ -2497,6 +2548,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "detect-magic".into(),
         },
     )
@@ -2510,6 +2562,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -2537,6 +2590,7 @@ fn ritual_follows_the_two_edition_models() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "detect-magic".into(),
         },
     )
@@ -2570,6 +2624,7 @@ fn ritual_fails_closed_without_content_data() {
         &save,
         "hero",
         Op::Ritual {
+            class: None,
             spell: "detect-magic".into(),
         },
     )
@@ -2832,6 +2887,7 @@ fn non_caster_and_missing_block_fail_with_clear_errors() {
         &save,
         "rex",
         Op::Prepare {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -2859,6 +2915,7 @@ fn non_caster_and_missing_block_fail_with_clear_errors() {
         &save,
         "mina",
         Op::Spells {
+            class: None,
             json: false,
             cmd: None,
         },
@@ -2869,6 +2926,7 @@ fn non_caster_and_missing_block_fail_with_clear_errors() {
         &save,
         "mina",
         Op::Prepare {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -2956,6 +3014,7 @@ fn always_prepared_grants_seed_at_chargen_and_sync_backfills() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -2997,6 +3056,7 @@ fn always_prepared_grants_seed_at_chargen_and_sync_backfills() {
         &save2,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: true }),
         },
@@ -3014,6 +3074,7 @@ fn always_prepared_grants_seed_at_chargen_and_sync_backfills() {
         &save2,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -3023,6 +3084,7 @@ fn always_prepared_grants_seed_at_chargen_and_sync_backfills() {
         &save2,
         "hero",
         Op::Unprepare {
+            class: None,
             spell: "bless".into(),
         },
     )
@@ -3051,6 +3113,7 @@ fn always_prepared_does_not_count_against_the_prepared_cap() {
         &save,
         "hero",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -3058,8 +3121,15 @@ fn always_prepared_does_not_count_against_the_prepared_cap() {
     .unwrap();
     // 1 级 Life（wis 16）上限 4：播种 2 个之后仍能准备满 4 个。
     for s in ["shield-of-faith", "sanctuary", "command", "healing-word"] {
-        run_op(&save, "hero", Op::Prepare { spell: s.into() })
-            .unwrap_or_else(|e| panic!("prepare {s}: {e}"));
+        run_op(
+            &save,
+            "hero",
+            Op::Prepare {
+                spell: s.into(),
+                class: None,
+            },
+        )
+        .unwrap_or_else(|e| panic!("prepare {s}: {e}"));
     }
     let lists = lists_of(&save, "hero");
     assert_eq!(lists.prepared.len(), 4, "seeds must not consume the cap");
@@ -3086,6 +3156,7 @@ fn seeded_2024_life_and_fiend_follow_from_level() {
         &save,
         "lumen",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -3110,6 +3181,7 @@ fn seeded_2024_life_and_fiend_follow_from_level() {
         &save,
         "ash",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -3136,6 +3208,7 @@ fn seeded_2024_life_and_fiend_follow_from_level() {
         &save,
         "ash",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Sync { dry_run: false }),
         },
@@ -3181,6 +3254,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "lifen",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -3206,6 +3280,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "oak",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -3231,6 +3306,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "volcano".into(),
@@ -3246,6 +3322,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -3269,6 +3346,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: None,
         },
@@ -3286,6 +3364,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: true,
             cmd: None,
         },
@@ -3299,6 +3378,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -3326,6 +3406,7 @@ fn terrain_command_validates_filters_and_displays() {
         &save24,
         "moss",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arid".into(),
@@ -3360,6 +3441,7 @@ fn terrain_failures_and_views_write_nothing() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "volcano".into(),
@@ -3373,6 +3455,7 @@ fn terrain_failures_and_views_write_nothing() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: None,
         },
@@ -3407,6 +3490,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -3418,6 +3502,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "forest".into(),
@@ -3445,6 +3530,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: false,
             cmd: None,
         },
@@ -3459,6 +3545,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "thorn",
         Op::Spells {
+            class: None,
             json: true,
             cmd: None,
         },
@@ -3494,6 +3581,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "rowan",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),
@@ -3506,6 +3594,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "rowan",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "forest".into(),
@@ -3539,6 +3628,7 @@ fn terrain_switch_retires_previous_grants_and_keeps_manual_prepared() {
         &save,
         "rowan",
         Op::Spells {
+            class: None,
             json: false,
             cmd: Some(charsheet::SpellsCmd::Terrain {
                 terrain: "arctic".into(),

@@ -231,6 +231,15 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-09 — Delivered Multiclassing M1 + M2 (Phase H3 Feature 2)
+
+Delivered the owner-approved multiclassing system (`docs/decisions/2026-12-09-phase-h3-multiclassing-rfc.md`) with strict 2014/2024 data-driven isolation, zero new crate dependencies, `STATE_SCHEMA_VERSION` unchanged at `1`, and zero changes to `tools/combat-sim/src`:
+- **Edition-accurate class rules (`classes-{2014,2024}.yaml`)**: Added `multiclass_prereq` and `multiclass_proficiencies` for all 12 SRD classes in both editions; `multiclass_slots` computes combined Effective Caster Level (ECL) strictly by the save's ruleset (2014 half-caster floor vs 2024 SRD 5.2.1 half-caster ceil), grants multiclass proficiencies on first level in a new class, and uses the target class's hit die and subclass unlock level.
+- **RAW prerequisites & audited DM override**: `talkdnd level-up <who> --class <id>` enforces ability prerequisites on both existing and target classes by default; `--ignore-prereq --dm-confirm "<reason>"` allows explicit table-rule overrides and records an audit trail in command output, session log, and sheet `tail_md`.
+- **Per-card `CharFile.version = 2` isolation**: Multiclass sheets persist `version: 2`, `classes`, and `spells_by_class` inside `sheets/<id>.yaml`, while single-class sheets remain `version: 1` with zero forced migration and older binaries fail closed cleanly on `version: 2`.
+- **Mixed Hit Dice & per-class subclass/spell lists**: Multiclass sheets track per-die pools (`hit-dice-d10`, `hit-dice-d6`, etc.); `talkdnd char <who> rest short --hd N [--die dN]` spends from the requested die pool and long rest restores 2014 half-total (min 1, largest die first) vs 2024 full; `char <who> set subclass <id> --class <id>` and `char <who> spells|prepare|unprepare|learn|scribe|ritual --class <id>` operate per class while keeping Warlock Pact Magic separate in `pact-slot` and respecting `optional_rules.spell_points`.
+- **Frozen D-protocol boundary**: Schema-11 Linux ext4 `advancement identity-preview` and `advancement submit` remain strictly fail-closed on multiclass characters (`version > 1 || classes.len() > 1`).
+
 ### 2026-12-09 — Delivered Optional Rules & Hardness Engine Wiring (Phase H3 Feature 1)
 
 Delivered the owner-approved DMG optional-rules and hardness engine wiring (`docs/decisions/2026-12-09-phase-h3-optional-rules-engine-rfc.md`) with zero new crate dependencies, `STATE_SCHEMA_VERSION` unchanged at `1`, and `combat-sim` remaining decoupled from `talkdnd`:

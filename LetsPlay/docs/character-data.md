@@ -50,6 +50,13 @@ combat-sim 仍从角色卡的 `combat yaml` 块读数据，从 `party-state.yaml
 
 **数量与来源**：来源校验按职业表 + 子职授予 + Magical Secrets（`classes-<版本>.yaml`）失败关闭；D-8——工具不强制"刚长休才能准备"，只在成功时提示。升级后数量上限变化由 `level-up` 提示新增选择，已有法术与 ref 不会被静默删除。
 
+### 兼职（多职业，`CharFile.version = 2`）
+
+- 单职业角色卡保持 `version: 1` 不变；一旦角色通过 `talkdnd level-up <名字> --class <新职业>` 兼职，该角色自己的 `sheets/<id>.yaml` 升级为 `version: 2`（按卡隔离，其余单职业队友不受影响；旧版二进制读到 `version: 2` 会失败关闭）。
+- **分职业子职与法术列表**：多职业角色用 `char <名字> set subclass <子职> --class <职业>` 指定要选子职的职业；各职业独立维护 `spells_by_class`，`char <名字> spells|prepare|unprepare|learn|scribe|ritual` 支持 `--class <职业>` 指定目标施法职业（缺省时若唯一施法职业则自动选中，多个施法职业时报错要求显式指定）。
+- **混合生命骰短休/长休**：兼职不同生命骰的职业会生成 `hit-dice-d10`、`hit-dice-d6` 等分池资源；短休时用 `char <名字> rest short --hd N --die d10` 指定所花骰池。长休按存档版本恢复：2014 恢复总生命骰数的一半（向下取整，至少 1，优先补最大面数骰池），2024 恢复全部。
+- **成长提交边界**：冻结中的 Linux ext4 schema-11 D 协议（`advancement identity-preview` / `submit`）对兼职角色（`version > 1`）保持失败关闭，兼职升级统一使用 `talkdnd level-up`。
+
 ## 角色卡怎么生成
 
 `Characters/<名字>.md` = 上半部分（身份、属性、技能、特性等可读内容，来自建卡或迁移前的原卡）+ 程序生成部分（`<!-- talkdnd:char … -->` 到 `<!-- /talkdnd:char -->`：角色选项、当前状态、物品栏、笔记、DM 备注、combat 数据块）+ 尾部（升级记录）。

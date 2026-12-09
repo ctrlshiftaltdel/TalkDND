@@ -17,7 +17,17 @@ pub fn render_with(
     md += BEGIN;
     md += "\n\n## 角色选项\n\n";
     md += &controller_line(cf.controller());
-    if let Some(sub) = cf.info.get("subclass").filter(|s| !s.trim().is_empty()) {
+    if cf.is_multiclass() {
+        let detail: Vec<String> = cf
+            .classes
+            .iter()
+            .map(|c| match &c.subclass {
+                Some(sub) if !sub.trim().is_empty() => format!("{} {}（{sub}）", c.id, c.level),
+                _ => format!("{} {}", c.id, c.level),
+            })
+            .collect();
+        md += &format!("- **职业**：{}\n", detail.join(" / "));
+    } else if let Some(sub) = cf.info.get("subclass").filter(|s| !s.trim().is_empty()) {
         md += &format!("- **子职**：{sub}\n");
     }
     let info = |k: &str| cf.info.get(k).cloned().unwrap_or_else(|| "—".into());
@@ -207,6 +217,9 @@ pub fn status_line(cf: &CharFile, m: Option<&Member>) -> String {
         }
         if !slots.is_empty() {
             s += &format!(" | 法术位 {}", slots.join(" "));
+        }
+        if let Some(pact) = m.resources.get("pact-slot") {
+            s += &format!(" | 契约位 {}/{}", pact.current, pact.max);
         }
         if !m.conditions.is_empty() {
             s += &format!(

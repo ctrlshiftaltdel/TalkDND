@@ -370,16 +370,68 @@ pub(super) struct SpellClass<'a> {
 }
 
 impl<'a> SpellClass<'a> {
-    /// Resolve the sheet's class. Fails closed for unknown classes,
-    /// non-casting classes and source-data gaps (§3.3/§3.9).
-    pub(super) fn open(cf: &CharFile, book: &'a Book) -> Result<Self> {
-        let class = cf.class().ok_or_else(|| {
-            anyhow!(
-                "{} 没有职业（先 `talkdnd char {} set class <职业>`）",
-                cf.name,
-                cf.id
-            )
-        })?;
+    /// Resolve a specific casting class on single-class or multiclass sheets.
+    /// Fails closed for unknown classes, non-casting classes, ambiguous
+    /// multiclass casters without `--class`, and source-data gaps (§3.3/§3.9).
+    pub(super) fn open_for(cf: &CharFile, book: &'a Book, class_arg: Option<&str>) -> Result<Self> {
+        let (class, class_level, subclass, lists_opt) = if cf.is_multiclass() {
+            let casting: Vec<&ClassEntry> = cf
+                .classes
+                .iter()
+                .filter(|c| book.class(&c.id).and_then(classdata::spell_mode).is_some())
+                .collect();
+            let entry = match class_arg {
+                Some(wanted) => {
+                    let w = wanted.trim().to_lowercase();
+                    cf.classes
+                        .iter()
+                        .find(|c| c.id.eq_ignore_ascii_case(&w))
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "{} 没有职业 `{w}`（当前职业：{}）",
+                                cf.name,
+                                cf.class_summary()
+                            )
+                        })?
+                }
+                None => match casting.as_slice() {
+                    [] => bail!("{} 没有施法职业：没有法术列表命令", cf.name),
+                    [only] => *only,
+                    many => {
+                        let names: Vec<&str> = many.iter().map(|c| c.id.as_str()).collect();
+                        bail!(
+                            "{} 是多施法职业兼职（{}），请用 --class <职业> 指定操作哪个职业的法术列表",
+                            cf.name,
+                            names.join(" / ")
+                        );
+                    }
+                },
+            };
+            let lists = cf.spells_by_class.get(&entry.id);
+            (entry.id.clone(), entry.level, entry.subclass.clone(), lists)
+        } else {
+            let class = cf.class().ok_or_else(|| {
+                anyhow!(
+                    "{} 没有职业（先 `talkdnd char {} set class <职业>`）",
+                    cf.name,
+                    cf.id
+                )
+            })?;
+            if let Some(wanted) = class_arg {
+                let w = wanted.trim().to_lowercase();
+                if !class.eq_ignore_ascii_case(&w) {
+                    bail!("{} 的职业是 `{class}`，不是 `{w}`", cf.name);
+                }
+            }
+            let cd = book.class(&class).ok_or_else(|| {
+                anyhow!(
+                    "职业 `{class}` 在 {} 数据里没有定义：本地数据缺失时先 `talkdnd data import`",
+                    cf.ruleset
+                )
+            })?;
+            let sub = subclass_of_cf(cf, cd);
+            (class, cf.level(), sub, cf.spells.as_ref())
+        };
         let cd = book.class(&class).ok_or_else(|| {
             anyhow!(
                 "职业 `{class}` 在 {} 数据里没有定义：本地数据缺失时先 `talkdnd data import`",
@@ -390,7 +442,7 @@ impl<'a> SpellClass<'a> {
             bail!("职业 `{class}` 不是施法职业：没有法术列表命令");
         }
         // The block's ability is an audit copy (§3.5): fail closed on drift.
-        if let Some(lists) = &cf.spells {
+        if let Some(lists) = lists_opt {
             if !lists.ability.is_empty() {
                 let eff = effective_ability(cd, &class);
                 if lists.ability != eff {
@@ -401,17 +453,13 @@ impl<'a> SpellClass<'a> {
                 }
             }
         }
-        let subclass = subclass_of_cf(cf, cd);
-        let terrain = cf.spells.as_ref().and_then(|l| l.terrain.clone());
-        // Subclass-aware universe (§3.9): only the selected subclass's
-        // grants enter the sources; class-level features_grants always do,
-        // both only once their `from_level` is reached. Terrain-grouped
-        // grants (Land) additionally require the chosen terrain.
+        let terrain = lists_opt.and_then(|l| l.terrain.clone());
+        // Subclass-aware universe (§3.9): evaluated at THIS class's own level.
         let universe = classdata::spell_universe(
             book,
             cd,
             subclass.as_deref(),
-            cf.level(),
+            class_level,
             terrain.as_deref(),
         );
         let terrains = classdata::subclass_terrains(cd, subclass.as_deref());
@@ -428,7 +476,7 @@ impl<'a> SpellClass<'a> {
             ruleset: Some(cf.ruleset.clone()),
             class: Some(class.clone()),
             subclass: subclass.clone(),
-            level: cf.level(),
+            level: class_level,
             scores,
             ..Default::default()
         };
@@ -438,7 +486,7 @@ impl<'a> SpellClass<'a> {
             cd,
             universe,
             gen,
-            level: cf.level(),
+            level: class_level,
             subclass,
             terrains,
             terrain,

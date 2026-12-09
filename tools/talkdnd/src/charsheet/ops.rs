@@ -60,6 +60,9 @@ pub enum Op {
         kind: String,
         #[arg(long, default_value_t = 0)]
         hd: u32,
+        /// Short rest with mixed Hit Dice (multiclass): choose die size, e.g. `d10` or `d6`.
+        #[arg(long)]
+        die: Option<String>,
         /// Long rest: confirm the character ate and drank for 2014 exhaustion recovery.
         #[arg(long)]
         food_and_water: bool,
@@ -148,6 +151,9 @@ pub enum Op {
     Set {
         field: String,
         value: Vec<String>,
+        /// Multiclass: target class id (required for `set subclass` on multiclass sheets)
+        #[arg(long)]
+        class: Option<String>,
         /// background: equipment option (2024 A/B)
         #[arg(long)]
         option: Option<String>,
@@ -172,28 +178,49 @@ pub enum Op {
         /// Stable JSON view (fixed keys, sorted lists); same as `spells show --json`
         #[arg(long)]
         json: bool,
+        /// Multiclass: select one casting class's spell list (default: all/only caster)
+        #[arg(long, global = true)]
+        class: Option<String>,
         #[command(subcommand)]
         cmd: Option<SpellsCmd>,
     },
     /// Add a prepared spell: `prepare bless` (prepared/spellbook classes)
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
-    Prepare { spell: String },
+    Prepare {
+        spell: String,
+        /// Multiclass: target casting class id
+        #[arg(long)]
+        class: Option<String>,
+    },
     /// Remove a prepared spell: `unprepare bless` (`always_prepared` refuses)
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
-    Unprepare { spell: String },
+    Unprepare {
+        spell: String,
+        /// Multiclass: target casting class id
+        #[arg(long)]
+        class: Option<String>,
+    },
     /// Add a known spell (known classes) or a Mystic Arcanum pick (warlock,
     /// rings 6-9): `learn magic-missile`
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
-    Learn { spell: String },
+    Learn {
+        spell: String,
+        /// Multiclass: target casting class id
+        #[arg(long)]
+        class: Option<String>,
+    },
     /// Copy a spell into the wizard spellbook (costs gold/time; not prepared):
     /// `scribe magic-missile` (override with `--hours N --cost-gp N`)
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Scribe {
         spell: String,
+        /// Multiclass: target casting class id
+        #[arg(long)]
+        class: Option<String>,
         #[arg(long)]
         hours: Option<i32>,
         #[arg(long, allow_hyphen_values = true)]
@@ -203,7 +230,12 @@ pub enum Op {
     /// `ritual detect-magic`
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
-    Ritual { spell: String },
+    Ritual {
+        spell: String,
+        /// Multiclass: target casting class id
+        #[arg(long)]
+        class: Option<String>,
+    },
 }
 
 /// Subcommands of `talkdnd char <name> spells`.
@@ -610,11 +642,13 @@ pub(super) fn apply_with_rolls(
         Op::Rest {
             kind,
             hd,
+            die,
             food_and_water,
             consume_supplies,
         } => {
             let prone = prone_condition(save_dir);
             let mut log = Vec::new();
+            let mixed = mixed_hit_dice_pools(m);
             match kind.as_str() {
                 "short" | "短休" => {
                     if food_and_water {
@@ -623,15 +657,125 @@ pub(super) fn apply_with_rolls(
                     if consume_supplies {
                         bail!("--consume-supplies is only for long rests");
                     }
-                    m.short_rest(hd, prone.as_deref(), rng, &mut log)?;
-                    if hd > 0 {
-                        for entry in log.iter().filter(|l| l.contains("spends a Hit Die:")) {
-                            rolls.push(("短休生命骰", entry.clone()));
+                    if mixed.is_empty() {
+                        if let Some(spec) = die.as_deref() {
+                            let sides = parse_die_spec(spec)?;
+                            if m.hit_die != Some(sides) {
+                                bail!(
+                                    "{} has no d{sides} Hit Dice (has d{})",
+                                    cf.name,
+                                    m.hit_die.unwrap_or(0)
+                                );
+                            }
+                        }
+                        m.short_rest(hd, prone.as_deref(), rng, &mut log)?;
+                        if hd > 0 {
+                            for entry in log.iter().filter(|l| l.contains("spends a Hit Die:")) {
+                                rolls.push(("短休生命骰", entry.clone()));
+                            }
+                        }
+                    } else if m.dead || hd == 0 {
+                        m.short_rest(0, prone.as_deref(), rng, &mut log)?;
+                    } else {
+                        let (pool_key, sides) = if let Some(spec) = die.as_deref() {
+                            let sides = parse_die_spec(spec)?;
+                            let key = format!("hit-dice-d{sides}");
+                            if !m.resources.contains_key(&key) {
+                                let have = mixed
+                                    .iter()
+                                    .map(|(_, d)| format!("d{d}"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                bail!("{} has no d{sides} Hit Dice (have: {have})", cf.name);
+                            }
+                            (key, sides)
+                        } else if mixed.len() == 1 {
+                            mixed[0].clone()
+                        } else {
+                            let have = mixed
+                                .iter()
+                                .map(|(k, d)| {
+                                    let r = &m.resources[k];
+                                    format!("d{d} ({}/{})", r.current, r.max)
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                            bail!(
+                                "{} 有多种生命骰（{have}），请用 --die dN 指定（例如 --die d{}）",
+                                cf.name,
+                                mixed[0].1
+                            );
+                        };
+                        let at_full_hp = m.hp >= m.max_hp;
+                        if !at_full_hp {
+                            let left = m
+                                .resources
+                                .get(&pool_key)
+                                .map_or(0, |r| r.current.max(0) as u32);
+                            if hd > left {
+                                bail!("`{}` has only {left} d{sides} Hit Dice left", cf.name);
+                            }
+                        }
+                        m.short_rest(0, prone.as_deref(), rng, &mut log)?;
+                        if at_full_hp {
+                            log.push(format!("{} is at full HP; no Hit Die spent", cf.name));
+                        } else {
+                            let before = m.hp;
+                            for _ in 0..hd {
+                                let roll = rng.roll_die(sides) as i32;
+                                let gain = (roll + m.con_mod).max(0);
+                                let entry = format!(
+                                    "{} spends a Hit Die: d{sides} {roll} {:+} = {gain}",
+                                    cf.name, m.con_mod
+                                );
+                                rolls.push(("短休生命骰", entry.clone()));
+                                log.push(entry);
+                                m.hp = (m.hp + gain).min(m.max_hp);
+                            }
+                            if let Some(r) = m.resources.get_mut(&pool_key) {
+                                r.current -= hd as i32;
+                            }
+                            if before <= 0 && m.hp > 0 {
+                                m.death_saves = Default::default();
+                            }
+                            log.push(format!(
+                                "{} regains {} HP ({}/{})",
+                                cf.name,
+                                m.hp - before,
+                                m.hp,
+                                m.max_hp
+                            ));
                         }
                     }
                 }
                 "long" | "长休" => {
+                    if die.is_some() {
+                        bail!("--die is only for short rests");
+                    }
+                    let prev_mixed: Vec<(String, u32, i32, i32)> = if !m.dead && book.rs == "2014" {
+                        mixed
+                            .iter()
+                            .map(|(k, d)| {
+                                let r = &m.resources[k];
+                                (k.clone(), *d, r.current, r.max)
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     m.long_rest_for_edition(&book.rs, &dying, prone.as_deref(), &mut log);
+                    if !prev_mixed.is_empty() {
+                        let total_max: i32 = prev_mixed.iter().map(|(_, _, _, max)| *max).sum();
+                        let mut budget = (total_max / 2).max(1);
+                        for (k, _d, prev_cur, max) in prev_mixed {
+                            let missing = (max - prev_cur).max(0);
+                            let regain = missing.min(budget);
+                            budget -= regain;
+                            if let Some(r) = m.resources.get_mut(&k) {
+                                r.current = (prev_cur + regain).min(max);
+                            }
+                        }
+                    }
                     if !m.dead && cf.exhaustion > 0 {
                         if book.rs == "2014" && !food_and_water {
                             log.push(format!(
@@ -950,6 +1094,7 @@ pub(super) fn apply_with_rolls(
         Op::Set {
             field,
             value,
+            class,
             option,
             no_gold,
             no_items,
@@ -1047,66 +1192,150 @@ pub(super) fn apply_with_rolls(
                     if sid.is_empty() {
                         bail!("subclass id is empty");
                     }
-                    let class_id = cf
-                        .class()
-                        .ok_or_else(|| anyhow!("set class first (`char set class <id>`)"))?;
                     let root = save_dir.parent().and_then(|p| p.parent());
-                    if let Some(cd) = book.class(&class_id) {
-                        let unlock = cd.subclass_level.unwrap_or(3);
-                        if cf.level() < unlock {
-                            out.push(format!(
-                                "warning: {class_id} chooses a subclass at level {unlock} (current level {})",
-                                cf.level()
-                            ));
-                        }
-                        if let Some(sub) = cd.subclasses.get(&sid) {
-                            for (lv, fname, summary) in &sub.features {
-                                if *lv <= cf.level() {
-                                    let line = if summary.trim().is_empty() {
-                                        format!("子职特性：{fname}")
-                                    } else {
-                                        format!("子职特性：{fname}（{summary}）")
-                                    };
-                                    if !cf.features.contains(&line) {
-                                        cf.features.push(line);
-                                    }
-                                }
-                            }
-                            if !sub.spells.is_empty() || cf.spells.is_some() {
-                                out.push(format!(
-                                    "hint: run `talkdnd char {} spells sync` to refresh subclass/spell refs",
-                                    cf.id
-                                ));
-                            }
-                        } else {
-                            let known: Vec<&str> =
-                                cd.subclasses.keys().map(String::as_str).collect();
-                            let list = if known.is_empty() {
-                                "none".to_string()
-                            } else {
-                                known.join(", ")
-                            };
-                            out.push(format!(
-                                "warning: `{sid}` is not in {class_id}'s loaded subclass data (known: {list}); recorded, apply non-SRD effects by hand or via `dm-note`"
-                            ));
-                        }
-                    }
-                    cf.info.insert("subclass".into(), sid.clone());
-                    let level = cf.level();
                     let use_spell_points =
                         crate::settings::get(save_dir).optional_rules.spell_points;
-                    crate::progress::rebuild_class_derived(
-                        &mut cf.combat,
-                        book,
-                        root,
-                        &cf.ruleset,
-                        &class_id,
-                        Some(&sid),
-                        level,
-                        use_spell_points,
-                    );
-                    recompute(cf, book);
-                    format!("子职 {sid}（特性与职业派生资源已更新）")
+                    if cf.is_multiclass() {
+                        let class_id = class
+                            .as_deref()
+                            .map(crate::chargen::slug)
+                            .filter(|s| !s.is_empty())
+                            .ok_or_else(|| {
+                                anyhow!(
+                                    "兼职角色设置子职时必须指定 --class <id>（当前职业：{}）",
+                                    cf.class_summary()
+                                )
+                            })?;
+                        let idx = cf
+                            .classes
+                            .iter()
+                            .position(|c| c.id.eq_ignore_ascii_case(&class_id))
+                            .ok_or_else(|| {
+                                anyhow!(
+                                    "{} 没有职业 `{class_id}`（当前职业：{}）",
+                                    cf.name,
+                                    cf.class_summary()
+                                )
+                            })?;
+                        let class_level = cf.classes[idx].level;
+                        if let Some(cd) = book.class(&class_id) {
+                            let unlock = cd.subclass_level.unwrap_or(3);
+                            if class_level < unlock {
+                                out.push(format!(
+                                    "warning: {class_id} chooses a subclass at level {unlock} (current {class_id} level {class_level})"
+                                ));
+                            }
+                            if let Some(sub) = cd.subclasses.get(&sid) {
+                                for (lv, fname, summary) in &sub.features {
+                                    if *lv <= class_level {
+                                        let line = if summary.trim().is_empty() {
+                                            format!("子职特性：{fname}")
+                                        } else {
+                                            format!("子职特性：{fname}（{summary}）")
+                                        };
+                                        if !cf.features.contains(&line) {
+                                            cf.features.push(line);
+                                        }
+                                    }
+                                }
+                                if !sub.spells.is_empty() || !cf.spells_by_class.is_empty() {
+                                    out.push(format!(
+                                        "hint: run `talkdnd char {} spells sync` to refresh subclass/spell refs",
+                                        cf.id
+                                    ));
+                                }
+                            } else {
+                                let known: Vec<&str> =
+                                    cd.subclasses.keys().map(String::as_str).collect();
+                                let list = if known.is_empty() {
+                                    "none".to_string()
+                                } else {
+                                    known.join(", ")
+                                };
+                                out.push(format!(
+                                    "warning: `{sid}` is not in {class_id}'s loaded subclass data (known: {list}); recorded, apply non-SRD effects by hand or via `dm-note`"
+                                ));
+                            }
+                        }
+                        cf.classes[idx].subclass = Some(sid.clone());
+                        if cf.classes[idx].primary {
+                            cf.info.insert("subclass".into(), sid.clone());
+                        }
+                        crate::progress::rebuild_classes_derived(
+                            &mut cf.combat,
+                            book,
+                            root,
+                            &cf.ruleset,
+                            &cf.classes,
+                            use_spell_points,
+                        );
+                        recompute(cf, book);
+                        format!("{class_id} 子职 {sid}（特性与职业派生资源已更新）")
+                    } else {
+                        let class_id = cf
+                            .class()
+                            .ok_or_else(|| anyhow!("set class first (`char set class <id>`)"))?;
+                        if let Some(explicit) = class.as_deref() {
+                            let exp = crate::chargen::slug(explicit);
+                            if !exp.is_empty() && !exp.eq_ignore_ascii_case(&class_id) {
+                                bail!("{} 的职业是 `{class_id}`，不是 `{exp}`", cf.name);
+                            }
+                        }
+                        if let Some(cd) = book.class(&class_id) {
+                            let unlock = cd.subclass_level.unwrap_or(3);
+                            if cf.level() < unlock {
+                                out.push(format!(
+                                    "warning: {class_id} chooses a subclass at level {unlock} (current level {})",
+                                    cf.level()
+                                ));
+                            }
+                            if let Some(sub) = cd.subclasses.get(&sid) {
+                                for (lv, fname, summary) in &sub.features {
+                                    if *lv <= cf.level() {
+                                        let line = if summary.trim().is_empty() {
+                                            format!("子职特性：{fname}")
+                                        } else {
+                                            format!("子职特性：{fname}（{summary}）")
+                                        };
+                                        if !cf.features.contains(&line) {
+                                            cf.features.push(line);
+                                        }
+                                    }
+                                }
+                                if !sub.spells.is_empty() || cf.spells.is_some() {
+                                    out.push(format!(
+                                        "hint: run `talkdnd char {} spells sync` to refresh subclass/spell refs",
+                                        cf.id
+                                    ));
+                                }
+                            } else {
+                                let known: Vec<&str> =
+                                    cd.subclasses.keys().map(String::as_str).collect();
+                                let list = if known.is_empty() {
+                                    "none".to_string()
+                                } else {
+                                    known.join(", ")
+                                };
+                                out.push(format!(
+                                    "warning: `{sid}` is not in {class_id}'s loaded subclass data (known: {list}); recorded, apply non-SRD effects by hand or via `dm-note`"
+                                ));
+                            }
+                        }
+                        cf.info.insert("subclass".into(), sid.clone());
+                        let level = cf.level();
+                        crate::progress::rebuild_class_derived(
+                            &mut cf.combat,
+                            book,
+                            root,
+                            &cf.ruleset,
+                            &class_id,
+                            Some(&sid),
+                            level,
+                            use_spell_points,
+                        );
+                        recompute(cf, book);
+                        format!("子职 {sid}（特性与职业派生资源已更新）")
+                    }
                 }
                 k @ ("alignment" | "traits" | "personality" | "ideals" | "bonds" | "flaws"
                 | "appearance" | "backstory" | "allies" | "player" | "species") => {
@@ -1119,34 +1348,74 @@ pub(super) fn apply_with_rolls(
         }
         Op::Spells {
             json: _,
+            class,
             cmd: Some(SpellsCmd::Adopt { maps }),
-        } => spells_adopt(cf, book, &maps)?,
+        } => spells_adopt(cf, book, &maps, class.as_deref())?,
         Op::Spells {
             json: _,
+            class,
             cmd: Some(SpellsCmd::Sync { dry_run }),
-        } => spells_sync(cf, book, save_dir, dry_run, out)?,
+        } => spells_sync(cf, book, save_dir, dry_run, class.as_deref(), out)?,
         Op::Spells {
             json: _,
+            class,
             cmd: Some(SpellsCmd::Terrain { terrain }),
-        } => spells_terrain(cf, book, &terrain)?,
-        Op::Spells { json, cmd } => {
+        } => spells_terrain(cf, book, &terrain, class.as_deref())?,
+        Op::Spells { json, class, cmd } => {
             let json = json || matches!(cmd, Some(SpellsCmd::Show { json: true }));
-            let lines = spells_view(cf, ps, book, json)?;
+            let lines = spells_view_for(cf, ps, book, json, class.as_deref())?;
             out.extend(lines);
             String::new()
         }
-        Op::Prepare { spell } => spells_prepare(cf, book, &spell, out)?,
-        Op::Unprepare { spell } => spells_unprepare(cf, book, &spell)?,
-        Op::Learn { spell } => spells_learn(cf, book, &spell)?,
+        Op::Prepare { spell, class } => spells_prepare(cf, book, &spell, class.as_deref(), out)?,
+        Op::Unprepare { spell, class } => spells_unprepare(cf, book, &spell, class.as_deref())?,
+        Op::Learn { spell, class } => spells_learn(cf, book, &spell, class.as_deref())?,
         Op::Scribe {
             spell,
+            class,
             hours,
             cost_gp,
-        } => spells_scribe(cf, book, save_dir, &spell, hours, cost_gp, out)?,
-        Op::Ritual { spell } => spells_ritual(cf, book, save_dir, &spell)?,
+        } => spells_scribe(
+            cf,
+            book,
+            save_dir,
+            &spell,
+            class.as_deref(),
+            hours,
+            cost_gp,
+            out,
+        )?,
+        Op::Ritual { spell, class } => spells_ritual(cf, book, save_dir, &spell, class.as_deref())?,
         Op::Batch { .. } => bail!("batch cannot nest"),
     };
     Ok(msg)
+}
+
+/// Collect mixed Hit Dice resource pools (`hit-dice-d10`, `hit-dice-d6`, ...),
+/// sorted from largest die size to smallest.
+fn mixed_hit_dice_pools(m: &Member) -> Vec<(String, u32)> {
+    let mut pools: Vec<(String, u32)> = m
+        .resources
+        .keys()
+        .filter_map(|k| {
+            let sides: u32 = k.strip_prefix("hit-dice-d")?.parse().ok()?;
+            (sides >= 2).then(|| (k.clone(), sides))
+        })
+        .collect();
+    pools.sort_by_key(|a| std::cmp::Reverse(a.1));
+    pools
+}
+
+fn parse_die_spec(spec: &str) -> Result<u32> {
+    let s = spec.trim().to_lowercase();
+    let num = s.strip_prefix('d').unwrap_or(&s);
+    let sides: u32 = num
+        .parse()
+        .map_err(|_| anyhow!("invalid --die `{spec}`; expected e.g. `d10` or `d6`"))?;
+    if sides < 2 {
+        bail!("invalid --die `{spec}`; die size must be >= 2");
+    }
+    Ok(sides)
 }
 
 fn m_keys(combat: &Value) -> String {
@@ -1181,6 +1450,7 @@ pub fn run_with_seed(
         let Op::Rest {
             kind,
             hd,
+            die,
             food_and_water,
             consume_supplies,
         } = op
@@ -1193,6 +1463,7 @@ pub fn run_with_seed(
         let per_member_op = Op::Rest {
             kind: kind.clone(),
             hd,
+            die: die.clone(),
             food_and_water,
             consume_supplies: false,
         };
@@ -1225,13 +1496,13 @@ pub fn run_with_seed(
     };
     // `spells` / `spells --json` is a read-only view (§4.3): it never
     // writes the sheet, the party state or the rendered Markdown.
-    if let [Op::Spells { json, cmd }] = &ops[..] {
+    if let [Op::Spells { json, class, cmd }] = &ops[..] {
         if !matches!(
             cmd,
             Some(SpellsCmd::Adopt { .. } | SpellsCmd::Sync { .. } | SpellsCmd::Terrain { .. })
         ) {
             let json = *json || matches!(cmd, Some(SpellsCmd::Show { json: true }));
-            return spells_view(&cf, &ps, &book, json);
+            return spells_view_for(&cf, &ps, &book, json, class.as_deref());
         }
     }
     let mut out = Vec::new();
