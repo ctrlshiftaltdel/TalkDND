@@ -1,6 +1,6 @@
 # 成长 sidecar：角色身份事实与候选契约
 
-本文保留静态事实基线 `5394ea2379302f6d4df912e7c1bc315b4856d4f9`，第 6 节记录后续决定与首次入籍候选。所有者已选择 [B/D 与恢复边界](https://github.com/ctrlshiftaltdel/TalkDND/issues/183#issuecomment-6788131462)以及 [Q 和四条配套规则](https://github.com/ctrlshiftaltdel/TalkDND/issues/183#issuecomment-6896073489)；[成长设计](superpowers/specs/2026-11-10-character-advancement-design.md)、[恢复选项](ADVANCEMENT-RECOVERY-OPTIONS.md) 和 [安全审计](ADVANCEMENT-SAFETY-AUDIT.md) 为依据。证据来自公开代码和合成测试。UNKNOWN 表示尚不能判定。
+本文保留静态事实基线 `5394ea2379302f6d4df912e7c1bc315b4856d4f9`，第 6 节记录后续决定与首次入籍候选。所有者已选择 [B/D 与恢复边界](https://github.com/ctrlshiftaltdel/TalkDND/issues/183#issuecomment-6788131462)以及 [Q 和四条配套规则](https://github.com/ctrlshiftaltdel/TalkDND/issues/183#issuecomment-6896073489)；原成长设计（已删除）、[恢复选项](archive/ADVANCEMENT-RECOVERY-OPTIONS.md) 和 [安全审计](archive/ADVANCEMENT-SAFETY-AUDIT.md) 为依据。证据来自公开代码和合成测试。UNKNOWN 表示尚不能判定。
 
 已选 Q：角色承载体与 sidecar 保存同一随机非秘密标识，缺失、不一致或同一存档内重复均停止。旧角色保留原数据和未知历史，首次关联由 DM 核对确认，不能无损处理则停止。删除后同名或同 ID 重建不得自动继承历史；确需认领时须 DM 明确确认，并走带备份与阶段记录的显式重绑。身份仅在同档唯一，完整复制存档可作为独立分支；同档重复停止，不自动合并或分叉。恢复须先保护当前内容并由人明确确认。共同复制角色与 sidecar 或整体重放旧备份无法凭内部标识检测，不得承诺检测；旧程序和外部编辑器不受协作锁约束。
 

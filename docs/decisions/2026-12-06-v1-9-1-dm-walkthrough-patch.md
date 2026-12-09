@@ -2,7 +2,7 @@
 
 - **日期**：2026-12-06
 - **版本**：`v1.9.1`（`talkdnd 1.9.1` / `combat-sim 1.9.1`），补丁版本
-- **范围**：[POST-V1.9-ROADMAP.md](../POST-V1.9-ROADMAP.md) Phase A 第 3–4 项
+- **范围**：[POST-V1.9-ROADMAP.md](../archive/POST-V1.9-ROADMAP.md) Phase A 第 3–4 项
 - **跟踪**：Issue #483；子任务 #479（范围法术）、#480（`combat-sim` 体验）、#481（`talkdnd` 体验）、#482（53-EU 复跑工具）
 
 ## 1. 走查方法

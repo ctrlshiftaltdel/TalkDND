@@ -728,7 +728,7 @@ spells:
 - 引擎不建立“本回合已施法术”记账，也不实现长施法的跨回合状态机。
 - `combat-sim cast` 对 `spell.casting_time.unit` 为 `minute`/`hour` 的法术**失败关闭拒绝**——理由是“战斗轮内无法完成施法”，属于施法时间语义，与战斗外结算决策 D-5 无关。
 - 同回合限制与跨回合长施法由 DM 手动结算；`LetsPlay/docs/spellcasting.md`（T5）写明这两条规则的 DM 指引与典型例子。
-- D-11 已决定 A（2026-10-28）：引擎不强制同回合限制与长施法；若将来要求引擎强制（原选项 B/C 方向），另立任务：需要回合级施法记账（状态机 + 测试），并在章程记录行为变化。T4 的 AC 按 D-11 已选分支定稿（见 [任务归档](SPELLCASTING-TASK-ARCHIVE.md) 的 T4）。
+- D-11 已决定 A（2026-10-28）：引擎不强制同回合限制与长施法；若将来要求引擎强制（原选项 B/C 方向），另立任务：需要回合级施法记账（状态机 + 测试），并在章程记录行为变化。T4 的 AC 按 D-11 已选分支定稿（见 [任务归档](archive/SPELLCASTING-TASK-ARCHIVE.md) 的 T4）。
 
 > **口径更新（2026-12-04，§9）**：同回合限制已由后续任务实现（`engine/abilities.rs::check_spell_turn`），长施法已由 #439 / #445 实现为跨探索与战斗的持久进度（`long_cast.rs`）；战斗内直接 `cast` 分钟/小时法术仍失败关闭。上一段保留为 2026-10-28 的决定记录。
 
@@ -747,7 +747,7 @@ spells:
 > **并行口径**：T2/T3 都改 `talkdnd`，必须串行；T4 只改 `combat-sim`，可与 T2/T3 的代码工作并行。T2/T3/T4/T5 都把 `docs/PROJECT-CHARTER.md` 列入允许路径（LIVING CHARTER：行为变更同 PR 更新章程）；同一文件不能并行合并（见 6.3）。T2 是否需要 `CHANGELOG.md`/`LetsPlay/docs/layout.md` 取决于 D-1：选 B（升 10）时 layout.md 的 schema 描述与发布说明必须同 PR 更新；选 A（保持 9 + `CharFile.version` 2）时至少更新 `docs/PROJECT-CHARTER.md` 与用户文档。
 
 > **6.2–6.4 已归档（2026-12-07）。** T1–T5 的任务详情、顺序与合并门是 v1.6 的任务书，已随该版本交付；
-> 原文原样搬出到 [SPELLCASTING-TASK-ARCHIVE.md](SPELLCASTING-TASK-ARCHIVE.md)，归档原因是主文档接近 300 KiB 的检漏上限。
+> 原文原样搬出到 [SPELLCASTING-TASK-ARCHIVE.md](archive/SPELLCASTING-TASK-ARCHIVE.md)，归档原因是主文档接近 300 KiB 的检漏上限。
 > 当前的分包、门禁与进度以 §11.7 与章程为准。
 
 
@@ -1809,7 +1809,7 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 
 ### 11.10 修订记录
 
-> 2026-12-06 起的修订记录（#1 起）已原样归档到 [SPELLCASTING-TASK-ARCHIVE.md](SPELLCASTING-TASK-ARCHIVE.md) 的「§11.10 修订记录」一节
+> 2026-12-06 起的修订记录（#1 起）已原样归档到 [SPELLCASTING-TASK-ARCHIVE.md](archive/SPELLCASTING-TASK-ARCHIVE.md) 的「§11.10 修订记录」一节
 > （2026-12-07 搬出，原因是主文档接近 300 KiB 的检漏上限）。后续修订继续追加在该归档文件末尾。
 
 ## 12. Batch 2 候选清单与分类（B3a / B3b / B3c / B3d 全部已实现）

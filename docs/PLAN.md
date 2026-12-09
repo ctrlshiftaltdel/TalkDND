@@ -15,7 +15,7 @@
 | 四种规则集与资料 | 一个存档选 5e SRD、5.5e SRD、5e FULL 或 5.5e FULL，仅加载对应版次。PDF 和索引保留本地，合规 FULL 内容包单独分发并在本地解锁。 | SRD 包、FULL 构建、解锁和隔离逻辑已实现。v1.6.0 的公开资产只有三平台游玩包及校验文件，FULL 的资产交付仍缺公开证据。[#193](https://github.com/ctrlshiftaltdel/TalkDND/pull/193) [#203](https://github.com/ctrlshiftaltdel/TalkDND/pull/203) [#207](https://github.com/ctrlshiftaltdel/TalkDND/pull/207) [#209](https://github.com/ctrlshiftaltdel/TalkDND/pull/209) [v1.6.0 资产](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.6.0) |
 | DM 知识、保密与自动化 | 知识查询读本地来源，默认只显示玩家已知内容。每档固定类别的自动化设置只改变何时提示、询问或代结算。玩家选择和反应始终由玩家决定。 | `knowledge` 五个入口和存档默认、场景/遭遇覆盖已交付。部分其他表面只读命令的完整性审计或缓存行为仍需逐入口核对。[#219](https://github.com/ctrlshiftaltdel/TalkDND/pull/219) [#223](https://github.com/ctrlshiftaltdel/TalkDND/pull/223) [#280](https://github.com/ctrlshiftaltdel/TalkDND/pull/280) [#284](https://github.com/ctrlshiftaltdel/TalkDND/pull/284) [#285](https://github.com/ctrlshiftaltdel/TalkDND/issues/285) |
 | 施法 | 用结构化法术、角色法术列表和一条战斗执行路径。保留旧自由文本，明确程序与 DM 的处理边界。 | v1.6.0 已发布 schema 10、列表 CLI、战斗施法和两版手写法术数据。随包的 300 多个 SRD 法术仍缺结构化元数据，高级效果与若干施法限制仍需人工裁定。[#241](https://github.com/ctrlshiftaltdel/TalkDND/pull/241) [#243](https://github.com/ctrlshiftaltdel/TalkDND/pull/243) [#245](https://github.com/ctrlshiftaltdel/TalkDND/pull/245) [#249](https://github.com/ctrlshiftaltdel/TalkDND/pull/249) [#251](https://github.com/ctrlshiftaltdel/TalkDND/pull/251) |
-| 单职业成长 | 让玩家看见可选机会、了解资格并显式选择。可靠更新派生数值，保留手改和未知历史，提供可恢复的迁移与提交。 | 主分支已有三态校验库、身份诊断、写者保护、提交与显式恢复的库级实现。当前主 schema 仍为 10。schema 11、玩家预览、选择、派生重算和成长提交 CLI 尚需交付。[#261](https://github.com/ctrlshiftaltdel/TalkDND/pull/261) [#276](https://github.com/ctrlshiftaltdel/TalkDND/pull/276) [#310](https://github.com/ctrlshiftaltdel/TalkDND/pull/310) [#312](https://github.com/ctrlshiftaltdel/TalkDND/pull/312) [阶段计划](ADVANCEMENT-PHASE-1-PLAN.md) |
+| 单职业成长 | 让玩家看见可选机会、了解资格并显式选择。可靠更新派生数值，保留手改和未知历史，提供可恢复的迁移与提交。 | 主分支已有三态校验库、身份诊断、写者保护、提交与显式恢复的库级实现。当前主 schema 仍为 10。schema 11、玩家预览、选择、派生重算和成长提交 CLI 尚需交付。[#261](https://github.com/ctrlshiftaltdel/TalkDND/pull/261) [#276](https://github.com/ctrlshiftaltdel/TalkDND/pull/276) [#310](https://github.com/ctrlshiftaltdel/TalkDND/pull/310) [#312](https://github.com/ctrlshiftaltdel/TalkDND/pull/312) [阶段计划](archive/ADVANCEMENT-PHASE-1-PLAN.md) |
 
 上表的「截至审阅基准的交付与缺口」列是 2026-11-25 的历史快照，不回写。#330 已验证 schema 11 的身份迁移及其自身的恢复。玩家成长提交与恢复依赖 [#333](https://github.com/ctrlshiftaltdel/TalkDND/issues/333)，主机平台支持依赖 [#334](https://github.com/ctrlshiftaltdel/TalkDND/issues/334)。已批准的决定与证据以[章程 Decision Log](PROJECT-CHARTER.md) 及 #330、#333、#334 的记录为准。
 
@@ -66,7 +66,7 @@
 CLI 是一款独立的 D&D 跑团游戏。先把影响实际游玩的规则内容与功能缺口逐步补齐，让游戏覆盖约 90% 的典型跑团体验，完成并发布 CLI 最终版。百分比指典型跑团体验的覆盖度，不按规则条目数计算，也不单独证明可以发布。
 
 - **体验验收方向。** 用可复验的跑团场景衡量覆盖度，覆盖安装/开局与建卡、探索与时间、交涉与线索、战斗/施法/反应、成长与跨场恢复、长战役连贯性；每项区分已有实测、人工 DM 裁定、缺失与未验。任何加权都不能掩盖阻断游玩的缺口，可接受的人工裁定与打断体验的缺口须分别说明。
-- **验收达成与后续演进。** 2026-12-05 所有者批准采纳 `#435` 53-EU / 11 轴验收口径（基于 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) / [CLI 最终版 · 典型跑团可玩性审计](decisions/2026-12-01-cli-final-playability-audit.md)）；2026-12-06 **`v1.9.0`** 完成全部 53-EU 实测与 X1–X6 发布包闭环验收（`S = 95.4738 >= 90.00`，`FAIL = 0`，详见 [v1.9.0 验收报告](decisions/2026-12-06-v1-9-0-cli-final-acceptance.md) 与 [Release v1.9.0](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.9.0)），Epic `#183` 已正式结项。`v1.9.0` 之后的 CLI 增量打磨与可选增强见 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md)。
+- **验收达成与后续演进。** 2026-12-05 所有者批准采纳 `#435` 53-EU / 11 轴验收口径（基于 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) / [CLI 最终版 · 典型跑团可玩性审计](decisions/2026-12-01-cli-final-playability-audit.md)）；2026-12-06 **`v1.9.0`** 完成全部 53-EU 实测与 X1–X6 发布包闭环验收（`S = 95.4738 >= 90.00`，`FAIL = 0`，详见 [v1.9.0 验收报告](decisions/2026-12-06-v1-9-0-cli-final-acceptance.md) 与 [Release v1.9.0](https://github.com/ctrlshiftaltdel/TalkDND/releases/tag/v1.9.0)），Epic `#183` 已正式结项。`v1.9.0` 之后的 Phase A–G 已随 `v1.9.1`–`v1.12.0` 全部完成并归档于 [archive/POST-V1.9-ROADMAP.md](archive/POST-V1.9-ROADMAP.md)；当前后续执行方案见 [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md)。
 - **工程基线。** 四个 Rust crate 共用根 Cargo Workspace 维护版本、依赖锁和检查入口（#369）；持续保持模块边界清晰（#370）、类型化服务边界（#371）、`panic`/`unsafe`/`unwrap` 安全边界（#374）与两版 SRD 法术目录元数据覆盖（#373）。Web RPG 方向已独立拆分为单独的 `WebDND` 项目。
 
 ## 推进顺序
@@ -80,9 +80,9 @@ CLI 是一款独立的 D&D 跑团游戏。先把影响实际游玩的规则内�
 
 步骤 1 的回归与平台调查可以独立推进。Linux、macOS 和 Windows 都已从改名后的 Release 游玩包完成两版 SRD 的合成回归，覆盖包外建档、掷骰、战斗、跨进程处理护盾术、玩家视图名称遮蔽和重复确认拒绝。Linux 和 macOS 的继续恢复与回滚锁竞争用例均已通过。[三平台游玩包及恢复测试](https://github.com/ctrlshiftaltdel/TalkDND/actions/runs/45580891809)
 
-先取得可用的只读体验，写入只覆盖有证据支持的边界。高级法术、怪物与遭遇、探索与危险、社交和经济、可选规则沿 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183) 的主题推进，每组以具体场景和实测覆盖定发布范围。该 Epic 的旧版本编号和多职业范围需与后续决定对齐。当前成长以[首阶段计划](ADVANCEMENT-PHASE-1-PLAN.md)和章程为准。
+先取得可用的只读体验，写入只覆盖有证据支持的边界。高级法术、怪物与遭遇、探索与危险、社交和经济、可选规则沿 [#183](https://github.com/ctrlshiftaltdel/TalkDND/issues/183) 的主题推进，每组以具体场景和实测覆盖定发布范围。该 Epic 的旧版本编号和多职业范围需与后续决定对齐。当前成长以[首阶段计划](archive/ADVANCEMENT-PHASE-1-PLAN.md)和章程为准。
 
-体验覆盖口径、缺口排序与发布号已由 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) / `#435` 确立并在 **`v1.9.0`** 验收闭环（`S = 95.4738`）；后续 CLI 增量打磨与可选规则增强按 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) 推进。
+体验覆盖口径、缺口排序与发布号已由 [#406](https://github.com/ctrlshiftaltdel/TalkDND/issues/406) / `#435` 确立并在 **`v1.9.0`** 验收闭环（`S = 95.4738`）；后续 Phase A–G 已随 `v1.9.1`–`v1.12.0` 完成并归档于 [archive/POST-V1.9-ROADMAP.md](archive/POST-V1.9-ROADMAP.md)，`v1.12.0` 之后的后续执行方案见 [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md)。
 
 ### 两版规则核对后的实施顺序
 
