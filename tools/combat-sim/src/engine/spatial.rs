@@ -9,7 +9,7 @@ use super::*;
 // legacy saves keep the old `Space` trait path (contract §11, AC-5).
 
 /// Whether this save opted into the additive spatial state at all.
-pub(super) fn spatial_query_enabled(state: &EncounterState) -> bool {
+pub(crate) fn spatial_query_enabled(state: &EncounterState) -> bool {
     spatial_flight_enabled(state)
 }
 
@@ -176,14 +176,14 @@ pub(super) fn ensure_spatial_line_of_sight(
     Ok(())
 }
 
-pub(super) fn spatial_body_distance(state: &EncounterState, from: usize, to: usize) -> Option<i32> {
+pub(crate) fn spatial_body_distance(state: &EncounterState, from: usize, to: usize) -> Option<i32> {
     let from = spatial_body_for(state, from)?;
     let to = spatial_body_for(state, to)?;
     let profile = state.effective_spatial_profile();
     Some(crate::space::body_distance(&from, &to, &profile).feet)
 }
 
-pub(super) fn spatial_can_reach(
+pub(crate) fn spatial_can_reach(
     state: &EncounterState,
     from: usize,
     to: usize,
@@ -191,6 +191,56 @@ pub(super) fn spatial_can_reach(
 ) -> Option<bool> {
     let from = spatial_body_for(state, from)?;
     let to = spatial_body_for(state, to)?;
+    let profile = state.effective_spatial_profile();
+    Some(crate::space::can_reach_bodies(&from, &to, reach_ft, &profile).reachable)
+}
+
+fn spatial_body_at_position(
+    state: &EncounterState,
+    index: usize,
+    at: &Position,
+) -> Option<SpatialBody> {
+    let mut body = spatial_body_for(state, index)?;
+    let Position::Cell { x, y } = at else {
+        return Some(body);
+    };
+    let vertical = state.combatants[index].vertical_state();
+    let flying = matches!(vertical.flight, FlightState::Flying | FlightState::Hovering);
+    let floor = state
+        .scene
+        .as_deref()
+        .and_then(GridMap::parse)
+        .and_then(|grid| grid.cell_at(*x, *y).map(|cell| cell.elevation.unwrap_or(0)))
+        .unwrap_or(0);
+    body.pose.cell.x = *x;
+    body.pose.cell.y = *y;
+    if !flying {
+        body.pose.cell.z = floor;
+    }
+    Some(body)
+}
+
+pub(crate) fn spatial_distance_from_position(
+    state: &EncounterState,
+    actor: usize,
+    from: &Position,
+    target: usize,
+) -> Option<i32> {
+    let from = spatial_body_at_position(state, actor, from)?;
+    let to = spatial_body_for(state, target)?;
+    let profile = state.effective_spatial_profile();
+    Some(crate::space::body_distance(&from, &to, &profile).feet)
+}
+
+pub(crate) fn spatial_can_reach_from_position(
+    state: &EncounterState,
+    actor: usize,
+    from: &Position,
+    target: usize,
+    reach_ft: i32,
+) -> Option<bool> {
+    let from = spatial_body_at_position(state, actor, from)?;
+    let to = spatial_body_for(state, target)?;
     let profile = state.effective_spatial_profile();
     Some(crate::space::can_reach_bodies(&from, &to, reach_ft, &profile).reachable)
 }

@@ -316,12 +316,17 @@ pub use flight::*;
 pub use helpers::*;
 use modifiers::*;
 pub use movement::*;
+pub(crate) use movement::{spatial_route_cost, spatial_route_query};
 use predicates::*;
 pub use ready::*;
 use resolve::*;
 pub use saves::*;
 pub use senses::*;
 use spatial::*;
+pub(crate) use spatial::{
+    spatial_body_distance, spatial_can_reach, spatial_can_reach_from_position,
+    spatial_distance_from_position, spatial_query_enabled,
+};
 pub use status::*;
 pub use triggers::*;
 pub use turns::*;

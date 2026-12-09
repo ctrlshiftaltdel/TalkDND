@@ -338,13 +338,11 @@ fn all_six_tactical_scenarios_run_cleanly_and_deterministically() {
         for (label, strategy) in strategies {
             let a = run_matchup(&scenario.state, strategy, strategy, 42, scenario.max_rounds);
             let b = run_matchup(&scenario.state, strategy, strategy, 42, scenario.max_rounds);
-            if !(scenario.key == "elevation_flight" && strategy == AiStrategy::LegacyHeuristic) {
-                assert_eq!(
-                    a.errors, 0,
-                    "{} {} errored: {:?}",
-                    scenario.key, label, a.error_text
-                );
-            }
+            assert_eq!(
+                a.errors, 0,
+                "{} {} errored: {:?}",
+                scenario.key, label, a.error_text
+            );
             assert_eq!(
                 a.party_win, b.party_win,
                 "{} {} must be deterministic",
@@ -460,12 +458,7 @@ fn phase_d1_tactical_benchmark() {
                 fallbacks += m.party_fallbacks;
                 lat.extend_from_slice(&m.party_latencies_us);
             }
-            if !(scenario.key == "elevation_flight"
-                && (party_s == AiStrategy::LegacyHeuristic
-                    || enemy_s == AiStrategy::LegacyHeuristic))
-            {
-                assert_eq!(errors, 0, "{label} {} had errors", scenario.key);
-            }
+            assert_eq!(errors, 0, "{label} {} had errors", scenario.key);
             total_wins += wins;
             total_runs += seeds.len() as u32;
             all_lat.extend_from_slice(&lat);

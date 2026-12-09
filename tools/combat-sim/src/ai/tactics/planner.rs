@@ -315,6 +315,7 @@ impl<'a> Planner<'a> {
             }
         }
 
+        let spatial_route = engine::spatial_route_query(self.state, self.actor);
         let mut seen: Vec<Position> = Vec::new();
         for (position, purpose) in anchors {
             if self.waypoints.len() >= MAX_MOVEMENT_CANDIDATES {
@@ -324,12 +325,18 @@ impl<'a> Planner<'a> {
                 continue;
             }
             seen.push(position.clone());
-            let Some(cost) = space.route_cost(&start, &position, &blocked) else {
+            let cost = if position == start {
+                Some(0)
+            } else if let Some(query) = spatial_route.as_ref() {
+                query.cost_within(&position, budget)
+            } else {
+                space
+                    .route_cost(&start, &position, &blocked)
+                    .filter(|&cost| cost <= budget)
+            };
+            let Some(cost) = cost else {
                 continue;
             };
-            if cost > budget {
-                continue;
-            }
             self.waypoints.push(Waypoint {
                 position,
                 cost,
@@ -589,6 +596,13 @@ impl<'a> Planner<'a> {
         let start = self.current_position();
         let current_cover = cover_value(self.state, &space, &start, self.actor);
         let current_threat = self.threat_at(&space, &start);
+        let provokes_oa = !self.fleeing()
+            && self.nearest_observable_enemy_distance() <= 5
+            && !engine::has_condition_flag(
+                self.state,
+                self.actor,
+                ConditionFlag::NoOpportunityAttacksAgainst,
+            );
         for waypoint in self.waypoints.clone() {
             if self.candidates.len() >= MAX_CANDIDATES {
                 break;
@@ -599,15 +613,20 @@ impl<'a> Planner<'a> {
             let cover = cover_value(self.state, &space, &waypoint.position, self.actor);
             let threat = self.threat_at(&space, &waypoint.position);
             let retreat = waypoint.purpose == MovePurpose::Retreat;
+            let oa_penalty = if provokes_oa && waypoint.position != start {
+                1.5
+            } else {
+                0.0
+            };
             let terms = UtilityTerms {
                 objective_progress: match waypoint.purpose {
                     MovePurpose::HoldPoint => 0.8,
                     MovePurpose::Retreat => 1.0,
                     MovePurpose::Objective => 0.7,
-                    MovePurpose::Escort => 0.6,
-                    MovePurpose::Cover => 0.4,
-                    MovePurpose::Approach => 0.3,
-                    MovePurpose::Reposition => 0.1,
+                    MovePurpose::Cover => 0.25,
+                    MovePurpose::Escort => 0.15,
+                    MovePurpose::Approach => 0.15,
+                    MovePurpose::Reposition => 0.05,
                 },
                 cover_positioning: (cover - current_cover).clamp(-3.0, 3.0),
                 cooperation: self.ally_support_value(&space, &waypoint.position),
@@ -619,7 +638,7 @@ impl<'a> Planner<'a> {
                 retreat_alert_cost: if retreat {
                     self.retreat_alert_cost(&space, &waypoint.position)
                 } else {
-                    0.0
+                    oa_penalty
                 },
                 behaviour_consistency: self.move_consistency(&waypoint),
                 movement_cost: f64::from(waypoint.cost.max(0)) / 5.0,
@@ -910,6 +929,15 @@ impl<'a> Planner<'a> {
             0.0
         };
         let mut ally_risk_reduction = outcome.defense.max(0.0) + outcome.buff.max(0.0);
+        if hostile && expected_damage > 0.0 && hp > 0 {
+            // Focus fire: wounding or finishing a damaged hostile removes its future turns.
+            let max_hp = f64::from(target_combatant.max_hp.max(1));
+            let missing_ratio = (1.0 - f64::from(hp) / max_hp).clamp(0.0, 1.0);
+            ally_risk_reduction += missing_ratio * 1.5;
+            if expected_damage >= f64::from(hp) {
+                ally_risk_reduction += 2.0;
+            }
+        }
         if action.role == AiRole::Control {
             ally_risk_reduction += control * 0.2;
         }
@@ -1036,9 +1064,9 @@ impl<'a> Planner<'a> {
             .map(|ally| {
                 let position = self.state.combatants[ally].position();
                 let distance = space.distance(at, &position).unwrap_or(9999);
-                let mut value = (3.0 - f64::from(distance) / 10.0).max(0.0);
+                let mut value = (0.75 - f64::from(distance) / 40.0).max(0.0);
                 if self.state.combatants[ally].hp <= 0 && distance <= 5 {
-                    value += 2.0;
+                    value += 1.5;
                 }
                 value
             })
