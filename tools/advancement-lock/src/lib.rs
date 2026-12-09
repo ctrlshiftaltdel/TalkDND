@@ -734,6 +734,16 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:check-hazard",
+        "talkdnd check hazard <hazard_name> --ability <ability> --dc <N>",
+        "lib.rs::dispatch Cmd::Check; audit.rs::audit; check.rs::run_hazard",
+        "integrity.yaml, rolls.log, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): may create integrity.yaml and a baseline, and logs the hazard saving throw; takes SAVE before those writes, then the integrity lock; fails closed and writes nothing when the lock is unavailable",
+        &["check", "hazard", "extreme-cold", "--ability", "con", "--dc", "10"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:integrity-status",
         "talkdnd integrity status",
         "lib.rs::dispatch Cmd::Integrity; lib.rs::print_audit; audit.rs::audit",
@@ -1031,6 +1041,46 @@ pub static WRITERS: &[Writer] = &[
         ReadOnly,
         "loads clocks.yaml only",
         &["clock", "list"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:supplies-show",
+        "talkdnd supplies show",
+        "lib.rs::dispatch Cmd::Supplies; supplies.rs::run_supplies Show",
+        "none",
+        ReadOnly,
+        "loads supplies.yaml only; whole-CLI run is tree-identical under the protocol (no SAVE lock)",
+        &["supplies", "show"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:supplies-write",
+        "talkdnd supplies set|use|attune|unattune",
+        "lib.rs::dispatch Cmd::Supplies; supplies.rs::run_supplies; supplies.rs::store",
+        "supplies.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["supplies", "set", "--rations", "5"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:downtime-list",
+        "talkdnd downtime list",
+        "lib.rs::dispatch Cmd::Downtime; supplies.rs::run_downtime List",
+        "none",
+        ReadOnly,
+        "loads supplies.yaml only; whole-CLI run is tree-identical under the protocol (no SAVE lock)",
+        &["downtime", "list"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:downtime-log",
+        "talkdnd downtime log <character> <activity> <target> --days <N>",
+        "lib.rs::dispatch Cmd::Downtime; supplies.rs::run_downtime Log; supplies.rs::store",
+        "supplies.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["downtime", "log", "Aria", "crafting", "Potion of Healing", "--days", "1", "--required", "5"]
     ),
     writer!(
         Talkdnd,

@@ -284,6 +284,7 @@
 | §2.5 `check`（含无参数） | `talkdnd:check` | `AdoptedWrite` | 是（SAVE 锁；可能创建清单与 baseline，然后完整性锁） |
 | §2.5 `check group <what> --dc <N>` | `talkdnd:check-group` | `AdoptedWrite` | 是（SAVE 锁；可能创建清单与 baseline，并记录团队检定日志与 `rolls.log`） |
 | §2.5 `check passive` | `talkdnd:check-passive` | `ReadOnly` | 不适用（仅读角色卡，整个 CLI 运行整树字节一致，不取 SAVE 锁） |
+| §2.5 `check hazard <hazard_name> --ability <ability> --dc <N>` | `talkdnd:check-hazard` | `AdoptedWrite` | 是（SAVE 锁；可能创建清单与 baseline，并记录环境危险豁免日志与 `rolls.log`） |
 | §2.5 `integrity status` | `talkdnd:integrity-status` | `AdoptedWrite` | 是（SAVE 锁；可能创建清单，不是只读） |
 | §2.5 `integrity accept` | `talkdnd:integrity-accept` | `AdoptedWrite` | 是（SAVE 锁，然后完整性锁；改写清单并记日志） |
 | §2.5 外层 `audit::after_command` | 随所属命令；协议存在时对只读/控制元数据命令关闭。协议存档上 `audit` / `after_command` / `accept` 必须已持有 SAVE 再取完整性锁 | — | 见 §5.1 语义表 |
@@ -303,6 +304,8 @@
 | §2.6 `settings optional-rules --flanking\|--massive-damage\|--morale\|--spell-points` | `talkdnd:settings-optional-rules` | `AdoptedWrite` | 是（已接入 SAVE 锁；无开关参数时走 `talkdnd:settings-read` 只读） |
 | §2.6 `sandbox init/poi/fact add` | `talkdnd:sandbox-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `clock add/tick/resolve` | `talkdnd:clock-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
+| §2.6 `supplies set/use/attune/unattune` | `talkdnd:supplies-write` | `AdoptedWrite` | 是（已接入 SAVE 锁；`supplies show` 走 `talkdnd:supplies-show` 只读） |
+| §2.6 `downtime log` | `talkdnd:downtime-log` | `AdoptedWrite` | 是（已接入 SAVE 锁；`downtime list` 走 `talkdnd:downtime-list` 只读） |
 | §2.6 `db rebuild` | `talkdnd:db-rebuild` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `db import-yaml` | `talkdnd:db-import` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `db export-yaml` | `talkdnd:db-export` | `AdoptedWrite` | 是（写回存档槽时接入 SAVE 锁；`--out <dir>` 导出到外部目录时走只读 `talkdnd:db-read`） |
@@ -326,7 +329,7 @@
 | §2.9 `save-meta.yaml`（`migrate::write_meta`） | 无独立条目（helper，随调用方） | — | 协议存档上 `write_meta` 本身要求已持有 SAVE；未初始化存档保持原写入 |
 | §2.9 选择 sidecar / schema 11 / 候选树 / D 备份 | 无条目 | — | 仍不存在；sidecar 与主 schema 元数据将由 `ADV-P1-6` 按 `ADV-P1-4` 注册。本块只记录归属，不声称已覆盖 |
 
-**只读条目（同样逐条列入注册表并由测试覆盖）：** `talkdnd:xp-show`、`talkdnd:loot-show`、`talkdnd:memory-list`、`talkdnd:entity-read`、`talkdnd:relation-read`、`talkdnd:time-read`、`talkdnd:sandbox-read`、`talkdnd:clock-read`、`talkdnd:db-read`、`talkdnd:settings-read`、`talkdnd:settings-style-read`、`talkdnd:check-passive`、`talkdnd:checkpoint-read`、`talkdnd:snapshot-diff`、`talkdnd:migrate-dry-run`、`talkdnd:secret-scan`、`talkdnd:secret-import-dry-run`、`talkdnd:handout-list`（player 视图）、`talkdnd:original-read`、`talkdnd:reveal-read`、`talkdnd:chargen-status`、`talkdnd:chargen-validate`、`talkdnd:char-spells-read`、`talkdnd:adventure-search`、`talkdnd:adventure-index-read`、`talkdnd:adventure-section-read`、`talkdnd:known`、`talkdnd:knowledge`、`talkdnd:oracle`、`talkdnd:options`、`talkdnd:data-status`、`talkdnd:library`、`talkdnd:log-rolls`，以及 `combat-sim:status`、`combat-sim:scene`、`combat-sim:log`、`combat-sim:simulate`、`combat-sim:content-read`、`combat-sim:pack-read`、`combat-sim:party-show`。
+**只读条目（同样逐条列入注册表并由测试覆盖）：** `talkdnd:xp-show`、`talkdnd:loot-show`、`talkdnd:memory-list`、`talkdnd:entity-read`、`talkdnd:relation-read`、`talkdnd:time-read`、`talkdnd:sandbox-read`、`talkdnd:clock-read`、`talkdnd:supplies-show`、`talkdnd:downtime-list`、`talkdnd:db-read`、`talkdnd:settings-read`、`talkdnd:settings-style-read`、`talkdnd:check-passive`、`talkdnd:checkpoint-read`、`talkdnd:snapshot-diff`、`talkdnd:migrate-dry-run`、`talkdnd:secret-scan`、`talkdnd:secret-import-dry-run`、`talkdnd:handout-list`（player 视图）、`talkdnd:original-read`、`talkdnd:reveal-read`、`talkdnd:chargen-status`、`talkdnd:chargen-validate`、`talkdnd:char-spells-read`、`talkdnd:adventure-search`、`talkdnd:adventure-index-read`、`talkdnd:adventure-section-read`、`talkdnd:known`、`talkdnd:knowledge`、`talkdnd:oracle`、`talkdnd:options`、`talkdnd:data-status`、`talkdnd:library`、`talkdnd:log-rolls`，以及 `combat-sim:status`、`combat-sim:scene`、`combat-sim:log`、`combat-sim:simulate`、`combat-sim:content-read`、`combat-sim:pack-read`、`combat-sim:party-show`。
 
 **证据与已知限制：**
 

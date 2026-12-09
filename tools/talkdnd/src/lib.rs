@@ -55,6 +55,7 @@ pub mod secret;
 pub mod service;
 pub mod settings;
 pub mod start;
+pub mod supplies;
 pub mod travel;
 pub mod update;
 pub mod worldtime;
@@ -127,6 +128,31 @@ enum CheckSubCmd {
         /// Comma-separated character ids or names (default: active party in Characters/)
         #[arg(long)]
         characters: Option<String>,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Environmental hazard saving throw for the party (extreme cold/heat, forced march, suffocation, traps)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Hazard {
+        /// Hazard name (e.g. extreme-cold, extreme-heat, forced-march, suffocation, trap)
+        hazard_name: String,
+        /// Saving throw ability (str|dex|con|int|wis|cha)
+        #[arg(long)]
+        ability: String,
+        /// Target DC
+        #[arg(long)]
+        dc: i32,
+        /// Comma-separated character ids or names (default: active party in Characters/)
+        #[arg(long)]
+        characters: Option<String>,
+        /// Roll with advantage
+        #[arg(long)]
+        adv: bool,
+        /// Roll with disadvantage
+        #[arg(long)]
+        dis: bool,
         /// Output machine-readable JSON
         #[arg(long)]
         json: bool,
@@ -429,6 +455,20 @@ enum Cmd {
     Clock {
         #[command(subcommand)]
         cmd: clocks::Cmd,
+    },
+    /// Party supplies, consumables, ammunition, and 3-slot magic item attunement ledger (`Saves/<slot>/supplies.yaml`)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Supplies {
+        #[command(subcommand)]
+        cmd: supplies::SuppliesCmd,
+    },
+    /// Lightweight downtime and crafting project ledger (`Saves/<slot>/supplies.yaml`)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Downtime {
+        #[command(subcommand)]
+        cmd: supplies::DowntimeCmd,
     },
     /// Embedded SQLite + FTS5 shadow read-only index (`Saves/<slot>/save.db`)
     ///
@@ -1166,6 +1206,7 @@ fn gate_entry(cli: &Cli) -> &'static str {
         Cmd::Check(args) => match &args.cmd {
             Some(CheckSubCmd::Group { .. }) => "talkdnd:check-group",
             Some(CheckSubCmd::Passive { .. }) => "talkdnd:check-passive",
+            Some(CheckSubCmd::Hazard { .. }) => "talkdnd:check-hazard",
             None => "talkdnd:check",
         },
         Cmd::Checkpoint { cmd, .. } => match cmd {
@@ -1337,6 +1378,17 @@ fn gate_entry(cli: &Cli) -> &'static str {
             clocks::Cmd::Add { .. } | clocks::Cmd::Tick { .. } | clocks::Cmd::Resolve { .. } => {
                 "talkdnd:clock-write"
             }
+        },
+        Cmd::Supplies { cmd } => match cmd {
+            supplies::SuppliesCmd::Show { .. } => "talkdnd:supplies-show",
+            supplies::SuppliesCmd::Set { .. }
+            | supplies::SuppliesCmd::Use { .. }
+            | supplies::SuppliesCmd::Attune { .. }
+            | supplies::SuppliesCmd::Unattune { .. } => "talkdnd:supplies-write",
+        },
+        Cmd::Downtime { cmd } => match cmd {
+            supplies::DowntimeCmd::List { .. } => "talkdnd:downtime-list",
+            supplies::DowntimeCmd::Log { .. } => "talkdnd:downtime-log",
         },
         Cmd::Db { cmd } => match cmd {
             savedb::Cmd::Status { .. }
@@ -2145,6 +2197,14 @@ fn dispatch(
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             clocks::run(&s, cmd)?;
         }
+        Cmd::Supplies { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            println!("{}", supplies::run_supplies(&s, cmd)?);
+        }
+        Cmd::Downtime { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            println!("{}", supplies::run_downtime(&s, cmd)?);
+        }
         Cmd::Db { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             savedb::run(&root, &s, cmd)?;
@@ -2323,6 +2383,33 @@ fn dispatch(
                     }
                     CheckSubCmd::Passive { characters, json } => {
                         let out = check::run_passive(&s, characters.as_deref(), json)?;
+                        println!("{out}");
+                    }
+                    CheckSubCmd::Hazard {
+                        hazard_name,
+                        ability,
+                        dc,
+                        characters,
+                        adv,
+                        dis,
+                        json,
+                    } => {
+                        let r = audit::audit(&s)?;
+                        if !r.clean() {
+                            eprintln!("warning: save audit found {} issue(s); run `talkdnd check` (no arguments) for details", r.issue_count());
+                        }
+                        let out = check::run_hazard(
+                            &s,
+                            &hazard_name,
+                            &ability,
+                            dc,
+                            characters.as_deref(),
+                            adv,
+                            dis,
+                            json,
+                            rng,
+                            cli.seed.is_some(),
+                        )?;
                         println!("{out}");
                     }
                 }
