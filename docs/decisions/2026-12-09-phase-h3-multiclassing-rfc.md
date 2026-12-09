@@ -1,6 +1,6 @@
 # 2026-12-09 Phase H3 RFC: Multiclassing Support (`CharFile`, `classdata`, Spell Slots & Advancement Boundaries)
 
-- **Status**: **Proposed (Pending Owner Approval)** — Docs-only RFC; no production code, schema, dependency, or behavior changes are authorized until the owner resolves the open decision gates in §7.
+- **Status**: **Approved by Owner (2026-12-09)** — Ready for implementation (M1+M2 scope; all §7 decision gates resolved below).
 - **Date**: 2026-12-09
 - **Context**: `docs/POST-V1.12-EXECUTION-PLAN.md` (Phase H3), `docs/PROJECT-CHARTER.md` (single-class advancement boundary & 2026-11-30 protocol freeze)
 
@@ -88,11 +88,9 @@ Because `tools/talkdnd/src/advancement*` and `docs/PROJECT-CHARTER.md` explicitl
 | **M2** | `spells_by_class` + edition-specific `ECL` multiclass spell slot derivation + Pact Magic separation + `talkdnd char spells --class <id>` | Additive `CharFile` block; `combat-sim` stays flat and class-agnostic |
 | **M3** | Optional: Schema-12 multiclass D-protocol derivation (separate RFC/evidence gate) | Deferred unless owner prioritizes Linux ext4 automated multiclass submit |
 
-## 7. Open Owner Decision Gates
+## 7. Owner Decision Gates (Resolved 2026-12-09)
 
-Before any code is written, the owner should confirm:
-1. **Priority & Scope**: Approve Stage **M1 + M2** (classic `level-up --class` + multiclass spell slots, keeping schema-11 D-protocol single-class fail-closed), or defer multiclassing until after other `v1.13` priorities?
-2. **Save Schema Policy**: Should `CharFile.classes` / `spells_by_class` remain additive within schema 10 (old binaries refuse unknown fields or ignore?) or bump save schema to **12** (forcing explicit fail-closed refusal on old binaries)?
-   - *Recommendation*: Bump save schema only when a save actually contains a multiclass character, or guard via `CharFile.version = 2` (which `charsheet::load` already refuses cleanly on older binaries with the filename and version number).
-3. **2024 Half-Caster Rounding**: Confirm strict SRD 5.2.1 rounding (2024 rounds half-caster levels **up** when multiclassing, whereas 2014 rounds **down**), stored purely in `classes-{2014,2024}.yaml`.
-4. **Prerequisite Override**: Allow `--ignore-prereq --dm-confirm "<reason>"` (audited in session log) or strictly enforce RAW ability prerequisites with no override?
+1. **Edition Rule Fidelity**: All edition-specific multiclass rules (ability prerequisites, multiclass proficiencies, subclass unlock levels, and half-caster combined caster-level rounding: 2014 rounds down, 2024 SRD 5.2.1 rounds up) strictly follow the save's selected ruleset (`5e-*` / `5.5e-*`) via `classes-{2014,2024}.yaml` with no separate rule toggle.
+2. **Prerequisite Override**: **Approved** — enforce RAW ability prerequisites by default, and allow explicit DM table-houserule override via `--ignore-prereq --dm-confirm "<reason>"` (audited in the session log).
+3. **Compatibility / Schema Policy**: **Approved per-card `CharFile.version = 2`** — single-class cards remain `version = 1` (zero forced save migration); multiclass cards write `version = 2` so older binaries fail closed cleanly with filename and version number.
+4. **Schema-11 Linux ext4 D-Protocol Boundary**: **Approved fail-closed** — M1+M2 multiclass level-ups use `talkdnd level-up --class <id>` (and M3.5 audited hand-edit where applicable), while schema-11 `advancement identity-preview --derive` / `submit` fails closed on multiclass characters (`classes.len() > 1`) until a dedicated schema-12 contract is verified.

@@ -1,6 +1,6 @@
 # 2026-12-09 Phase H3 RFC: Data-Driven Engine Wiring for `settings.optional_rules` & `settings.hardness`
 
-- **Status**: **Proposed (Pending Owner Approval)** — Docs-only RFC; no production code, schema, dependency, or behavior changes are authorized until the owner resolves the open decision gates in §7.
+- **Status**: **Approved by Owner (2026-12-09)** — Ready for implementation (all four §7 decision gates resolved below).
 - **Date**: 2026-12-09
 - **Context**: `docs/POST-V1.12-EXECUTION-PLAN.md` (Phase H2.4 evaluation & Phase H3), `docs/PROJECT-CHARTER.md` (2026-12-09 Decision Log)
 
@@ -89,10 +89,9 @@ encounter_options:
 2. **Stage 2 (Morale + Hardness Integration)**: Add morale triggers/logging + AI retreat behavior, plus the chosen `hardness` → `quick --mode` wiring (Option A or B).
 3. **Stage 3 (Spell Points — Optional)**: Separate implementation PR after `talkdnd` resource derivation and `combat-sim` cast-plan contract tests are signed off.
 
-## 7. Open Owner Decision Gates
+## 7. Owner Decision Gates (Resolved 2026-12-09)
 
-Before any code is written, the owner should confirm:
-1. **`settings.hardness` → `combat-sim` coupling**: Approve **Option A** (explicit CLI flag + DM prompt) or **Option B** (auto-synced `combat/options.yaml` sidecar read by `combat-sim`)?
-2. **Flanking default rule**: Ship standard DMG **advantage** (`mode: advantage`) or **+2 flat bonus** (`mode: flat_bonus, bonus: 2`) as the default in `common/rules.yaml`?
-3. **Morale enforcement**: Should a failed morale check apply an automatic `morale-broken` condition (driving AI retreat) or emit a **DM-advisory prompt only**?
-4. **Spell Points priority**: Approve phasing `spell_points` into Stage 3 (or deferring it indefinitely to DM adjudication given its `charsheet`/`advancement` surface area)?
+1. **`settings.hardness` → `combat-sim` coupling**: **Approved Option B** — `talkdnd settings` maintains a lightweight `combat/options.yaml` sidecar (included in `checkpoint` / `integrity`), automatically read by `combat-sim` when `--mode` or optional-rule flags are omitted while preserving explicit CLI override.
+2. **Flanking default rule**: **Approved Option B** — default `mode: flat_bonus, bonus: 2` (+2 flat melee attack bonus) in `common/rules.yaml`, while still supporting `mode: advantage` via `rules.yaml` configuration.
+3. **Morale enforcement**: **Approved Hybrid (Minions/Regular NPCs = Option A, Bosses = Option B)** — regular NPCs/hostiles apply `morale-broken` automatically (driving AI retreat/surrender), while Boss monsters (e.g., creatures with `legendary_resistance`, `legendary_actions`, or explicit boss/morale-immune metadata) emit a `[MORALE]` DM-advisory prompt only and are never forced to flee.
+4. **Spell Points priority**: **Approved Option A** — include `spell_points` in the same post-`v1.13.0` delivery wave alongside `flanking`, `massive_damage`, and `morale` (covering `charsheet::derive`, `party-state.yaml`, and `combat-sim` cast planning).
