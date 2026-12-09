@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-09 — v1.14.0 Phase H3 Optional Rules & Multiclassing release
+
+Bumped the Cargo workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.13.0` to `1.14.0` and added the matching `v1.14.0` section to `CHANGELOG.md` following delivery of both owner-approved Phase H3 features: Optional Rules & Hardness Engine Wiring (#553) and Edition-Accurate Multiclassing M1 + M2 (#554). Save schema remains 10 (11 on admitted Linux ext4 saves), single-class sheets remain `CharFile.version = 1` while multiclass sheets isolate via per-card `CharFile.version = 2`, `STATE_SCHEMA_VERSION` remains 1, and default combat AI remains `LegacyHeuristic`.
+
 ### 2026-12-09 — Delivered Multiclassing M1 + M2 (Phase H3 Feature 2)
 
 Delivered the owner-approved multiclassing system (`docs/decisions/2026-12-09-phase-h3-multiclassing-rfc.md`) with strict 2014/2024 data-driven isolation, zero new crate dependencies, `STATE_SCHEMA_VERSION` unchanged at `1`, and zero changes to `tools/combat-sim/src`:
