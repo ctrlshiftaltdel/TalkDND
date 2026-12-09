@@ -2205,7 +2205,7 @@ fn eu_a11_02(h: &mut Harness) -> R {
 }
 
 #[test]
-#[ignore]
+#[ignore = "post-release 53-EU re-run: needs a downloaded play root via TALKDND_ACCEPT_ROOT (+ TALKDND_ACCEPT_FULL_PACKS for the FULL half); run with --ignored --nocapture"]
 fn acceptance_53eu() {
     let mut h = Harness::setup();
     let mut verdicts: BTreeMap<String, Verdict> = BTreeMap::new();
