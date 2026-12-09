@@ -1323,6 +1323,59 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "1 mile",
         duration_text: "Instantaneous",
     },
+    // B4b: L6-9 persistent zone and wall spells.
+    Expectation {
+        id: "blade-barrier",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "90 feet",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "wall-of-ice",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A small piece of quartz.", None, false)),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "120 feet",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "wall-of-thorns",
+        level: 6,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A handful of thorns.", None, false)),
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "120 feet",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "incendiary-cloud",
+        level: 8,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "150 feet",
+        duration_text: "Up to 1 minute",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -2463,6 +2516,59 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "1 mile",
         duration_text: "Instantaneous",
     },
+    // B4b: L6-9 persistent zone and wall spells.
+    Expectation {
+        id: "blade-barrier",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "90 feet",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "wall-of-ice",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a piece of quartz", None, false)),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "120 feet",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "wall-of-thorns",
+        level: 6,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a handful of thorns", None, false)),
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "120 feet",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "incendiary-cloud",
+        level: 8,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: DRUID_SORCERER_WIZARD,
+        range_text: "150 feet",
+        duration_text: "up to 1 minute",
+    },
 ];
 
 #[test]
@@ -2851,6 +2957,36 @@ fn upcast_tables_cover_every_slot_level() {
         // The pack has no "At higher levels" paragraph for these four, so the
         // handwritten layer writes no table and `--slot` stays manual.
         for id in ["finger-of-death", "fire-storm", "sunburst", "meteor-swarm"] {
+            assert!(
+                spell(registry, id).upcast.is_none(),
+                "{label} `{id}` must not carry an upcast table"
+            );
+        }
+    }
+
+    // B4b: L6-9 persistent zones. Only the appear damage scales for Wall of
+    // Ice and every 7d8 list for Wall of Thorns; Blade Barrier and Incendiary
+    // Cloud have no "At higher levels" paragraph in the pack.
+    for (registry, label) in [(&y2014, "2014"), (&y2024, "2024")] {
+        assert_table(
+            &spell(registry, "wall-of-ice")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[(7, "12d6"), (8, "14d6"), (9, "16d6")],
+            &format!("{label} wall-of-ice"),
+        );
+        assert_table(
+            &spell(registry, "wall-of-thorns")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[(7, "8d8"), (8, "9d8"), (9, "10d8")],
+            &format!("{label} wall-of-thorns"),
+        );
+        for id in ["blade-barrier", "incendiary-cloud"] {
             assert!(
                 spell(registry, id).upcast.is_none(),
                 "{label} `{id}` must not carry an upcast table"

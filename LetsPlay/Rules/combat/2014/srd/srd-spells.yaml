@@ -663,32 +663,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Blade Barrier (SRD 5.1, manual): see `manual`.'
-  id: blade-barrier
-  manual: |-
-    1 action; 90 feet ; V, S; Up to 10 minutes.
-
-    You create a vertical wall of whirling, razor-sharp blades made of magical energy. The wall appears within range and lasts for the duration. You can make a straight wall up to 100 feet long, 20 feet high, and 5 feet thick, or a ringed wall up to 60 feet in diameter, 20 feet high, and 5 feet thick. The wall provides three-quarters cover to creatures behind it, and its space is difficult terrain.
-
-    When a creature enters the wall's area for the first time on a turn or starts its turn there, the creature must make a dexterity saving throw. On a failed save, the creature takes 6d10 slashing damage. On a successful save, the creature takes half as much damage.
-  name: Blade Barrier
-  range: 90
-  slot_level: 6
-  source: SRD 5.1 Blade Barrier
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-2
@@ -3873,37 +3847,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 20
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-8
-  effects:
-  - note: 'Incendiary Cloud (SRD 5.1, manual): see `manual`.'
-  id: incendiary-cloud
-  manual: |-
-    1 action; 150 feet ; V, S; Up to 1 minute.
-
-    A swirling cloud of smoke shot through with white-hot embers appears in a 20-foot-radius sphere centered on a point within range. The cloud spreads around corners and is heavily obscured. It lasts for the duration or until a wind of moderate or greater speed (at least 10 miles per hour) disperses it.
-
-    When the cloud appears, each creature in it must make a dexterity saving throw. A creature takes 10d8 fire damage on a failed save, or half as much damage on a successful one. A creature must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there.
-
-    The cloud moves 10 feet directly away from you in a direction that you choose at the start of each of your turns.
-  name: Incendiary Cloud
-  range: 150
-  slot_level: 8
-  source: SRD 5.1 Incendiary Cloud
-  tags:
-  - spell
-  - srd
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-6
@@ -6757,69 +6700,6 @@ abilities:
   - spell
   - srd
   - ritual
-  - conjuration
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 10
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Wall of Ice (SRD 5.1, manual): see `manual`.'
-  id: wall-of-ice
-  manual: |-
-    1 action; 120 feet ; V, S, M; Up to 10 minutes.
-
-    You create a wall of ice on a solid surface within range. You can form it into a hemispherical dome or a sphere with a radius of up to 10 feet, or you can shape a flat surface made up of ten 10-foot-square panels. Each panel must be contiguous with another panel. In any form, the wall is 1 foot thick and lasts for the duration.
-
-    If the wall cuts through a creature's space when it appears, the creature within its area is pushed to one side of the wall and must make a dexterity saving throw. On a failed save, the creature takes 10d6 cold damage, or half as much damage on a successful save.
-
-    The wall is an object that can be damaged and thus breached. It has AC 12 and 30 hit points per 10-foot section, and it is vulnerable to fire damage. Reducing a 10-foot section of wall to 0 hit points destroys it and leaves behind a sheet of frigid air in the space the wall occupied. A creature moving through the sheet of frigid air for the first time on a turn must make a constitution saving throw. That creature takes 5d6 cold damage on a failed save, or half as much damage on a successful one.
-
-    At higher levels: When you cast this spell using a spell slot of 7th level or higher, the damage the wall deals when it appears increases by 2d6, and the damage from passing through the sheet of frigid air increases by 1d6, for each slot level above 6th.
-  name: Wall of Ice
-  range: 120
-  slot_level: 6
-  source: SRD 5.1 Wall of Ice
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Wall of Thorns (SRD 5.1, manual): see `manual`.'
-  id: wall-of-thorns
-  manual: |-
-    1 action; 120 feet ; V, S, M; Up to 10 minutes.
-
-    You create a wall of tough, pliable, tangled brush bristling with needle-sharp thorns. The wall appears within range on a solid surface and lasts for the duration. You choose to make the wall up to 60 feet long, 10 feet high, and 5 feet thick or a circle that has a 20-foot diameter and is up to 20 feet high and 5 feet thick. The wall blocks line of sight.
-
-    When the wall appears, each creature within its area must make a dexterity saving throw. On a failed save, a creature takes 7d8 piercing damage, or half as much damage on a successful save.
-
-    A creature can move through the wall, albeit slowly and painfully. For every 1 foot a creature moves through the wall, it must spend 4 feet of movement. Furthermore, the first time a creature enters the wall on a turn or ends its turn there, the creature must make a dexterity saving throw. It takes 7d8 slashing damage on a failed save, or half as much damage on a successful one.
-
-    At higher levels: When you cast this spell using a spell slot of 7th level or higher, both types of damage increase by 1d8 for each slot level above 6th.
-  name: Wall of Thorns
-  range: 120
-  slot_level: 6
-  source: SRD 5.1 Wall of Thorns
-  tags:
-  - spell
-  - srd
   - conjuration
   target:
     type: self
