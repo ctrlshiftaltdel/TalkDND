@@ -504,6 +504,9 @@ fn rel_root(root: &Path, p: &Path) -> String {
 fn adventure_lines(root: &Path, save: &Path) -> String {
     // An explicit "no adventure book" choice should not read as "not set yet".
     if crate::chargen::load(save).is_ok_and(|c| c.adventure_none) {
+        if !crate::sandbox::path(save).is_file() {
+            return "- 原创沙盒冷启动：未设置起点；运行 `talkdnd sandbox init --town \"<起始城镇>\" --crisis \"<当前危机>\" --poi \"<地点1> | <距离> | <钩子>\"` 并用 `talkdnd settings tone` 锁定战役基调护栏\n".into();
+        }
         return String::new();
     }
     let Some(slug) = adventure_slug(save) else {
@@ -653,6 +656,9 @@ pub fn digest_with(
     );
     d += &format!("- 自动化：{}\n", crate::settings::automation_digest(save)?);
     d += &format!("- 规则硬度：{}\n", crate::settings::hardness_digest(save)?);
+    if let Some(tone) = crate::settings::tone_digest_if_custom(save)? {
+        d += &format!("- 战役基调：{tone}\n");
+    }
     d += &rules_source_line(root, &rs);
     let pack_digest = crate::library::pack_digest_line(root, save)?;
     d += &format!("- 完整书内容包：{pack_digest}\n");
@@ -822,6 +828,9 @@ pub fn digest_with(
     // 世界时间 (P06): only when the feature is enabled; this section is
     // read-only — start never writes world-time.yaml.
     if let Some(sec) = crate::worldtime::digest_section(save) {
+        d += &sec;
+    }
+    if let Some(sec) = crate::sandbox::digest_section(save) {
         d += &sec;
     }
     // dm-secrets.md with content but zero recognized markers would silently

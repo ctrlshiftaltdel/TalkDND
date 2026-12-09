@@ -220,11 +220,12 @@ pub fn snapshot(save: &Path) -> BTreeMap<String, String> {
         "house-rules.md",
         "save-meta.yaml",
         "original.yaml",
-        // Continuity sidecars (P03/P04/P06): tracked only when present.
+        // Continuity sidecars (P03/P04/P06) and Phase E sandbox starter: tracked only when present.
         "memory.yaml",
         "entities.yaml",
         "relations.yaml",
         "world-time.yaml",
+        "sandbox.yaml",
     ] {
         let p = save.join(f);
         if p.is_file() {
