@@ -55,19 +55,67 @@ pub const FILE: &str = "save-meta.yaml";
 pub const CURRENT_SCHEMA: u32 = 11;
 pub const BACKUP_DIR: &str = "_backups";
 
+/// How tightly a save remains bound to a published adventure's spine.
+///
+/// - `Anchored` (default): follows the published module within `scope`/`ratio`.
+/// - `Branching`: records player-driven rewritten premises while still keeping
+///   per-chapter original budgets.
+/// - `Detached`: transitions into a situation sandbox (`sandbox.yaml` +
+///   `clocks.yaml`), lifting per-chapter ratio ceilings while still logging
+///   original elements.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviationMode {
+    #[default]
+    Anchored,
+    Branching,
+    Detached,
+}
+
+impl DeviationMode {
+    pub fn id(self) -> &'static str {
+        match self {
+            DeviationMode::Anchored => "anchored",
+            DeviationMode::Branching => "branching",
+            DeviationMode::Detached => "detached",
+        }
+    }
+
+    pub fn zh(self) -> &'static str {
+        match self {
+            DeviationMode::Anchored => "锚定主线（anchored）",
+            DeviationMode::Branching => "分支演进（branching）",
+            DeviationMode::Detached => "脱离剧本（detached）",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "anchored" | "锚定" => Ok(DeviationMode::Anchored),
+            "branching" | "分支" => Ok(DeviationMode::Branching),
+            "detached" | "脱离" => Ok(DeviationMode::Detached),
+            _ => bail!("未知偏离模式 `{s}`；可用：anchored, branching, detached"),
+        }
+    }
+}
+
 /// How far this save may deviate from the published adventure.
 ///
-/// Set once when the save is created and stored in `save-meta.yaml`; there is
-/// deliberately no command that changes it later. `scope` is 0 (fill blanks
-/// only), 1 (minor encounters/NPCs/items/locations) or 2 (also side quests).
-/// `ratio` is the per-chapter original-content ceiling in percent and is
-/// `None` for scope 0.
+/// `scope` (0/1/2) and `ratio` (5–25%) are set when the save is created and
+/// stored in `save-meta.yaml`. Deviation v2 adds an optional `mode`
+/// (`anchored` / `branching` / `detached`, defaulting to `anchored`) and
+/// `rewritten_premises` so campaigns that diverge organically from a published
+/// module can record rewritten premises or transition into a situation sandbox.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Deviation {
     #[serde(default)]
     pub scope: u32,
     #[serde(default)]
     pub ratio: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<DeviationMode>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rewritten_premises: Vec<String>,
 }
 
 impl Deviation {
@@ -99,7 +147,16 @@ impl Deviation {
                 Some(r)
             }
         };
-        Ok(Self { scope, ratio })
+        Ok(Self {
+            scope,
+            ratio,
+            mode: None,
+            rewritten_premises: Vec::new(),
+        })
+    }
+
+    pub fn effective_mode(&self) -> DeviationMode {
+        self.mode.unwrap_or_default()
     }
 
     /// Validate a deviation read back from disk (also used by `talkdnd
@@ -117,9 +174,13 @@ impl Deviation {
     }
 
     pub fn describe(&self) -> String {
-        match self.ratio {
+        let base = match self.ratio {
             Some(r) => format!("{}，比例上限 {r}%", self.scope_name()),
             None => self.scope_name().to_string(),
+        };
+        match self.effective_mode() {
+            DeviationMode::Anchored => base,
+            mode => format!("{base}；模式：{}", mode.zh()),
         }
     }
 }
@@ -1155,10 +1216,18 @@ mod tests {
         assert!(Deviation::new(Some(2), Some(15)).unwrap().check().is_ok());
         assert!(Deviation {
             scope: 3,
-            ratio: Some(10)
+            ratio: Some(10),
+            mode: None,
+            rewritten_premises: Vec::new(),
         }
         .check()
         .is_err());
+        let mut branched = Deviation::new(Some(2), Some(15)).unwrap();
+        assert_eq!(branched.effective_mode(), DeviationMode::Anchored);
+        branched.mode = Some(DeviationMode::Branching);
+        assert!(branched.describe().contains("branching"));
+        branched.mode = Some(DeviationMode::Detached);
+        assert!(branched.describe().contains("detached"));
     }
 
     #[test]

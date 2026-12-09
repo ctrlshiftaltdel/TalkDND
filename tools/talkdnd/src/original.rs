@@ -19,7 +19,7 @@
 //! the effective cap is the lower of the two.
 
 use crate::check;
-use crate::migrate::Deviation;
+use crate::migrate::{self, Deviation, DeviationMode};
 use crate::progress::{self, Progress};
 use crate::reveal;
 use crate::save;
@@ -385,17 +385,20 @@ pub struct New<'a> {
 }
 
 /// Register one original element. Refuses when the scope, rarity cap or
-/// per-chapter budget does not allow it.
+/// per-chapter budget does not allow it (in `detached` mode, all 5 kinds are
+/// allowed up to the party-level rarity cap and per-chapter budget ceilings
+/// are lifted).
 pub fn add(save_dir: &Path, new: &New<'_>) -> Result<Vec<String>> {
     let dev = deviation(save_dir)?;
     dev.check()?;
-    if dev.scope == 0 {
+    let detached = dev.effective_mode() == DeviationMode::Detached;
+    if !detached && dev.scope == 0 {
         bail!(
-            "本存档是 scope 0（不偏离）：只能补必要空白（给未命名 NPC 起名、对白措辞、场景描述），不能登记原创内容。需要原创时只能在开新档时用 --scope 1 或 --scope 2；开档后不能修改。"
+            "本存档是 scope 0（不偏离）：只能补必要空白（给未命名 NPC 起名、对白措辞、场景描述），不能登记原创内容。需要原创时只能在开新档时用 --scope 1 或 --scope 2，或经玩家同意执行 `talkdnd original detach --reason …` 转入脱离剧本模式。"
         );
     }
     let kind = Kind::parse(new.kind)?;
-    if !allowed_kinds(dev.scope).contains(&kind) {
+    if !detached && !allowed_kinds(dev.scope).contains(&kind) {
         bail!(
             "scope {} 不允许原创{}；允许的类型：{}",
             dev.scope,
@@ -413,7 +416,19 @@ pub fn add(save_dir: &Path, new: &New<'_>) -> Result<Vec<String>> {
         (_, None) => Rarity::Common,
     };
     let ctx = context(save_dir)?;
-    if let Some(cap) = effective_cap(dev.scope, ctx.party_level) {
+    if detached {
+        let cap = party_cap(ctx.party_level);
+        if rarity > cap {
+            bail!(
+                "原创{}「{}」的稀有度 {} 超过队伍等级 {} 的上限 {}。降低稀有度，或等队伍升级后再登记。",
+                kind.zh(),
+                new.name.trim(),
+                rarity.label(),
+                ctx.party_level,
+                cap.label()
+            );
+        }
+    } else if let Some(cap) = effective_cap(dev.scope, ctx.party_level) {
         if rarity > cap {
             bail!(
                 "原创{}「{}」的稀有度 {} 超过上限 {}（档位上限 {}；队伍等级 {} 的档位上限 {}；取较低者）。降低稀有度，或等队伍升级后再登记。",
@@ -431,16 +446,21 @@ pub fn add(save_dir: &Path, new: &New<'_>) -> Result<Vec<String>> {
     if name.is_empty() {
         bail!("--name 不能为空");
     }
-    let ratio = dev.ratio.context("scope 需要 ratio")?;
     let mut ledger = load(save_dir)?;
     let chapter_original = count_chapter(&ledger, &ctx.chapter);
     let canon = ctx.chapter_units.total();
-    if !budget_ok(chapter_original, canon, ratio) {
-        bail!(
-            "本章原创预算已满：已有 {chapter_original} 项原创、{canon} 项正典进度，再加一项会超过 {ratio}%（本章原创 {}%）。回到主线（继续推进正典内容）后再登记。",
-            format_args!("{:.1}", percent(chapter_original, canon))
-        );
-    }
+    let ratio = if detached {
+        None
+    } else {
+        let r = dev.ratio.context("scope 需要 ratio")?;
+        if !budget_ok(chapter_original, canon, r) {
+            bail!(
+                "本章原创预算已满：已有 {chapter_original} 项原创、{canon} 项正典进度，再加一项会超过 {r}%（本章原创 {}%）。回到主线（继续推进正典内容）后再登记。",
+                format_args!("{:.1}", percent(chapter_original, canon))
+            );
+        }
+        Some(r)
+    };
     let next = ledger
         .entries
         .iter()
@@ -485,18 +505,131 @@ pub fn add(save_dir: &Path, new: &New<'_>) -> Result<Vec<String>> {
             &format!("- [{}] {line}", chrono::Local::now().format("%H:%M")),
         )?;
     }
+    let mut out = vec![line];
+    if let Some(ratio) = ratio {
+        out.push(format!(
+            "本章原创 {chapter_original} 项，正典 {canon} 项，占比 {:.1}%（上限 {ratio}%）",
+            percent(chapter_original, canon)
+        ));
+    } else {
+        out.push("脱离剧本模式（detached）：不受章节原创比例上限限制。".into());
+    }
+    out.push(format!(
+        "全战役原创 {campaign_original} 项，正典 {} 项，占比 {:.1}%（仅参考）",
+        ctx.campaign_units.total(),
+        percent(campaign_original, ctx.campaign_units.total())
+    ));
+    out.push("提醒：登记后才能引入；不要告诉玩家哪些内容是原创。".into());
+    Ok(out)
+}
+
+/// Transition a save from `anchored` to `branching` so rewritten premises can
+/// be recorded while keeping per-chapter original budgets.
+pub fn branch(save_dir: &Path, reason: &str) -> Result<Vec<String>> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        bail!("--reason 不能为空");
+    }
+    let mut meta = migrate::load(save_dir)?.unwrap_or_default();
+    meta.deviation.check()?;
+    match meta.deviation.effective_mode() {
+        DeviationMode::Branching => {
+            return Ok(vec![
+                "剧本偏离模式已是 branching（分支演进），无需重复切换。".into(),
+            ]);
+        }
+        DeviationMode::Detached => {
+            bail!("本存档已处于 detached（脱离剧本）模式，不能退回 branching。");
+        }
+        DeviationMode::Anchored => {}
+    }
+    meta.deviation.mode = Some(DeviationMode::Branching);
+    migrate::write_meta(save_dir, &meta)?;
+    let line = format!("剧本偏离模式切换：anchored → branching（原因：{reason}）");
+    if let Some(log) = save::latest_log(save_dir) {
+        save::append(
+            &log,
+            &format!("- [{}] {line}", chrono::Local::now().format("%H:%M")),
+        )?;
+    }
+    Ok(vec![
+        line,
+        "现在可用 `talkdnd original premise add \"<被改写的前提>\" --reason …` 记录因玩家选择而改写的剧本前提；章节原创预算仍继续生效。".into(),
+    ])
+}
+
+/// Record one rewritten adventure premise in `branching` or `detached` mode.
+pub fn add_premise(save_dir: &Path, premise: &str, reason: &str) -> Result<Vec<String>> {
+    let premise = premise.trim();
+    let reason = reason.trim();
+    if premise.is_empty() {
+        bail!("前提内容不能为空");
+    }
+    if reason.is_empty() {
+        bail!("--reason 不能为空");
+    }
+    let mut meta = migrate::load(save_dir)?.unwrap_or_default();
+    meta.deviation.check()?;
+    if meta.deviation.effective_mode() == DeviationMode::Anchored {
+        bail!(
+            "当前处于 anchored（锚定主线）模式，不能记录改写前提；请先执行 `talkdnd original branch --reason …` 切换到 branching 模式。"
+        );
+    }
+    if meta
+        .deviation
+        .rewritten_premises
+        .iter()
+        .any(|p| p.eq_ignore_ascii_case(premise))
+    {
+        return Ok(vec![format!("改写前提已存在：{premise}")]);
+    }
+    meta.deviation.rewritten_premises.push(premise.to_string());
+    migrate::write_meta(save_dir, &meta)?;
+    let line = format!("记录改写前提：「{premise}」（原因：{reason}）");
+    if let Some(log) = save::latest_log(save_dir) {
+        save::append(
+            &log,
+            &format!("- [{}] {line}", chrono::Local::now().format("%H:%M")),
+        )?;
+    }
     Ok(vec![
         line,
         format!(
-            "本章原创 {chapter_original} 项，正典 {canon} 项，占比 {:.1}%（上限 {ratio}%）",
-            percent(chapter_original, canon)
+            "当前已记录 {} 条改写前提。",
+            meta.deviation.rewritten_premises.len()
         ),
-        format!(
-            "全战役原创 {campaign_original} 项，正典 {} 项，占比 {:.1}%（仅参考）",
-            ctx.campaign_units.total(),
-            percent(campaign_original, ctx.campaign_units.total())
-        ),
-        "提醒：登记后才能引入；不要告诉玩家哪些内容是原创。".into(),
+    ])
+}
+
+/// Transition a save into `detached` (situation-sandbox) mode.
+pub fn detach(save_dir: &Path, reason: &str) -> Result<Vec<String>> {
+    let reason = reason.trim();
+    if reason.is_empty() {
+        bail!("--reason 不能为空");
+    }
+    let mut meta = migrate::load(save_dir)?.unwrap_or_default();
+    meta.deviation.check()?;
+    let prev = meta.deviation.effective_mode();
+    if prev == DeviationMode::Detached {
+        return Ok(vec![
+            "剧本偏离模式已是 detached（脱离剧本），无需重复切换。".into(),
+        ]);
+    }
+    meta.deviation.mode = Some(DeviationMode::Detached);
+    migrate::write_meta(save_dir, &meta)?;
+    let line = format!(
+        "剧本偏离模式切换：{} → detached（原因：{reason}）",
+        prev.id()
+    );
+    if let Some(log) = save::latest_log(save_dir) {
+        save::append(
+            &log,
+            &format!("- [{}] {line}", chrono::Local::now().format("%H:%M")),
+        )?;
+    }
+    Ok(vec![
+        line,
+        "已转入局势沙盒（detached）：不再受章节原创比例上限限制，可继续用 `talkdnd sandbox` 与 `talkdnd clock` 演化局势。".into(),
     ])
 }
 
@@ -673,12 +806,20 @@ pub fn leak_warnings(save_dir: &Path) -> Vec<String> {
 pub fn status_lines(save_dir: &Path) -> Result<Vec<String>> {
     let dev = deviation(save_dir)?;
     dev.check()?;
+    let mode = dev.effective_mode();
     let ctx = context(save_dir)?;
     let ledger = load(save_dir)?;
     let chapter_original = count_chapter(&ledger, &ctx.chapter);
     let campaign_original = ledger.entries.len();
     let canon = ctx.chapter_units.total();
     let mut out = vec![format!("剧本偏离度：{}", dev.describe())];
+    if !dev.rewritten_premises.is_empty() {
+        out.push(format!(
+            "已改写前提（{}）：{}",
+            dev.rewritten_premises.len(),
+            dev.rewritten_premises.join("；")
+        ));
+    }
     out.push(format!(
         "当前章节：{}（队伍最低等级 {}）",
         ctx.chapter, ctx.party_level
@@ -687,61 +828,84 @@ pub fn status_lines(save_dir: &Path) -> Result<Vec<String>> {
         "本章正典进度：{canon} 项（经验/里程碑 {} + 本章已揭示 {}）",
         ctx.chapter_units.xp, ctx.chapter_units.reveals
     ));
-    match dev.scope {
-        0 => {
-            out.push("允许原创类型：无（scope 0 只补必要空白）".into());
-            out.push("稀有度上限：不适用".into());
-            out.push(format!(
-                "原创登记：{campaign_original} 项（scope 0 不允许登记；补空白不算原创）"
-            ));
-        }
-        scope => {
-            out.push(format!(
-                "允许原创类型：{}",
-                allowed_kinds(scope)
-                    .iter()
-                    .map(|k| k.zh())
-                    .collect::<Vec<_>>()
-                    .join("、")
-            ));
-            let cap = effective_cap(scope, ctx.party_level);
-            out.push(format!(
-                "稀有度上限：{}（档位上限 {}；队伍等级 {} 上限 {}；取较低者）",
-                cap.map(Rarity::label).unwrap_or_else(|| "无".into()),
-                scope_cap(scope)
-                    .map(Rarity::label)
-                    .unwrap_or_else(|| "无".into()),
-                ctx.party_level,
-                party_cap(ctx.party_level).label()
-            ));
-            let ratio = dev.ratio.context("scope 需要 ratio")?;
-            let pct = percent(chapter_original, canon);
-            let over = chapter_original * 100 > ratio as usize * (chapter_original + canon);
-            out.push(format!(
-                "本章原创：{chapter_original} 项；正典 {canon} 项；占比 {pct:.1}%（上限 {ratio}%）{}",
-                if over {
-                    " — 已超限：回到主线"
+    if mode == DeviationMode::Detached {
+        out.push("允许原创类型：遭遇、NPC、物品、地点、支线（脱离剧本模式）".into());
+        out.push(format!(
+            "稀有度上限：{}（队伍等级 {} 上限）",
+            party_cap(ctx.party_level).label(),
+            ctx.party_level
+        ));
+        out.push(format!(
+            "全战役原创：{campaign_original} 项；正典 {} 项；脱离剧本模式不设章节比例上限",
+            ctx.campaign_units.total()
+        ));
+    } else {
+        match dev.scope {
+            0 => {
+                out.push("允许原创类型：无（scope 0 只补必要空白）".into());
+                out.push("稀有度上限：不适用".into());
+                out.push(format!(
+                    "原创登记：{campaign_original} 项（scope 0 不允许登记；补空白不算原创）"
+                ));
+            }
+            scope => {
+                out.push(format!(
+                    "允许原创类型：{}",
+                    allowed_kinds(scope)
+                        .iter()
+                        .map(|k| k.zh())
+                        .collect::<Vec<_>>()
+                        .join("、")
+                ));
+                let cap = effective_cap(scope, ctx.party_level);
+                out.push(format!(
+                    "稀有度上限：{}（档位上限 {}；队伍等级 {} 上限 {}；取较低者）",
+                    cap.map(Rarity::label).unwrap_or_else(|| "无".into()),
+                    scope_cap(scope)
+                        .map(Rarity::label)
+                        .unwrap_or_else(|| "无".into()),
+                    ctx.party_level,
+                    party_cap(ctx.party_level).label()
+                ));
+                let ratio = dev.ratio.context("scope 需要 ratio")?;
+                let pct = percent(chapter_original, canon);
+                let over = chapter_original * 100 > ratio as usize * (chapter_original + canon);
+                out.push(format!(
+                    "本章原创：{chapter_original} 项；正典 {canon} 项；占比 {pct:.1}%（上限 {ratio}%）{}",
+                    if over {
+                        " — 已超限：回到主线"
+                    } else {
+                        ""
+                    }
+                ));
+                out.push(format!(
+                    "全战役原创：{campaign_original} 项；正典 {} 项；占比 {:.1}%（仅参考）",
+                    ctx.campaign_units.total(),
+                    percent(campaign_original, ctx.campaign_units.total())
+                ));
+                let room = max_original(canon, ratio).saturating_sub(chapter_original);
+                if room == 0 {
+                    out.push("本章还可登记：0 项 — 回到主线推进正典内容后再登记".into());
                 } else {
-                    ""
+                    out.push(format!("本章还可登记：{room} 项"));
                 }
-            ));
-            out.push(format!(
-                "全战役原创：{campaign_original} 项；正典 {} 项；占比 {:.1}%（仅参考）",
-                ctx.campaign_units.total(),
-                percent(campaign_original, ctx.campaign_units.total())
-            ));
-            let room = max_original(canon, ratio).saturating_sub(chapter_original);
-            if room == 0 {
-                out.push("本章还可登记：0 项 — 回到主线推进正典内容后再登记".into());
-            } else {
-                out.push(format!("本章还可登记：{room} 项"));
             }
         }
     }
-    out.push(
-        "关键锚点（主反派、核心秘密、结局方向）任何档位都不能改；登记前不要把原创当成书里的内容。"
-            .into(),
-    );
+    out.push(match mode {
+        DeviationMode::Anchored => {
+            "关键锚点（主反派、核心秘密、结局方向）任何档位都不能改；登记前不要把原创当成书里的内容。"
+                .into()
+        }
+        DeviationMode::Branching => {
+            "当前处于 branching（分支演进）模式：可记录被玩家行动改写的前提，仍保留章节原创预算；若剧情已彻底脱离原书，可运行 `talkdnd original detach --reason …` 转入局势沙盒。"
+                .into()
+        }
+        DeviationMode::Detached => {
+            "当前处于 detached（脱离剧本）模式：已转入局势沙盒，不再受章节原创比例限制；继续用 `talkdnd sandbox` 与 `talkdnd clock` 推进局势。"
+                .into()
+        }
+    });
     Ok(out)
 }
 
@@ -750,7 +914,7 @@ pub fn status_lines(save_dir: &Path) -> Result<Vec<String>> {
 pub fn validate_item_reference(save_dir: &Path, id: &str) -> Result<Entry> {
     let dev = deviation(save_dir)?;
     dev.check()?;
-    if dev.scope == 0 {
+    if dev.effective_mode() != DeviationMode::Detached && dev.scope == 0 {
         bail!("本存档是 scope 0，不能把物品标为原创；先 `talkdnd original add --type item` 也不行");
     }
     let ledger = load(save_dir)?;
@@ -937,13 +1101,18 @@ pub fn audit(save_dir: &Path, dev: &Deviation) -> Vec<String> {
             return w;
         }
     };
+    let detached = dev.effective_mode() == DeviationMode::Detached;
     let ctx = context(save_dir).ok();
     let party_level = ctx.as_ref().map(|c| c.party_level).unwrap_or(1);
-    let cap = effective_cap(dev.scope, party_level);
+    let cap = if detached {
+        Some(party_cap(party_level))
+    } else {
+        effective_cap(dev.scope, party_level)
+    };
     for e in &ledger.entries {
         match Kind::parse(&e.kind) {
             Ok(kind) => {
-                if !allowed_kinds(dev.scope).contains(&kind) {
+                if !detached && !allowed_kinds(dev.scope).contains(&kind) {
                     w.push(format!(
                         "原创台账 {}（{}）的类型 {} 不属于 scope {} 允许范围",
                         e.id, e.name, e.kind, dev.scope
@@ -1302,5 +1471,57 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("O-999") && e.contains("original add"), "{e}");
+    }
+
+    #[test]
+    fn deviation_v2_branch_premise_and_detach_flow() {
+        let d = save_dir("v2-flow", 0, None);
+        // Anchored scope 0 refuses premise recording and original add.
+        let e = add_premise(&d, "领主在谈判中倒戈", "玩家说服")
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("anchored") && e.contains("branch"), "{e}");
+
+        // Switch to branching and record a rewritten premise.
+        let out = branch(&d, "玩家救下了原定死亡的线人").unwrap();
+        assert!(out[0].contains("anchored → branching"), "{out:?}");
+        assert_eq!(
+            deviation(&d).unwrap().effective_mode(),
+            DeviationMode::Branching
+        );
+        let p = add_premise(&d, "线人存活并接管港口工会", "玩家在码头伏击中救下他").unwrap();
+        assert!(p[0].contains("线人存活"), "{p:?}");
+        let status = status_lines(&d).unwrap().join("\n");
+        assert!(
+            status.contains("branching") && status.contains("线人存活"),
+            "{status}"
+        );
+
+        // Detach lifts scope 0 and per-chapter budget limits, keeping party-level rarity cap.
+        let det = detach(&d, "队伍决定彻底放弃原书主线转战北方").unwrap();
+        assert!(det[0].contains("branching → detached"), "{det:?}");
+        assert_eq!(
+            deviation(&d).unwrap().effective_mode(),
+            DeviationMode::Detached
+        );
+        // Downgrading back to branching is refused.
+        assert!(branch(&d, "retry").is_err());
+
+        // Detached allows sidequest and items even with 0 canon progress and scope 0.
+        add(&d, "sidequest", "北方商队失踪案", Some("rare")).unwrap();
+        add(&d, "item", "霜铁徽记", Some("rare")).unwrap();
+        // Party is level 5 -> cap is rare; very-rare is still refused.
+        let e = add(&d, "item", "霜龙王冠", Some("very-rare"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("上限"), "{e}");
+        // Audit accepts detached entries cleanly.
+        let dev = deviation(&d).unwrap();
+        assert!(audit(&d, &dev).is_empty(), "{:?}", audit(&d, &dev));
+        let status = status_lines(&d).unwrap().join("\n");
+        assert!(
+            status.contains("detached") && status.contains("不设章节比例上限"),
+            "{status}"
+        );
     }
 }

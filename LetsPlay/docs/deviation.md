@@ -23,7 +23,10 @@ deviation:
 - `ratio` 是**每章**原创内容占「原创 + 正典进度」的比例上限，整数 5–25（百分比）。scope 0 不设比例，存为 `null`。
 - scope 3 及以上暂未开放；给 3 会被明确拒绝。
 - scope 0 只允许补空白：**给书里没名字的 NPC 起名、给对白换措辞、用自己话描述场景**都不算原创，也不用登记。
-- 改编已有的剧情节点、替换关键 NPC 的动机、改结局方向，不是「原创」，任何 scope 都不允许。
+- 改编已有的剧情节点、替换关键 NPC 的动机、改结局方向，在默认的 `anchored`（锚定主线）模式下不允许；如果玩家选择让故事自然偏离原书，可用偏离度 v2 的三档模式有序升级：
+  - `anchored`（默认）：紧扣冒险书主线，受 `scope` 与每章 `ratio` 约束。
+  - `branching`（分支演进，`talkdnd original branch --reason "…"`）：允许用 `talkdnd original premise add "<被改写的前提>" --reason "…"` 显式记录因玩家选择而改写的剧本前提，仍保留每章原创预算。
+  - `detached`（脱离剧本，`talkdnd original detach --reason "…"`）：剧情彻底走出官方剧本后无缝转入局势沙盒，解除每章原创比例与 `scope` 类型限制（稀有度仍按队伍等级封顶），后续可配合 `talkdnd sandbox` 与 `talkdnd clock` 推进世界局势。模式升级会写入 `save-meta.yaml` 与会话日志，且 `detached` 不可退回 `branching`。
 
 ### 开档时怎么问玩家
 

@@ -1114,6 +1114,16 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:original-mode",
+        "talkdnd original branch|premise add|detach",
+        "lib.rs::dispatch Cmd::Original; original.rs::branch/add_premise/detach; migrate.rs::write_meta",
+        "save-meta.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["original", "branch", "--reason", "gate-probe"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:original-read",
         "talkdnd original list|status",
         "lib.rs::dispatch Cmd::Original; original.rs::list/status_lines",
