@@ -4,6 +4,39 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.13.0 — 2026-12-09
+
+### 新功能
+
+- **双版 SRD 主流职业战斗特性扩充与武器精通自动化（Phase H2.1）**：在 `LetsPlay/Rules/combat/{2014,2024}/features.yaml` 新增 11 项双版 SRD 职业战斗特性（狂暴、鲁莽攻击、动作如潮、至圣斩、疾风连击、直觉闪避、闪避等），新增数据驱动的 `offhand_in_attack_action` 支持 2024 `Nick` 武器精通自动结算，并为 `combat-sim content check` 增加按版别 `SpatialProfile` 静态校验 `zone.area.shape`。
+- **确认后设置子职 CLI（Phase H2.2）**：新增 `talkdnd char <角色> set subclass <id>`，并与 `level-up` 提示联动，支持 1 级开局升至子职解锁等级后通过命令安全写入子职而无需手改角色卡。
+- **知识检索接入沙盒/时钟与 `save.db` FTS5 实时联动（Phase H2.4）**：`talkdnd knowledge search` 纳入 `sandbox.yaml` 与 `clocks.yaml` 检索来源；当存档已存在 `save.db` 时，查询路径以严格只读模式（`immutable=1`）优先走 FTS5 索引召回（仍彻底排除 `dm-secrets.md`），写命令在提交后自动刷新已有 `save.db`（不给纯 YAML 存档强制建库）。
+- **完整性清单与检查点全量闭环（Phase H1.2）**：将 `supplies.yaml` 纳入 `combat-sim` 完整性快照，并将 `sandbox.yaml`、`clocks.yaml`、`supplies.yaml` 纳入 `talkdnd checkpoint` 快照/恢复（`COVERED_FILES = 13`）与 `snapshot diff`，消除回滚后新旧台账割裂。
+
+### 变更
+
+- **隐私与版权防泄露加固（Phase H0）**：`.gitignore` 与 `talkdnd-dev check-leaks` 补齐对 `full-*.pack.json`、非白名单 pack、`.local/`、`dm-plan.md` 与 `secret-terms.yaml` 的硬拦截；清理 `LetsPlay/Rules/packs/README.md` 指向仓外的相对路径，保证 Play Root 完全自包含。
+- **AI DM 可发现性与游玩文档补齐（Phase H1.3）**：在严守 `LetsPlay/AGENTS.md` 150 行上限的前提下，补齐 `v1.11`–`v1.12` 新增命令与文档索引（`sandbox`、`clock`、`supplies`/`downtime`、`check group|passive|hazard`、`settings hardness|tone|optional-rules`、`db`、`legendary`/`lair`/`budget`/`totm`/`aoe`），并同步更新 `LetsPlay/docs/{dice,world-time,layout}.md`。
+- **跨平台 CI Clippy 门禁（Phase H1.1）**：在 `macos-15` 与 `windows-latest` 上同步开启 `cargo clippy --workspace --all-targets -- -D warnings`，消除平台条件编译回归盲区。
+- **工程模块化治理与生产路径零 `unwrap()`（Phase H3）**：将全工作区 6 个超过 2,500 行的核心源文件（`savedb.rs`、`lib.rs`、`content/schema.rs`、`save_lock.rs`、`library.rs`、`classdata.rs`）拆分为职责清晰的子模块（全仓最大 `.rs` 文件降至 2,396 行），并彻底清零生产路径 `.unwrap()`；起草可选规则引擎接线与多职业成长两份待批 RFC（`docs/decisions/2026-12-09-phase-h3-*.md`）。
+
+### 修复
+
+- **3D 空间 AI 行为对齐与基准修复（Phase H2.3）**：统一 `LegacyHeuristic`、`Utility` 与 `Search` 的 3D 触及与移动判定，调优 `Utility` 评分并移除 `elevation_flight` 基准豁免项，消除 3D 飞行与 2014 对角网格场景下的越界/超距错误。
+- **macOS 全目标 Clippy 告警清理（Phase H1.1）**：为 `tools/talkdnd/tests/advancement_submit.rs` 仅限 Linux 的测试辅助代码补充 `#[cfg(target_os = "linux")]` 门控。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.13.0` 发布包覆盖到现有游玩目录，存档目录原样保留。本版无主存档 schema 破坏性变更（仍为 schema 10；已启用成长协议的 Linux ext4 存档仍为 schema 11）；战斗状态 `STATE_SCHEMA_VERSION` 保持 1。
+- 53-EU / 11 轴 CLI 验收基线复跑通过（`total=53, fails=0, not_run=0, S=95.4738 >= 90.00`）；双版 `combat-sim content check` 均为 `0 error(s)`。
+- 四 crate 版本同步从 `1.12.0` 升至 `1.13.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- `settings.optional_rules`（`flanking`、`massive_damage`、`morale`、`spell_points`）与 `settings.hardness` 仍为 `save-meta.yaml` 中的 DM 裁定配置项，引擎接线方案已在 Phase H3 RFC 中待审。
+- 多职业成长与 Windows / macOS 受保护成长提交（M3.5 审计）保持既有边界，待对应 RFC 与跨平台证据通过后再推进。
+
 ## v1.12.0 — 2026-12-09
 
 ### 新功能

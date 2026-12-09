@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-09 — v1.13.0 Phase H0–H3 release
+
+Bumped the Cargo workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.12.0` to `1.13.0` and added the matching `v1.13.0` section to `CHANGELOG.md` following completion of Phases H0–H3 in [docs/POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md): copyright-pack leak-check hardening (H0), cross-platform Clippy CI, `supplies.yaml` integrity/checkpoint/diff closure, Play Root DM discoverability (`LetsPlay/AGENTS.md` strictly 150 lines), and 53-EU acceptance re-verification (H1), 11 dual-edition SRD class features + `char set subclass` + 3D AI spatial alignment + `knowledge` FTS5/sandbox/clocks wiring (H2), and workspace module-size governance (`>2,500`-line files all split) + zero production `.unwrap()` + review-ready Phase H3 RFCs (H3). Save schema remains 10 (11 on admitted Linux ext4 saves), `STATE_SCHEMA_VERSION` remains 1, and default combat AI remains `LegacyHeuristic`.
+
 ### 2026-12-09 — Post-v1.12.0 Phase H3 module-size governance, zero production `unwrap()`, and pending RFCs
 
 Completed the engineering-governance deliverables of Phase H3 in [docs/POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) with zero CLI behavior, save-schema, `STATE_SCHEMA_VERSION`, content-pack, or dependency changes:
