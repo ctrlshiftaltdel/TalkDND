@@ -19,12 +19,14 @@ pub(super) fn backup_save(save: &Path, root: &Path, slot: &str, schema: u32) -> 
 /// not carry them (a copy would clone a lock identity), so the migration
 /// backup and the restore backup use the same list. Only the save root is
 /// excluded; a nested file with one of these names is user data.
-const CONTROL_FILES: [&str; 4] = [
+const CONTROL_FILES: [&str; 6] = [
     // `checkpoint::LOCK`; the same path is created by checkpoint snapshots.
     ".talkdnd.lock",
     combat_sim::integrity::LOCK,
     crate::advancement_lock::LOCK_FILE,
     crate::advancement_lock::STATE_FILE,
+    crate::savedb::DB_WAL_FILE,
+    crate::savedb::DB_SHM_FILE,
 ];
 
 /// Cache / derived files at the save root (decision #292): atomic-written

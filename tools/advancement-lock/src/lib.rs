@@ -1004,6 +1004,26 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:db-rebuild",
+        "talkdnd db rebuild",
+        "lib.rs::dispatch Cmd::Db; savedb.rs::run Rebuild; savedb.rs::rebuild_shadow_index",
+        "save.db",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before rebuilding save.db; fails closed and writes nothing when the lock is unavailable",
+        &["db", "rebuild"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:db-read",
+        "talkdnd db status|search",
+        "lib.rs::dispatch Cmd::Db; savedb.rs::run Status/Search",
+        "none",
+        ReadOnly,
+        "inspects save.db status or queries a fresh shadow index (search auto-rebuilds under SAVE lock only when missing or stale)",
+        &["db", "status"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:secret-write",
         "talkdnd secret add|remove",
         "lib.rs::dispatch Cmd::Secret; secret.rs::add/remove; secret.rs::store_manual; secret.rs::invalidate",

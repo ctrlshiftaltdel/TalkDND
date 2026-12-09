@@ -66,11 +66,13 @@ const COVERED_DIRS: [&str; 4] = ["Characters", "NPCs", "sheets", "combat"];
 /// never part of a user-data backup (a copy would clone a lock identity), and
 /// a mirror rollback must never delete them. Nested entries with the same
 /// name are ordinary user data and are not excluded.
-const CONTROL_FILES: [&str; 4] = [
+const CONTROL_FILES: [&str; 6] = [
     LOCK,
     integrity::LOCK,
     advancement_lock::LOCK_FILE,
     advancement_lock::STATE_FILE,
+    crate::savedb::DB_WAL_FILE,
+    crate::savedb::DB_SHM_FILE,
 ];
 
 /// Cache / derived files at the save root (decision #292): atomic-written
