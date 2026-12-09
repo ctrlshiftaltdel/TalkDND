@@ -172,11 +172,80 @@ pub struct Scribe {
     pub cost_gp_per_level: i32,
 }
 
+/// Multiclassing ability score prerequisites (RAW SRD 5.1 / 5.2.1).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MulticlassPrereq {
+    /// Every listed ability must meet its minimum (e.g. Paladin: str 13 AND cha 13).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub all: BTreeMap<String, i32>,
+    /// At least one listed ability must meet its minimum (e.g. Fighter: str 13 OR dex 13).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub any: BTreeMap<String, i32>,
+}
+
+impl MulticlassPrereq {
+    /// Verify that `abilities` (lowercase 3-letter keys: str/dex/con/int/wis/cha)
+    /// satisfies this class's multiclassing prerequisite. Returns a human-readable
+    /// failure description when unmet.
+    pub fn check(&self, abilities: &BTreeMap<String, i32>) -> std::result::Result<(), String> {
+        let mut missing = Vec::new();
+        for (ab, req) in &self.all {
+            let have = abilities.get(ab).copied().unwrap_or(10);
+            if have < *req {
+                missing.push(format!("{} {} (需要 ≥ {req})", ab.to_uppercase(), have));
+            }
+        }
+        if !self.any.is_empty() {
+            let ok = self
+                .any
+                .iter()
+                .any(|(ab, req)| abilities.get(ab).copied().unwrap_or(10) >= *req);
+            if !ok {
+                let opts: Vec<String> = self
+                    .any
+                    .iter()
+                    .map(|(ab, req)| {
+                        let have = abilities.get(ab).copied().unwrap_or(10);
+                        format!("{} {} (需要 ≥ {req})", ab.to_uppercase(), have)
+                    })
+                    .collect();
+                missing.push(format!("任一满足: {}", opts.join(" 或 ")));
+            }
+        }
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            Err(missing.join("；"))
+        }
+    }
+}
+
+/// Proficiencies gained when taking level 1 of a class via multiclassing.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MulticlassProficiencies {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub armor: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weapons: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub skills_choose: usize,
+}
+
+fn is_zero_usize(v: &usize) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClassDef {
     /// Needed only for classes not in the built-in SRD list.
     #[serde(default)]
     pub hit_die: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiclass_prereq: Option<MulticlassPrereq>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiclass_proficiencies: Option<MulticlassProficiencies>,
     #[serde(default)]
     pub caster: Option<String>,
     #[serde(default)]
@@ -365,6 +434,12 @@ impl Book {
                         }
                         e.features.extend(s.features);
                         e.spells.extend(s.spells);
+                    }
+                    if c.multiclass_prereq.is_some() {
+                        have.multiclass_prereq = c.multiclass_prereq;
+                    }
+                    if c.multiclass_proficiencies.is_some() {
+                        have.multiclass_proficiencies = c.multiclass_proficiencies;
                     }
                     have.features.extend(c.features);
                     have.resources.extend(c.resources);
@@ -633,6 +708,7 @@ mod import;
 mod tests;
 
 pub use generate::{
-    dmg, generate, pact, proficient, slots, weapons_in, AttackOut, Generated, ResOut,
+    dmg, generate, multiclass_slots, pact, proficient, slots, slots_for_ecl, weapons_in, AttackOut,
+    Generated, ResOut,
 };
 pub use import::{import_backgrounds, import_markdown};

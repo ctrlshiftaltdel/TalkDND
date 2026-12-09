@@ -310,6 +310,11 @@ fn character_facts(
     let sheet: charsheet::CharFile =
         serde_norway::from_str(&text).map_err(|_| anyhow::anyhow!("结构化角色卡无效"))?;
     ensure!(
+        sheet.version <= 1 && sheet.classes.len() <= 1,
+        "多职业角色卡（CharFile version={}）暂不在 schema-11 成长协议范围内：请使用 `talkdnd level-up <角色> --class <职业>` 升级；本次未写入任何文件",
+        sheet.version
+    );
+    ensure!(
         sheet.controller.as_deref().unwrap_or(inferred) == charsheet::PLAYER,
         "未找到该玩家角色"
     );

@@ -1,13 +1,40 @@
 use super::*;
-/// The sheet's structured lists; every list command except `adopt` requires
-/// the schema-10 block and refuses to create it silently.
-fn spells_block_mut(cf: &mut CharFile) -> Result<&mut SpellLists> {
-    cf.spells.as_mut().ok_or_else(|| {
-        anyhow!(
-            "{} 还没有 spells 法术列表块（schema 10）：先运行 `talkdnd migrate`（整档迁移），或用 `spells adopt` 从正文采纳",
-            cf.name
-        )
-    })
+/// The sheet's structured lists for a class; every list command except `adopt`
+/// requires the block and refuses to create it silently.
+fn spells_block_ref<'a>(cf: &'a CharFile, class: &str) -> Result<&'a SpellLists> {
+    if cf.is_multiclass() {
+        cf.spells_by_class.get(class).ok_or_else(|| {
+            anyhow!(
+                "{} 的职业 `{class}` 还没有 spells 法术列表块（可用 `spells adopt --class {class}` 创建）",
+                cf.name
+            )
+        })
+    } else {
+        cf.spells.as_ref().ok_or_else(|| {
+            anyhow!(
+                "{} 还没有 spells 法术列表块（schema 10）：先运行 `talkdnd migrate`（整档迁移），或用 `spells adopt` 从正文采纳",
+                cf.name
+            )
+        })
+    }
+}
+
+fn spells_block_mut_for<'a>(cf: &'a mut CharFile, class: &str) -> Result<&'a mut SpellLists> {
+    if cf.is_multiclass() {
+        let name = cf.name.clone();
+        cf.spells_by_class.get_mut(class).ok_or_else(|| {
+            anyhow!(
+                "{name} 的职业 `{class}` 还没有 spells 法术列表块（可用 `spells adopt --class {class}` 创建）"
+            )
+        })
+    } else {
+        let name = cf.name.clone();
+        cf.spells.as_mut().ok_or_else(|| {
+            anyhow!(
+                "{name} 还没有 spells 法术列表块（schema 10）：先运行 `talkdnd migrate`（整档迁移），或用 `spells adopt` 从正文采纳"
+            )
+        })
+    }
 }
 
 /// §3.9 seed candidates: the selected subclass's unlocked always_prepared
@@ -76,7 +103,7 @@ pub fn spell_ref_cost(
     }
 }
 
-fn desired_refs(lists: &SpellLists, sc: Option<&SpellClass>) -> Vec<RefPlan> {
+fn desired_refs(lists: &SpellLists, sc: Option<&SpellClass>, has_pact_slot: bool) -> Vec<RefPlan> {
     let pact = sc.and_then(|s| s.gen.pact);
     let mut plan: Vec<RefPlan> = castable_ids(lists)
         .into_iter()
@@ -85,7 +112,17 @@ fn desired_refs(lists: &SpellLists, sc: Option<&SpellClass>) -> Vec<RefPlan> {
                 Some(sc) => (sc.level_of(&id), lists.arcanum.contains(&id)),
                 None => (0, lists.arcanum.contains(&id)),
             };
-            let cost = spell_ref_cost(&id, level, is_arcanum, pact);
+            let cost = if is_arcanum && level >= 6 {
+                Some((format!("arcanum-{level}"), 1))
+            } else if level >= 1 && pact.is_some() {
+                if has_pact_slot {
+                    Some(("pact-slot".to_string(), 1))
+                } else {
+                    pact.map(|(_, l)| (format!("spell-slot-{l}"), 1))
+                }
+            } else {
+                None
+            };
             RefPlan { id, level, cost }
         })
         .collect();
@@ -118,13 +155,60 @@ pub fn cost_ref_line(id: &str, cost: &Option<(String, i32)>) -> String {
 /// keys, lists sorted by (level, id), counts against the class limits.
 /// Never writes anything.
 pub fn spells_view(cf: &CharFile, ps: &PartyState, book: &Book, json: bool) -> Result<Vec<String>> {
-    let sc = SpellClass::open(cf, book)?;
-    let lists = cf.spells.as_ref().ok_or_else(|| {
-        anyhow!(
-            "{} 还没有 spells 法术列表块（schema 10）：先运行 `talkdnd migrate`（整档迁移），或用 `spells adopt` 从正文采纳",
-            cf.name
-        )
-    })?;
+    spells_view_for(cf, ps, book, json, None)
+}
+
+pub fn spells_view_for(
+    cf: &CharFile,
+    ps: &PartyState,
+    book: &Book,
+    json: bool,
+    class_arg: Option<&str>,
+) -> Result<Vec<String>> {
+    if cf.is_multiclass() && class_arg.is_none() {
+        let casting: Vec<&ClassEntry> = cf
+            .classes
+            .iter()
+            .filter(|c| book.class(&c.id).and_then(classdata::spell_mode).is_some())
+            .collect();
+        if casting.len() > 1 {
+            if json {
+                let mut classes_map = serde_json::Map::new();
+                for c in &casting {
+                    let lines = spells_view_one(cf, ps, book, true, Some(&c.id))?;
+                    if let Some(first) = lines.first() {
+                        let val: serde_json::Value = serde_json::from_str(first)?;
+                        classes_map.insert(c.id.clone(), val);
+                    }
+                }
+                let root = serde_json::json!({
+                    "multiclass": true,
+                    "classes": classes_map,
+                });
+                return Ok(vec![serde_json::to_string(&root).expect("json serializes")]);
+            }
+            let mut out = Vec::new();
+            for (idx, c) in casting.iter().enumerate() {
+                if idx > 0 {
+                    out.push(String::new());
+                }
+                out.extend(spells_view_one(cf, ps, book, false, Some(&c.id))?);
+            }
+            return Ok(out);
+        }
+    }
+    spells_view_one(cf, ps, book, json, class_arg)
+}
+
+fn spells_view_one(
+    cf: &CharFile,
+    ps: &PartyState,
+    book: &Book,
+    json: bool,
+    class_arg: Option<&str>,
+) -> Result<Vec<String>> {
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let lists = spells_block_ref(cf, &sc.class)?;
     let sort_list = |v: &[String]| {
         let mut v: Vec<String> = v.to_vec();
         v.sort_by_key(|id| (sc.level_of(id), id.clone()));
@@ -153,6 +237,7 @@ pub fn spells_view(cf: &CharFile, ps: &PartyState, book: &Book, json: bool) -> R
                 .iter()
                 .filter(|(k, _)| {
                     k.starts_with("spell-slot-")
+                        || k.as_str() == "pact-slot"
                         || k.starts_with("arcanum-")
                         || k.as_str() == "spell-points"
                         || k.starts_with("spell-points-high-")
@@ -273,6 +358,8 @@ pub fn spells_view(cf: &CharFile, ps: &PartyState, book: &Book, json: bool) -> R
         for (id, cur, max, _) in &slots {
             if id == "spell-points" {
                 parts.push(format!("法术点 {cur}/{max}（长休）"));
+            } else if id == "pact-slot" {
+                parts.push(format!("契约法术位（短休）：{cur}/{max}"));
             } else if let Some(level) = id.strip_prefix("spell-points-high-") {
                 parts.push(format!("{level}环高阶限额 {cur}/{max}（长休）"));
             } else if let Some(level) = id.strip_prefix("spell-slot-") {
@@ -301,31 +388,45 @@ fn counts_obj(n: usize, max: Option<usize>) -> serde_json::Value {
 /// sheet body's `## 法术` when it is missing (the sheet itself is never
 /// rewritten), applies `--map 原名=id` to legacy entries and re-maps the
 /// rest against the universe. Unmatched entries stay in `legacy`.
-pub(super) fn spells_adopt(cf: &mut CharFile, book: &Book, maps: &[String]) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
-    let newly = cf.spells.is_none();
+pub(super) fn spells_adopt(
+    cf: &mut CharFile,
+    book: &Book,
+    maps: &[String],
+    class_arg: Option<&str>,
+) -> Result<String> {
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let class_id = sc.class.clone();
+    let is_mc = cf.is_multiclass();
+    let newly = if is_mc {
+        !cf.spells_by_class.contains_key(&class_id)
+    } else {
+        cf.spells.is_none()
+    };
     if newly {
         let mode = classdata::spell_mode(sc.cd).unwrap_or_default();
         let texts = crate::chargen::markdown_spells(&cf.body_md);
-        cf.spells = Some(SpellLists {
+        let init_lists = SpellLists {
             version: 1,
             mode: mode.clone(),
             ability: effective_ability(sc.cd, &sc.class),
             ..Default::default()
-        });
+        };
+        if is_mc {
+            cf.spells_by_class.insert(class_id.clone(), init_lists);
+        } else {
+            cf.spells = Some(init_lists);
+        }
         if texts.is_empty() {
             return Ok(format!(
-                "已创建 spells 块（mode {mode}）；正文没有 `## 法术` 列表，无条目可采纳"
+                "已创建 spells 块（{}，mode {mode}）；正文没有 `## 法术` 列表，无条目可采纳",
+                sc.class
             ));
         }
-        // Seed legacy with the precise-mapping leftovers so the code below
-        // treats new and existing blocks the same way.
         let (mapped, leftover) = crate::chargen::map_spell_texts(&texts, &sc.universe);
-        route_mapped(cf, &mapped, &sc)?;
-        cf.spells.as_mut().expect("just set").legacy = leftover;
+        route_mapped_for(cf, &class_id, &mapped, &sc)?;
+        spells_block_mut_for(cf, &class_id)?.legacy = leftover;
     }
-    let lists = cf.spells.as_mut().expect("block exists");
-    let mut legacy = std::mem::take(&mut lists.legacy);
+    let mut legacy = std::mem::take(&mut spells_block_mut_for(cf, &class_id)?.legacy);
     let mut adopted = 0usize;
     for m in maps {
         let (orig, id) = m
@@ -351,15 +452,15 @@ pub(super) fn spells_adopt(cf: &mut CharFile, book: &Book, maps: &[String]) -> R
             })?;
         legacy.remove(pos);
         adopted += 1;
-        route_one(lists, &sc, &id);
+        route_one(spells_block_mut_for(cf, &class_id)?, &sc, &id);
     }
     let (mapped, leftover) = crate::chargen::map_spell_texts(&legacy, &sc.universe);
     adopted += mapped.len();
-    route_mapped(cf, &mapped, &sc)?;
-    let lists = cf.spells.as_mut().expect("block exists");
+    route_mapped_for(cf, &class_id, &mapped, &sc)?;
+    let lists = spells_block_mut_for(cf, &class_id)?;
     lists.legacy = leftover;
     dedupe_lists(lists);
-    let lists = cf.spells.as_ref().expect("block exists");
+    let lists = spells_block_ref(cf, &class_id)?;
     let mode_list = match lists.mode.as_str() {
         "known" => &lists.known,
         "spellbook" => &lists.book,
@@ -409,9 +510,14 @@ fn route_one(lists: &mut SpellLists, sc: &SpellClass, id: &str) -> bool {
 
 /// Route a batch of mapped ids, tolerating ones already present (they may
 /// have been adopted before).
-fn route_mapped(cf: &mut CharFile, mapped: &[String], sc: &SpellClass) -> Result<()> {
+fn route_mapped_for(
+    cf: &mut CharFile,
+    class_id: &str,
+    mapped: &[String],
+    sc: &SpellClass,
+) -> Result<()> {
+    let lists = spells_block_mut_for(cf, class_id)?;
     for id in mapped {
-        let lists = cf.spells.as_mut().expect("block exists");
         let level = sc.level_of(id);
         let there = |v: &Vec<String>| v.iter().any(|s| s == id);
         if there(&lists.cantrips)
@@ -460,43 +566,82 @@ pub(super) fn spells_sync(
     book: &Book,
     save_dir: &Path,
     dry_run: bool,
+    class_arg: Option<&str>,
     out: &mut Vec<String>,
 ) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
-    spells_block_mut(cf)?;
     let tag = if dry_run { "[dry-run] " } else { "" };
-    // §3.9 backfill: seed the selected subclass's unlocked always_prepared
-    // grants (T2 blocks migrate with the list empty). Dry-run includes the
-    // seeds in its plan but writes nothing.
-    let pending = {
-        let lists = cf.spells.as_ref().expect("block exists");
-        pending_always_prepared(&sc, sc.terrain.as_deref(), lists)
-    };
-    let plan = if dry_run {
-        let mut probe = cf.spells.clone().expect("block exists");
-        probe.always_prepared.extend(pending.iter().cloned());
-        desired_refs(&probe, Some(&sc))
-    } else {
-        if !pending.is_empty() {
-            cf.spells
-                .as_mut()
-                .expect("block exists")
-                .always_prepared
-                .extend(pending.iter().cloned());
+    let has_pact_slot = cf
+        .combat
+        .get("resources")
+        .and_then(|r| r.get("pact-slot"))
+        .is_some();
+
+    let target_classes: Vec<Option<String>> = if cf.is_multiclass() && class_arg.is_none() {
+        let casters: Vec<Option<String>> = cf
+            .classes
+            .iter()
+            .filter(|c| book.class(&c.id).and_then(classdata::spell_mode).is_some())
+            .map(|c| Some(c.id.clone()))
+            .collect();
+        if casters.is_empty() {
+            bail!("{} 没有施法职业：没有法术列表可同步", cf.name);
         }
-        desired_refs(cf.spells.as_ref().expect("block exists"), Some(&sc))
+        casters
+    } else {
+        vec![class_arg.map(str::to_string)]
     };
-    for id in &pending {
-        out.push(format!(
-            "{tag}播种子职 always_prepared：{id}（不占准备数量，不可 unprepare）"
-        ));
+
+    let mut plan: Vec<RefPlan> = Vec::new();
+    let mut managed: std::collections::BTreeSet<String> = Default::default();
+    let mut seen_plan_ids: std::collections::BTreeSet<String> = Default::default();
+
+    for c_opt in &target_classes {
+        let sc = SpellClass::open_for(cf, book, c_opt.as_deref())?;
+        let cid = sc.class.clone();
+        let pending = {
+            let lists = spells_block_ref(cf, &cid)?;
+            pending_always_prepared(&sc, sc.terrain.as_deref(), lists)
+        };
+        let sub_plan = if dry_run {
+            let mut probe = spells_block_ref(cf, &cid)?.clone();
+            probe.always_prepared.extend(pending.iter().cloned());
+            desired_refs(&probe, Some(&sc), has_pact_slot)
+        } else {
+            if !pending.is_empty() {
+                spells_block_mut_for(cf, &cid)?
+                    .always_prepared
+                    .extend(pending.iter().cloned());
+            }
+            desired_refs(spells_block_ref(cf, &cid)?, Some(&sc), has_pact_slot)
+        };
+        for id in &pending {
+            out.push(format!(
+                "{tag}播种子职 always_prepared：{id}（不占准备数量，不可 unprepare）"
+            ));
+        }
+        let lists_ref = spells_block_ref(cf, &cid)?;
+        for id in lists_ref
+            .cantrips
+            .iter()
+            .chain(lists_ref.known.iter())
+            .chain(lists_ref.prepared.iter())
+            .chain(lists_ref.always_prepared.iter())
+            .chain(lists_ref.arcanum.iter())
+        {
+            managed.insert(id.clone());
+        }
+        for r in sub_plan {
+            if seen_plan_ids.insert(r.id.clone()) {
+                plan.push(r);
+            }
+        }
     }
+    plan.sort_by_key(|r| (r.level, r.id.clone()));
+
     let mut refreshed = 0usize;
     let mut deduped = 0usize;
     let mut removed = 0usize;
     let mut kept = 0usize;
-    // Best-effort registry: added refs are warned about when the content
-    // does not define them (U-7; content check stays the authority).
     let registry = match load_save_registry(save_dir) {
         Ok(r) => Some(r),
         Err(e) => {
@@ -511,22 +656,6 @@ pub(super) fn spells_sync(
             .as_ref()
             .is_some_and(|r| r.abilities.get(id).is_some())
     };
-    // §4.2: managed = cantrips ∪ known ∪ prepared ∪ always_prepared ∪
-    // arcanum — wider than the castable set, so a stale list entry (e.g. a
-    // leftover known-mode spell under prepared mode) still identifies its
-    // ref and gets removed instead of being kept as "unmanaged".
-    let lists_ref = cf.spells.as_ref().expect("block exists");
-    let mut managed: std::collections::BTreeSet<String> = Default::default();
-    for id in lists_ref
-        .cantrips
-        .iter()
-        .chain(lists_ref.known.iter())
-        .chain(lists_ref.prepared.iter())
-        .chain(lists_ref.always_prepared.iter())
-        .chain(lists_ref.arcanum.iter())
-    {
-        managed.insert(id.clone());
-    }
     let mut seen: std::collections::BTreeSet<String> = Default::default();
     for key in ["actions", "features"] {
         let Some(Value::Sequence(entries)) = cf.combat.get_mut(key) else {
@@ -538,7 +667,6 @@ pub(super) fn spells_sync(
             let inline = entry.get("id").and_then(Value::as_str);
             if let Some(target) = target {
                 if !plan.iter().any(|r| r.id == target) && managed.contains(target) {
-                    // In the list union but no longer castable: stale.
                     remove.push(i);
                     removed += 1;
                     out.push(format!(
@@ -669,10 +797,12 @@ pub(super) fn spells_prepare(
     cf: &mut CharFile,
     book: &Book,
     spell: &str,
+    class_arg: Option<&str>,
     out: &mut Vec<String>,
 ) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
-    let lists = spells_block_mut(cf)?;
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let cid = sc.class.clone();
+    let lists = spells_block_mut_for(cf, &cid)?;
     match lists.mode.as_str() {
         "prepared" | "spellbook" => {}
         "known" => bail!("{} 是已知法术（known）模式：用 `learn`", sc.class),
@@ -724,9 +854,15 @@ pub(super) fn spells_prepare(
 
 /// `unprepare`: remove from the prepared list. `always_prepared` refuses;
 /// removing an unprepared spell is an idempotent no-op (§4.3).
-pub(super) fn spells_unprepare(cf: &mut CharFile, book: &Book, spell: &str) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
-    let lists = spells_block_mut(cf)?;
+pub(super) fn spells_unprepare(
+    cf: &mut CharFile,
+    book: &Book,
+    spell: &str,
+    class_arg: Option<&str>,
+) -> Result<String> {
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let cid = sc.class.clone();
+    let lists = spells_block_mut_for(cf, &cid)?;
     match lists.mode.as_str() {
         "prepared" | "spellbook" => {}
         "known" => bail!("{} 是已知法术（known）模式：没有准备列表可取消", sc.class),
@@ -745,11 +881,19 @@ pub(super) fn spells_unprepare(cf: &mut CharFile, book: &Book, spell: &str) -> R
         }
         lists.prepared.retain(|s| *s != id);
         let count = sc.cap_text(lists.prepared.len(), sc.list_cap());
-        // §4.2-3: an unprepared spell must not stay castable through a stale
-        // ref — drop the spell's refs from the combat block in the same
-        // atomic sheet write. Hand-written refs for other spells are not
-        // touched here (spells sync is the ref builder).
-        let removed = drop_spell_refs(cf, &id);
+        // On multiclass sheets, only drop combat refs if no other casting
+        // class still has this spell castable.
+        let still_castable_elsewhere = cf.is_multiclass()
+            && cf
+                .spells_by_class
+                .iter()
+                .filter(|(k, _)| k.as_str() != cid)
+                .any(|(_, other)| castable_ids(other).contains(&id));
+        let removed = if still_castable_elsewhere {
+            0
+        } else {
+            drop_spell_refs(cf, &id)
+        };
         let note = if removed > 0 {
             format!("；同步移除 ref ×{removed}（未准备即不可施放）")
         } else {
@@ -771,13 +915,16 @@ pub(super) fn spells_unprepare(cf: &mut CharFile, book: &Book, spell: &str) -> R
 }
 
 /// `spells terrain <地形>` (§3.9 Land): choose the terrain for the
-/// subclass's terrain-grouped always-prepared grants. The valid terrains
-/// come from the grant data (nothing hardcoded); the choice is stored in
-/// the spells block and the newly unlocked grants are seeded in the same
-/// atomic write.
-pub(super) fn spells_terrain(cf: &mut CharFile, book: &Book, terrain: &str) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
-    let lists = spells_block_mut(cf)?;
+/// subclass's terrain-grouped always-prepared grants.
+pub(super) fn spells_terrain(
+    cf: &mut CharFile,
+    book: &Book,
+    terrain: &str,
+    class_arg: Option<&str>,
+) -> Result<String> {
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let cid = sc.class.clone();
+    let lists = spells_block_mut_for(cf, &cid)?;
     let wanted = crate::chargen::slug(terrain);
     if sc.terrains.is_empty() {
         let anywhere = sc
@@ -807,10 +954,6 @@ pub(super) fn spells_terrain(cf: &mut CharFile, book: &Book, terrain: &str) -> R
         ));
     }
     lists.terrain = Some(wanted.clone());
-    // Switching terrain retires the previous terrain's seeded grants: drop
-    // every terrain-grouped grant id of the selected subclass from
-    // always_prepared (that list is grant-managed only). The same id the
-    // player prepared/learned/scribed by hand keeps its other list.
     let terrain_granted = classdata::terrain_granted_ids(sc.cd, sc.subclass.as_deref(), sc.level);
     let removed: Vec<String> = lists
         .always_prepared
@@ -846,9 +989,15 @@ pub(super) fn spells_terrain(cf: &mut CharFile, book: &Book, terrain: &str) -> R
 
 /// `learn`: add to the known list (known classes); Mystic Arcanum picks for
 /// warlock route to `arcanum` (one per unlocked ring, §3.10).
-pub(super) fn spells_learn(cf: &mut CharFile, book: &Book, spell: &str) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
-    let lists = spells_block_mut(cf)?;
+pub(super) fn spells_learn(
+    cf: &mut CharFile,
+    book: &Book,
+    spell: &str,
+    class_arg: Option<&str>,
+) -> Result<String> {
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let cid = sc.class.clone();
+    let lists = spells_block_mut_for(cf, &cid)?;
     match lists.mode.as_str() {
         "known" | "prepared" | "spellbook" => {}
         other => bail!("spells 块 mode `{other}` 无法识别（known|prepared|spellbook）"),
@@ -925,16 +1074,19 @@ pub(super) fn spells_learn(cf: &mut CharFile, book: &Book, spell: &str) -> Resul
 
 /// `scribe`: copy a spell into the wizard spellbook (§3.4): validates the
 /// source and level, pre-checks the purse, then spends gold. Never prepares.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spells_scribe(
     cf: &mut CharFile,
     book: &Book,
     save_dir: &Path,
     spell: &str,
+    class_arg: Option<&str>,
     hours: Option<i32>,
     cost_gp: Option<i64>,
     out: &mut Vec<String>,
 ) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let cid = sc.class.clone();
     let scribe = sc.cd.scribe.ok_or_else(|| {
         anyhow!(
             "只有 wizard 能抄录法术进书（{} 没有 scribe 数据）",
@@ -942,7 +1094,7 @@ pub(super) fn spells_scribe(
         )
     })?;
     {
-        let lists = spells_block_mut(cf)?;
+        let lists = spells_block_mut_for(cf, &cid)?;
         if lists.mode != "spellbook" {
             bail!("只有法术书模式（spellbook，wizard）能抄录法术");
         }
@@ -957,7 +1109,7 @@ pub(super) fn spells_scribe(
         bail!("「{id}」是 {level} 环法术，高于当前可施法环级 {max}");
     }
     {
-        let lists = spells_block_mut(cf)?;
+        let lists = spells_block_mut_for(cf, &cid)?;
         if lists.book.contains(&id) {
             bail!("「{id}」已在法术书");
         }
@@ -988,7 +1140,7 @@ pub(super) fn spells_scribe(
             .take(1),
         );
     }
-    let lists = spells_block_mut(cf)?;
+    let lists = spells_block_mut_for(cf, &cid)?;
     lists.book.push(id.clone());
     Ok(format!(
         "抄录 {id} → 法术书（book {}）；花费 {gp} gp、{hours} 小时；未准备",
@@ -996,21 +1148,21 @@ pub(super) fn spells_scribe(
     ))
 }
 
-/// `ritual`: validate ritual casting per edition (§5.3) and log it. No slot
-/// is spent, no effect is resolved, the world time does not move; a 2014
-/// warlock (invocation-granted rituals, D-12) fails closed for the DM.
+/// `ritual`: validate ritual casting per edition (§5.3) and log it.
 pub(super) fn spells_ritual(
     cf: &mut CharFile,
     book: &Book,
     save_dir: &Path,
     spell: &str,
+    class_arg: Option<&str>,
 ) -> Result<String> {
-    let sc = SpellClass::open(cf, book)?;
+    let sc = SpellClass::open_for(cf, book, class_arg)?;
+    let cid = sc.class.clone();
     let wanted = spell.trim();
     let slug = crate::chargen::slug(wanted);
     let edition = cf.ruleset.clone();
     let (id, list_name) = {
-        let lists = spells_block_mut(cf)?;
+        let lists = spells_block_mut_for(cf, &cid)?;
         let matches = |v: &str| v == wanted || crate::chargen::slug(v) == slug;
         if edition == "2014" {
             let (list, list_name): (&Vec<String>, &str) = match sc.cd.ritual.as_deref() {

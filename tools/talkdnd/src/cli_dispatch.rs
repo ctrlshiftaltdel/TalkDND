@@ -626,22 +626,30 @@ pub(crate) fn dispatch(
             class,
             milestone,
             reason,
+            ignore_prereq,
+            dm_confirm,
         } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             let ms = if milestone { reason.as_deref() } else { None };
+            let prereq_override = if ignore_prereq {
+                dm_confirm.as_deref()
+            } else {
+                None
+            };
             let whos: Vec<String> = if who == "all" {
                 start::party_ids(&s)
             } else {
                 who.split(',').map(|w| w.trim().to_string()).collect()
             };
             for w in whos {
-                let r = progress::level_up(
+                let r = progress::level_up_with_opts(
                     &s,
                     &root,
                     &w,
                     &hp,
                     class.as_deref(),
                     ms,
+                    prereq_override,
                     rng,
                     cli.seed.is_some(),
                 )?;

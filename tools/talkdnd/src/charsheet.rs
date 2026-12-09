@@ -119,10 +119,29 @@ pub struct CharFile {
     /// Structured spell lists (schema 10; docs/SPELLCASTING.md §3.5). The
     /// sheet's `spells` block is the only source of the character's lists;
     /// the Markdown `## 法术` section is a rendering, never the source.
-    /// `None` on sheets written before schema 10; see
-    /// [`crate::migrate`].
+    /// `None` on sheets written before schema 10 or on multiclass sheets
+    /// (which store per-class lists in `spells_by_class`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spells: Option<SpellLists>,
+    /// Multiclass entries (empty on single-class v1 sheets; >= 2 entries on
+    /// multiclass v2 sheets). Single-class sheets stay `version = 1`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<ClassEntry>,
+    /// Per-class structured spell lists for multiclass characters (keyed by
+    /// class id). Empty on single-class sheets (which use `spells`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub spells_by_class: BTreeMap<String, SpellLists>,
+}
+
+/// One class entry on a multiclass character sheet (`CharFile.version = 2`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ClassEntry {
+    pub id: String,
+    pub level: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subclass: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub primary: bool,
 }
 
 /// The `spells` block of a character sheet: mode, ability and the id lists
@@ -288,7 +307,57 @@ impl CharFile {
         }
     }
     pub fn class(&self) -> Option<String> {
+        if let Some(primary) = self.classes.iter().find(|c| c.primary) {
+            return Some(primary.id.clone());
+        }
+        if let Some(first) = self.classes.first() {
+            return Some(first.id.clone());
+        }
         self.info.get("class").cloned()
+    }
+    pub fn is_multiclass(&self) -> bool {
+        self.classes.len() > 1
+    }
+    pub fn effective_classes(&self) -> Vec<ClassEntry> {
+        if !self.classes.is_empty() {
+            return self.classes.clone();
+        }
+        if let Some(cid) = self.info.get("class").filter(|s| !s.trim().is_empty()) {
+            let cid = crate::chargen::slug(cid);
+            if !cid.is_empty() {
+                return vec![ClassEntry {
+                    id: cid,
+                    level: self.level().clamp(1, 20),
+                    subclass: self
+                        .info
+                        .get("subclass")
+                        .map(|s| crate::chargen::slug(s))
+                        .filter(|s| !s.is_empty()),
+                    primary: true,
+                }];
+            }
+        }
+        Vec::new()
+    }
+    pub fn class_summary(&self) -> String {
+        let entries = self.effective_classes();
+        if entries.is_empty() {
+            return String::new();
+        }
+        entries
+            .iter()
+            .map(|c| match &c.subclass {
+                Some(sub) if !sub.is_empty() => format!("{} {} ({sub})", c.id, c.level),
+                _ => format!("{} {}", c.id, c.level),
+            })
+            .collect::<Vec<_>>()
+            .join(" / ")
+    }
+    pub fn class_level(&self, class_id: &str) -> Option<i32> {
+        self.effective_classes()
+            .into_iter()
+            .find(|c| c.id == class_id)
+            .map(|c| c.level)
     }
     fn find_item(&self, name: &str) -> Result<usize> {
         let n = name.trim().to_lowercase();
@@ -617,6 +686,7 @@ mod tests {
             Op::Rest {
                 kind: "long".into(),
                 hd: 0,
+                die: None,
                 food_and_water: false,
                 consume_supplies: false,
             },
@@ -665,6 +735,7 @@ mod tests {
                 Op::Rest {
                     kind: "long".into(),
                     hd: 0,
+                    die: None,
                     food_and_water,
                     consume_supplies: false,
                 },
@@ -1024,6 +1095,7 @@ mod tests {
             Op::Rest {
                 kind: "short".into(),
                 hd: 1,
+                die: None,
                 food_and_water: false,
                 consume_supplies: false,
             },

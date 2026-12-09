@@ -4,6 +4,8 @@ ruleset: "2024"
 classes:
   barbarian:
     caster: none
+    multiclass_prereq: {all: {str: 13}}
+    multiclass_proficiencies: {armor: [shields], weapons: [martial]}
     weapons: [simple, martial]
     mastery: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     asi: [4,8,12,16]
@@ -175,6 +177,8 @@ classes:
       # 10 级起新准备的法术可选自四个表（不新增数量）。
       - {grant: multi_list, from_level: 10, from: [bard, cleric, druid, wizard]}
     caster: full
+    multiclass_prereq: {all: {cha: 13}}
+    multiclass_proficiencies: {armor: [light], tools: ["one musical instrument"], skills_choose: 1}
     weapons: [simple]
     cantrips: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     prepared: [4,5,6,7,9,10,11,12,14,15,16,16,17,17,18,18,19,20,21,22]
@@ -319,6 +323,8 @@ classes:
       zone-of-truth: 2
     cantrip_replace: level_up
     caster: full
+    multiclass_prereq: {all: {wis: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields]}
     weapons: [simple]
     cantrips: [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5]
     prepared: [4,5,6,7,9,10,11,12,14,15,16,16,17,17,18,18,19,20,21,22]
@@ -488,6 +494,8 @@ classes:
       wind-wall: 3
     cantrip_replace: level_up
     caster: full
+    multiclass_prereq: {all: {wis: 13}}
+    multiclass_proficiencies: {armor: [light, shields]}
     weapons: [simple]
     cantrips: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     prepared: [4,5,6,7,9,10,11,12,14,15,16,16,17,17,18,18,19,20,21,22]
@@ -541,6 +549,8 @@ classes:
           - [14, "Nature's Sanctuary", 消耗变形次数造出给予掩护与抗性的灵树区域]
   fighter:
     caster: none
+    multiclass_prereq: {any: {str: 13, dex: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields], weapons: [martial]}
     weapons: [simple, martial]
     mastery: [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,6,6,6,6,6]
     asi: [4,6,8,12,14,16]
@@ -573,6 +583,7 @@ classes:
           - [18, Survivor, 死亡豁免优势；HP 不足一半时每回合恢复]
   monk:
     caster: none
+    multiclass_prereq: {all: {dex: 13, wis: 13}}
     weapons: [simple, martial-light]
     martial_arts: [6,6,6,6,8,8,8,8,8,8,10,10,10,10,10,10,12,12,12,12]
     asi: [4,8,12,16]
@@ -652,6 +663,8 @@ classes:
       warding-bond: 2
       zone-of-truth: 2
     caster: half
+    multiclass_prereq: {all: {str: 13, cha: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields], weapons: [martial]}
     weapons: [simple, martial]
     mastery: [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]
     prepared: [2,3,4,5,6,6,7,7,9,9,10,10,11,11,12,12,14,14,15,15]
@@ -738,6 +751,8 @@ classes:
       water-walk: 3
       wind-wall: 3
     caster: half
+    multiclass_prereq: {all: {dex: 13, wis: 13}}
+    multiclass_proficiencies: {armor: [light, medium, shields], weapons: [martial], skills_choose: 1}
     weapons: [simple, martial]
     mastery: [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]
     prepared: [2,3,4,5,6,6,7,7,9,9,10,10,11,11,12,12,14,14,15,15]
@@ -773,6 +788,8 @@ classes:
           - [15, "Superior Hunter's Defense", 受伤时反应获得该伤害类型抗性]
   rogue:
     caster: none
+    multiclass_prereq: {all: {dex: 13}}
+    multiclass_proficiencies: {armor: [light], tools: ["thieves' tools"], skills_choose: 1}
     weapons: [simple, martial-finesse-or-light]
     mastery: [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]
     asi: [4,8,10,12,16]
@@ -949,6 +966,7 @@ classes:
       wish: 9
     cantrip_replace: level_up
     caster: full
+    multiclass_prereq: {all: {cha: 13}}
     weapons: [simple]
     cantrips: [4,4,4,5,5,5,5,5,5,6,6,6,6,6,6,6,6,6,6,6]
     prepared: [2,4,6,7,9,10,11,12,14,15,16,16,17,17,18,18,19,20,21,22]
@@ -1067,6 +1085,8 @@ classes:
     arcanum: true
     cantrip_replace: level_up
     caster: pact
+    multiclass_prereq: {all: {cha: 13}}
+    multiclass_proficiencies: {armor: [light]}
     weapons: [simple]
     cantrips: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]
     prepared: [2,3,4,5,6,7,8,9,10,10,11,11,12,12,13,13,14,14,15,15]
@@ -1331,6 +1351,7 @@ classes:
     scribe: {hours_per_level: 2, cost_gp_per_level: 50}
     cantrip_replace: long_rest
     caster: full
+    multiclass_prereq: {all: {int: 13}}
     weapons: [simple]
     cantrips: [3,3,3,4,4,4,4,4,4,5,5,5,5,5,5,5,5,5,5,5]
     prepared: [4,5,6,7,9,10,11,12,14,15,16,16,17,18,19,21,22,23,24,25]

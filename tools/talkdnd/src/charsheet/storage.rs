@@ -11,7 +11,7 @@ pub fn store(save_dir: &Path, cf: &CharFile) -> Result<()> {
         fs::create_dir_all(parent)?;
     }
     let mut current = cf.clone();
-    current.version = 1;
+    current.version = if current.is_multiclass() { 2 } else { 1 };
     let text = format!(
         "# TalkDND character data (source of truth). Change it with `talkdnd char {} …`; never by hand.\n{}",
         cf.id,
@@ -24,12 +24,61 @@ pub fn store(save_dir: &Path, cf: &CharFile) -> Result<()> {
 pub(super) fn parse_char_file(p: &Path, text: &str) -> Result<CharFile> {
     let cf: CharFile =
         serde_norway::from_str(text).with_context(|| format!("{} is not valid", p.display()))?;
-    if cf.version > 1 {
+    if cf.version > 2 {
         bail!(
-            "{}: unsupported character schema version {} (this talkdnd supports 1); update talkdnd",
+            "{}: unsupported character schema version {} (this talkdnd supports up to 2); update talkdnd",
             p.display(),
             cf.version
         );
+    }
+    if cf.classes.len() > 1 && cf.version < 2 {
+        bail!(
+            "{}: multiclass sheet must use character schema version 2 (got {})",
+            p.display(),
+            cf.version
+        );
+    }
+    if !cf.classes.is_empty() {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut total = 0i32;
+        let mut primaries = 0usize;
+        for entry in &cf.classes {
+            if entry.id.trim().is_empty() {
+                bail!("{}: class entry has empty id", p.display());
+            }
+            if !seen.insert(entry.id.as_str()) {
+                bail!("{}: duplicate class entry `{}`", p.display(), entry.id);
+            }
+            if entry.level < 1 {
+                bail!(
+                    "{}: class `{}` must have level >= 1 (got {})",
+                    p.display(),
+                    entry.id,
+                    entry.level
+                );
+            }
+            total += entry.level;
+            if entry.primary {
+                primaries += 1;
+            }
+        }
+        if total > 20 {
+            bail!("{}: total multiclass level {total} exceeds 20", p.display());
+        }
+        if primaries != 1 {
+            bail!(
+                "{}: multiclass classes list must have exactly one primary class (got {primaries})",
+                p.display()
+            );
+        }
+        if let Some(combat_lvl) = get_i(&cf.combat, "level") {
+            if combat_lvl as i32 != total {
+                bail!(
+                    "{}: multiclass level sum ({total}) disagrees with combat.level ({combat_lvl})",
+                    p.display()
+                );
+            }
+        }
     }
     if let Some(c) = cf.controller.as_deref() {
         if c != PLAYER && c != DM {

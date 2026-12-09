@@ -649,9 +649,22 @@ fn resource_entry(max: i32, recharge: &str) -> Mapping {
 fn is_spell_slot_or_points(key: &Value) -> bool {
     key.as_str().is_some_and(|key| {
         key.starts_with("spell-slot-")
+            || key == "pact-slot"
             || key == "spell-points"
             || key.starts_with("spell-points-high-")
     })
+}
+
+fn is_hit_dice_key(key: &Value) -> bool {
+    key.as_str()
+        .is_some_and(|k| k == "hit-dice" || k.starts_with("hit-dice-d"))
+}
+
+fn class_hit_die(class: &str, book: &classdata::Book) -> Option<i32> {
+    book.classes
+        .get(class)
+        .and_then(|c| c.hit_die)
+        .or_else(|| data::class(class).map(|x| x.hit_die))
 }
 
 /// Computes DMG spell points and 6th–9th level high-slot gates from a class's
@@ -676,10 +689,7 @@ pub(crate) fn spell_points_from_slots(slots: &[i32]) -> (i32, Vec<usize>) {
 }
 
 /// Rebuild the class-derived parts of a combat block after a level-up or
-/// subclass selection: resources (maxima and recharge), spell slots (or DMG
-/// spell points when enabled) and spellcasting attack/DC. Current resource
-/// values are kept (clamped to the new maxima); unknown custom resources are
-/// never removed.
+/// subclass selection for a single class.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn rebuild_class_derived(
     block: &mut Value,
@@ -691,9 +701,34 @@ pub(crate) fn rebuild_class_derived(
     level: i32,
     spell_points: bool,
 ) {
-    let Some(_) = book.class(class) else {
+    let entries = [charsheet::ClassEntry {
+        id: class.to_string(),
+        level,
+        subclass: subclass.map(str::to_string),
+        primary: true,
+    }];
+    rebuild_classes_derived(block, book, root, rs, &entries, spell_points);
+}
+
+/// Rebuild the class-derived parts of a combat block across one or more
+/// classes: mixed or single Hit Dice pools, per-class resources (at each
+/// class's own level), combined standard spell slots via edition-specific
+/// ECL (or DMG spell points when enabled), separate Pact Magic (`pact-slot`
+/// when combined with standard spellcasting), and spellcasting attack/DC.
+/// Current resource values are preserved (clamped to new maxima); unknown
+/// custom resources are never removed.
+pub(crate) fn rebuild_classes_derived(
+    block: &mut Value,
+    book: &classdata::Book,
+    root: Option<&Path>,
+    rs: &str,
+    classes: &[charsheet::ClassEntry],
+    spell_points: bool,
+) {
+    if classes.is_empty() || !classes.iter().any(|c| book.class(&c.id).is_some()) {
         return;
-    };
+    }
+    let total_level: i32 = classes.iter().map(|c| c.level).sum::<i32>().max(1);
     let mut scores = BTreeMap::new();
     if let Some(abilities) = block.get("abilities") {
         for ability in data::ABILITIES {
@@ -701,15 +736,6 @@ pub(crate) fn rebuild_class_derived(
             scores.insert((*ability).to_string(), score as i32);
         }
     }
-    let creation = crate::chargen::Creation {
-        ruleset: Some(rs.to_string()),
-        class: Some(class.to_string()),
-        subclass: subclass.map(str::to_string),
-        level,
-        scores,
-        ..Default::default()
-    };
-    let generated = classdata::generate(&creation, book, root);
     let Value::Mapping(map) = block else {
         return;
     };
@@ -720,46 +746,125 @@ pub(crate) fn rebuild_class_derived(
     };
     let mut resources = Mapping::new();
     for (key, value) in &old_resources {
-        if !is_spell_slot_or_points(key) {
+        if !is_spell_slot_or_points(key) && !is_hit_dice_key(key) {
             resources.insert(key.clone(), value.clone());
         }
     }
-    for resource in &generated.resources {
-        let key = Value::String(resource.id.clone());
-        let current = old_resources
+
+    // 1. Hit dice pools (single die size -> `hit-dice`, mixed -> `hit-dice-dN`).
+    let mut die_pools: BTreeMap<i32, i32> = BTreeMap::new();
+    for entry in classes {
+        let die = class_hit_die(&entry.id, book).unwrap_or(8);
+        *die_pools.entry(die).or_insert(0) += entry.level;
+    }
+    if die_pools.len() == 1 {
+        let (&die, &count) = die_pools.iter().next().unwrap();
+        let key = Value::String("hit-dice".into());
+        let mut entry = resource_entry(count, "long");
+        entry.insert(Value::String("die".into()), Value::from(i64::from(die)));
+        if let Some(current) = old_resources
             .get(&key)
-            .and_then(|value| value.get("current"))
-            .and_then(Value::as_i64);
-        let mut entry = resource_entry(resource.max, &resource.recharge);
-        if let Some(regain) = resource.short_regain {
-            entry.insert(
-                Value::String("short_rest_regain".into()),
-                Value::from(i64::from(regain)),
-            );
-        }
-        if resource.id == "hit-dice" {
-            if let Some(die) = resource
-                .name
-                .split("(d")
-                .nth(1)
-                .and_then(|tail| tail.trim_end_matches(')').parse::<u32>().ok())
-            {
-                entry.insert(Value::String("die".into()), Value::from(i64::from(die)));
-            }
-        }
-        if let Some(notes) = &resource.notes {
-            entry.insert(Value::String("notes".into()), Value::String(notes.clone()));
-        }
-        if let Some(current) = current {
+            .and_then(|v| v.get("current"))
+            .and_then(Value::as_i64)
+        {
             entry.insert(
                 Value::String("current".into()),
-                Value::from(current.min(i64::from(resource.max))),
+                Value::from(current.min(i64::from(count))),
             );
         }
         resources.insert(key, Value::Mapping(entry));
+    } else {
+        let old_single_hd = old_resources.get(Value::String("hit-dice".into()));
+        let old_single_die = old_single_hd
+            .and_then(|v| v.get("die"))
+            .and_then(Value::as_i64)
+            .map(|d| d as i32);
+        let old_single_cur = old_single_hd
+            .and_then(|v| v.get("current"))
+            .and_then(Value::as_i64);
+        for (&die, &count) in &die_pools {
+            let key = Value::String(format!("hit-dice-d{die}"));
+            let mut entry = resource_entry(count, "long");
+            entry.insert(Value::String("die".into()), Value::from(i64::from(die)));
+            let current = old_resources
+                .get(&key)
+                .and_then(|v| v.get("current"))
+                .and_then(Value::as_i64)
+                .or_else(|| {
+                    if old_single_die == Some(die) {
+                        old_single_cur
+                    } else {
+                        None
+                    }
+                });
+            if let Some(current) = current {
+                entry.insert(
+                    Value::String("current".into()),
+                    Value::from(current.min(i64::from(count))),
+                );
+            }
+            resources.insert(key, Value::Mapping(entry));
+        }
     }
+
+    // 2. Per-class resources (evaluated at each class's own level).
+    let mut seen_res_max: BTreeMap<String, i32> = BTreeMap::new();
+    let mut pact_info: Option<(i32, i32)> = None;
+    for cls in classes {
+        if book.class(&cls.id).is_none() {
+            continue;
+        }
+        let creation = crate::chargen::Creation {
+            ruleset: Some(rs.to_string()),
+            class: Some(cls.id.clone()),
+            subclass: cls.subclass.clone(),
+            level: cls.level,
+            scores: scores.clone(),
+            ..Default::default()
+        };
+        let generated = classdata::generate(&creation, book, root);
+        if let Some(p) = generated.pact {
+            pact_info = Some(p);
+        }
+        for resource in &generated.resources {
+            if resource.id == "hit-dice" {
+                continue;
+            }
+            let prev_max = seen_res_max.get(&resource.id).copied().unwrap_or(0);
+            let effective_max = prev_max.max(resource.max);
+            seen_res_max.insert(resource.id.clone(), effective_max);
+            let key = Value::String(resource.id.clone());
+            let current = old_resources
+                .get(&key)
+                .and_then(|value| value.get("current"))
+                .and_then(Value::as_i64);
+            let mut entry = resource_entry(effective_max, &resource.recharge);
+            if let Some(regain) = resource.short_regain {
+                entry.insert(
+                    Value::String("short_rest_regain".into()),
+                    Value::from(i64::from(regain)),
+                );
+            }
+            if let Some(notes) = &resource.notes {
+                entry.insert(Value::String("notes".into()), Value::String(notes.clone()));
+            }
+            if let Some(current) = current {
+                entry.insert(
+                    Value::String("current".into()),
+                    Value::from(current.min(i64::from(effective_max))),
+                );
+            }
+            resources.insert(key, Value::Mapping(entry));
+        }
+    }
+
+    // 3. Combined standard Spellcasting slots (edition-specific ECL).
+    let class_levels: Vec<(String, i32)> =
+        classes.iter().map(|c| (c.id.clone(), c.level)).collect();
+    let (_ecl, std_slots) = classdata::multiclass_slots(&class_levels, book, rs);
+    let has_std_slots = std_slots.iter().any(|&c| c > 0);
     if spell_points {
-        let (total_points, high_levels) = spell_points_from_slots(&generated.slots);
+        let (total_points, high_levels) = spell_points_from_slots(&std_slots);
         if total_points > 0 {
             let key = Value::String("spell-points".into());
             let mut entry = resource_entry(total_points, "long");
@@ -788,31 +893,74 @@ pub(crate) fn rebuild_class_derived(
             }
         }
     } else {
-        for (index, count) in generated.slots.iter().enumerate() {
+        for (index, count) in std_slots.iter().enumerate() {
             if *count <= 0 {
                 continue;
             }
-            resources.insert(
-                Value::String(format!("spell-slot-{}", index + 1)),
-                Value::Mapping(resource_entry(*count, "long")),
-            );
+            let key = Value::String(format!("spell-slot-{}", index + 1));
+            let mut entry = resource_entry(*count, "long");
+            if let Some(current) = old_resources
+                .get(&key)
+                .and_then(|value| value.get("current"))
+                .and_then(Value::as_i64)
+            {
+                entry.insert(
+                    Value::String("current".into()),
+                    Value::from(current.min(i64::from(*count))),
+                );
+            }
+            resources.insert(key, Value::Mapping(entry));
         }
     }
-    if let Some((count, slot_level)) = generated.pact {
-        let mut entry = resource_entry(count, "short");
-        entry.insert(
-            Value::String("notes".into()),
-            Value::String("pact magic".into()),
-        );
-        resources.insert(
-            Value::String(format!("spell-slot-{slot_level}")),
-            Value::Mapping(entry),
-        );
+
+    // 4. Pact Magic (Warlock): kept separate in `pact-slot` when combined with
+    // standard spellcasting, or `spell-slot-L` when Warlock is the only caster.
+    if let Some((count, slot_level)) = pact_info {
+        if has_std_slots {
+            let key = Value::String("pact-slot".into());
+            let mut entry = resource_entry(count, "short");
+            entry.insert(
+                Value::String("notes".into()),
+                Value::String(format!("pact magic (level {slot_level})")),
+            );
+            if let Some(current) = old_resources
+                .get(&key)
+                .and_then(|value| value.get("current"))
+                .and_then(Value::as_i64)
+            {
+                entry.insert(
+                    Value::String("current".into()),
+                    Value::from(current.min(i64::from(count))),
+                );
+            }
+            resources.insert(key, Value::Mapping(entry));
+        } else {
+            let key = Value::String(format!("spell-slot-{slot_level}"));
+            let mut entry = resource_entry(count, "short");
+            entry.insert(
+                Value::String("notes".into()),
+                Value::String("pact magic".into()),
+            );
+            if let Some(current) = old_resources
+                .get(&key)
+                .and_then(|value| value.get("current"))
+                .and_then(Value::as_i64)
+            {
+                entry.insert(
+                    Value::String("current".into()),
+                    Value::from(current.min(i64::from(count))),
+                );
+            }
+            resources.insert(key, Value::Mapping(entry));
+        }
     }
+
     map.insert(resources_key, Value::Mapping(resources));
-    if let Some(ability) = spell_ability(book, class) {
-        let modifier = data::modifier(creation.scores.get(&ability).copied().unwrap_or(10));
-        let prof = prof_for_level(level);
+
+    // 5. Primary spellcasting attack/DC (uses total character proficiency bonus).
+    if let Some(ability) = classes.iter().find_map(|c| spell_ability(book, &c.id)) {
+        let modifier = data::modifier(scores.get(&ability).copied().unwrap_or(10));
+        let prof = prof_for_level(total_level);
         let mut spellcasting = Mapping::new();
         spellcasting.insert(Value::String("ability".into()), Value::String(ability));
         spellcasting.insert(
@@ -858,10 +1006,32 @@ pub fn level_up(
     rng: &mut dyn DiceRng,
     seeded: bool,
 ) -> Result<LevelUp> {
+    level_up_with_opts(
+        save_dir, root, who, hp_mode, class_arg, milestone, None, rng, seeded,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn level_up_with_opts(
+    save_dir: &Path,
+    root: &Path,
+    who: &str,
+    hp_mode: &str,
+    class_arg: Option<&str>,
+    milestone: Option<&str>,
+    prereq_override: Option<&str>,
+    rng: &mut dyn DiceRng,
+    seeded: bool,
+) -> Result<LevelUp> {
     let sheets = check::sheets(save_dir);
     if let Some(r) = milestone {
         if r.trim().is_empty() {
             bail!("--milestone needs --reason \"<story event>\"");
+        }
+    }
+    if let Some(r) = prereq_override {
+        if r.trim().is_empty() {
+            bail!("--ignore-prereq requires a non-empty --dm-confirm \"<reason>\"");
         }
     }
     let s = check::find(&sheets, who)?;
@@ -905,18 +1075,165 @@ pub fn level_up(
     }
     let rs = save::edition(save_dir)?;
     let book = classdata::Book::load(&rs, Some(root))?;
-    let class = class_arg
-        .map(str::to_string)
-        .or_else(|| class_of(s, &text, &book));
-    let structured_cf = if charsheet::path(save_dir, &s.id).is_file() {
+    let mut structured_cf = if charsheet::path(save_dir, &s.id).is_file() {
         Some(charsheet::load(save_dir, who, &book)?.0)
     } else {
         None
     };
-    let subclass = class
-        .as_deref()
-        .and_then(|class| subclass_of(&text, structured_cf.as_ref(), class, &book));
-    let die = hit_die(s, class.as_deref(), &book).ok_or_else(|| {
+
+    // Determine existing class breakdown and target class for this level-up.
+    let existing_classes: Vec<charsheet::ClassEntry> = match &structured_cf {
+        Some(cf) if !cf.classes.is_empty() => cf.classes.clone(),
+        _ => {
+            let single = structured_cf
+                .as_ref()
+                .and_then(|cf| cf.class())
+                .or_else(|| class_of(s, &text, &book));
+            match single {
+                Some(cid) => {
+                    let sub = subclass_of(&text, structured_cf.as_ref(), &cid, &book);
+                    vec![charsheet::ClassEntry {
+                        id: cid,
+                        level: old,
+                        subclass: sub,
+                        primary: true,
+                    }]
+                }
+                None => Vec::new(),
+            }
+        }
+    };
+    let already_multiclass = existing_classes.len() > 1;
+    let target_class: Option<String> = if already_multiclass {
+        let Some(arg) = class_arg else {
+            let summary = existing_classes
+                .iter()
+                .map(|c| format!("{} {}", c.id, c.level))
+                .collect::<Vec<_>>()
+                .join(" / ");
+            bail!(
+                "{} 已是兼职角色（{summary}），升级时必须用 --class <id> 指定本次升级的职业",
+                s.name
+            );
+        };
+        Some(arg.trim().to_lowercase())
+    } else {
+        class_arg
+            .map(|c| c.trim().to_lowercase())
+            .or_else(|| existing_classes.first().map(|c| c.id.clone()))
+    };
+    let is_new_class = target_class.as_deref().is_some_and(|tc| {
+        !existing_classes.is_empty()
+            && !existing_classes
+                .iter()
+                .any(|c| c.id.eq_ignore_ascii_case(tc))
+    });
+    let will_be_multiclass = already_multiclass || is_new_class;
+
+    if will_be_multiclass {
+        let tc = target_class.as_deref().unwrap();
+        if book.class(tc).is_none() {
+            bail!("未知职业 `{tc}`（当前规则集 {rs} 中未找到该职业数据）");
+        }
+        // Multiclass sheets always persist as structured CharFile (version = 2).
+        if structured_cf.is_none() {
+            structured_cf = Some(charsheet::load(save_dir, who, &book)?.0);
+        }
+    }
+
+    // RAW multiclass ability prerequisite check when entering a new class.
+    let raw_abilities: BTreeMap<String, i32> = data::ABILITIES
+        .iter()
+        .map(|a| {
+            let v = s
+                .block
+                .get("abilities")
+                .and_then(|x| x.get(*a))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(10) as i32;
+            ((*a).to_string(), v)
+        })
+        .collect();
+    let mut prereq_audit: Option<String> = None;
+    if is_new_class {
+        let tc = target_class.as_deref().unwrap();
+        let mut unmet = Vec::new();
+        for cls in &existing_classes {
+            if let Some(prereq) = book
+                .class(&cls.id)
+                .and_then(|cd| cd.multiclass_prereq.as_ref())
+            {
+                if let Err(msg) = prereq.check(&raw_abilities) {
+                    unmet.push(format!("现有职业 {}：{msg}", cls.id));
+                }
+            }
+        }
+        if let Some(prereq) = book.class(tc).and_then(|cd| cd.multiclass_prereq.as_ref()) {
+            if let Err(msg) = prereq.check(&raw_abilities) {
+                unmet.push(format!("目标职业 {tc}：{msg}"));
+            }
+        }
+        if !unmet.is_empty() {
+            if let Some(dm_reason) = prereq_override {
+                prereq_audit = Some(format!(
+                    "DM 桌规豁免兼职属性前置（{}）：{}",
+                    unmet.join(" | "),
+                    dm_reason.trim()
+                ));
+            } else {
+                bail!(
+                    "{} 不满足兼职属性前置条件（{}规则）：{}\n如需 DM 桌规豁免，请附加 --ignore-prereq --dm-confirm \"<理由>\"",
+                    s.name,
+                    rs,
+                    unmet.join(" | ")
+                );
+            }
+        }
+    }
+
+    // Build updated class list & compute target class's new class level.
+    let mut updated_classes = existing_classes.clone();
+    let new_class_level: i32 = if will_be_multiclass {
+        let tc = target_class.as_deref().unwrap();
+        if let Some(entry) = updated_classes
+            .iter_mut()
+            .find(|c| c.id.eq_ignore_ascii_case(tc))
+        {
+            entry.level += 1;
+            entry.level
+        } else {
+            updated_classes.push(charsheet::ClassEntry {
+                id: tc.to_string(),
+                level: 1,
+                subclass: None,
+                primary: false,
+            });
+            1
+        }
+    } else {
+        new
+    };
+    let target_subclass = if will_be_multiclass {
+        let tc = target_class.as_deref().unwrap();
+        updated_classes
+            .iter()
+            .find(|c| c.id.eq_ignore_ascii_case(tc))
+            .and_then(|c| c.subclass.clone())
+    } else {
+        target_class
+            .as_deref()
+            .and_then(|class| subclass_of(&text, structured_cf.as_ref(), class, &book))
+    };
+
+    // Hit die comes from the class being levelled up (important when multiclassing!).
+    let die = if will_be_multiclass {
+        target_class
+            .as_deref()
+            .and_then(|tc| class_hit_die(tc, &book))
+    } else {
+        hit_die(s, target_class.as_deref(), &book)
+    }
+    .ok_or_else(|| {
         anyhow!(
             "cannot tell {}'s class or hit die; pass --class <id>",
             s.name
@@ -996,61 +1313,146 @@ pub fn level_up(
             }
         }
     }
-    // Hit dice pool.
-    for l in lines.iter_mut() {
-        if l.trim_start().starts_with("hit-dice:") {
-            if let Some(i) = l.find("max: ") {
-                let tail = &l[i + 5..];
-                let n: String = tail.chars().take_while(char::is_ascii_digit).collect();
-                *l = format!("{}max: {new}{}", &l[..i], &tail[n.len()..]);
+    // Hit dice pool (for single-class text fallback).
+    if !will_be_multiclass {
+        for l in lines.iter_mut() {
+            if l.trim_start().starts_with("hit-dice:") {
+                if let Some(i) = l.find("max: ") {
+                    let tail = &l[i + 5..];
+                    let n: String = tail.chars().take_while(char::is_ascii_digit).collect();
+                    *l = format!("{}max: {new}{}", &l[..i], &tail[n.len()..]);
+                }
             }
         }
-    }
-    // Notes "fighter 1" -> "fighter 2".
-    if let Some(c) = &class {
-        for l in lines.iter_mut() {
-            if l.starts_with("notes:") {
-                *l = l.replacen(&format!("{c} {old}"), &format!("{c} {new}"), 1);
+        // Notes "fighter 1" -> "fighter 2".
+        if let Some(c) = &target_class {
+            for l in lines.iter_mut() {
+                if l.starts_with("notes:") {
+                    *l = l.replacen(&format!("{c} {old}"), &format!("{c} {new}"), 1);
+                }
             }
         }
     }
     let mut block: Value = serde_norway::from_str(&lines.join("\n"))
         .with_context(|| format!("{} combat block is not valid YAML", s.file.display()))?;
-    if let Some(class) = class.as_deref() {
-        let use_spell_points = crate::settings::get(save_dir).optional_rules.spell_points;
+    let use_spell_points = crate::settings::get(save_dir).optional_rules.spell_points;
+    if will_be_multiclass {
+        rebuild_classes_derived(
+            &mut block,
+            &book,
+            Some(root),
+            &rs,
+            &updated_classes,
+            use_spell_points,
+        );
+        let summary = updated_classes
+            .iter()
+            .map(|c| format!("{} {}", c.id, c.level))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        if let Value::Mapping(ref mut m) = block {
+            m.insert(Value::String("notes".into()), Value::String(summary));
+        }
+    } else if let Some(class) = target_class.as_deref() {
         rebuild_class_derived(
             &mut block,
             &book,
             Some(root),
             &rs,
             class,
-            subclass.as_deref(),
+            target_subclass.as_deref(),
             new,
             use_spell_points,
         );
     }
-    // v1.6 T3: recompute the list counts and prompt for the new choices.
-    // The lists themselves and the combat-block spell refs are never
-    // rewritten here (docs/SPELLCASTING.md §3.4: nothing is silently
-    // deleted).
-    let mut spell_hints: Vec<String> = Vec::new();
-    if let (Some(class), Some(lists)) = (
-        class.as_deref(),
-        structured_cf.as_ref().and_then(|cf| cf.spells.as_ref()),
-    ) {
-        let mut scores = BTreeMap::new();
-        if let Some(abilities) = block.get("abilities") {
-            for ability in data::ABILITIES {
-                let score = abilities.get(ability).and_then(Value::as_i64).unwrap_or(10);
-                scores.insert((*ability).to_string(), score as i32);
+
+    // Multiclass proficiencies & spells_by_class migration.
+    let mut prof_lines: Vec<String> = Vec::new();
+    if let Some(cf) = structured_cf.as_mut() {
+        if will_be_multiclass {
+            cf.classes = updated_classes.clone();
+            let summary = cf.class_summary();
+            cf.info.insert("class".into(), summary);
+            // Migrate legacy single-class `cf.spells` into `cf.spells_by_class`.
+            if let Some(old_spells) = cf.spells.take() {
+                if let Some(primary) = cf.classes.iter().find(|c| c.primary) {
+                    cf.spells_by_class
+                        .entry(primary.id.clone())
+                        .or_insert(old_spells);
+                }
+            }
+            if is_new_class {
+                let tc = target_class.as_deref().unwrap();
+                if let Some(cd) = book.class(tc) {
+                    if let Some(mode) = classdata::spell_mode(cd) {
+                        cf.spells_by_class.entry(tc.to_string()).or_insert_with(|| {
+                            charsheet::SpellLists {
+                                mode,
+                                ..Default::default()
+                            }
+                        });
+                    }
+                    if let Some(mp) = &cd.multiclass_proficiencies {
+                        let mut gained = Vec::new();
+                        for w in &mp.weapons {
+                            if !cf.weapon_prof.iter().any(|x| x.eq_ignore_ascii_case(w)) {
+                                cf.weapon_prof.push(w.clone());
+                            }
+                        }
+                        if !mp.weapons.is_empty() {
+                            gained.push(format!("武器: {}", mp.weapons.join(", ")));
+                        }
+                        for t in &mp.tools {
+                            if !cf.tools.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                                cf.tools.push(t.clone());
+                            }
+                        }
+                        if !mp.tools.is_empty() {
+                            gained.push(format!("工具: {}", mp.tools.join(", ")));
+                        }
+                        if !mp.armor.is_empty() {
+                            gained.push(format!("护甲: {}", mp.armor.join(", ")));
+                            let feat = format!("兼职熟练（{tc}）：护甲 {}", mp.armor.join(", "));
+                            if !cf.features.iter().any(|f| f == &feat) {
+                                cf.features.push(feat);
+                            }
+                        }
+                        if mp.skills_choose > 0 {
+                            gained.push(format!(
+                                "自选 {} 项技能（用 `talkdnd char {} set skills ...` 补录）",
+                                mp.skills_choose, s.id
+                            ));
+                        }
+                        if !gained.is_empty() {
+                            prof_lines.push(format!(
+                                "multiclass proficiencies ({tc}): {}",
+                                gained.join("；")
+                            ));
+                        }
+                    }
+                }
             }
         }
+    }
+
+    // Spell hints (for the class that just levelled up).
+    let mut spell_hints: Vec<String> = Vec::new();
+    let active_lists = target_class.as_deref().and_then(|tc| {
+        structured_cf.as_ref().and_then(|cf| {
+            if will_be_multiclass {
+                cf.spells_by_class.get(tc)
+            } else {
+                cf.spells.as_ref()
+            }
+        })
+    });
+    if let (Some(class), Some(lists)) = (target_class.as_deref(), active_lists) {
         let creation = crate::chargen::Creation {
             ruleset: Some(rs.clone()),
             class: Some(class.to_string()),
-            subclass: subclass.clone(),
-            level: new,
-            scores,
+            subclass: target_subclass.clone(),
+            level: new_class_level,
+            scores: raw_abilities.clone(),
             ..Default::default()
         };
         let g = classdata::generate(&creation, &book, Some(root));
@@ -1058,10 +1460,21 @@ pub fn level_up(
             "known" => ("已知法术", lists.known.len()),
             _ => ("可准备法术", lists.prepared.len()),
         };
+        let class_prefix = if will_be_multiclass {
+            format!(" ({class})")
+        } else {
+            String::new()
+        };
+        let class_flag = if will_be_multiclass {
+            format!(" --class {class}")
+        } else {
+            String::new()
+        };
         if let Some(cap) = g.spells.map(|(_, n)| n as usize) {
             if count < cap {
                 spell_hints.push(format!(
-                    "spells: {label} {count}/{cap} — pick with `talkdnd char <who> {} <spell>` then `spells sync`",
+                    "spells{class_prefix}: {label} {count}/{cap} — pick with `talkdnd char {} {} <spell>{class_flag}` then `spells sync`",
+                    s.id,
                     if lists.mode == "known" { "learn" } else { "prepare" }
                 ));
             }
@@ -1069,7 +1482,7 @@ pub fn level_up(
         if let Some(ct) = g.cantrips {
             if (lists.cantrips.len() as i32) < ct {
                 spell_hints.push(format!(
-                    "spells: cantrips {}/{ct} — chosen at creation (`chargen set spells`); a 2024 swap is the DM's call",
+                    "spells{class_prefix}: cantrips {}/{ct} — chosen at creation (`chargen set spells`); a 2024 swap is the DM's call",
                     lists.cantrips.len()
                 ));
             }
@@ -1077,20 +1490,39 @@ pub fn level_up(
         if let Some(cd) = book.class(class) {
             if cd.arcanum {
                 for (ring, unlock) in [(6, 11), (7, 13), (8, 15), (9, 17)] {
-                    if new == unlock {
+                    if new_class_level == unlock {
                         spell_hints.push(format!(
-                            "spells: Mystic Arcanum ({ring} 环) unlocked — pick one with `talkdnd char <who> learn <spell>` (one per ring)"
+                            "spells{class_prefix}: Mystic Arcanum ({ring} 环) unlocked — pick one with `talkdnd char {} learn <spell>{class_flag}` (one per ring)",
+                            s.id
                         ));
                     }
                 }
             }
         }
     }
+
     let stamp = chrono::Local::now().format("%Y-%m-%d");
-    let note = format!(
-        "- {stamp}：升到 {new} 级；HP +{gain}（d{die} {how}，体质 {con_mod:+}）→ {}；熟练 +{new_prof}",
-        hp + gain
-    );
+    let override_suffix = prereq_audit
+        .as_deref()
+        .map(|a| format!("；{a}"))
+        .unwrap_or_default();
+    let note = if will_be_multiclass {
+        let tc = target_class.as_deref().unwrap();
+        let summary = updated_classes
+            .iter()
+            .map(|c| format!("{} {}", c.id, c.level))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        format!(
+            "- {stamp}：升到 {new} 级（{tc} {new_class_level}，职业：{summary}）；HP +{gain}（d{die} {how}，体质 {con_mod:+}）→ {}；熟练 +{new_prof}{override_suffix}",
+            hp + gain
+        )
+    } else {
+        format!(
+            "- {stamp}：升到 {new} 级；HP +{gain}（d{die} {how}，体质 {con_mod:+}）→ {}；熟练 +{new_prof}",
+            hp + gain
+        )
+    };
     if let Some(mut cf) = structured_cf {
         cf.combat = block;
         cf.tail_md = append_level_record(&cf.tail_md, &note);
@@ -1127,25 +1559,75 @@ pub fn level_up(
             reason.trim()
         ));
     }
+    if let Some(audit) = &prereq_audit {
+        r.lines.push(audit.clone());
+    }
+    let class_tag = if will_be_multiclass {
+        let tc = target_class.as_deref().unwrap();
+        let summary = updated_classes
+            .iter()
+            .map(|c| format!("{} {}", c.id, c.level))
+            .collect::<Vec<_>>()
+            .join(" / ");
+        format!(" ({tc} {new_class_level}; {summary})")
+    } else {
+        String::new()
+    };
     r.lines.push(format!(
-        "{} → level {new}: HP {hp} → {} (+{gain}: d{die} {how}, CON {con_mod:+}); proficiency +{new_prof}{}",
+        "{} → level {new}{class_tag}: HP {hp} → {} (+{gain}: d{die} {how}, CON {con_mod:+}); proficiency +{new_prof}{}",
         s.name,
         hp + gain,
         if d != 0 { " (saves, proficient skills and to-hit adjusted)" } else { "" }
     ));
-    if let Some(c) = class.as_deref().and_then(|c| book.classes.get(c)) {
-        for f in c.features.iter().filter(|f| f.0 == new) {
+    r.lines.extend(prof_lines);
+    if let Some(c) = target_class.as_deref().and_then(|c| book.classes.get(c)) {
+        for f in c.features.iter().filter(|f| f.0 == new_class_level) {
             r.lines.push(format!("new feature: {} — {}", f.1, f.2));
         }
-        if c.subclass_level == Some(new) && subclass.is_none() {
+        if c.subclass_level == Some(new_class_level) && target_subclass.is_none() {
+            let sub_cmd = if will_be_multiclass {
+                format!(
+                    "talkdnd char {} set subclass <id> --class {}",
+                    s.id,
+                    target_class.as_deref().unwrap()
+                )
+            } else {
+                format!("talkdnd char {} set subclass <id>", s.id)
+            };
             r.lines.push(format!(
-                "subclass level reached (level {new}): decide the subclass with the player, then run `talkdnd char {} set subclass <id>`",
-                s.id
+                "subclass level reached (class level {new_class_level}): decide the subclass with the player, then run `{sub_cmd}`"
             ));
         }
-        if c.asi.as_ref().is_some_and(|a| a.contains(&new)) {
+        if c.asi.as_ref().is_some_and(|a| a.contains(&new_class_level)) {
             r.lines.push(
                 "Ability Score Improvement (or a feat): the player chooses; edit the sheet".into(),
+            );
+        }
+    }
+    // Non-stacking multiclass feature warnings (Extra Attack / Unarmored Defense).
+    if will_be_multiclass {
+        let count_feature = |name: &str| -> usize {
+            updated_classes
+                .iter()
+                .filter(|cls| {
+                    book.class(&cls.id).is_some_and(|cd| {
+                        cd.features
+                            .iter()
+                            .any(|f| f.0 <= cls.level && f.1.eq_ignore_ascii_case(name))
+                    })
+                })
+                .count()
+        };
+        if count_feature("Extra Attack") > 1 {
+            r.lines.push(
+                "note: multiple classes grant Extra Attack — RAW they do not stack (use the highest count)"
+                    .into(),
+            );
+        }
+        if count_feature("Unarmored Defense") > 1 {
+            r.lines.push(
+                "note: multiple classes grant Unarmored Defense — RAW you cannot gain it a second time (keep the first class's formula)"
+                    .into(),
             );
         }
     }
@@ -1159,7 +1641,10 @@ pub fn level_up(
     let tag = if seeded { "（测试种子）" } else { "" };
     log(
         save_dir,
-        &format!("升级{tag}：{} {old}→{new}，HP +{gain}（{how}）", s.name),
+        &format!(
+            "升级{tag}：{} {old}→{new}{class_tag}，HP +{gain}（{how}）{override_suffix}",
+            s.name
+        ),
     )?;
     Ok(r)
 }
@@ -1731,6 +2216,7 @@ mod tests {
             charsheet::Op::Set {
                 field: "subclass".into(),
                 value: vec!["evocation".into()],
+                class: None,
                 option: None,
                 no_gold: false,
                 no_items: false,

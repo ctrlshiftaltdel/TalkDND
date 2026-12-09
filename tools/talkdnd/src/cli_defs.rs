@@ -294,7 +294,7 @@ pub(crate) enum Cmd {
         /// HP gain: avg (default), roll, or the die result the player rolled
         #[arg(long, default_value = "avg")]
         hp: String,
-        /// Class id when the sheet does not say (e.g. rogue)
+        /// Class id to level up (required when multiclassing or already multiclass, e.g. rogue)
         #[arg(long)]
         class: Option<String>,
         /// Milestone level for a major story beat: no XP check; XP is raised to the new level's threshold
@@ -303,6 +303,12 @@ pub(crate) enum Cmd {
         /// The story event (required with --milestone; one level per event per character)
         #[arg(long)]
         reason: Option<String>,
+        /// Bypass RAW multiclass ability prerequisites (requires --dm-confirm "<reason>")
+        #[arg(long, requires = "dm_confirm")]
+        ignore_prereq: bool,
+        /// Auditable DM house-rule confirmation reason (required with --ignore-prereq)
+        #[arg(long)]
+        dm_confirm: Option<String>,
     },
     /// Coins and items per character and the shared `party` pool
     ///
