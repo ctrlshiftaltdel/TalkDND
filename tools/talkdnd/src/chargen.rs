@@ -1561,8 +1561,8 @@ pub fn sheet_with(
 
     let mut y = String::new();
     y += &format!("id: {id}\nname: {}\nkind: pc\nside: party\nsize: {size}\ncreature_type: humanoid\nlevel: {lvl}\n", yaml_str(&name));
-    if sp.is_some_and(|s| s.darkvision > 0) {
-        y += &format!("senses: \"Darkvision {} 尺\"\n", sp.unwrap().darkvision);
+    if let Some(s) = sp.filter(|s| s.darkvision > 0) {
+        y += &format!("senses: \"Darkvision {} 尺\"\n", s.darkvision);
     }
     if let Some(s) = sp.filter(|s| !s.resistances.is_empty()) {
         y += &format!("resistances: [{}]\n", s.resistances.join(", "));

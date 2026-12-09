@@ -413,6 +413,134 @@ pub(super) fn spatial_movement_map(
     MovementMap::new(grid.width, grid.height, cells).map_err(|error| anyhow!(error.to_string()))
 }
 
+/// Reusable spatial route checker for AI movement planning so candidate
+/// destinations match [`spatial_move_to_at`] (including 2014 alternating 5/10
+/// diagonals and flight altitude) without rebuilding the movement map per cell.
+pub(crate) struct SpatialRouteQuery {
+    grid: GridMap,
+    profile: SpatialProfile,
+    mover: SpatialBody,
+    occupants: Vec<TraversalCreature>,
+    map: MovementMap,
+    flying: bool,
+    start_z: i32,
+}
+
+impl SpatialRouteQuery {
+    pub(crate) fn cost_within(&self, destination: &Position, budget: i32) -> Option<i32> {
+        let Position::Cell {
+            x: dest_x,
+            y: dest_y,
+        } = destination
+        else {
+            return None;
+        };
+        let dest_floor = self.grid.cell_at(*dest_x, *dest_y)?.elevation.unwrap_or(0);
+        if !self.flying && self.grid.is_wall(*dest_x, *dest_y) {
+            return None;
+        }
+        let goal_z = if self.flying {
+            self.start_z
+        } else {
+            dest_floor
+        };
+        let goal_pose = SpatialPose {
+            cell: CellPos {
+                x: *dest_x,
+                y: *dest_y,
+                z: goal_z,
+            },
+            footprint: self.mover.pose.footprint,
+            facing: self.mover.pose.facing,
+        };
+        let planner = MovementPlanner::new(&self.map, &self.profile, &self.mover)
+            .with_occupants(&self.occupants);
+        let plan = planner.path(&goal_pose, budget.max(0)).ok()?;
+        match plan.outcome {
+            PlanOutcome::Reached(path) => Some(path.total_cost_ft),
+            PlanOutcome::OverBudget(_) | PlanOutcome::Unreachable { .. } => None,
+        }
+    }
+}
+
+pub(crate) fn spatial_route_query(
+    state: &EncounterState,
+    index: usize,
+) -> Option<SpatialRouteQuery> {
+    if !spatial_query_enabled(state)
+        || !state
+            .space()
+            .is_some_and(|space| space.mode() == SceneMode::Grid)
+    {
+        return None;
+    }
+    let scene = state.scene.as_deref()?;
+    let grid = GridMap::parse(scene)?;
+    let profile = state.effective_spatial_profile();
+    let start_pose = state.combatants.get(index)?.spatial_pose()?;
+    let start_floor = grid
+        .cell_at(start_pose.cell.x, start_pose.cell.y)?
+        .elevation
+        .unwrap_or(0);
+    let vertical = state.combatants[index].vertical_state();
+    let flying = matches!(vertical.flight, FlightState::Flying | FlightState::Hovering);
+    let start_z = if flying {
+        start_pose
+            .cell
+            .z
+            .max(start_floor.saturating_add(vertical.altitude_ft))
+    } else {
+        start_floor
+    };
+    let mut mover = spatial_body_for(state, index)?;
+    mover.pose = SpatialPose {
+        cell: CellPos {
+            x: start_pose.cell.x,
+            y: start_pose.cell.y,
+            z: start_z,
+        },
+        footprint: start_pose.footprint,
+        facing: start_pose.facing,
+    };
+    let mover_side = state.combatants[index].side.clone();
+    let occupants: Vec<TraversalCreature> = state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(other, combatant)| {
+            *other != index && !combatant.dormant && !combatant.is_dead() && combatant.hp > 0
+        })
+        .filter_map(|(other, combatant)| {
+            spatial_body_for(state, other).map(|body| {
+                TraversalCreature::new(
+                    body,
+                    combatant.side == mover_side,
+                    is_incapacitated(state, other),
+                )
+            })
+        })
+        .collect();
+    let map = spatial_movement_map(state, &grid, index, start_z, flying).ok()?;
+    Some(SpatialRouteQuery {
+        grid,
+        profile,
+        mover,
+        occupants,
+        map,
+        flying,
+        start_z,
+    })
+}
+
+pub(crate) fn spatial_route_cost(
+    state: &EncounterState,
+    index: usize,
+    destination: &Position,
+    budget: i32,
+) -> Option<i32> {
+    spatial_route_query(state, index)?.cost_within(destination, budget)
+}
+
 /// P3-backed grid movement. The path is validated before any state change and
 /// every step is re-checked before it is applied, so a blocked/reaction stop
 /// can never teleport the mover to the goal.

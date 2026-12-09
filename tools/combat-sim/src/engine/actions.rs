@@ -897,12 +897,6 @@ pub fn attack_offhand_with_options(
     if rule.require_light.unwrap_or(true) && !profile.properties.contains(&AttackProperty::Light) {
         bail!("off-hand attack `{}` is not a Light weapon", profile.name);
     }
-    if state.combatants[attacker].bonus_action_used {
-        bail!(
-            "`{}` has already used a bonus action this turn",
-            state.combatants[attacker].name
-        );
-    }
     let marker = "turn:combat-actions:light-main:";
     let main_hand = state.combatants[attacker]
         .once_used
@@ -921,12 +915,43 @@ pub fn attack_offhand_with_options(
             profile.name
         );
     }
+    let main_mastery = state.combatants[attacker]
+        .find_attack(&main_hand)
+        .ok()
+        .and_then(|atk| atk.mastery.clone());
+    let free_offhand_mastery = [profile.mastery.as_deref(), main_mastery.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|id| {
+            let def = state.content.masteries.get(id)?;
+            def.offhand_in_attack_action
+                .then(|| def.display_name().to_string())
+        });
+    let free_offhand_key = "turn:mastery:offhand-in-attack-action";
+    let free_offhand_available = free_offhand_mastery.is_some()
+        && state.combatants[attacker].once_used.get(free_offhand_key) != Some(&state.round);
+    if !free_offhand_available && state.combatants[attacker].bonus_action_used {
+        bail!(
+            "`{}` has already used a bonus action this turn",
+            state.combatants[attacker].name
+        );
+    }
     ensure_melee_reachable(state, attacker, target, profile.reach)?;
-    spend_action(state, attacker, Activation::Bonus, log)?;
-    log.log(format_args!(
-        "{} uses a bonus action for an off-hand attack with {}",
-        state.combatants[attacker].name, profile.name
-    ));
+    if let Some(mastery_name) = free_offhand_mastery.filter(|_| free_offhand_available) {
+        state.combatants[attacker]
+            .once_used
+            .insert(free_offhand_key.to_string(), state.round);
+        log.log(format_args!(
+            "{} makes the extra Light-weapon attack with {} as part of the Attack action ({mastery_name})",
+            state.combatants[attacker].name, profile.name
+        ));
+    } else {
+        spend_action(state, attacker, Activation::Bonus, log)?;
+        log.log(format_args!(
+            "{} uses a bonus action for an off-hand attack with {}",
+            state.combatants[attacker].name, profile.name
+        ));
+    }
     let modifier = profile.attack_modifier(&state.combatants[attacker]);
     if modifier > 0 && !rule.add_positive_ability_modifier.unwrap_or(false) {
         profile.damage_modifier = -modifier;

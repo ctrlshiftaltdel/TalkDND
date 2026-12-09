@@ -220,13 +220,14 @@ pub fn snapshot(save: &Path) -> BTreeMap<String, String> {
         "house-rules.md",
         "save-meta.yaml",
         "original.yaml",
-        // Continuity sidecars (P03/P04/P06) and Phase E sandbox starter: tracked only when present.
+        // Continuity sidecars (P03/P04/P06), Phase E sandbox/clocks, and Phase G2 supplies: tracked only when present.
         "memory.yaml",
         "entities.yaml",
         "relations.yaml",
         "world-time.yaml",
         "sandbox.yaml",
         "clocks.yaml",
+        "supplies.yaml",
     ] {
         let p = save.join(f);
         if p.is_file() {
@@ -1029,5 +1030,33 @@ mod tests {
         let body_crlf = blocking_lock_source_body(&crlf);
         assert_eq!(body, body_crlf);
         assert_blocking_lock_body(&body_crlf);
+    }
+
+    #[test]
+    fn supplies_sandbox_and_clocks_are_tracked_when_present() {
+        let d = dir("h12-supplies-sandbox-clocks");
+        fs::write(d.join("progress.yaml"), "xp: {a: 0}\n").unwrap();
+        ensure(&d).unwrap();
+        let snap = snapshot(&d);
+        for name in ["supplies.yaml", "sandbox.yaml", "clocks.yaml"] {
+            assert!(!snap.contains_key(name), "{name} tracked while absent");
+        }
+        let before = snapshot(&d);
+        for name in ["supplies.yaml", "sandbox.yaml", "clocks.yaml"] {
+            fs::write(d.join(name), format!("version: 1\nfile: {name}\n")).unwrap();
+        }
+        after_write(&d, &before).unwrap();
+        assert!(changes(&d).unwrap().is_empty());
+        let snap = snapshot(&d);
+        for name in ["supplies.yaml", "sandbox.yaml", "clocks.yaml"] {
+            assert!(snap.contains_key(name), "{name} missing from snapshot");
+        }
+        // Hand edit to supplies.yaml is reported.
+        fs::write(d.join("supplies.yaml"), "version: 1\nfile: tampered\n").unwrap();
+        assert_eq!(
+            changes(&d).unwrap(),
+            vec![Change::Modified("supplies.yaml".into())]
+        );
+        let _ = fs::remove_dir_all(&d);
     }
 }

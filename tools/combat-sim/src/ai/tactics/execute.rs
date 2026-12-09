@@ -202,15 +202,29 @@ pub(in crate::ai::tactics) fn action_legal_at_state(
     }
     let to = state.combatants[target].position();
     if let Some(space) = state.space() {
-        let Some(feet) = space.distance(from, &to) else {
+        let spatial = engine::spatial_query_enabled(state);
+        let feet = if spatial {
+            engine::spatial_distance_from_position(state, actor, from, target)
+                .or_else(|| space.distance(from, &to))
+        } else {
+            space.distance(from, &to)
+        };
+        let Some(feet) = feet else {
             return false;
         };
+        let can_reach_melee = || {
+            if spatial {
+                engine::spatial_can_reach_from_position(state, actor, from, target, action.reach)
+                    .unwrap_or_else(|| space.can_reach(from, &to, action.reach))
+            } else {
+                space.can_reach(from, &to, action.reach)
+            }
+        };
         let in_range = match action.attack_kind {
-            Some(AttackKind::Melee) => space.can_reach(from, &to, action.reach),
+            Some(AttackKind::Melee) => can_reach_melee(),
             Some(AttackKind::Ranged) => action.attack_range.is_some_and(|[_, long]| feet <= long),
             Some(AttackKind::MeleeOrRanged) => {
-                space.can_reach(from, &to, action.reach)
-                    || action.attack_range.is_some_and(|[_, long]| feet <= long)
+                can_reach_melee() || action.attack_range.is_some_and(|[_, long]| feet <= long)
             }
             None => action.range.is_none_or(|range| range <= 0 || feet <= range),
         };
@@ -310,6 +324,13 @@ pub(in crate::ai::tactics) fn movement_legal(
     let Some(space) = state.space() else {
         return true;
     };
+    let budget = state.combatants[actor].speed_left;
+    if let Some(cost) = engine::spatial_route_cost(state, actor, position, budget) {
+        return cost <= budget;
+    }
+    if engine::spatial_query_enabled(state) && space.mode() == SceneMode::Grid {
+        return false;
+    }
     let start = state.combatants[actor].position();
     let blocked: Vec<Position> = state
         .combatants
@@ -320,7 +341,7 @@ pub(in crate::ai::tactics) fn movement_legal(
         .collect();
     space
         .route_cost(&start, position, &blocked)
-        .is_some_and(|cost| cost <= state.combatants[actor].speed_left)
+        .is_some_and(|cost| cost <= budget)
 }
 
 pub(in crate::ai::tactics) fn interaction_legal(

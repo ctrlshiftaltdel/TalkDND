@@ -159,5 +159,20 @@ conditions:
   - id: regeneration-suppressed
     name: Regeneration Suppressed
     notes: "Suppresses start-of-turn Regeneration on the creature's next turn (cleared automatically when that turn begins)."
+  - id: raging
+    name: Raging
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [str]}}
+      - {applies: save, effect: advantage, filter: {ability: [str]}}
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [bludgeoning, piercing, slashing]}}
+      - {applies: damage_roll, effect: bonus, value: 2, filter: {attack_kind: [melee]}}
+    manual: "Barbarian Rage: advantage on STR checks/saves, resistance to B/P/S damage, +2 melee STR damage (+3 at L9, +4 at L16). Cannot cast or concentrate on spells while raging."
+  - id: reckless-attack
+    name: Reckless Attack
+    modifiers:
+      - {applies: attack_roll, effect: advantage, filter: {attack_kind: [melee]}}
+      - {applies: incoming_attack, effect: advantage}
+    duration_default: {until: start_of_source_next_turn}
+    manual: "Reckless Attack: advantage on melee STR attacks this turn; attack rolls against you have advantage until the start of your next turn."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).

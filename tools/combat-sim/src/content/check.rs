@@ -15,7 +15,7 @@ use super::schema::{
     LairActionsSpec, MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta,
     Trigger, ZoneSpec, ZoneTag,
 };
-use crate::space::AreaShape;
+use crate::space::{AreaShape, SpatialProfile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -1620,6 +1620,19 @@ impl<'a> Walker<'a> {
     fn zone_spec(&mut self, ability: &'a Ability, zone: &'a ZoneSpec) {
         let id = &ability.id;
         let shape = zone.area.shape;
+        if let Some(shape) = shape {
+            let profile = self
+                .registry
+                .rules
+                .spatial_profile
+                .unwrap_or_else(|| SpatialProfile::for_ruleset(Some(&self.registry.ruleset)));
+            if !profile.aoe_shapes.supports(shape) {
+                self.error(format!(
+                    "ability `{id}` zone shape `{shape:?}` is not supported by ruleset `{}`",
+                    self.registry.ruleset
+                ));
+            }
+        }
         if matches!(shape, Some(AreaShape::Emanation)) && !zone.follow_caster {
             self.error(format!(
                 "ability `{id}` zone with `emanation` shape must set `follow_caster: true`"

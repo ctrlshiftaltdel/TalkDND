@@ -1849,3 +1849,145 @@ fn cli_lists_and_runs_the_new_combat_actions() {
     let value: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     assert!(value["combatants"].is_array());
 }
+
+#[test]
+fn offhand_in_attack_action_mastery_preserves_bonus_action_once_per_turn() {
+    let scratch = Scratch::new("offhand-mastery");
+    scratch.write(
+        "manifest.yaml",
+        "name: Offhand Mastery\nruleset: \"2024\"\nlibrary: [library]\n",
+    );
+    let mut yaml = content_yaml("2024");
+    yaml.push_str(
+        r#"
+masteries:
+  - id: swift-follow
+    name: Swift Follow
+    offhand_in_attack_action: true
+"#,
+    );
+    scratch.write("library/all.yaml", &yaml);
+    let registry = ContentSources {
+        campaign: Some(scratch.manifest()),
+        ..ContentSources::default()
+    }
+    .load()
+    .expect("mastery content should load");
+    let mut state = encounter(registry, "zones-fight", &["grappler"]);
+
+    // Attach the data-driven mastery to the off-hand dagger.
+    let grappler = index(&state, "Grappler");
+    {
+        let creature = Arc::make_mut(&mut state.combatants[grappler].creature);
+        for atk in creature.attacks.iter_mut().flatten() {
+            if atk.id == "dagger" {
+                atk.mastery = Some("swift-follow".to_string());
+            }
+        }
+    }
+
+    let before = hp(&state, "Target");
+    engine::attack(
+        &mut state,
+        "Grappler",
+        "Target",
+        "shortsword",
+        &AttackOptions::default(),
+        &mut ScriptedRng::new(&[15, 4]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let after_main = hp(&state, "Target");
+    assert_eq!(after_main, before - 7);
+
+    // First off-hand attack uses the mastery and preserves the Bonus Action.
+    let mut log = Vec::new();
+    engine::attack_offhand(
+        &mut state,
+        "Grappler",
+        "Target",
+        "dagger",
+        &mut ScriptedRng::new(&[15, 3]),
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        !state.combatants[index(&state, "Grappler")].bonus_action_used,
+        "mastery off-hand attack should not consume Bonus Action: {log:?}"
+    );
+    assert_eq!(hp(&state, "Target"), after_main - 3);
+    assert!(
+        log.iter()
+            .any(|line| line.contains("Swift Follow") && line.contains("Attack action")),
+        "{log:?}"
+    );
+
+    // Once-per-turn guard: a second off-hand attack in the same turn consumes the Bonus Action.
+    engine::attack_offhand(
+        &mut state,
+        "Grappler",
+        "Target",
+        "dagger",
+        &mut ScriptedRng::new(&[15, 2]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert!(state.combatants[index(&state, "Grappler")].bonus_action_used);
+}
+
+#[test]
+fn real_edition_features_and_masteries_pass_content_check() {
+    let lib = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../LetsPlay/Rules/combat");
+    let expected_features = [
+        "rage",
+        "reckless-attack",
+        "action-surge",
+        "lay-on-hands",
+        "flurry-of-blows",
+        "patient-defense",
+        "step-of-the-wind",
+        "uncanny-dodge",
+        "metamagic-quickened-spell",
+        "bardic-inspiration",
+    ];
+    for edition in ["2014", "2024"] {
+        let registry = ContentSources {
+            libraries: vec![lib.clone()],
+            ..ContentSources::default()
+        }
+        .load_with_ruleset(Some(edition))
+        .expect("real combat library should load");
+        let report = content::check(&registry);
+        assert_eq!(report.error_count(), 0, "{edition}: {:#?}", report.issues);
+        for feature_id in expected_features {
+            assert!(
+                registry.abilities.get(feature_id).is_some(),
+                "{edition} missing SRD feature `{feature_id}`"
+            );
+        }
+        let smite_id = if edition == "2014" {
+            "divine-smite"
+        } else {
+            "paladin-smite"
+        };
+        assert!(
+            registry.abilities.get(smite_id).is_some(),
+            "{edition} missing Paladin smite feature `{smite_id}`"
+        );
+        if edition == "2024" {
+            let nick = registry
+                .masteries
+                .get("nick")
+                .expect("2024 should define nick mastery");
+            assert!(
+                nick.offhand_in_attack_action,
+                "2024 nick mastery must set offhand_in_attack_action: true"
+            );
+        } else {
+            assert!(
+                registry.masteries.get("nick").is_none(),
+                "2014 must not define 2024 weapon masteries"
+            );
+        }
+    }
+}

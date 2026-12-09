@@ -7,7 +7,9 @@ pub fn store(save_dir: &Path, cf: &CharFile) -> Result<()> {
         );
     }
     let p = path(save_dir, &cf.id);
-    fs::create_dir_all(p.parent().unwrap())?;
+    if let Some(parent) = p.parent() {
+        fs::create_dir_all(parent)?;
+    }
     let mut current = cf.clone();
     current.version = 1;
     let text = format!(

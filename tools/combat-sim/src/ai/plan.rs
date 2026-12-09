@@ -562,19 +562,33 @@ pub(super) fn action_in_range(
     let Some(space) = state.space() else {
         return true;
     };
+    let spatial = engine::spatial_query_enabled(state);
     let from = state.combatants[actor].position_ref();
     let to = state.combatants[target].position_ref();
     let (from, to) = (from.as_ref(), to.as_ref());
-    let Some(distance) = space.distance(from, to) else {
+    let distance = if spatial {
+        engine::spatial_body_distance(state, actor, target).or_else(|| space.distance(from, to))
+    } else {
+        space.distance(from, to)
+    };
+    let Some(distance) = distance else {
         return false;
     };
+    let can_reach_melee = || {
+        if spatial {
+            engine::spatial_can_reach(state, actor, target, action.reach)
+                .unwrap_or_else(|| space.can_reach(from, to, action.reach))
+        } else {
+            space.can_reach(from, to, action.reach)
+        }
+    };
     match action.attack_kind {
-        Some(AttackKind::Melee) => space.can_reach(from, to, action.reach),
+        Some(AttackKind::Melee) => can_reach_melee(),
         Some(AttackKind::Ranged) => action
             .attack_range
             .is_some_and(|[_, long]| distance <= long),
         Some(AttackKind::MeleeOrRanged) => {
-            space.can_reach(from, to, action.reach)
+            can_reach_melee()
                 || action
                     .attack_range
                     .is_some_and(|[_, long]| distance <= long)
@@ -608,6 +622,11 @@ pub(super) fn distance(
     a: usize,
     b: usize,
 ) -> i32 {
+    if engine::spatial_query_enabled(state) {
+        if let Some(feet) = engine::spatial_body_distance(state, a, b) {
+            return feet;
+        }
+    }
     space
         .and_then(|space| {
             let from = state.combatants[a].position_ref();
@@ -621,7 +640,6 @@ pub(super) fn nearest_hostile_distance(state: &EncounterState, actor: usize) -> 
     let Some(space) = state.space() else {
         return 9999;
     };
-    let position = state.combatants[actor].position_ref();
     state
         .combatants
         .iter()
@@ -633,10 +651,7 @@ pub(super) fn nearest_hostile_distance(state: &EncounterState, actor: usize) -> 
                 && !combatant.is_dead()
                 && combatant.hp > 0
         })
-        .filter_map(|(_, combatant)| {
-            let other = combatant.position_ref();
-            space.distance(position.as_ref(), other.as_ref())
-        })
+        .map(|(index, _)| distance(Some(&space), state, actor, index))
         .min()
         .unwrap_or(9999)
 }

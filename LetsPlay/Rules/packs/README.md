@@ -1,15 +1,12 @@
 # Content packs
 
-This directory is for local/SRD pack files used by the content loader.
+This directory holds local content pack files used by the content loader.
 
-- Pack format, commands and the full-pack builder: `../../docs/CONTENT-PACKS.md`
-  (relative to the combat-sim crate).
-- Do not commit full-book text or scanned pages here. Full-book packs are
-  release artifacts built from the matching local pdf2md index under the
-  owner's licence. Keep build output outside Git (for example
-  `target/full-packs/`), and load a downloaded pack directory with
-  `combat-sim content pack verify --lib <dir>`.
-- Players still provide the matching PDFs for the v1.2 unlock flow. The PDF is
-  used to identify the book, not to check a hash.
-- SRD-derived packs may be kept here if they are CC-BY-4.0 and attributed in
-  `NOTICE`.
+- Do not commit full-book packs, book text, or scanned pages here. Full-book
+  packs (`full-2014-*.pack.json`, `full-2024-*.pack.json`) are distributed as
+  separate release artifacts and remain untracked on disk. Verify a downloaded
+  pack directory with `bin/combat-sim content pack verify --lib <dir>`.
+- Players still provide the matching PDFs under `../2014/` or `../2024/` for
+  the unlock flow. The PDF is used to identify the book, not to check a hash.
+- SRD-derived packs (`srd-*.pack.json`) may be kept under CC-BY-4.0 with
+  attribution in `NOTICE`.

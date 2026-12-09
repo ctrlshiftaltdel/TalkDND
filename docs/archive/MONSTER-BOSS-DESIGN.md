@@ -1,6 +1,6 @@
 # Phase C — 怪物与遭遇进阶设计文档（`v1.11.0`）
 
-> **文档定位**：本文档定义 TalkDND CLI Phase C（`v1.11.0`）的架构边界、数据契约、引擎行为与验收标准，覆盖 **C1 传奇抗性**、**C2 传奇动作与巢穴动作**、**C3 高 CR 与施法怪物补全**、**C4 遭遇预算与难度评估只读 CLI**。所有实现须严格遵守 [AGENTS.md](../AGENTS.md)、[PROJECT-CHARTER.md](PROJECT-CHARTER.md) 与 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) 的硬约束。
+> **文档定位**：本文档定义 TalkDND CLI Phase C（`v1.11.0`）的架构边界、数据契约、引擎行为与验收标准，覆盖 **C1 传奇抗性**、**C2 传奇动作与巢穴动作**、**C3 高 CR 与施法怪物补全**、**C4 遭遇预算与难度评估只读 CLI**。所有实现须严格遵守 [AGENTS.md](../../AGENTS.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) 与 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) 的硬约束。
 
 ---
 

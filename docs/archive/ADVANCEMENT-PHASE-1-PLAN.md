@@ -2,16 +2,16 @@
 
 > 本文件是**阶段计划**，只记录阶段目标、任务顺序、依赖与出口条件。
 > **任务状态只在 GitHub Issues**：本文件不建第二套状态台账，不记录任务状态、负责人、完成百分比、日期或排期。要判断“做到哪一步”，只看 Issue 的状态、证据矩阵与 PR / CI；本文件只回答“还剩哪些可独立验收的块、按什么顺序、依赖谁、出口条件是什么”。
-> 设计目标权威是 [docs/PLAN.md](PLAN.md)；产品决策与活章程是 [docs/PROJECT-CHARTER.md](PROJECT-CHARTER.md)。
+> 设计目标权威是 [docs/PLAN.md](../PLAN.md)；产品决策与活章程是 [docs/PROJECT-CHARTER.md](../PROJECT-CHARTER.md)。
 > 与 `docs/PLAN.md` 的设计目标冲突时，停下对齐，以设计目标为准，不在两处各写一套。
 
 ## 计划头部
 
 - 计划名称：首阶段剩余实施计划（单职业成长与专长，目标 schema 11）
-- 设计目标来源：[docs/PLAN.md](PLAN.md)；书面设计 [2026-11-10-character-advancement-design.md](superpowers/specs/2026-11-10-character-advancement-design.md)；契约与事实依据 [ADVANCEMENT-IDENTITY-CONTRACT.md](ADVANCEMENT-IDENTITY-CONTRACT.md)、[ADVANCEMENT-LOCK-DESIGN.md](ADVANCEMENT-LOCK-DESIGN.md)、[ADVANCEMENT-WRITER-INVENTORY.md](ADVANCEMENT-WRITER-INVENTORY.md)、[ADVANCEMENT-RECOVERY-OPTIONS.md](ADVANCEMENT-RECOVERY-OPTIONS.md)、[ADVANCEMENT-SAFETY-AUDIT.md](ADVANCEMENT-SAFETY-AUDIT.md)、[CHECKPOINT-LOCK-INVESTIGATION.md](CHECKPOINT-LOCK-INVESTIGATION.md)
+- 设计目标来源：[docs/PLAN.md](../PLAN.md)；原书面设计（`2026-11-10-character-advancement-design.md`，已删除）；契约与事实依据 [ADVANCEMENT-IDENTITY-CONTRACT.md](../ADVANCEMENT-IDENTITY-CONTRACT.md)、[ADVANCEMENT-LOCK-DESIGN.md](../ADVANCEMENT-LOCK-DESIGN.md)、[ADVANCEMENT-WRITER-INVENTORY.md](../ADVANCEMENT-WRITER-INVENTORY.md)、[ADVANCEMENT-RECOVERY-OPTIONS.md](ADVANCEMENT-RECOVERY-OPTIONS.md)、[ADVANCEMENT-SAFETY-AUDIT.md](ADVANCEMENT-SAFETY-AUDIT.md)、[CHECKPOINT-LOCK-INVESTIGATION.md](../CHECKPOINT-LOCK-INVESTIGATION.md)
 - 当前阶段：`Phase 1 — 写者覆盖与 D 前置`（入口条件见「当前状态」；任务状态见 Issue）
 - 成立日期：本文件首个提交（见 Git 历史；本文件不记录任务日期或排期）
-- 建立依据：[docs/PLAN.md](PLAN.md) 规定阶段计划只在确有需要时建立；本次在 Issue #288 决定建立。本文件因此不是第二套任务清单：它不承载状态、不替代 Issue。
+- 建立依据：[docs/PLAN.md](../PLAN.md) 规定阶段计划只在确有需要时建立；本次在 Issue #288 决定建立。本文件因此不是第二套任务清单：它不承载状态、不替代 Issue。
 
 ## 当前状态
 
@@ -30,7 +30,7 @@
 | 交付 | Issue | 本计划如何使用 |
 |---|---|---|
 | 成长身份只读完整发现与诊断 | #275 | 提供只读发现/歧义的既有边界；后续块不得把“诊断能跑”当成身份已验证 |
-| 成长协作锁域与恢复协议设计 | #277 | 提供锁域、顺序、恢复与故障矩阵的设计权威（见 [锁设计](ADVANCEMENT-LOCK-DESIGN.md)） |
+| 成长协作锁域与恢复协议设计 | #277 | 提供锁域、顺序、恢复与故障矩阵的设计权威（见 [锁设计](../ADVANCEMENT-LOCK-DESIGN.md)） |
 | 成长协作锁 v1 库与四项决策 | #282 | 提供 `advancement_lock.rs` 原语与 OD-1/2/7/9；**未接线**，不构成“提交可用” |
 | 旧 checkpoint 锁归属/抢占与备份控制文件修正 | #286 | 修正 `Drop` 归属、取消 mtime 抢占、备份/回滚排除控制文件；**不修复 #264** |
 | 其余只读命令的完整性审计副作用修复 | #281、#279 | 提供“只读路径不写存档”的既有结论；是写者盘点的输入 |
@@ -122,7 +122,7 @@
   - [ ] `AC-3`: 清单与计划不把未实现/未验证能力写成已完成；不声称现有 checkpoint/完整性锁能保护角色/party/进度/日志内容；不改变 #264 结论；未决接入语义标 `NEEDS_HUMAN_DECISION`。
   - [ ] `AC-4`: 仅修改两个允许文档；清单与计划不含真实存档、书籍或秘密；证据矩阵绑定实际 head。
 
-**分批过渡门（OD-2）**：`ADV-P1-1pre` 与 `ADV-P1-1a`–`ADV-P1-1e` 各自是独立可交付块；每块发布时必须满足自己的过渡门 AC——同一存档上其余未接入写入口要么失败关闭拒绝写入，要么经合成测试证明**整个 CLI 运行**真正只读（不是只证明某个函数体不写）。该门是每个子块的发布条件，**不要求等 `ADV-P1-1e` 或全部组完成**；没有该证据不得发布该部分接入。测试归属写在各自 AC 中，覆盖清单引用 [写者盘点](ADVANCEMENT-WRITER-INVENTORY.md) §2/§5。
+**分批过渡门（OD-2）**：`ADV-P1-1pre` 与 `ADV-P1-1a`–`ADV-P1-1e` 各自是独立可交付块；每块发布时必须满足自己的过渡门 AC——同一存档上其余未接入写入口要么失败关闭拒绝写入，要么经合成测试证明**整个 CLI 运行**真正只读（不是只证明某个函数体不写）。该门是每个子块的发布条件，**不要求等 `ADV-P1-1e` 或全部组完成**；没有该证据不得发布该部分接入。测试归属写在各自 AC 中，覆盖清单引用 [写者盘点](../ADVANCEMENT-WRITER-INVENTORY.md) §2/§5。
 
 ### Task: `ADV-P1-1pre` — 跨 CLI 过渡拒绝门与未接入写者注册表
 
@@ -303,7 +303,7 @@
 - **建议允许路径：** `tools/talkdnd/src/migrate.rs`、`tools/talkdnd/src/charsheet.rs`、`tools/talkdnd/src/progress.rs`、新增 sidecar 模块、`tools/talkdnd/src/lib.rs`、`tools/talkdnd/src/advancement_commit.rs`（`ADV-P1-4` 的发布模块，用于注册 sidecar 与主 schema 元数据目标）、`tools/talkdnd/tests/`、`LetsPlay/docs/layout.md`（存档结构权威）、`docs/ADVANCEMENT-IDENTITY-CONTRACT.md`（记录实现状态与证据位置）、三个 crate 的 `Cargo.toml` 版本号、`CHANGELOG.md`、`docs/PROJECT-CHARTER.md`（按 LIVING CHARTER 同 PR 更新）
 - **Depends on:** `ADV-P1-1e`、`ADV-P1-5`、#326；#327 的**具体身份方案已获所有者授权**（sidecar 字段、随机源、令牌生命周期、旧格式无损写入与重绑/克隆协议）；`ADV-P1-13`（#313）的既有调查及 #328 的补充证据**支持拟实施的文件系统准入与备份范围**。结论为 `UNKNOWN` 时对应实现阻塞；调查任务交付与获准写入须分别取证。
 - **Acceptance criteria:**
-  - [ ] `AC-1`: 迁移预览只读；完整备份通过验收后才开始写。原始 POSIX `ctime` 留在清单供审计。遇到空间不足、特殊文件或无法保留并验证的可恢复元数据时，停止且保持目标字节原样。见[锁与恢复契约](ADVANCEMENT-LOCK-DESIGN.md)。
+  - [ ] `AC-1`: 迁移预览只读；完整备份通过验收后才开始写。原始 POSIX `ctime` 留在清单供审计。遇到空间不足、特殊文件或无法保留并验证的可恢复元数据时，停止且保持目标字节原样。见[锁与恢复契约](../ADVANCEMENT-LOCK-DESIGN.md)。
   - [ ] `AC-2`: 9 与 10 自动迁移到 11；已是 11 不重复迁移；未来/未知 schema 与损坏数据失败关闭；不迁移时的旧数据仍按已批准边界可读。
   - [ ] `AC-3`: 角色承载体与 sidecar 双侧保存同一随机非秘密标识；缺失、不一致或同档重复一律停止；不按名称、旧 ID 或摘要自动绑定，不自动分叉/合并。
   - [ ] `AC-4`: 旧角色首次关联需 DM 核对确认；无法无损处理时停止，原字节保留，不伪造历史、不把缺失记录当成“没有选择”。
@@ -323,7 +323,7 @@
   - [ ] `AC-2`: 输出 `consistency: unverified` 与 `write_capability`。首批只读切片及缺少 lock/state、只读目录或无法探测的情况都输出 `write_capability: unverified`。已知阻塞说明原因，单凭预览不得承诺可提交。
   - [ ] `AC-3`: 展示升级等级、可用机会及来源、候选、潜在属性与派生变化、未知项与手动效果；不掷持久化骰。
   - [ ] `AC-4`: 缺少可信职业/等级/资格来源时停止并解释，不猜测；不暗示所有候选均合法。
-  - [ ] `AC-5`: 首批只读切片不生成可供提交重验的 `preview_id`。旧档、身份缺失/未核对/错配、活动遭遇（含待确认反应或未结清的长施法交接）或遭遇损坏、归属不明时，只展示可信信息并说明缺少绑定的原因。后续提交用预览要求获准且有证据的完整 Q 身份映射，按[锁与恢复契约 §2.7](ADVANCEMENT-LOCK-DESIGN.md#27-预览必须只读)计算完整 `preview_id`（完整枚举清单 + 每文件摘要 + 规则集 + 授权状态 + 遭遇状态 + 身份映射 + 计划变更的摘要），由调用方保存，预览不持久化。`ADV-P1-10` 负责接线与重验。
+  - [ ] `AC-5`: 首批只读切片不生成可供提交重验的 `preview_id`。旧档、身份缺失/未核对/错配、活动遭遇（含待确认反应或未结清的长施法交接）或遭遇损坏、归属不明时，只展示可信信息并说明缺少绑定的原因。后续提交用预览要求获准且有证据的完整 Q 身份映射，按[锁与恢复契约 §2.7](../ADVANCEMENT-LOCK-DESIGN.md#27-预览必须只读)计算完整 `preview_id`（完整枚举清单 + 每文件摘要 + 规则集 + 授权状态 + 遭遇状态 + 身份映射 + 计划变更的摘要），由调用方保存，预览不持久化。`ADV-P1-10` 负责接线与重验。
   - [ ] `AC-6`: 预览在只读目录与缺失 lock/state 下仍可运行；合成测试、Issue、PR、提交与 CI 日志不得包含真实存档内容、书籍正文或秘密；本地预览输出只展示本次操作所需信息并遵守既有信息边界。
 
 ### Task: `ADV-P1-8` — 玩家显式选择与条件校验
@@ -384,7 +384,7 @@
 ### Task: `ADV-P1-12` — #264 现场采集（并行调查，不可替代）
 
 - **Goal:** 在隐私安全的合成环境中为 #264 的首次 `WouldBlock` 取得可定位的失败现场，或如实记录本次未能复现。
-- **建议允许路径：** [docs/CHECKPOINT-LOCK-INVESTIGATION.md](CHECKPOINT-LOCK-INVESTIGATION.md)、`docs/` 下新增调查报告；不修改产品代码或测试
+- **建议允许路径：** [docs/CHECKPOINT-LOCK-INVESTIGATION.md](../CHECKPOINT-LOCK-INVESTIGATION.md)、`docs/` 下新增调查报告；不修改产品代码或测试
 - **Depends on:** none（可与其它块并行）
 - **Acceptance criteria:**
   - [ ] `AC-1`: 若故障再次发生，采集失败时的锁 inode、进程树、各进程打开的描述符及其生命周期，并比较默认并行与单线程；证据中不含私有路径或存档内容。
@@ -392,7 +392,7 @@
   - [ ] `AC-3`: 报告绑定环境（OS/内核/rustc/cargo）、运行次数与 head；未复现时写“本次未复现”，不写成“已解决”。
   - [ ] `AC-4`: 本块的任何结论都不得被用来把其他块的 AC 判为通过，也不得被表述为“#264 已解决”，除非有可复核的根因证据。
 
-**交付记录（TASK-0160 / Issue #315）：** 本块已在本 Issue 的 PR 中落地（仍为 Draft，不合并）。现场采集报告见 [ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md](ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md)，并追加于 [CHECKPOINT-LOCK-INVESTIGATION.md](CHECKPOINT-LOCK-INVESTIGATION.md)；调查绑定基线 `328a857f7d8a976697e600962fb2ebbb2f5f73e0`（Linux Debian 13，内核 `6.12.113+`，rustc/cargo `1.100.0`，fixture 位于 `/tmp` 所用 ext4）。**本次已复现**同一 `after.try_lock()` `WouldBlock`（默认并行 checkpoint 套件 2/41），但失败瞬间持锁者未捕捉到，测试缺陷与产品影响仍为 `UNKNOWN`，**不得写成已解决**，不以本块关闭 #264。Windows / macOS 本工作区未跑，标 `NOT_RUN` / `UNKNOWN`。本文件 AC 勾选保持 `[ ]`、不新加状态列。本块不修改产品代码、测试或 CI，不开始 `ADV-P1-6`，不新增 schema 11 或 sidecar，不启用提交入口。
+**交付记录（TASK-0160 / Issue #315）：** 本块已在本 Issue 的 PR 中落地（仍为 Draft，不合并）。现场采集报告见 [ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md](../ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md)，并追加于 [CHECKPOINT-LOCK-INVESTIGATION.md](../CHECKPOINT-LOCK-INVESTIGATION.md)；调查绑定基线 `328a857f7d8a976697e600962fb2ebbb2f5f73e0`（Linux Debian 13，内核 `6.12.113+`，rustc/cargo `1.100.0`，fixture 位于 `/tmp` 所用 ext4）。**本次已复现**同一 `after.try_lock()` `WouldBlock`（默认并行 checkpoint 套件 2/41），但失败瞬间持锁者未捕捉到，测试缺陷与产品影响仍为 `UNKNOWN`，**不得写成已解决**，不以本块关闭 #264。Windows / macOS 本工作区未跑，标 `NOT_RUN` / `UNKNOWN`。本文件 AC 勾选保持 `[ ]`、不新加状态列。本块不修改产品代码、测试或 CI，不开始 `ADV-P1-6`，不新增 schema 11 或 sidecar，不启用提交入口。
 
 ### Task: `ADV-P1-13` — 跨平台/网络文件系统调查（并行调查，`ADV-P1-6` 的前置门）
 
@@ -406,7 +406,7 @@
   - [ ] `AC-4`: 明确给出“支持 `ADV-P1-6` 实现 / 阻塞 `ADV-P1-6` / 部分支持且需限定范围”的结论；结论为 `UNKNOWN` 时按阻塞处理。
   - [ ] `AC-5`: 本块的结论不得被用来把其它块的 AC 判为通过，也不得替代 `ADV-P1-11` 的端到端与故障注入证据。
 
-**交付记录（TASK-0159 / Issue #313）：** 本块已在本 Issue 的 PR 中落地（仍为 Draft，不合并）。调查报告见 [ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)，绑定本 PR head（基线 `762313bc4d1498d3565974354076f31e5ea5b28f`）。Linux（Debian 13，内核 `6.12.113+`，本工作区 `/workspace` 所用 `ext4`）已实测目录枚举、大小写、符号链接/硬链接、特殊文件与备份元数据（含 user xattr、POSIX ACL 与目录 `sync_all`），命令与输出摘要见该报告。Windows / macOS 本工作区未实测，标 `NOT_RUN` / `UNKNOWN`。网络盘 / 同步目录 / FUSE 未获项目权限，未挂载、未接入、未探测，标 `NOT_RUN`。T11/T12 与 T5d3/T13b 仍为 `NOT_RUN` / `UNKNOWN`；设计已声称“不承诺检测”的项未改写为已检测。门结论为**部分支持且需限定范围**：该 Linux 本地实测支持按失败关闭实现迁移备份的前提，但未测平台与网络文件系统上的对应实现必须保持未实现或失败关闭，不得把本报告当作全面放行 `ADV-P1-6`、跨主机安全证明或 `ADV-P1-11` 的替代。任务状态与证据仍只在 Issue / PR / CI，本文件 AC 勾选保持 `[ ]`、不新加状态列。本块不修改产品代码、测试或 CI，不开始 `ADV-P1-6`，不新增 schema 11 或 sidecar，不启用提交入口，不修改 #264 结论。
+**交付记录（TASK-0159 / Issue #313）：** 本块已在本 Issue 的 PR 中落地（仍为 Draft，不合并）。调查报告见 [ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](../ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)，绑定本 PR head（基线 `762313bc4d1498d3565974354076f31e5ea5b28f`）。Linux（Debian 13，内核 `6.12.113+`，本工作区 `/workspace` 所用 `ext4`）已实测目录枚举、大小写、符号链接/硬链接、特殊文件与备份元数据（含 user xattr、POSIX ACL 与目录 `sync_all`），命令与输出摘要见该报告。Windows / macOS 本工作区未实测，标 `NOT_RUN` / `UNKNOWN`。网络盘 / 同步目录 / FUSE 未获项目权限，未挂载、未接入、未探测，标 `NOT_RUN`。T11/T12 与 T5d3/T13b 仍为 `NOT_RUN` / `UNKNOWN`；设计已声称“不承诺检测”的项未改写为已检测。门结论为**部分支持且需限定范围**：该 Linux 本地实测支持按失败关闭实现迁移备份的前提，但未测平台与网络文件系统上的对应实现必须保持未实现或失败关闭，不得把本报告当作全面放行 `ADV-P1-6`、跨主机安全证明或 `ADV-P1-11` 的替代。任务状态与证据仍只在 Issue / PR / CI，本文件 AC 勾选保持 `[ ]`、不新加状态列。本块不修改产品代码、测试或 CI，不开始 `ADV-P1-6`，不新增 schema 11 或 sidecar，不启用提交入口，不修改 #264 结论。
 
 ## 只能由实现后实验证明的结论（当前 `NOT_RUN` / `UNKNOWN`）
 
@@ -423,11 +423,11 @@
 | 新路径内层锁的有界获取（默认 5 秒、可覆盖、超时失败关闭） | 另一进程长期持有（T6b） | `ADV-P1-3` | 已交付合成证据（Linux，本 PR head）：另一进程长期持有 `.talkdnd.integrity.lock` 时，新路径有界获取在预算内失败并报告「内层锁」，诊断记录 `D_save` 与各 `D_inner`；超时不写目标、不改 SAVE/成长 state、不留半锁。证据见 `tools/talkdnd/tests/advancement_inner_lock.rs` 与 `tools/combat-sim/tests/integrity_lock.rs`。Windows/macOS 由该 head 的 CI 记录，本工作区未在这两台机器上跑。整条提交路径有界仍不承诺（旧 `lock()` 仍无限阻塞）。`ADV-P1-4` 已把发布的完整性阶段接到该有界获取（`t6b_inner_lock_contention_stops_at_integrity_and_is_in_doubt`），T6b 结果只覆盖新路径，不把 `D_save` 外推为整体有界。真实发布进程 kill、掉电、网络盘/同步目录仍为 `NOT_RUN` / `UNKNOWN`。 |
 | 发布部分失败保留备份与阶段记录、不重复应用 | 每次发布前后 kill、满盘（T7a/T14） | `ADV-P1-4` | 部分交付（Linux 合成 fixture，见 `tools/talkdnd/tests/advancement_publish.rs`）：T7a 在 intent 后的已知检查点检出复核不符并拒绝，产品错误不含注入字节；写失败/同步失败后保留 `in_doubt` 与阶段记录、不自动重试；重复提交不重复增加 XP/日志。终态与伪造 `complete` 见同一文件。T7b 只证明如实报告「无法排除覆盖」（已观察前像/目标摘要，不输出注入值、不宣称检测成功）。T8 在 `preview_id` 缺失或变化时拒绝，只报「绑定变化，原因未知」，未写目标。真实进程 kill、满盘、掉电仍为 `NOT_RUN` / `UNKNOWN` |
 | 恢复工作证据与再次中断后的判定 | 恢复各窗口故障注入（T9a/T9b） | `ADV-P1-5` | 部分交付（Linux 合成 fixture，见 `tools/talkdnd/tests/advancement_recovery.rs`）：T9a 在 work 记录/受保护快照的独占创建、写、文件 sync、重读摘要或目录同步注入失败时停止，零目标写入，原未完成 state、备份位置与 intent 保持。T9b 在工作证据建立后于每文件 intent/done 用 hook 中断，再进入凭工作记录与快照判定原操作与进度，无确认选择时不写目标、不自动续跑或重放；工作记录损坏 → `in_doubt`。真实进程 kill、掉电、目录持久性、网络盘仍为 `NOT_RUN` / `UNKNOWN`。#264 未解决前不声称恢复安全。 |
-| 跨主机/网络文件系统互斥 | 网络挂载与同步目录（T11/T12），需项目权限 | `ADV-P1-13` | `NOT_RUN` / `UNKNOWN`（ADV-P1-13 调查未获网络盘/同步目录/FUSE 实验权限，未挂载、未接入、未探测；不得以本地结果代替。证据见 [ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)，基线 head `762313bc4d1498d3565974354076f31e5ea5b28f`） |
-| 整盘/同相对路径镜像与旧 state 重放是否可检测 | 镜像与重放实验（T5d3/T13b） | `ADV-P1-13` | `NOT_RUN`（设计只声称“不承诺检测”；ADV-P1-13 未做镜像或重放实验，不把该非承诺改写为已检测。证据见 [ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)，基线 head `762313bc4d1498d3565974354076f31e5ea5b28f`） |
+| 跨主机/网络文件系统互斥 | 网络挂载与同步目录（T11/T12），需项目权限 | `ADV-P1-13` | `NOT_RUN` / `UNKNOWN`（ADV-P1-13 调查未获网络盘/同步目录/FUSE 实验权限，未挂载、未接入、未探测；不得以本地结果代替。证据见 [ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](../ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)，基线 head `762313bc4d1498d3565974354076f31e5ea5b28f`） |
+| 整盘/同相对路径镜像与旧 state 重放是否可检测 | 镜像与重放实验（T5d3/T13b） | `ADV-P1-13` | `NOT_RUN`（设计只声称“不承诺检测”；ADV-P1-13 未做镜像或重放实验，不把该非承诺改写为已检测。证据见 [ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](../ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)，基线 head `762313bc4d1498d3565974354076f31e5ea5b28f`） |
 | 真实存档上的 9/10→11 迁移与恢复 | 真实存档（当前禁止；只能合成 fixture） | `ADV-P1-6` | `NOT_RUN` |
 | 活动遭遇识别 | 显式遭遇生命周期与合成遭遇矩阵 | `ADV-P1-10` | `NOT_RUN`（已选产品方向，等待实现证据） |
-| #264 根因 | 失败现场采集 | `ADV-P1-12` | 本次已复现（**非已解决**）。Linux Debian 13，内核 `6.12.113+`，rustc/cargo `1.100.0`，fixture 在 `/tmp` 所用 ext4；调查基线 `328a857f7d8a976697e600962fb2ebbb2f5f73e0`。默认并行 checkpoint 套件 41 次中 2 次在 `after.try_lock()` 得到 `WouldBlock`（与首次失败同一断言）；目标测试单独 160 次、`--test-threads=1` 套件 40 次未复现。现场已采集锁 inode / 进程树 / 描述符，但失败瞬间持锁者未捕捉到，测试缺陷与产品锁安全影响仍为 `UNKNOWN`。证据见 [ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md](ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md)。不得写成已解决，不以本块关闭 #264。 |
+| #264 根因 | 失败现场采集 | `ADV-P1-12` | 本次已复现（**非已解决**）。Linux Debian 13，内核 `6.12.113+`，rustc/cargo `1.100.0`，fixture 在 `/tmp` 所用 ext4；调查基线 `328a857f7d8a976697e600962fb2ebbb2f5f73e0`。默认并行 checkpoint 套件 41 次中 2 次在 `after.try_lock()` 得到 `WouldBlock`（与首次失败同一断言）；目标测试单独 160 次、`--test-threads=1` 套件 40 次未复现。现场已采集锁 inode / 进程树 / 描述符，但失败瞬间持锁者未捕捉到，测试缺陷与产品锁安全影响仍为 `UNKNOWN`。证据见 [ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md](../ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md)。不得写成已解决，不以本块关闭 #264。 |
 
 ## 维护规则
 

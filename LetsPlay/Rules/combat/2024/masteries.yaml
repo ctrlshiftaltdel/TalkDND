@@ -5,6 +5,7 @@ masteries:
   - id: graze
     triggers: [{on: on_miss, effects: [{damage: {dice: "{attack_mod}", type: weapon, crit: never}}]}]
   - id: nick
+    offhand_in_attack_action: true
     triggers: [{on: on_hit, effects: [{note: "Nick: the extra Light-weapon attack can be made as part of the Attack action instead of a Bonus Action (once per turn)."}]}]
   - id: push
     triggers: [{on: on_hit, when: {target_size_max: large}, effects: [{forced_move: {distance: 10, direction: away, max_size: large}}]}]

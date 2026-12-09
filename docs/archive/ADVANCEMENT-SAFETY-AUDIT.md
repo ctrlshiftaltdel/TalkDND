@@ -2,7 +2,7 @@
 
 基线 `bef014e9bc0b3f9c1d88e014c732a8c04a5e9127`；以下为对公开跟踪代码与测试的静态核查，不包含玩家数据、私有书籍或规则正文。位置均相对于仓库根目录。UNKNOWN 表示本次未证实，而不是不存在或安全。测试名是可复核入口，不表示本次运行了该测试。
 
-所有者已批准未来 schema 11、9/10 自动迁移、迁前完整备份、保留手改与历史未知；完整备份和持久操作标识/阶段记录，失败停止并显式恢复；仅可靠数值自动更新；活动遭遇可预览不可提交（设计 `docs/superpowers/specs/2026-11-10-character-advancement-design.md` §3–5）。**这些是未来目标，不是现有实现或本次新决定**。遭遇识别算法、数据授权接入和恢复细节仍未定；本审计不提出新的授权或产品决定。
+所有者已批准未来 schema 11、9/10 自动迁移、迁前完整备份、保留手改与历史未知；完整备份和持久操作标识/阶段记录，失败停止并显式恢复；仅可靠数值自动更新；活动遭遇可预览不可提交（原设计 `docs/superpowers/specs/2026-11-10-character-advancement-design.md` §3–5，已删除）。**这些是未来目标，不是现有实现或本次新决定**。遭遇识别算法、数据授权接入和恢复细节仍未定；本审计不提出新的授权或产品决定。
 
 ## 升级写入与边界
 
@@ -52,6 +52,6 @@ FULL 必须区分三个事实，不能互相替代：
 
 未来授权接口测试另需分别构造：有效 FULL 包但无识别记录、识别成功但缺包、错误版、模糊记录、重复 ID/无效包、匹配记录与包解锁；检查 `require_full_packs` 和 `sync_campaign_packs` 对 FULL/SRD 的区别及非受管理项保留；分别验证直接 loader 输入、start 成功扫描、扫描或同步失败和 manifest 缺少可替换项的实际边界。仅用隔离的合成记录、包与目录，不读取玩家书籍；这些是待运行建议，不改变授权机制。
 
-`ADV-P1-13` 证据位置：[ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)（基线 head `762313bc4d1498d3565974354076f31e5ea5b28f`）。本审计正文与已批准边界不被该调查改写。
+`ADV-P1-13` 证据位置：[ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md](../ADVANCEMENT-CROSS-PLATFORM-FS-INVESTIGATION.md)（基线 head `762313bc4d1498d3565974354076f31e5ea5b28f`）。本审计正文与已批准边界不被该调查改写。
 
-`ADV-P1-12` 证据位置：[ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md](ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md)（调查基线 `328a857f7d8a976697e600962fb2ebbb2f5f73e0`）。该采集不把 #264 改写为已解决，也不改写本审计正文与已批准边界。
+`ADV-P1-12` 证据位置：[ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md](../ADVANCEMENT-CHECKPOINT-LOCK-FIELD-CAPTURE.md)（调查基线 `328a857f7d8a976697e600962fb2ebbb2f5f73e0`）。该采集不把 #264 改写为已解决，也不改写本审计正文与已批准边界。

@@ -1478,6 +1478,7 @@ impl Ai {
                 &owned_positions
             }
         };
+        let spatial_route = engine::spatial_route_query(state, actor);
         let mut candidates: Vec<(i32, Position)> = Vec::new();
         for position in positions {
             if *position == start {
@@ -1487,12 +1488,18 @@ impl Ai {
             if blocked.contains(position) {
                 continue;
             }
-            let Some(cost) = space.route_cost(&start, position, &blocked) else {
+            let Some(cost) = spatial_route
+                .as_ref()
+                .map(|query| query.cost_within(position, budget))
+                .unwrap_or_else(|| {
+                    space
+                        .route_cost(&start, position, &blocked)
+                        .filter(|&cost| cost <= budget)
+                })
+            else {
                 continue;
             };
-            if cost <= budget {
-                candidates.push((cost, position.clone()));
-            }
+            candidates.push((cost, position.clone()));
         }
         if candidates.is_empty() {
             return Ok(());
@@ -1605,17 +1612,23 @@ impl Ai {
             .filter(|(index, combatant)| *index != actor && !combatant.is_dead())
             .map(|(_, combatant)| combatant.position())
             .collect();
+        let spatial_route = engine::spatial_route_query(state, actor);
         let mut best: Option<(i32, u32, Position)> = None;
         for position in space.zone_positions(zone) {
             if position == start || blocked.contains(&position) {
                 continue;
             }
-            let Some(cost) = space.route_cost(&start, &position, &blocked) else {
+            let Some(cost) = spatial_route
+                .as_ref()
+                .map(|query| query.cost_within(&position, budget))
+                .unwrap_or_else(|| {
+                    space
+                        .route_cost(&start, &position, &blocked)
+                        .filter(|&cost| cost <= budget)
+                })
+            else {
                 continue;
             };
-            if cost > budget {
-                continue;
-            }
             let threat = if state.zones.is_empty() {
                 0
             } else {

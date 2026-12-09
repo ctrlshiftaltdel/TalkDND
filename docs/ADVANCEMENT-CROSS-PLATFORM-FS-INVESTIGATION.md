@@ -6,7 +6,7 @@
 
 调查与仓库 head 绑定：`762313bc4d1498d3565974354076f31e5ea5b28f`（`origin/main`，[PR #312](https://github.com/ctrlshiftaltdel/TalkDND/pull/312) / `ADV-P1-5` 合并）。本报告不得被用来把其它块的验收标准判为通过，也不得替代 `ADV-P1-11` 的端到端与故障注入证据。不得据此扩展支持的平台或文件系统范围，不得承诺跨主机安全。通过或整洁的书面记录不是真实存档的安全证明，也不是开始 `ADV-P1-6` 的充分条件。
 
-风格参照 [CHECKPOINT-LOCK-INVESTIGATION.md](CHECKPOINT-LOCK-INVESTIGATION.md)（事实、环境、已跑与未跑）；主题不同，不沿用其锁结论。已批准产品边界见 [ADVANCEMENT-LOCK-DESIGN.md](ADVANCEMENT-LOCK-DESIGN.md) 与 [ADVANCEMENT-SAFETY-AUDIT.md](ADVANCEMENT-SAFETY-AUDIT.md)，本报告只记录指针，不改写那些边界。
+风格参照 [CHECKPOINT-LOCK-INVESTIGATION.md](CHECKPOINT-LOCK-INVESTIGATION.md)（事实、环境、已跑与未跑）；主题不同，不沿用其锁结论。已批准产品边界见 [ADVANCEMENT-LOCK-DESIGN.md](ADVANCEMENT-LOCK-DESIGN.md) 与 [ADVANCEMENT-SAFETY-AUDIT.md](archive/ADVANCEMENT-SAFETY-AUDIT.md)，本报告只记录指针，不改写那些边界。
 
 ## 1. 环境、已运行与未运行
 

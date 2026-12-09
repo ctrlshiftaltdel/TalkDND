@@ -25,8 +25,7 @@ abilities:
     effects:
       - choice: [[{basic_action: dash}], [{basic_action: disengage}], [{basic_action: hide}]]
     ai: {role: defense}
-    source: "PHB 2024 Rogue (Dash, Disengage, or Hide as a Bonus Action)"
-    todo: ["2024 PHB grants Cunning Action at Rogue 2; Rina's sheet (level 1) lists it"]
+    source: "SRD 5.2.1 Rogue L2: Dash, Disengage, or Hide as a Bonus Action"
   - id: second-wind
     name: Second Wind
     tags: [fighter, heal]
@@ -35,7 +34,7 @@ abilities:
     target: {type: self}
     effects: [{heal: {dice: "1d10+{level}"}}]
     ai: {role: self_heal}
-    source: "PHB 2024 Fighter L1: Bonus Action, regain 1d10 + Fighter level HP"
+    source: "SRD 5.2.1 Fighter L1: Bonus Action, regain 1d10 + Fighter level HP"
   - id: fighting-style-defense
     name: "Fighting Style: Defense"
     tags: [feat]
@@ -47,10 +46,109 @@ abilities:
     activation: passive
     modifiers:
       - {applies: healing_done, effect: bonus, value: "2+{slot_level}", when: {all: [{is_spell: true}, {slot_level_min: 1}]}}
-    source: "PHB 2024 Life Domain: +2 + slot level HP when a slot spell restores HP"
-    todo: ["PHB 2024 grants Disciple of Life at Cleric 3; Sera's sheet (level 1) has it (2014-style)"]
+    source: "SRD 5.2.1 Life Domain L3: +2 + slot level HP when a slot spell restores HP"
   - id: heroic-inspiration
     name: Heroic Inspiration
     tags: [species]
     activation: free
     manual: "Reroll any die immediately after rolling it (once per Heroic Inspiration). Use `roll` again manually."
+  - id: rage
+    name: Rage
+    tags: [barbarian]
+    activation: bonus
+    cost: {resource: rage, amount: 1}
+    target: {type: self}
+    effects: [{apply_condition: {condition: raging, to: self, duration: {minutes: 10}}}]
+    ai: {role: buff}
+    source: "SRD 5.2.1 Barbarian L1: Bonus Action, up to 10 minutes (maintain each round); advantage on STR checks/saves, +2 melee/thrown STR damage (+3 L9, +4 L16), resistance to B/P/S damage"
+  - id: reckless-attack
+    name: Reckless Attack
+    tags: [barbarian]
+    activation: free
+    target: {type: self}
+    effects: [{apply_condition: {condition: reckless-attack, to: self, duration: {until: start_of_source_next_turn}}}]
+    ai: {role: buff}
+    source: "SRD 5.2.1 Barbarian L2: gain Advantage on STR attack rolls until start of next turn, but attack rolls against you also have Advantage"
+  - id: action-surge
+    name: Action Surge
+    tags: [fighter]
+    activation: free
+    cost: {resource: action-surge, amount: 1}
+    target: {type: self}
+    effects: [{note: "Action Surge (2024): take one additional action on your turn, except the Magic action (once per short/long rest; twice from L17)."}]
+    ai: {role: buff}
+    source: "SRD 5.2.1 Fighter L2: take one additional action on your turn, except the Magic action"
+  - id: paladin-smite
+    name: "Paladin's Smite"
+    tags: [paladin]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    target: {type: creature, side: enemy}
+    effects: [{damage: {dice: "2d8", type: radiant}}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Paladin L2: Bonus Action immediately after hitting with a melee weapon or Unarmed Strike (casts Divine Smite; 2d8 radiant, +1d8 per slot above 1st, +1d8 vs undead/fiend)"
+  - id: lay-on-hands
+    name: Lay on Hands
+    tags: [paladin, heal]
+    activation: bonus
+    cost: {resource: lay-on-hands, amount: 5}
+    range: 5
+    target: {type: creature, side: ally}
+    effects: [{heal: {dice: "5"}}]
+    ai: {role: heal}
+    source: "SRD 5.2.1 Paladin L1: Bonus Action, touch a creature to restore HP from your pool (5 x Paladin level) or spend 5 HP to remove Poisoned"
+  - id: flurry-of-blows
+    name: Flurry of Blows
+    tags: [monk]
+    activation: bonus
+    cost: {resource: focus-points, amount: 1}
+    target: {type: self}
+    effects: [{note: "Flurry of Blows (2024): spend 1 Focus Point to make two Unarmed Strikes as a Bonus Action (three from L10)."}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Monk L2: spend 1 Focus Point to make two Unarmed Strikes as a Bonus Action"
+  - id: patient-defense
+    name: Patient Defense
+    tags: [monk]
+    activation: bonus
+    cost: {resource: focus-points, amount: 1}
+    target: {type: self}
+    effects: [{basic_action: disengage}, {basic_action: dodge}]
+    ai: {role: defense}
+    source: "SRD 5.2.1 Monk L2: Disengage as a Bonus Action, or spend 1 Focus Point to take both Disengage and Dodge as a Bonus Action"
+  - id: step-of-the-wind
+    name: Step of the Wind
+    tags: [monk]
+    activation: bonus
+    cost: {resource: focus-points, amount: 1}
+    target: {type: self}
+    effects: [{basic_action: dash}, {basic_action: disengage}]
+    ai: {role: defense}
+    source: "SRD 5.2.1 Monk L2: Dash as a Bonus Action, or spend 1 Focus Point to take both Disengage and Dash and double jump distance for the turn"
+  - id: uncanny-dodge
+    name: Uncanny Dodge
+    tags: [rogue]
+    activation: reaction
+    target: {type: self}
+    triggers:
+      - on: on_damage_taken
+        reaction: true
+        effects: [{note: "Uncanny Dodge: halve the attack's damage against you from an attacker you can see."}]
+    source: "SRD 5.2.1 Rogue L5: Reaction when an attacker you can see hits you with an attack roll to halve the attack's damage"
+  - id: metamagic-quickened-spell
+    name: "Metamagic: Quickened Spell"
+    tags: [sorcerer]
+    activation: free
+    cost: {resource: sorcery-points, amount: 2}
+    target: {type: self}
+    effects: [{note: "Quickened Spell (2024): spend 2 Sorcery Points to change a spell's casting time from an Action to a Bonus Action (cannot modify a spell if you already cast a level 1+ spell this turn)."}]
+    source: "SRD 5.2.1 Sorcerer L2: spend 2 Sorcery Points to change a spell with casting time of an Action to a Bonus Action"
+  - id: bardic-inspiration
+    name: Bardic Inspiration
+    tags: [bard]
+    activation: bonus
+    cost: {resource: bardic-inspiration, amount: 1}
+    range: 60
+    target: {type: creature, side: ally}
+    effects: [{note: "Bardic Inspiration (2024): target gains one Bardic Inspiration die (d6, d8 at L5, d10 at L10, d12 at L15) usable within 1 hour."}]
+    ai: {role: buff}
+    source: "SRD 5.2.1 Bard L1: Bonus Action, one creature within 60 ft gains a Bardic Inspiration die usable within 1 hour"

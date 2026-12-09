@@ -28,6 +28,7 @@ const PRIVATE_ALLOW: &[&str] = &[
     "Adventures/README.md",
     "LetsPlay/Saves/README.md",
     "Saves/README.md",
+    ".local/README.md",
 ];
 const PRIVATE_DIRS: &[&str] = &[
     "LetsPlay/Rules/2014",
@@ -38,6 +39,7 @@ const PRIVATE_DIRS: &[&str] = &[
     "Adventures",
     "LetsPlay/Saves",
     "Saves",
+    ".local",
 ];
 
 pub fn scan(root: &Path) -> Result<Vec<String>, String> {
@@ -54,6 +56,9 @@ pub fn is_leak(root: &Path, rel: &str) -> bool {
     book_container(rel)
         || book_image(rel)
         || private_tree(rel)
+        || full_pack(rel)
+        || disallowed_packs_entry(rel)
+        || non_srd_monster(rel)
         || secret_basename(rel)
         || disallowed_rules_markdown(rel)
         || oversized_prose(root, rel)
@@ -134,9 +139,43 @@ fn private_tree(path: &str) -> bool {
     PRIVATE_DIRS.iter().any(|dir| is_under(path, dir))
 }
 
-fn secret_basename(path: &str) -> bool {
+fn full_pack(path: &str) -> bool {
+    let base = basename(path).to_ascii_lowercase();
+    base.starts_with("full-") && base.ends_with(".pack.json")
+}
+
+fn disallowed_packs_entry(path: &str) -> bool {
+    if !(is_under(path, "LetsPlay/Rules/packs") || is_under(path, "Rules/packs")) {
+        return false;
+    }
+    if path == "LetsPlay/Rules/packs/README.md" || path == "Rules/packs/README.md" {
+        return false;
+    }
     let base = basename(path);
-    base == "dm-secrets.md" || base == "scarecrow.yaml"
+    let direct_child = path
+        .strip_prefix("LetsPlay/Rules/packs/")
+        .or_else(|| path.strip_prefix("Rules/packs/"))
+        .is_some_and(|rest| !rest.contains('/'));
+    !(direct_child && base.starts_with("srd-") && base.ends_with(".pack.json"))
+}
+
+fn non_srd_monster(path: &str) -> bool {
+    matches!(
+        path,
+        "LetsPlay/Rules/combat/2014/monsters/allosaurus.yaml"
+            | "Rules/combat/2014/monsters/allosaurus.yaml"
+    )
+}
+
+fn secret_basename(path: &str) -> bool {
+    matches!(
+        basename(path),
+        "dm-secrets.md"
+            | "dm-plan.md"
+            | "secret-terms.yaml"
+            | "secret-terms.cache.json"
+            | "scarecrow.yaml"
+    )
 }
 
 fn disallowed_rules_markdown(path: &str) -> bool {

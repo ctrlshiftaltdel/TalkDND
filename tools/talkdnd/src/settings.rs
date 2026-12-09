@@ -569,7 +569,10 @@ pub fn reset_automation(
         Scope::Save => {
             for name in names {
                 let old = meta.settings.automation.default_level(name);
-                let target = automation_category(name).map(|c| c.default).unwrap();
+                let Some(cat) = automation_category(name) else {
+                    continue;
+                };
+                let target = cat.default;
                 if old != target {
                     old_values.push(format!("{name}={old}"));
                     meta.settings

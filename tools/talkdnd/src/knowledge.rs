@@ -10,7 +10,7 @@
 //! | authority | source |
 //! |---|---|
 //! | `ruling` | the save's `Rules/rulings*.md` (or shipped defaults when absent) |
-//! | `save` | `entities.yaml`, `relations.yaml`, `memory.yaml`, `reveals.yaml` |
+//! | `save` | `entities.yaml`, `relations.yaml`, `memory.yaml`, `reveals.yaml`, `sandbox.yaml`, `clocks.yaml` (plus fresh `save.db` FTS5 hits from `canon.md` / `Sessions/*.md`) |
 //! | `book` | converted player books under `Rules/<edition>/<slug>/index/` |
 //! | `srd` | tracked SRD content packs under `Rules/combat/<edition>/srd/` |
 //! | `adventure` | the save's converted adventure index and player-safe handouts |
@@ -22,8 +22,8 @@
 //! original content is the DM's creation.
 
 use crate::{
-    adventure, charsheet, check, entity, graph, handout, identify, library, memory, original,
-    progress, reveal, save, secret, start,
+    adventure, charsheet, check, clocks, entity, graph, handout, identify, library, memory,
+    original, progress, reveal, sandbox, save, savedb, secret, start,
 };
 use anyhow::{anyhow, bail, Result};
 use clap::{Subcommand, ValueEnum};
@@ -198,7 +198,8 @@ pub fn search(
         bail!("搜索词去掉标点后为空；写一个词或短语");
     }
     let index = Index::build_scoped(root, save, scope)?;
-    let mut hits: Vec<(u8, &RawEntry)> = Vec::new();
+    let mut hits: Vec<(u8, Entry)> = Vec::new();
+    let mut seen_ids: BTreeSet<String> = BTreeSet::new();
     for r in &index.entries {
         if r.blocked {
             continue;
@@ -222,28 +223,34 @@ pub fn search(
         } else {
             2
         };
-        hits.push((score, r));
+        seen_ids.insert(r.entry.id.clone());
+        hits.push((score, public_entry(r, false)));
+    }
+    // When a fresh `save.db` shadow index already exists, merge its read-only
+    // FTS5/LIKE hits for save-scoped queries (enables multi-token FTS5 recall
+    // and `canon.md` / `Sessions/*.md` matches without writing anything).
+    if matches!(scope, Scope::All | Scope::Save) {
+        merge_fresh_savedb_hits(
+            root,
+            save,
+            query,
+            include_hidden,
+            &index,
+            &mut seen_ids,
+            &mut hits,
+        );
     }
     // Group by source type first, then relevance inside the group, then id.
     // The group order is a stable presentation order, not a precedence claim.
     hits.sort_by(|a, b| {
-        (
-            authority_rank(&a.1.entry.authority),
-            a.0,
-            a.1.entry.id.as_str(),
-        )
-            .cmp(&(
-                authority_rank(&b.1.entry.authority),
-                b.0,
-                b.1.entry.id.as_str(),
-            ))
+        (authority_rank(&a.1.authority), a.0, a.1.id.as_str()).cmp(&(
+            authority_rank(&b.1.authority),
+            b.0,
+            b.1.id.as_str(),
+        ))
     });
     let take = if limit == 0 { SEARCH_HARD_CAP } else { limit };
-    Ok(hits
-        .into_iter()
-        .take(take)
-        .map(|(_, r)| public_entry(r, false))
-        .collect())
+    Ok(hits.into_iter().take(take).map(|(_, e)| e).collect())
 }
 
 /// Return one entry, with a longer excerpt than `search`.
@@ -713,6 +720,132 @@ impl<'a> Builder<'a> {
                 "save",
                 &format!("{}：{} → {}", r.kind, from, to),
                 format!("{} · {}", save_rel(root, save, graph::FILE), r.id),
+                body,
+                visibility,
+                String::new(),
+            );
+        }
+
+        if let Some(sb) = load_sandbox(root, save)? {
+            if !sb.town.name.is_empty() || !sb.town.summary.is_empty() || !sb.town.vibe.is_empty() {
+                let title = if sb.town.name.is_empty() {
+                    "起始城镇"
+                } else {
+                    sb.town.name.as_str()
+                };
+                let mut body = format!("起始城镇：{title}");
+                if !sb.town.summary.is_empty() {
+                    body += &format!(" — {}", sb.town.summary);
+                }
+                if !sb.town.vibe.is_empty() {
+                    body += &format!("；氛围：{}", sb.town.vibe);
+                }
+                self.add(
+                    "save:sandbox:town".to_string(),
+                    "save",
+                    title,
+                    format!("{} · town", save_rel(root, save, sandbox::FILE)),
+                    body,
+                    "player",
+                    String::new(),
+                );
+            }
+            if !sb.crisis.title.is_empty()
+                || !sb.crisis.summary.is_empty()
+                || !sb.crisis.stakes.is_empty()
+            {
+                let title = if sb.crisis.title.is_empty() {
+                    "当前危机"
+                } else {
+                    sb.crisis.title.as_str()
+                };
+                let mut body = format!("当前危机：{title}");
+                if !sb.crisis.summary.is_empty() {
+                    body += &format!(" — {}", sb.crisis.summary);
+                }
+                if !sb.crisis.stakes.is_empty() {
+                    body += &format!("；后果：{}", sb.crisis.stakes);
+                }
+                if !sb.crisis.urgency.is_empty() {
+                    body += &format!("；紧迫度：{}", sb.crisis.urgency);
+                }
+                self.add(
+                    "save:sandbox:crisis".to_string(),
+                    "save",
+                    title,
+                    format!("{} · crisis", save_rel(root, save, sandbox::FILE)),
+                    body,
+                    "player",
+                    String::new(),
+                );
+            }
+            for poi in &sb.pois {
+                let dist = if poi.distance.is_empty() {
+                    "近郊"
+                } else {
+                    poi.distance.as_str()
+                };
+                let mut body = format!("{}（{}，{}｜{}）", poi.name, poi.id, poi.status.zh(), dist);
+                if !poi.hook.is_empty() {
+                    body += &format!(" — {}", poi.hook);
+                }
+                self.add(
+                    format!("save:sandbox:poi:{}", poi.id),
+                    "save",
+                    &poi.name,
+                    format!("{} · {}", save_rel(root, save, sandbox::FILE), poi.id),
+                    body,
+                    "player",
+                    String::new(),
+                );
+            }
+            for fact in &sb.facts {
+                let mut body = format!("{}（{}，共创：{}）", fact.text, fact.id, fact.by);
+                if !fact.scene.is_empty() {
+                    body += &format!("；场景：{}", fact.scene);
+                }
+                if !fact.recorded.is_empty() {
+                    body += &format!("；{}", fact.recorded);
+                }
+                self.add(
+                    format!("save:sandbox:fact:{}", fact.id),
+                    "save",
+                    &clip(&fact.text, 80),
+                    format!("{} · {}", save_rel(root, save, sandbox::FILE), fact.id),
+                    body,
+                    "player",
+                    String::new(),
+                );
+            }
+        }
+
+        let clocks_file = load_clocks(root, save)?;
+        for c in &clocks_file.clocks {
+            let visibility = if c.dm_only { "dm" } else { "player" };
+            let mut body = format!(
+                "{}（{}） {}；状态：{}",
+                c.name,
+                c.id,
+                c.bar(),
+                c.status.zh()
+            );
+            if !c.faction.is_empty() {
+                body += &format!("；势力：{}", c.faction);
+            }
+            if let Some(d) = c.cadence_days {
+                body += &format!("；每 {d} 天自动 +1");
+            }
+            if !c.consequence.is_empty() {
+                body += &format!("；后果：{}", c.consequence);
+            }
+            if !c.notes.is_empty() {
+                body += &format!("；备注：{}", c.notes);
+            }
+            self.add(
+                format!("save:clock:{}", c.id),
+                "save",
+                &c.name,
+                format!("{} · {}", save_rel(root, save, clocks::FILE), c.id),
                 body,
                 visibility,
                 String::new(),
@@ -1235,6 +1368,117 @@ fn load_identify(root: &Path, save: &Path) -> Result<identify::Ledger> {
             sanitize(root, save, &e.to_string())
         )
     })
+}
+
+fn load_sandbox(root: &Path, save: &Path) -> Result<Option<sandbox::Sandbox>> {
+    sandbox::load(save).map_err(|e| {
+        anyhow!(
+            "无法读取 {}：{}",
+            save_rel(root, save, sandbox::FILE),
+            sanitize(root, save, &e.to_string())
+        )
+    })
+}
+
+fn load_clocks(root: &Path, save: &Path) -> Result<clocks::ClocksFile> {
+    clocks::load(save).map_err(|e| {
+        anyhow!(
+            "无法读取 {}：{}",
+            save_rel(root, save, clocks::FILE),
+            sanitize(root, save, &e.to_string())
+        )
+    })
+}
+
+/// Merge read-only FTS5/LIKE hits from a fresh `save.db` into `knowledge::search`.
+/// Never writes to disk, never returns `dm_secret`, and always applies the
+/// same secret-term boundary as the YAML index.
+fn merge_fresh_savedb_hits(
+    root: &Path,
+    save: &Path,
+    query: &str,
+    include_hidden: bool,
+    index: &Index,
+    seen_ids: &mut BTreeSet<String>,
+    hits: &mut Vec<(u8, Entry)>,
+) {
+    if !savedb::db_path(save).is_file() {
+        return;
+    }
+    let Ok(st) = savedb::status(save) else {
+        return;
+    };
+    if st.freshness != savedb::Freshness::Fresh {
+        return;
+    }
+    let Ok(db_hits) = savedb::search_shadow_index(save, query, include_hidden, SEARCH_HARD_CAP)
+    else {
+        return;
+    };
+    for hit in db_hits {
+        // `dm-secrets.md` is NEVER returned by `knowledge`, even with --include-hidden.
+        if hit.source_kind == "dm_secret" {
+            continue;
+        }
+        let mapped_id = match hit.source_kind.as_str() {
+            "entity" => Some(format!("save:entity:{}", hit.source_id)),
+            "memory" => Some(format!("save:memory:{}", hit.source_id)),
+            "clock" => Some(format!("save:clock:{}", hit.source_id)),
+            "sandbox" => match hit.source_id.as_str() {
+                "town" => Some("save:sandbox:town".to_string()),
+                "crisis" => Some("save:sandbox:crisis".to_string()),
+                other
+                    if other.starts_with("FACT-")
+                        || other.starts_with("fact-")
+                        || other.starts_with("F-") =>
+                {
+                    Some(format!("save:sandbox:fact:{other}"))
+                }
+                other => Some(format!("save:sandbox:poi:{other}")),
+            },
+            _ => None,
+        };
+        if let Some(id) = mapped_id {
+            if seen_ids.contains(&id) {
+                continue;
+            }
+            if let Some(r) = index.by_id(&id) {
+                if r.blocked || (!include_hidden && r.entry.visibility != "player") {
+                    continue;
+                }
+                seen_ids.insert(id);
+                hits.push((2, public_entry(r, false)));
+            }
+            continue;
+        }
+        if matches!(hit.source_kind.as_str(), "canon" | "session") {
+            let id = format!("save:{}:{}", hit.source_kind, hit.source_id);
+            if seen_ids.contains(&id) {
+                continue;
+            }
+            let check_text = format!("{} {} {}", hit.title, hit.source_id, hit.snippet);
+            if index.is_secret(&check_text) {
+                continue;
+            }
+            let title = sanitize_text(root, save, &hit.title);
+            let excerpt = clip(&sanitize_text(root, save, &hit.snippet), EXCERPT_CAP);
+            let citation = save_rel(root, save, &hit.source_id);
+            seen_ids.insert(id.clone());
+            hits.push((
+                2,
+                Entry {
+                    id,
+                    authority: "save".to_string(),
+                    title: title.clone(),
+                    citation,
+                    excerpt: if excerpt.is_empty() { title } else { excerpt },
+                    known: true,
+                    visibility: "player".to_string(),
+                    via: String::new(),
+                },
+            ));
+        }
+    }
 }
 
 fn edition(root: &Path, save: &Path) -> Result<String> {

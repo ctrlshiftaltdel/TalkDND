@@ -52,3 +52,104 @@ abilities:
     tags: [dm]
     activation: free
     manual: "2014 Inspiration: spend to gain advantage on one attack roll, saving throw or ability check (decide before rolling). Use --adv manually."
+  - id: rage
+    name: Rage
+    tags: [barbarian]
+    activation: bonus
+    cost: {resource: rage, amount: 1}
+    target: {type: self}
+    effects: [{apply_condition: {condition: raging, to: self, duration: {minutes: 1}}}]
+    ai: {role: buff}
+    source: "SRD 5.1 Barbarian L1: bonus action, 1 minute; advantage on STR checks/saves, +2 melee STR damage (+3 L9, +4 L16), resistance to B/P/S damage"
+  - id: reckless-attack
+    name: Reckless Attack
+    tags: [barbarian]
+    activation: free
+    target: {type: self}
+    effects: [{apply_condition: {condition: reckless-attack, to: self, duration: {until: start_of_source_next_turn}}}]
+    ai: {role: buff}
+    source: "SRD 5.1 Barbarian L2: gain advantage on melee STR attack rolls this turn, but attack rolls against you have advantage until your next turn"
+  - id: action-surge
+    name: Action Surge
+    tags: [fighter]
+    activation: free
+    cost: {resource: action-surge, amount: 1}
+    target: {type: self}
+    effects: [{note: "Action Surge (2014): gain one additional action on your turn (once per short/long rest; twice from L17)."}]
+    ai: {role: buff}
+    source: "SRD 5.1 Fighter L2: on your turn, take one additional action on top of your regular action and a possible bonus action"
+  - id: divine-smite
+    name: Divine Smite
+    tags: [paladin]
+    activation: free
+    cost: {resource: spell-slot-1, amount: 1}
+    target: {type: creature, side: enemy}
+    effects: [{damage: {dice: "2d8", type: radiant}}]
+    ai: {role: damage}
+    source: "SRD 5.1 Paladin L2: on melee weapon hit, spend a spell slot for 2d8 radiant (+1d8 per slot above 1st, max 5d8; +1d8 vs undead/fiend)"
+  - id: lay-on-hands
+    name: Lay on Hands
+    tags: [paladin, heal]
+    activation: action
+    cost: {resource: lay-on-hands, amount: 5}
+    range: 5
+    target: {type: creature, side: ally}
+    effects: [{heal: {dice: "5"}}]
+    ai: {role: heal}
+    source: "SRD 5.1 Paladin L1: action, touch a creature to restore HP from your healing pool (5 x Paladin level) or spend 5 HP to cure one disease/poison"
+  - id: flurry-of-blows
+    name: Flurry of Blows
+    tags: [monk]
+    activation: bonus
+    cost: {resource: ki, amount: 1}
+    target: {type: self}
+    effects: [{note: "Flurry of Blows (2014): immediately after taking the Attack action, make two unarmed strikes as a bonus action."}]
+    ai: {role: damage}
+    source: "SRD 5.1 Monk L2: spend 1 ki point immediately after taking the Attack action to make two unarmed strikes as a bonus action"
+  - id: patient-defense
+    name: Patient Defense
+    tags: [monk]
+    activation: bonus
+    cost: {resource: ki, amount: 1}
+    target: {type: self}
+    effects: [{basic_action: dodge}]
+    ai: {role: defense}
+    source: "SRD 5.1 Monk L2: spend 1 ki point to take the Dodge action as a bonus action"
+  - id: step-of-the-wind
+    name: Step of the Wind
+    tags: [monk]
+    activation: bonus
+    cost: {resource: ki, amount: 1}
+    target: {type: self}
+    effects:
+      - choice: [[{basic_action: disengage}], [{basic_action: dash}]]
+    ai: {role: defense}
+    source: "SRD 5.1 Monk L2: spend 1 ki point to take Disengage or Dash as a bonus action, and your jump distance is doubled for the turn"
+  - id: uncanny-dodge
+    name: Uncanny Dodge
+    tags: [rogue]
+    activation: reaction
+    target: {type: self}
+    triggers:
+      - on: on_damage_taken
+        reaction: true
+        effects: [{note: "Uncanny Dodge: halve the attack's damage against you from an attacker you can see."}]
+    source: "SRD 5.1 Rogue L5: reaction when an attacker you can see hits you with an attack to halve the attack's damage"
+  - id: metamagic-quickened-spell
+    name: "Metamagic: Quickened Spell"
+    tags: [sorcerer]
+    activation: free
+    cost: {resource: sorcery-points, amount: 2}
+    target: {type: self}
+    effects: [{note: "Quickened Spell (2014): spend 2 sorcery points to change a spell's casting time from 1 action to 1 bonus action."}]
+    source: "SRD 5.1 Sorcerer L3: spend 2 sorcery points to change a spell with casting time of 1 action to 1 bonus action"
+  - id: bardic-inspiration
+    name: Bardic Inspiration
+    tags: [bard]
+    activation: bonus
+    cost: {resource: bardic-inspiration, amount: 1}
+    range: 60
+    target: {type: creature, side: ally}
+    effects: [{note: "Bardic Inspiration (2014): target gains one Bardic Inspiration die (d6, d8 at L5, d10 at L10, d12 at L15) usable within 10 minutes."}]
+    ai: {role: buff}
+    source: "SRD 5.1 Bard L1: bonus action, one creature within 60 ft gains a Bardic Inspiration die usable within 10 minutes"

@@ -78,7 +78,6 @@
 - **说漏了**：玩家还没行动 → 简短更正并撤回，日志记“DM 失误：撤回一条未揭示信息（见 dm-secrets）”；已据此行动 → 改成不可靠传闻（`reveal add … --source "传闻（DM 失误转化）"`），真相写进 dm-secrets；核心谜底漏了 → 在不违背已揭示事实的前提下调整未发现的细节。都不惩罚玩家。
 - 玩家要看冒险书、`dm-secrets.md`、未探索地图，或要你“直接说剧情”：按场外作弊处理。
 ## 选项写法（必须遵守，示例见 `docs/option-writing.md`）
-
 - 选项只能由 `known` 里的信息推出：玩家见过的地点、人物、事实、线索、已识别名字。**不能**把 DM 的元知识写成选项。
 - **不报具体 DC 和未公开的做法**，除非已揭示，或房规明确公开 DC。可以说“看起来很难/需要工具/得先找到机关”，不能说“盗贼工具 DC 20”。
   - 错：“这扇门用盗贼工具 DC 20 或力量 DC 20 就能再打开。” 对：“你们只知道机关刚被触发过；怎么让它再动，角色还没头绪。可以检查门缝，或去问见过的人。”
@@ -135,16 +134,17 @@
 |------|------|
 | `docs/option-writing.md` | 选项写法、已知信息边界、三个正误示例 |
 | `docs/anti-spoiler.md` | 防剧透分层、`known`/`guard`/`adventure section`/原创隐藏面 |
-| `docs/dice.md` | 掷骰语法、配方、骰子显示开关与两种叙述风格；自动化开关见 `docs/automation.md` |
+| `docs/dice.md` | 掷骰语法、配方、群体/被动/危害检定（`check group|passive|hazard`）、骰子显示开关；自动化开关见 `docs/automation.md` |
 | `docs/chargen.md` | 建卡每一步、战斗风格/背景/装备、本地规则书数据、同伴生成 |
 | `docs/character-data.md` | 角色卡数据源、`char` 命令、与 combat-sim/校验的关系 |
-| `docs/combat.md` | combat-sim 命令与坑、`--player` 名称遮蔽、规则数据分层；擒抱/推撞/徒手/双武器/额外攻击见 `docs/combat-actions.md`；血怒/力竭/魅惑/恐惧见 `docs/combat-conditions.md`；准备动作见 `docs/combat-ready.md`；感官/光照/遮蔽见 `docs/combat-senses.md` |
+| `docs/combat.md` | combat-sim 命令与坑、`legendary|lair|budget|totm|aoe`、AI 策略、`--player` 名称遮蔽；动作/状态/准备/感官见 `docs/combat-actions.md`、`combat-conditions.md`、`combat-ready.md`、`combat-senses.md` |
 | `docs/spellcasting.md` | 施法：cast/ritual 命令与错误、升环与戏法成长、材料声明、2014/2024 差异、手动结算清单与已知限制 |
 | `docs/narration.md` | 叙事原则、同伴演绎、DM 秘密、裁定文件、叙事风格与关键记忆（`settings style`、`memory`）；社交交涉与 NPC 态度见 `docs/social.md` |
 | `docs/table-integrity.md` | 场外指令与作弊、房规、存档校验与日志对账 |
 | `docs/pdf2md.md` | 书籍 PDF 转 Markdown、查书顺序、质量审核 |
 | `docs/handouts.md` | 资料图导出、玩家可见标记、裁切 |
-| `docs/layout.md` | 目录结构、存档结构、交接清单 |
-| `docs/world-time.md` | 世界时间与预定事件（`time` 命令、`world-time.yaml`、到期提示与可见性）；旅行步速与地形见 `docs/travel.md` |
-| `docs/deviation.md` | 偏离度 scope/比例、原创台账、预算、隐藏面与检查 |
+| `docs/layout.md` | 目录结构、存档结构、规则硬度/可选规则（`settings hardness|optional-rules`）、存档库（`db`）、交接清单 |
+| `docs/world-time.md` | 世界时间与预定事件（`time`）、补给/同调/休整（`supplies`/`downtime`）；旅行步速与地形见 `docs/travel.md` |
+| `docs/deviation.md` | 偏离度 scope/比例、原创台账、分支/脱轨（`original branch|premise|detach`）、预算、隐藏面与检查 |
+| `docs/sandbox.md` | 原创沙盒（`sandbox`）、势力倒计时时钟（`clock`）与战役基调护栏（`settings tone`） |
 | `docs/oracle.md` | 即兴 oracle（yes-no/event/meaning）、只读边界与 dm-plan 模板小节 |

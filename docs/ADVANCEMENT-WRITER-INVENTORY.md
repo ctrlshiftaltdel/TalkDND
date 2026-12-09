@@ -2,7 +2,7 @@
 
 > 状态：**静态盘点**，另见 §5.1 的接入状态。本文的 §2 行号仍以 §0 的基线为准，不改命令业务语义、不迁移存档、不读取真实存档、书籍或秘密。§5.1 记录跨 CLI 过渡门与写者注册表的当前状态（`ADV-P1-1pre` 交付过渡门，`ADV-P1-1a`–`ADV-P1-1e` 按组接入），注册表以代码为准。
 > 基线：`main` 的 `63cf4fe9317f1385317ab606f37a7a0c23550f76`（TASK-0148 派发时）；行号与行为以该提交的公开源码为准。
-> 依据：[首阶段计划](ADVANCEMENT-PHASE-1-PLAN.md)、[锁设计](ADVANCEMENT-LOCK-DESIGN.md) §1/§2、[安全审计](ADVANCEMENT-SAFETY-AUDIT.md)、[身份契约](ADVANCEMENT-IDENTITY-CONTRACT.md) §5、#279、#281、#285。
+> 依据：[首阶段计划](archive/ADVANCEMENT-PHASE-1-PLAN.md)、[锁设计](ADVANCEMENT-LOCK-DESIGN.md) §1/§2、[安全审计](archive/ADVANCEMENT-SAFETY-AUDIT.md)、[身份契约](ADVANCEMENT-IDENTITY-CONTRACT.md) §5、#279、#281、#285。
 > 标记约定：**事实** = 当前公开代码/测试可直接读出；**推断** = 由静态事实推出、未实测；**UNKNOWN** = 本次不能判定，不等于安全。现有测试通过**不是**锁安全证据；#264 未解决前，任何“现有锁已够用”的结论都不成立。
 
 ## 0. 结论摘要（只写事实与限制）

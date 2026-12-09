@@ -1,0 +1,532 @@
+//! Condition, mastery, AI template, scene/grid, and encounter schemas.
+
+use super::*;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+// ---------------------------------------------------------------------------
+// Conditions and masteries
+// ---------------------------------------------------------------------------
+
+/// Generic flags the engine understands. Everything else is a modifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionFlag {
+    Incapacitated,
+    SpeedZero,
+    NoReactions,
+    NoOpportunityAttacks,
+    NoOpportunityAttacksAgainst,
+    StandUpHalfSpeed,
+    Unaware,
+    /// Speed is halved (for example while carrying or dragging a creature).
+    SpeedHalved,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConditionDef {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub flags: Vec<ConditionFlag>,
+    #[serde(default)]
+    pub implies: Vec<String>,
+    #[serde(default)]
+    pub modifiers: Vec<Modifier>,
+    #[serde(default)]
+    pub duration_default: Option<Duration>,
+    #[serde(default)]
+    pub ends_on: Vec<EndsOn>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+impl ConditionDef {
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+}
+
+impl MasteryDef {
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MasteryDef {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub triggers: Vec<Trigger>,
+    #[serde(default)]
+    pub modifiers: Vec<Modifier>,
+    /// When true, the extra Light-weapon off-hand attack may be made as part of
+    /// the Attack action instead of spending a Bonus Action (once per turn).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offhand_in_attack_action: bool,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// AI templates
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiTemplate {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub params: AiParams,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// Every AI parameter is optional so assignments can override a subset.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiParams {
+    #[serde(default)]
+    pub targeting: Option<AiTargeting>,
+    #[serde(default)]
+    pub range_pref: Option<RangePreference>,
+    #[serde(default)]
+    pub keep_distance: Option<i32>,
+    #[serde(default)]
+    pub self_heal_below_pct: Option<i32>,
+    #[serde(default)]
+    pub heal_ally_below_pct: Option<i32>,
+    #[serde(default)]
+    pub heal_downed: Option<bool>,
+    #[serde(default)]
+    pub resource_threshold: Option<f64>,
+    #[serde(default)]
+    pub flee_below_pct: Option<i32>,
+    /// Zone to retreat to when fleeing (optional).
+    #[serde(default)]
+    pub flee_zone: Option<String>,
+    #[serde(default)]
+    pub guard_zone: Option<String>,
+    #[serde(default)]
+    pub leash: Option<i32>,
+    #[serde(default)]
+    pub attack_downed: Option<bool>,
+    #[serde(default)]
+    pub opening: Option<Vec<String>>,
+    #[serde(default)]
+    pub avoid_targets_with: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiTargeting {
+    Nearest,
+    LowestHp,
+    HighestDamage,
+    Random,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RangePreference {
+    Melee,
+    Ranged,
+    Any,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiAssignment {
+    pub template: String,
+    #[serde(default)]
+    pub params: Option<AiParams>,
+}
+
+// ---------------------------------------------------------------------------
+// Scenes
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub mode: SceneMode,
+    #[serde(default)]
+    pub light: Option<Light>,
+    /// Scene-wide obscurement. Grid scenes use this value for every cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub obscured: Option<Obscurement>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub zones: Vec<Zone>,
+    #[serde(default)]
+    pub edges: Vec<Edge>,
+    #[serde(default)]
+    pub objects: Vec<SceneObject>,
+    #[serde(default)]
+    pub triggers: Vec<SceneTrigger>,
+    #[serde(default)]
+    pub grid: Option<Grid>,
+    /// Default ceiling/terrain height for grid cells, in feet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell_height_ft: Option<i32>,
+    /// Solid terrain blocks anchored on the grid.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terrain_volumes: Vec<TerrainVolume>,
+    /// Scene-level spatial rules override.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spatial_profile: Option<SpatialProfile>,
+    /// Optional lair actions active in this scene.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lair_actions: Option<LairActionsSpec>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+impl Scene {
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SceneMode {
+    #[default]
+    Zones,
+    Grid,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Light {
+    Bright,
+    Dim,
+    Dark,
+}
+
+/// How much the area itself blocks sight, independent of light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Obscurement {
+    #[default]
+    None,
+    Light,
+    Heavy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cover {
+    #[default]
+    None,
+    Half,
+    ThreeQuarters,
+    Total,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Zone {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub cover: Cover,
+    #[serde(default)]
+    pub elevation: Option<i32>,
+    #[serde(default)]
+    pub light: Option<Light>,
+    /// Zone-level obscurement. Zone scenes use this before the scene value;
+    /// grid scenes ignore it in favour of [`Scene::obscured`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub obscured: Option<Obscurement>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Edge {
+    pub a: String,
+    pub b: String,
+    pub distance: i32,
+    #[serde(default)]
+    pub climb: Option<ClimbSpec>,
+    #[serde(default)]
+    pub door: Option<DoorSpec>,
+    #[serde(default)]
+    pub difficult: bool,
+    #[serde(default)]
+    pub one_way: bool,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClimbSpec {
+    pub skill: String,
+    pub dc: i32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoorSpec {
+    #[serde(default)]
+    pub locked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneObject {
+    pub id: String,
+    pub zone: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub interact: Option<Interact>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+/// Interaction behaviour for a scene object. Supply either the direct
+/// `effects` / `check` form or an `options` list.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Interact {
+    #[serde(default)]
+    pub options: Option<Vec<InteractOption>>,
+    #[serde(default)]
+    pub check: Option<CheckSpec>,
+    #[serde(default)]
+    pub effects: Option<Vec<Effect>>,
+    #[serde(default)]
+    pub on_success: Option<Vec<Effect>>,
+    #[serde(default)]
+    pub on_fail: Option<Vec<Effect>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InteractOption {
+    pub name: String,
+    #[serde(default)]
+    pub check: Option<CheckSpec>,
+    #[serde(default)]
+    pub effects: Option<Vec<Effect>>,
+    #[serde(default)]
+    pub on_success: Option<Vec<Effect>>,
+    #[serde(default)]
+    pub on_fail: Option<Vec<Effect>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckSpec {
+    #[serde(default)]
+    pub skill: Option<String>,
+    #[serde(default)]
+    pub ability: Option<AbilityName>,
+    pub dc: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneTrigger {
+    #[serde(default)]
+    pub id: Option<String>,
+    pub on: TriggerWhen,
+    #[serde(default)]
+    pub zone: Option<String>,
+    #[serde(default)]
+    pub zones: Vec<String>,
+    #[serde(default)]
+    pub side: Option<Side>,
+    #[serde(default)]
+    pub affects: Option<TriggerAffects>,
+    #[serde(default)]
+    pub once: bool,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub when: Option<Predicate>,
+    #[serde(default)]
+    pub effects: Vec<Effect>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerAffects {
+    #[default]
+    Entering,
+    ZoneOccupants,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grid {
+    #[serde(default)]
+    pub cell: Option<i32>,
+    #[serde(default)]
+    pub legend: BTreeMap<String, GridCell>,
+    #[serde(default)]
+    pub rows: Vec<String>,
+    /// Zone id -> the legend character representing that zone.
+    #[serde(default)]
+    pub zones: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GridCell {
+    #[serde(default)]
+    pub wall: bool,
+    #[serde(default)]
+    pub difficult: bool,
+    #[serde(default)]
+    pub cover: Cover,
+    #[serde(default)]
+    pub elevation: Option<i32>,
+    #[serde(default)]
+    pub zone: Option<String>,
+    /// Height of the obstacle in this cell, in feet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_ft: Option<i32>,
+}
+
+// ---------------------------------------------------------------------------
+// Encounters
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Encounter {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub scene: String,
+    #[serde(default)]
+    pub party_zone: Option<String>,
+    pub members: Vec<EncounterMember>,
+    /// Optional lair actions override for this encounter (overrides `Scene::lair_actions`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lair_actions: Option<LairActionsSpec>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+    #[serde(default)]
+    pub manual: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterMember {
+    pub creature: String,
+    #[serde(default)]
+    pub count: Option<u32>,
+    #[serde(default)]
+    pub zone: Option<String>,
+    #[serde(default)]
+    pub pos: Option<[i32; 2]>,
+    #[serde(default)]
+    pub side: Option<Side>,
+    #[serde(default)]
+    pub ai: Option<AiAssignment>,
+    #[serde(default)]
+    pub dormant: Option<bool>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub todo: Vec<String>,
+}
+
+impl EncounterMember {
+    pub fn count(&self) -> u32 {
+        self.count.unwrap_or(1)
+    }
+}

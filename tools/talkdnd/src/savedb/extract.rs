@@ -1,0 +1,732 @@
+//! Source file scanning, SHA-256 fingerprinting, YAML/Markdown indexing, and row extraction.
+
+use super::{ClockRow, EntityRow, IndexDoc, MemoryRow, SandboxPoiRow, LEDGER_FILES};
+use anyhow::{Context, Result};
+use serde_norway::Value as YamlValue;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Collect all existing indexed source files in deterministic sorted relative-path order.
+pub(super) fn collect_source_files(save_dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
+    const ROOT_FILES: [&str; 9] = [
+        "canon.md",
+        "clocks.yaml",
+        "dm-secrets.md",
+        "entities.yaml",
+        "memory.yaml",
+        "original.yaml",
+        "relations.yaml",
+        "reveals.yaml",
+        "sandbox.yaml",
+    ];
+
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for rel in ROOT_FILES {
+        let path = save_dir.join(rel);
+        if path.is_file() {
+            let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            files.push((rel.to_string(), bytes));
+        }
+    }
+
+    let sessions_dir = save_dir.join("Sessions");
+    if sessions_dir.is_dir() {
+        let mut session_paths: Vec<(String, PathBuf)> = Vec::new();
+        for entry in fs::read_dir(&sessions_dir)
+            .with_context(|| format!("read {}", sessions_dir.display()))?
+        {
+            let entry = entry?;
+            let path = entry.path();
+            if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("md") {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    session_paths.push((format!("Sessions/{name}"), path));
+                }
+            }
+        }
+        session_paths.sort_by(|a, b| a.0.cmp(&b.0));
+        for (rel, path) in session_paths {
+            let bytes = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            files.push((rel, bytes));
+        }
+    }
+
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(files)
+}
+
+/// Compute a deterministic SHA-256 fingerprint over sorted relative paths + contents.
+pub fn compute_source_fingerprint(save_dir: &Path) -> Result<String> {
+    let files = collect_source_files(save_dir)?;
+    Ok(fingerprint_from_files(&files))
+}
+
+pub(super) fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+pub(super) fn fingerprint_from_files(files: &[(String, Vec<u8>)]) -> String {
+    let mut hasher = Sha256::new();
+    for (rel, bytes) in files {
+        hasher.update(rel.as_bytes());
+        hasher.update([0u8]);
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(bytes);
+        hasher.update(b"\n");
+    }
+    let digest = hasher.finalize();
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+fn yaml_i64(map: &serde_norway::Mapping, key: &str) -> Option<i64> {
+    map.get(YamlValue::String(key.to_string()))
+        .and_then(|v| match v {
+            YamlValue::Number(n) => n
+                .as_i64()
+                .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
+            YamlValue::String(s) => s.trim().parse::<i64>().ok(),
+            _ => None,
+        })
+}
+
+fn yaml_str(map: &serde_norway::Mapping, key: &str) -> Option<String> {
+    map.get(YamlValue::String(key.to_string()))
+        .and_then(|v| match v {
+            YamlValue::String(s) => {
+                let trimmed = s.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            }
+            YamlValue::Number(n) => Some(n.to_string()),
+            YamlValue::Bool(b) => Some(b.to_string()),
+            _ => None,
+        })
+}
+
+fn yaml_bool(map: &serde_norway::Mapping, key: &str) -> Option<bool> {
+    map.get(YamlValue::String(key.to_string()))
+        .and_then(|v| match v {
+            YamlValue::Bool(b) => Some(*b),
+            YamlValue::String(s) => match s.trim().to_ascii_lowercase().as_str() {
+                "true" | "yes" | "1" => Some(true),
+                "false" | "no" | "0" => Some(false),
+                _ => None,
+            },
+            _ => None,
+        })
+}
+
+fn yaml_string_list(map: &serde_norway::Mapping, key: &str) -> Vec<String> {
+    match map.get(YamlValue::String(key.to_string())) {
+        Some(YamlValue::Sequence(seq)) => seq
+            .iter()
+            .filter_map(|v| match v {
+                YamlValue::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+                YamlValue::Number(n) => Some(n.to_string()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_dm_only_mapping(map: &serde_norway::Mapping) -> bool {
+    if yaml_bool(map, "dm_only") == Some(true) {
+        return true;
+    }
+    if let Some(v) = map.get(YamlValue::String("hidden".to_string())) {
+        match v {
+            YamlValue::Bool(true) => return true,
+            YamlValue::String(s)
+                if !s.trim().is_empty() && !s.trim().eq_ignore_ascii_case("false") =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    if let Some(vis) = yaml_str(map, "visibility") {
+        let lower = vis.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "dm_only" | "dm-only" | "dm" | "hidden" | "private" | "secret"
+        ) {
+            return true;
+        }
+    }
+    false
+}
+
+fn flatten_yaml_text(val: &YamlValue, out: &mut Vec<String>) {
+    match val {
+        YamlValue::Null => {}
+        YamlValue::Bool(b) => out.push(b.to_string()),
+        YamlValue::Number(n) => out.push(n.to_string()),
+        YamlValue::String(s) => {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
+            }
+        }
+        YamlValue::Sequence(seq) => {
+            for item in seq {
+                flatten_yaml_text(item, out);
+            }
+        }
+        YamlValue::Mapping(map) => {
+            for (k, v) in map {
+                if let YamlValue::String(key) = k {
+                    if matches!(key.as_str(), "dm_only" | "visibility" | "version") {
+                        continue;
+                    }
+                    let mut parts = Vec::new();
+                    flatten_yaml_text(v, &mut parts);
+                    if !parts.is_empty() {
+                        out.push(format!("{key}: {}", parts.join(", ")));
+                    }
+                } else {
+                    flatten_yaml_text(v, out);
+                }
+            }
+        }
+        YamlValue::Tagged(tagged) => flatten_yaml_text(&tagged.value, out),
+    }
+}
+
+fn index_entities_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        if !raw.trim().is_empty() {
+            docs.push(IndexDoc {
+                source_kind: "entity".to_string(),
+                source_id: "entities.yaml".to_string(),
+                visibility: "public".to_string(),
+                title: "entities.yaml".to_string(),
+                body: raw.trim().to_string(),
+            });
+        }
+        return;
+    };
+
+    let items: Option<&Vec<YamlValue>> = match &val {
+        YamlValue::Mapping(m) => m
+            .get(YamlValue::String("entities".to_string()))
+            .and_then(YamlValue::as_sequence),
+        YamlValue::Sequence(seq) => Some(seq),
+        _ => None,
+    };
+
+    let Some(items) = items else {
+        return;
+    };
+
+    for (idx, item) in items.iter().enumerate() {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let source_id = yaml_str(map, "id")
+            .or_else(|| yaml_str(map, "name"))
+            .unwrap_or_else(|| format!("entity-{}", idx + 1));
+        let name = yaml_str(map, "name").unwrap_or_else(|| source_id.clone());
+        let visibility = if is_dm_only_mapping(map) {
+            "dm_only"
+        } else {
+            "public"
+        };
+        let mut parts = Vec::new();
+        flatten_yaml_text(item, &mut parts);
+        docs.push(IndexDoc {
+            source_kind: "entity".to_string(),
+            source_id,
+            visibility: visibility.to_string(),
+            title: name,
+            body: parts.join("\n"),
+        });
+    }
+}
+
+fn index_memory_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        if !raw.trim().is_empty() {
+            docs.push(IndexDoc {
+                source_kind: "memory".to_string(),
+                source_id: "memory.yaml".to_string(),
+                visibility: "public".to_string(),
+                title: "memory.yaml".to_string(),
+                body: raw.trim().to_string(),
+            });
+        }
+        return;
+    };
+
+    let items: Option<&Vec<YamlValue>> = match &val {
+        YamlValue::Mapping(m) => m
+            .get(YamlValue::String("entries".to_string()))
+            .or_else(|| m.get(YamlValue::String("memories".to_string())))
+            .and_then(YamlValue::as_sequence),
+        YamlValue::Sequence(seq) => Some(seq),
+        _ => None,
+    };
+
+    let Some(items) = items else {
+        return;
+    };
+
+    for (idx, item) in items.iter().enumerate() {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let source_id = yaml_str(map, "id").unwrap_or_else(|| format!("memory-{}", idx + 1));
+        let source = yaml_str(map, "source").unwrap_or_default();
+        let dm_by_source = !source.is_empty()
+            && !matches!(
+                source.to_ascii_lowercase().as_str(),
+                "player-confirmed" | "public" | "player"
+            );
+        let visibility = if is_dm_only_mapping(map) || dm_by_source {
+            "dm_only"
+        } else {
+            "public"
+        };
+        let text = yaml_str(map, "text").unwrap_or_default();
+        let tags = yaml_string_list(map, "tags");
+        let title = if tags.is_empty() {
+            source_id.clone()
+        } else {
+            format!("{source_id} [{}]", tags.join(", "))
+        };
+        let mut body_parts = Vec::new();
+        if !text.is_empty() {
+            body_parts.push(text);
+        }
+        if !tags.is_empty() {
+            body_parts.push(format!("tags: {}", tags.join(", ")));
+        }
+        if !source.is_empty() {
+            body_parts.push(format!("source: {source}"));
+        }
+        if let Some(added_at) = yaml_str(map, "added_at") {
+            body_parts.push(format!("added_at: {added_at}"));
+        }
+        if body_parts.is_empty() {
+            flatten_yaml_text(item, &mut body_parts);
+        }
+        docs.push(IndexDoc {
+            source_kind: "memory".to_string(),
+            source_id,
+            visibility: visibility.to_string(),
+            title,
+            body: body_parts.join("\n"),
+        });
+    }
+}
+
+fn index_sandbox_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        if !raw.trim().is_empty() {
+            docs.push(IndexDoc {
+                source_kind: "sandbox".to_string(),
+                source_id: "sandbox.yaml".to_string(),
+                visibility: "public".to_string(),
+                title: "sandbox.yaml".to_string(),
+                body: raw.trim().to_string(),
+            });
+        }
+        return;
+    };
+
+    let Some(root) = val.as_mapping() else {
+        return;
+    };
+
+    if let Some(town_val) = root.get(YamlValue::String("town".to_string())) {
+        if let Some(town) = town_val.as_mapping() {
+            let mut parts = Vec::new();
+            flatten_yaml_text(town_val, &mut parts);
+            if !parts.is_empty() {
+                let title = yaml_str(town, "name").unwrap_or_else(|| "Sandbox Town".to_string());
+                docs.push(IndexDoc {
+                    source_kind: "sandbox".to_string(),
+                    source_id: "town".to_string(),
+                    visibility: "public".to_string(),
+                    title,
+                    body: parts.join("\n"),
+                });
+            }
+        }
+    }
+
+    if let Some(crisis_val) = root.get(YamlValue::String("crisis".to_string())) {
+        if let Some(crisis) = crisis_val.as_mapping() {
+            let mut parts = Vec::new();
+            flatten_yaml_text(crisis_val, &mut parts);
+            if !parts.is_empty() {
+                let title =
+                    yaml_str(crisis, "title").unwrap_or_else(|| "Sandbox Crisis".to_string());
+                docs.push(IndexDoc {
+                    source_kind: "sandbox".to_string(),
+                    source_id: "crisis".to_string(),
+                    visibility: "public".to_string(),
+                    title,
+                    body: parts.join("\n"),
+                });
+            }
+        }
+    }
+
+    if let Some(pois) = root
+        .get(YamlValue::String("pois".to_string()))
+        .and_then(YamlValue::as_sequence)
+    {
+        for (idx, poi_val) in pois.iter().enumerate() {
+            let Some(poi) = poi_val.as_mapping() else {
+                continue;
+            };
+            let source_id = yaml_str(poi, "id").unwrap_or_else(|| format!("poi-{}", idx + 1));
+            let title = yaml_str(poi, "name").unwrap_or_else(|| source_id.clone());
+            let mut parts = Vec::new();
+            flatten_yaml_text(poi_val, &mut parts);
+            docs.push(IndexDoc {
+                source_kind: "sandbox".to_string(),
+                source_id,
+                visibility: "public".to_string(),
+                title,
+                body: parts.join("\n"),
+            });
+        }
+    }
+
+    if let Some(facts) = root
+        .get(YamlValue::String("facts".to_string()))
+        .and_then(YamlValue::as_sequence)
+    {
+        for (idx, fact_val) in facts.iter().enumerate() {
+            let Some(fact) = fact_val.as_mapping() else {
+                continue;
+            };
+            let source_id = yaml_str(fact, "id").unwrap_or_else(|| format!("fact-{}", idx + 1));
+            let title = format!("Sandbox Fact {source_id}");
+            let mut parts = Vec::new();
+            flatten_yaml_text(fact_val, &mut parts);
+            docs.push(IndexDoc {
+                source_kind: "sandbox".to_string(),
+                source_id,
+                visibility: "public".to_string(),
+                title,
+                body: parts.join("\n"),
+            });
+        }
+    }
+}
+
+fn index_clocks_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        if !raw.trim().is_empty() {
+            docs.push(IndexDoc {
+                source_kind: "clock".to_string(),
+                source_id: "clocks.yaml".to_string(),
+                visibility: "public".to_string(),
+                title: "clocks.yaml".to_string(),
+                body: raw.trim().to_string(),
+            });
+        }
+        return;
+    };
+
+    let items: Option<&Vec<YamlValue>> = match &val {
+        YamlValue::Mapping(m) => m
+            .get(YamlValue::String("clocks".to_string()))
+            .and_then(YamlValue::as_sequence),
+        YamlValue::Sequence(seq) => Some(seq),
+        _ => None,
+    };
+
+    let Some(items) = items else {
+        return;
+    };
+
+    for (idx, item) in items.iter().enumerate() {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let source_id = yaml_str(map, "id").unwrap_or_else(|| format!("clock-{}", idx + 1));
+        let title = yaml_str(map, "name").unwrap_or_else(|| source_id.clone());
+        let visibility = if is_dm_only_mapping(map) {
+            "dm_only"
+        } else {
+            "public"
+        };
+        let mut parts = Vec::new();
+        flatten_yaml_text(item, &mut parts);
+        docs.push(IndexDoc {
+            source_kind: "clock".to_string(),
+            source_id,
+            visibility: visibility.to_string(),
+            title,
+            body: parts.join("\n"),
+        });
+    }
+}
+
+fn markdown_title(content: &str, fallback: &str) -> String {
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("# ") {
+            let t = rest.trim();
+            if !t.is_empty() {
+                return t.to_string();
+            }
+        }
+    }
+    fallback.to_string()
+}
+
+pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Vec<IndexDoc> {
+    let mut docs = Vec::new();
+    for (rel, bytes) in files {
+        let text = String::from_utf8_lossy(bytes);
+        match rel.as_str() {
+            "entities.yaml" => index_entities_yaml(&text, &mut docs),
+            "memory.yaml" => index_memory_yaml(&text, &mut docs),
+            "sandbox.yaml" => index_sandbox_yaml(&text, &mut docs),
+            "clocks.yaml" => index_clocks_yaml(&text, &mut docs),
+            "canon.md" => {
+                if !text.trim().is_empty() {
+                    docs.push(IndexDoc {
+                        source_kind: "canon".to_string(),
+                        source_id: "canon.md".to_string(),
+                        visibility: "public".to_string(),
+                        title: markdown_title(&text, "canon.md"),
+                        body: text.trim().to_string(),
+                    });
+                }
+            }
+            "dm-secrets.md" => {
+                if !text.trim().is_empty() {
+                    docs.push(IndexDoc {
+                        source_kind: "dm_secret".to_string(),
+                        source_id: "dm-secrets.md".to_string(),
+                        visibility: "dm_only".to_string(),
+                        title: markdown_title(&text, "dm-secrets.md"),
+                        body: text.trim().to_string(),
+                    });
+                }
+            }
+            other
+                if other.starts_with("Sessions/")
+                    && other.ends_with(".md")
+                    && !text.trim().is_empty() =>
+            {
+                let filename = other.strip_prefix("Sessions/").unwrap_or(other);
+                docs.push(IndexDoc {
+                    source_kind: "session".to_string(),
+                    source_id: other.to_string(),
+                    visibility: "public".to_string(),
+                    title: markdown_title(&text, filename),
+                    body: text.trim().to_string(),
+                });
+            }
+            _ => {}
+        }
+    }
+    docs
+}
+
+pub(super) fn extract_entity_rows(raw: &str) -> Vec<EntityRow> {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        return Vec::new();
+    };
+    let items: Option<&Vec<YamlValue>> = match &val {
+        YamlValue::Mapping(m) => m
+            .get(YamlValue::String("entities".to_string()))
+            .and_then(YamlValue::as_sequence),
+        YamlValue::Sequence(seq) => Some(seq),
+        _ => None,
+    };
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let id = yaml_str(map, "id")
+            .or_else(|| yaml_str(map, "name"))
+            .unwrap_or_else(|| format!("entity-{}", idx + 1));
+        let kind = yaml_str(map, "type")
+            .or_else(|| yaml_str(map, "kind"))
+            .unwrap_or_else(|| "unknown".to_string());
+        let name = yaml_str(map, "name").unwrap_or_else(|| id.clone());
+        let visibility = if is_dm_only_mapping(map) {
+            "dm_only"
+        } else {
+            "public"
+        }
+        .to_string();
+        let payload_json = serde_json::to_string(item).unwrap_or_else(|_| "{}".to_string());
+        rows.push(EntityRow {
+            id,
+            kind,
+            name,
+            visibility,
+            payload_json,
+        });
+    }
+    rows
+}
+
+pub(super) fn extract_clock_rows(raw: &str) -> Vec<ClockRow> {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        return Vec::new();
+    };
+    let items: Option<&Vec<YamlValue>> = match &val {
+        YamlValue::Mapping(m) => m
+            .get(YamlValue::String("clocks".to_string()))
+            .and_then(YamlValue::as_sequence),
+        YamlValue::Sequence(seq) => Some(seq),
+        _ => None,
+    };
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let id = yaml_str(map, "id").unwrap_or_else(|| format!("clock-{}", idx + 1));
+        let title = yaml_str(map, "title")
+            .or_else(|| yaml_str(map, "name"))
+            .unwrap_or_else(|| id.clone());
+        let kind = yaml_str(map, "kind")
+            .or_else(|| yaml_str(map, "faction"))
+            .unwrap_or_else(|| "clock".to_string());
+        let segments = yaml_i64(map, "segments").unwrap_or(0);
+        let progress = yaml_i64(map, "progress")
+            .or_else(|| yaml_i64(map, "filled"))
+            .unwrap_or(0);
+        let state = yaml_str(map, "state")
+            .or_else(|| yaml_str(map, "status"))
+            .unwrap_or_else(|| "active".to_string());
+        let payload_json = serde_json::to_string(item).unwrap_or_else(|_| "{}".to_string());
+        rows.push(ClockRow {
+            id,
+            title,
+            kind,
+            segments,
+            progress,
+            state,
+            payload_json,
+        });
+    }
+    rows
+}
+
+pub(super) fn extract_memory_rows(raw: &str) -> Vec<MemoryRow> {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        return Vec::new();
+    };
+    let items: Option<&Vec<YamlValue>> = match &val {
+        YamlValue::Mapping(m) => m
+            .get(YamlValue::String("entries".to_string()))
+            .or_else(|| m.get(YamlValue::String("memories".to_string())))
+            .and_then(YamlValue::as_sequence),
+        YamlValue::Sequence(seq) => Some(seq),
+        _ => None,
+    };
+    let Some(items) = items else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let Some(map) = item.as_mapping() else {
+            continue;
+        };
+        let id = yaml_str(map, "id").unwrap_or_else(|| format!("memory-{}", idx + 1));
+        let kind = yaml_str(map, "kind")
+            .or_else(|| yaml_str(map, "source"))
+            .unwrap_or_else(|| "memory".to_string());
+        let summary = yaml_str(map, "summary")
+            .or_else(|| yaml_str(map, "text"))
+            .unwrap_or_default();
+        let payload_json = serde_json::to_string(item).unwrap_or_else(|_| "{}".to_string());
+        rows.push(MemoryRow {
+            id,
+            kind,
+            summary,
+            payload_json,
+        });
+    }
+    rows
+}
+
+pub(super) fn extract_sandbox_poi_rows(raw: &str) -> Vec<SandboxPoiRow> {
+    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
+        return Vec::new();
+    };
+    let Some(root) = val.as_mapping() else {
+        return Vec::new();
+    };
+    let Some(pois) = root
+        .get(YamlValue::String("pois".to_string()))
+        .and_then(YamlValue::as_sequence)
+    else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for (idx, poi_val) in pois.iter().enumerate() {
+        let Some(poi) = poi_val.as_mapping() else {
+            continue;
+        };
+        let id = yaml_str(poi, "id").unwrap_or_else(|| format!("poi-{}", idx + 1));
+        let name = yaml_str(poi, "name").unwrap_or_else(|| id.clone());
+        let distance = yaml_str(poi, "distance").unwrap_or_default();
+        let status = yaml_str(poi, "status").unwrap_or_else(|| "unvisited".to_string());
+        let payload_json = serde_json::to_string(poi_val).unwrap_or_else(|_| "{}".to_string());
+        rows.push(SandboxPoiRow {
+            id,
+            name,
+            distance,
+            status,
+            payload_json,
+        });
+    }
+    rows
+}
+
+pub(super) struct LedgerSnapshot {
+    pub(super) ledger_name: String,
+    pub(super) content_yaml: String,
+    pub(super) content_sha256: String,
+}
+
+pub(super) fn collect_ledgers(files: &[(String, Vec<u8>)]) -> Result<Vec<LedgerSnapshot>> {
+    let mut out = Vec::new();
+    for (rel, bytes) in files {
+        if LEDGER_FILES.contains(&rel.as_str()) {
+            let content_yaml = String::from_utf8(bytes.clone())
+                .with_context(|| format!("ledger {rel} is not valid UTF-8"))?;
+            let content_sha256 = sha256_hex(bytes);
+            out.push(LedgerSnapshot {
+                ledger_name: rel.clone(),
+                content_yaml,
+                content_sha256,
+            });
+        }
+    }
+    Ok(out)
+}

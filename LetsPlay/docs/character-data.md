@@ -6,7 +6,7 @@
 
 | 数据 | 唯一来源 | 谁写 |
 |------|----------|------|
-| 选项（战斗风格、背景、专长、语言、工具、性格四项、阵营等）、物品栏（数量/装备/同调/弹药/魔法加值）、激励、力竭、笔记、`dm_notes`、combat 数据块 | `Saves/<存档>/sheets/<id>.yaml` | `talkdnd chargen sheet`、`talkdnd char` |
+| 选项（子职 `set subclass`、战斗风格、背景、专长、语言、工具、性格四项、阵营等）、物品栏（数量/装备/同调/弹药/魔法加值）、激励、力竭、笔记、`dm_notes`、combat 数据块 | `Saves/<存档>/sheets/<id>.yaml` | `talkdnd chargen sheet`、`talkdnd char` |
 | 当前 HP、临时 HP、资源（法术位、生命骰、狂暴等）当前值、状态、死亡豁免 | `Saves/<存档>/combat/party-state.yaml` | `talkdnd char`、combat-sim（战斗和 `party` 命令） |
 | 金币（多币种，按铜币记）、经验 | `Saves/<存档>/progress.yaml` | `talkdnd char … gold`、`talkdnd loot`、`talkdnd xp` |
 | 可读角色卡 `Characters/<名字>.md` | **生成物**，不是数据源 | 每次 `char` 命令后重新生成 |
