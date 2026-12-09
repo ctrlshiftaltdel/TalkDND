@@ -460,3 +460,40 @@ fn z52_enter_on_moved_into_shape_is_validated() {
         "false must not be serialized: {serialized}"
     );
 }
+
+#[test]
+fn zone_area_shape_respects_ruleset_spatial_profile() {
+    let ability: Ability = serde_json::from_value(valid_zone_ability()).expect("valid ability");
+
+    let mut reg_2014 = minimal_registry();
+    reg_2014.ruleset = "2014".to_string();
+    reg_2014
+        .abilities
+        .insert(ability.id.clone(), ability.clone(), source());
+    let report_2014 = check(&reg_2014);
+    let text_2014 = report_2014
+        .issues
+        .iter()
+        .map(|issue| format!("{:?}: {}", issue.severity, issue.message))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        report_2014.errors().count() > 0
+            && text_2014.contains("not supported by ruleset")
+            && text_2014.to_ascii_lowercase().contains("emanation"),
+        "2014 ruleset must reject emanation zone shape: {text_2014}"
+    );
+
+    let mut reg_2024 = minimal_registry();
+    reg_2024.ruleset = "2024".to_string();
+    reg_2024
+        .abilities
+        .insert(ability.id.clone(), ability, source());
+    let report_2024 = check(&reg_2024);
+    assert_eq!(
+        report_2024.errors().count(),
+        0,
+        "2024 ruleset must accept emanation zone shape: {:?}",
+        report_2024.issues
+    );
+}

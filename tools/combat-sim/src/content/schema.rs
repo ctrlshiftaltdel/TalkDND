@@ -2825,6 +2825,10 @@ pub struct MasteryDef {
     pub triggers: Vec<Trigger>,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
+    /// When true, the extra Light-weapon off-hand attack may be made as part of
+    /// the Attack action instead of spending a Bonus Action (once per turn).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offhand_in_attack_action: bool,
     #[serde(default)]
     pub manual: Option<String>,
     #[serde(default)]
