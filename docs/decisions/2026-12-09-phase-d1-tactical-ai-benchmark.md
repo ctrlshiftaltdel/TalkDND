@@ -54,3 +54,29 @@ Scenarios (`tools/combat-sim/tests/ai_tactics_bench.rs`):
    - `utility_vs_legacy` won only 15/96 (15.6%) while `legacy_vs_utility` won 70/96 (72.9%). In 1-ply greedy scoring (`caster_protection`, `oa_avoidance`, `focus_fire`), `Utility` over-prioritizes repositioning/defense relative to immediate lethal damage, stretching combat length (e.g. `oa_avoidance` 9.00 rounds with 2 timeouts vs 2.88 rounds for `legacy`).
 4. **Why `Search` Is Nearly Ready**:
    - `Search` fixes `Utility`'s passivity (`caster_protection` 14/16, `oa_avoidance` 16/16, `focus_fire` 12/16 in mirror; 0 errors, 0 timeouts, 0 fallbacks; `p95 = 309 µs`), and is recommended via `--ai search` for 3D/tactical simulations. Once `Utility` base weights are tuned so `search_vs_legacy` matches or beats `legacy` on `focus_fire` (currently 9/16 vs 13/16) and `oa_avoidance` (14/16 vs 16/16), `Search` can become the default in a subsequent release.
+
+## 4. Phase H2.3 Update (2026-12-09, commit `47e9d65`)
+
+### Changes
+1. **3D Spatial Reach & Movement Consistency in `LegacyHeuristic`**:
+   - Exposed `engine::spatial_query_enabled`, `spatial_body_distance`, `spatial_can_reach`, `spatial_distance_from_position`, `spatial_can_reach_from_position`, `spatial_route_query`, and `spatial_route_cost`.
+   - Updated `LegacyHeuristic` (`ai/plan.rs`, `ai.rs`) and `Utility`/`Search` (`ai/tactics/planner.rs`, `ai/tactics/execute.rs`) to validate 3D reach and spatial movement budgets consistently with `spatial_move_to_at`.
+   - Removed the `elevation_flight` error exemption from `tools/combat-sim/tests/ai_tactics_bench.rs`; all 6 scenarios × 6 matchups now assert `errors == 0`.
+2. **`Utility` Scoring Weight Tuning (`ai/tactics/planner.rs`)**:
+   - Reduced over-weighting of non-retreat / non-objective `Move` candidates (`objective_progress`, `ally_support_value`) and added an opportunity-attack penalty on non-disengaged moves.
+   - Added a data-driven focus-fire / lethal-finish bonus in `terms_for_outcome` (`ally_risk_reduction`).
+
+### Post-H2.3 Release Benchmark Results (6 Scenarios × 16 Seeds = 96 Runs / Matchup)
+
+| Matchup (Party vs Enemy) | Total Party Wins | Win Rate | Turn Latency p50 | Turn Latency p95 | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `utility_vs_utility` | 61 / 96 | 63.5% | 38 µs | 173 µs | 0 errors, 0 timeouts, 0 fallbacks (was 33/96, 34.4%, 2 timeouts) |
+| `search_vs_search` | 60 / 96 | 62.5% | 85 µs | 405 µs | 0 errors, 0 timeouts, 0 fallbacks (`caster_protection` 14/16, `oa_avoidance` 14/16, `focus_fire` 13/16) |
+| `utility_vs_legacy` | 58 / 96 | 60.4% | 41 µs | 109 µs | 0 errors, 0 timeouts (was 15/96, 15.6%, 16 errors; `oa_avoidance` 16/16, `focus_fire` 12/16) |
+| `search_vs_legacy` | 54 / 96 | 56.2% | 88 µs | 339 µs | 0 errors, 0 timeouts (was 37/96, 38.5%, 16 errors; `oa_avoidance` 14/16, `focus_fire` 10/16) |
+| `legacy_vs_utility` | 72 / 96 | 75.0% | 126 µs | 1072 µs | 0 errors (was 70/96, 16 errors; `elevation_flight` 16/16) |
+
+### Decision Re-Evaluation
+- `LegacyHeuristic` now completes all 3D flight and 2014 spatial-grid encounters with **0 errors**, and `Utility` passivity/timeouts are eliminated (`utility_vs_legacy` rose from 15.6% → 60.4%, `search_vs_legacy` from 38.5% → 56.2%, 0 timeouts across all matchups).
+- Because `legacy_vs_utility` still wins 72/96 (75.0%, notably `cover` 9/16 and `ranged_kiting` 6/16), keep `--ai legacy` as the default for now while `--ai utility` and `--ai search` remain opt-in flags with verified zero-error 3D behavior.
+
