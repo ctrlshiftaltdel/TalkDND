@@ -305,6 +305,7 @@ pub(crate) fn gate_entry(cli: &Cli) -> &'static str {
                     | charsheet::SpellsCmd::Terrain { .. },
                 ) => "talkdnd:char",
             },
+            Some(charsheet::Op::Features { .. }) => "talkdnd:char",
             Some(_) => "talkdnd:char",
         },
         Cmd::Options { .. } => "talkdnd:options",

@@ -1,0 +1,87 @@
+# Synthetic creatures/encounters for the class Extra Attack data proof.
+# The only content under test is the committed `features.yaml` of each
+# edition: every creature references those passive abilities by id.
+creatures:
+  - id: grant-fighter
+    name: Grant Fighter
+    kind: pc
+    side: party
+    ac: 14
+    hp: 30
+    speed: {walk: 30}
+    prof: 2
+    abilities: {str: 16, dex: 14, con: 12, int: 10, wis: 10, cha: 10}
+    attacks:
+      - {id: longsword, name: Long Sword, kind: melee, ability: str, to_hit: 5, damage: [{dice: "1d8+3", type: slashing}], reach: 5}
+    features:
+      - {ref: extra-attack}
+  - id: grant-fighter-twice
+    name: Grant Fighter Twice
+    kind: pc
+    side: party
+    ac: 14
+    hp: 30
+    speed: {walk: 30}
+    prof: 2
+    abilities: {str: 16, dex: 14, con: 12, int: 10, wis: 10, cha: 10}
+    attacks:
+      - {id: longsword, name: Long Sword, kind: melee, ability: str, to_hit: 5, damage: [{dice: "1d8+3", type: slashing}], reach: 5}
+    features:
+      - {ref: extra-attack}
+      - {ref: extra-attack}
+  - id: grant-fighter-eleven
+    name: Grant Fighter Eleven
+    kind: pc
+    side: party
+    ac: 14
+    hp: 30
+    speed: {walk: 30}
+    prof: 2
+    abilities: {str: 16, dex: 14, con: 12, int: 10, wis: 10, cha: 10}
+    attacks:
+      - {id: longsword, name: Long Sword, kind: melee, ability: str, to_hit: 5, damage: [{dice: "1d8+3", type: slashing}], reach: 5}
+    features:
+      - {ref: extra-attack}
+      - {ref: two-extra-attacks}
+  - id: grant-fighter-twenty
+    name: Grant Fighter Twenty
+    kind: pc
+    side: party
+    ac: 14
+    hp: 30
+    speed: {walk: 30}
+    prof: 2
+    abilities: {str: 16, dex: 14, con: 12, int: 10, wis: 10, cha: 10}
+    attacks:
+      - {id: longsword, name: Long Sword, kind: melee, ability: str, to_hit: 5, damage: [{dice: "1d8+3", type: slashing}], reach: 5}
+    features:
+      - {ref: extra-attack}
+      - {ref: two-extra-attacks}
+      - {ref: three-extra-attacks}
+  - id: grant-dummy
+    name: Dummy
+    kind: monster
+    side: enemy
+    ac: 10
+    hp: 500
+    speed: {walk: 30}
+    abilities: {str: 10, dex: 10, con: 10}
+    attacks: []
+
+scenes:
+  - id: grant-scene
+    name: Grant Scene
+    mode: zones
+    zones:
+      - {id: alpha}
+      - {id: beta}
+    edges:
+      - {a: alpha, b: beta, distance: 5}
+
+encounters:
+  - id: grant-duel
+    name: Grant Duel
+    scene: grant-scene
+    party_zone: alpha
+    members:
+      - {creature: grant-dummy, zone: beta}

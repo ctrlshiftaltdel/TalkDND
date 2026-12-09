@@ -184,6 +184,14 @@ pub enum Op {
         #[command(subcommand)]
         cmd: Option<SpellsCmd>,
     },
+    /// Class-granted combat refs (actions/features): `features sync` adds any
+    /// missing refs; it never removes, moves or overwrites hand-written values
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Features {
+        #[command(subcommand)]
+        cmd: FeaturesCmd,
+    },
     /// Add a prepared spell: `prepare bless` (prepared/spellbook classes)
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
@@ -236,6 +244,16 @@ pub enum Op {
         #[arg(long)]
         class: Option<String>,
     },
+}
+
+/// Subcommands of `talkdnd char <name> features`.
+#[derive(clap::Subcommand, Clone, Debug)]
+pub enum FeaturesCmd {
+    /// Add missing class-granted combat refs (idempotent; never removes or
+    /// moves a ref): `features sync`
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Sync,
 }
 
 /// Subcommands of `talkdnd char <name> spells`.
@@ -1270,6 +1288,12 @@ pub(super) fn apply_with_rolls(
                             use_spell_points,
                         );
                         recompute(cf, book);
+                        out.extend(crate::classdata::sync_combat_feature_refs(
+                            &mut cf.combat,
+                            book,
+                            &cf.ruleset,
+                            &cf.classes,
+                        )?);
                         format!("{class_id} 子职 {sid}（特性与职业派生资源已更新）")
                     } else {
                         let class_id = cf
@@ -1334,6 +1358,18 @@ pub(super) fn apply_with_rolls(
                             use_spell_points,
                         );
                         recompute(cf, book);
+                        let sync_classes = vec![ClassEntry {
+                            id: class_id.clone(),
+                            level,
+                            subclass: Some(sid.clone()),
+                            primary: true,
+                        }];
+                        out.extend(crate::classdata::sync_combat_feature_refs(
+                            &mut cf.combat,
+                            book,
+                            &cf.ruleset,
+                            &sync_classes,
+                        )?);
                         format!("子职 {sid}（特性与职业派生资源已更新）")
                     }
                 }
@@ -1361,6 +1397,9 @@ pub(super) fn apply_with_rolls(
             class,
             cmd: Some(SpellsCmd::Terrain { terrain }),
         } => spells_terrain(cf, book, &terrain, class.as_deref())?,
+        Op::Features {
+            cmd: FeaturesCmd::Sync,
+        } => features_sync(cf, book, out)?,
         Op::Spells { json, class, cmd } => {
             let json = json || matches!(cmd, Some(SpellsCmd::Show { json: true }));
             let lines = spells_view_for(cf, ps, book, json, class.as_deref())?;
@@ -1426,6 +1465,25 @@ fn m_keys(combat: &Value) -> String {
             .collect::<Vec<_>>()
             .join(", "),
         _ => "-".into(),
+    }
+}
+
+/// `char <who> features sync`: add the class-granted combat refs that a sheet
+/// made before v1.15 may be missing. Add-only and idempotent; hand-written
+/// refs and params are kept.
+fn features_sync(cf: &mut CharFile, book: &Book, out: &mut Vec<String>) -> Result<String> {
+    let classes = cf.effective_classes();
+    let lines =
+        crate::classdata::sync_combat_feature_refs(&mut cf.combat, book, &cf.ruleset, &classes)?;
+    let count = lines.len();
+    if count == 0 {
+        out.push("combat block: class features already in sync".into());
+        Ok(String::new())
+    } else {
+        out.extend(lines);
+        Ok(format!(
+            "combat block: class features synced ({count} change(s))"
+        ))
     }
 }
 
