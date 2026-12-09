@@ -1014,12 +1014,32 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:db-import",
+        "talkdnd db import-yaml",
+        "lib.rs::dispatch Cmd::Db; savedb.rs::run ImportYaml; savedb.rs::import_yaml_ledgers",
+        "save.db",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before importing YAML ledgers into save.db; fails closed and writes nothing when the lock is unavailable",
+        &["db", "import-yaml"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:db-export",
+        "talkdnd db export-yaml",
+        "lib.rs::dispatch Cmd::Db; savedb.rs::run ExportYaml; savedb.rs::export_yaml_ledgers",
+        "entities.yaml, relations.yaml, reveals.yaml, memory.yaml, sandbox.yaml, clocks.yaml, original.yaml",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before exporting YAML ledgers back into the save slot (or reads cleanly when --out <dir> is specified); fails closed and writes nothing when the lock is unavailable",
+        &["db", "export-yaml"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:db-read",
-        "talkdnd db status|search",
-        "lib.rs::dispatch Cmd::Db; savedb.rs::run Status/Search",
+        "talkdnd db status|search|query|export-yaml --out",
+        "lib.rs::dispatch Cmd::Db; savedb.rs::run Status/Search/Query/ExportYaml",
         "none",
         ReadOnly,
-        "inspects save.db status or queries a fresh shadow index (search auto-rebuilds under SAVE lock only when missing or stale)",
+        "inspects save.db status, queries structured tables or FTS5 shadow index, or exports to --out (search/query auto-import under SAVE lock only when missing or stale)",
         &["db", "status"]
     ),
     writer!(
