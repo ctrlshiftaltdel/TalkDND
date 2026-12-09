@@ -204,6 +204,7 @@ pub(super) fn run_simulate(
     max_rounds: u32,
     threads: Option<usize>,
     in_lair: bool,
+    ai_strategy: AiStrategy,
 ) -> Result<()> {
     if runs == 0 {
         return Err(anyhow!("--runs must be at least 1"));
@@ -249,7 +250,7 @@ pub(super) fn run_simulate(
             sides.into_iter().collect::<Vec<_>>().join(", ")
         );
     }
-    let ai = Ai::prepare(&state);
+    let ai = Ai::prepare_with(&state, ai_strategy);
     let replacements = if player {
         mask.replacements(&state)
     } else {

@@ -1168,6 +1168,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             max_rounds,
             threads,
             in_lair,
+            ai,
         } => run_simulate(
             &sources,
             state.as_deref(),
@@ -1182,6 +1183,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             max_rounds,
             threads,
             in_lair,
+            ai.into(),
         ),
     };
     let result = if result.is_err() && !save_locks.is_empty() {

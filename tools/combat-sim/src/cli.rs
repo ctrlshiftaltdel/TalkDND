@@ -14,7 +14,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 
-use crate::ai::Ai;
+use crate::ai::{Ai, AiStrategy};
 use crate::content::loader::Ruleset;
 use crate::content::schema::ZoneSide;
 use crate::content::{self, ContentSources, ItemKind, ShownItem};
@@ -802,6 +802,10 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         in_lair: bool,
+        /// AI strategy for automated turns (`legacy`, `utility`, or `search`).
+        #[arg(long, value_enum, default_value_t = AiStrategyArg::Legacy)]
+        #[serde(default)]
+        ai: AiStrategyArg,
     },
 
     /// Assess encounter XP budget and difficulty (read-only; writes no files).
@@ -1039,6 +1043,25 @@ impl From<ShoveModeArg> for ShoveMode {
         match value {
             ShoveModeArg::KnockDown => Self::KnockDown,
             ShoveModeArg::Away => Self::Away,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AiStrategyArg {
+    #[default]
+    Legacy,
+    Utility,
+    Search,
+}
+
+impl From<AiStrategyArg> for AiStrategy {
+    fn from(value: AiStrategyArg) -> Self {
+        match value {
+            AiStrategyArg::Legacy => Self::LegacyHeuristic,
+            AiStrategyArg::Utility => Self::Utility,
+            AiStrategyArg::Search => Self::Search,
         }
     }
 }
