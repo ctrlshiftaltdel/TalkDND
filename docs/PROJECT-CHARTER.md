@@ -238,6 +238,15 @@ Delivered the owner-approved v1.15.0 item 1 ([#556](https://github.com/ctrlshift
 - **Extra Attack data (`LetsPlay/Rules/combat/{2014,2024}/features.yaml`)**: passive abilities `extra-attack`, `two-extra-attacks`, `three-extra-attacks` with `extra_attacks: 1/2/3`; Fighter 5/11/20 write them into `features`, and the other martial classes write `extra-attack` at 5. The engine already takes the maximum across passive features, so Extra Attack from two classes does not stack (SRD 5.2.1 Multiclassing); no `tools/combat-sim/src` change.
 - **Preservation rules**: the new `sync_combat_feature_refs` is add-only and idempotent — it never removes a ref, never moves one between lists, and never overwrites a hand-written param; a stored `Nd6` Sneak Attack dice value is refreshed only when a program would have written it, and any other value is kept verbatim and reported. `talkdnd level-up` runs it on the complete class list after the derived rebuild (healing old sheets), `char <who> set subclass` runs it for subclass grants, and the new write command `talkdnd char <who> features sync` (classified like `spells sync` under the existing `talkdnd:char` writer) is the explicit migration path.
 - **No format or dependency changes**: `STATE_SCHEMA_VERSION` remains 1, the save schema remains 10, single-class `CharFile.version` stays 1 and multiclass stays 2; the sheet combat block already supported `actions`/`features` refs. No crate, dependency, workflow or `CHANGELOG.md` change. Docs updated in `LetsPlay/docs/character-data.md` and `LetsPlay/docs/combat-actions.md`.
+### 2026-12-10 — Documentation drift corrected against the `v1.14.0` code (v1.15.0 item 4, #556)
+
+Docs-only corrections found while planning `v1.15.0`. No program behaviour, schema, version or dependency changed.
+
+- **SQLite RFC as-built status**: [2026-12-09-phase-f-sqlite-storage-rfc.md](decisions/2026-12-09-phase-f-sqlite-storage-rfc.md) said "Implemented (F0–F3)" and that `combat-sim::integrity` fingerprints `save.db`. On `v1.14.0` the integrity manifest does not include `save.db` (it is a derived, rebuildable index; `talkdnd db verify` / `db rebuild` cover it), the WAL checkpoint runs before checkpoint snapshot, checkpoint restore and the migration backup but not before every integrity snapshot, YAML and Markdown remain the source of truth, and the F3 goal (YAML ledgers demoted to migration input) is not implemented. The RFC status line and its new §7 now say so; switching any write path to SQLite still needs its own design and owner decision.
+- **DM guide index**: `LetsPlay/docs/entities.md` and `LetsPlay/docs/campaign-continuity.md` were reachable only through second-level docs. Two rows of the index table in `LetsPlay/AGENTS.md` now point to them; the file stays at 150 lines.
+- **53-EU harness**: `acceptance_53eu` carries an `#[ignore]` reason naming the environment variables it needs.
+
+The stale hand-written spell counts in `docs/SPELLCASTING.md` §1.4 are corrected together with the Batch 3 data change that moves them again (#556, item 2).
 
 ### 2026-12-09 — v1.14.0 Phase H3 Optional Rules & Multiclassing release
 

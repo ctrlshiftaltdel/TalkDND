@@ -3,7 +3,7 @@
 - **Issue**: #537 (Phase F0)
 - **Epic**: #534 (Post-`v1.11.0` Roadmap)
 - **Date**: 2026-12-09
-- **Status**: **Implemented (F0–F3)** — Delivered via `rusqlite = "0.41"` (`bundled`) and `talkdnd db status|rebuild|search|import-yaml|export-yaml|query|verify`, with automatic WAL checkpointing before snapshots and backups while keeping YAML/Markdown human-readable and backward-compatible.
+- **Status**: **Storage layer and `db` command surface implemented (v1.12.0); the F3 goal — YAML ledgers demoted to migration input — is not implemented.** Delivered via `rusqlite = "0.41"` (`bundled`) and `talkdnd db status|rebuild|search|import-yaml|export-yaml|query|verify`, with automatic WAL checkpointing before snapshots and backups while keeping YAML/Markdown human-readable and backward-compatible. §7 records what the code on `v1.14.0` does and where §4 differs from it (checked 2026-12-10).
 
 ## 1. Problem & Motivation
 
@@ -168,3 +168,15 @@ Per project governance, adding a new third-party Rust crate to `Cargo.toml` requ
   - *Keeping YAML-only indefinitely*: Does not solve multi-ledger atomicity or O(N) scan latency for long campaigns.
 
 **Decision Requested**: Approve adding `rusqlite` (`bundled`) to `tools/talkdnd/Cargo.toml` (and optionally a shared `tools/save-db` internal crate) to unlock Phase F1 implementation.
+
+## 7. As-Built Status (checked 2026-12-10 on `v1.14.0`, `6d280fa`)
+
+This section records what the code does so the design text above is not read as delivered behaviour. No code changed when it was written.
+
+- **Authority.** YAML and Markdown remain the authoritative source of truth (`tools/talkdnd/src/savedb/mod.rs`). No production command writes a ledger to SQLite first; every writer still writes the YAML file. The "automatic YAML import" is `savedb::sync::refresh_if_present`, which rebuilds an **existing** `save.db` after `entity`, `relation`, `memory`, `reveal`, `original`, `sandbox`, `clock`, `log`, `time`, `travel`, `scene` and `checkpoint` commands (`tools/talkdnd/src/lib.rs`). It never creates the database on a YAML-only save; `talkdnd db rebuild` does.
+- **Readers.** `talkdnd knowledge search` uses `save.db` only as a recall hint when the file exists and is fresh (`knowledge.rs::merge_fresh_savedb_hits`): `dm_secret` rows are never returned, entity / memory / clock / sandbox hits are re-validated against the YAML index before being shown, and canon / session snippets still pass the secret guard and name sanitisation. `talkdnd guard` does not read `save.db`. `db query` and `db search` import or rebuild when stale.
+- **§4.2 versus the code.**
+  - The WAL checkpoint (`savedb::health::checkpoint_if_present`) runs before `checkpoint snapshot`, `checkpoint restore` and the migration backup — not before every `combat_sim::integrity::snapshot`, which each mutating command takes.
+  - `combat_sim::integrity::snapshot` does **not** fingerprint `save.db`. The manifest tracks the source ledgers (`progress.yaml`, `reveals.yaml`, `house-rules.md`, `save-meta.yaml`, `original.yaml`, `memory.yaml`, `entities.yaml`, `relations.yaml`, `world-time.yaml`, `sandbox.yaml`, `clocks.yaml`, `supplies.yaml`, checkpoint manifests, characters, sheets and combat state). `save.db` is a derived, rebuildable index and stays outside the manifest, so `integrity status` does not report a hand edit of `save.db`; `talkdnd db verify` and `talkdnd db rebuild` are the tools for that file.
+  - `checkpoint::copy_tree` and `migrate::copy_tree` do exclude `save.db-wal` and `save.db-shm`.
+- **Phases.** F1 and the `db` command surface of F2 shipped in v1.12.0. The F3 goal in §5 — YAML ledgers demoted to migration input — is **not** implemented and needs its own design and owner decision before any write path switches to SQLite.

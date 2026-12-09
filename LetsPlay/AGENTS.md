@@ -139,11 +139,11 @@
 | `docs/character-data.md` | 角色卡数据源、`char` 命令、与 combat-sim/校验的关系 |
 | `docs/combat.md` | combat-sim 命令与坑、`legendary|lair|budget|totm|aoe`、AI 策略、`--player` 名称遮蔽；动作/状态/准备/感官见 `docs/combat-actions.md`、`combat-conditions.md`、`combat-ready.md`、`combat-senses.md` |
 | `docs/spellcasting.md` | 施法：cast/ritual 命令与错误、升环与戏法成长、材料声明、2014/2024 差异、手动结算清单与已知限制 |
-| `docs/narration.md` | 叙事原则、同伴演绎、DM 秘密、裁定文件、叙事风格与关键记忆（`settings style`、`memory`）；社交交涉与 NPC 态度见 `docs/social.md` |
+| `docs/narration.md` | 叙事原则、同伴演绎、DM 秘密、裁定文件、叙事风格与关键记忆（`settings style`、`memory`）；社交交涉与 NPC 态度见 `docs/social.md`；实体与关系台账（`entity`/`relation`）见 `docs/entities.md` |
 | `docs/table-integrity.md` | 场外指令与作弊、房规、存档校验与日志对账 |
 | `docs/pdf2md.md` | 书籍 PDF 转 Markdown、查书顺序、质量审核 |
 | `docs/handouts.md` | 资料图导出、玩家可见标记、裁切 |
-| `docs/layout.md` | 目录结构、存档结构、规则硬度/可选规则（`settings hardness|optional-rules`）、存档库（`db`）、交接清单 |
+| `docs/layout.md` | 目录结构、存档结构、规则硬度/可选规则（`settings hardness|optional-rules`）、存档库（`db`）、交接清单；战役连续性数据契约见 `docs/campaign-continuity.md` |
 | `docs/world-time.md` | 世界时间与预定事件（`time`）、补给/同调/休整（`supplies`/`downtime`）；旅行步速与地形见 `docs/travel.md` |
 | `docs/deviation.md` | 偏离度 scope/比例、原创台账、分支/脱轨（`original branch|premise|detach`）、预算、隐藏面与检查 |
 | `docs/sandbox.md` | 原创沙盒（`sandbox`）、势力倒计时时钟（`clock`）与战役基调护栏（`settings tone`） |
