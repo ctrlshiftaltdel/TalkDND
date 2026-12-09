@@ -344,12 +344,60 @@ fn open_rw(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+fn sqlite_immutable_ro_uri(path: &Path) -> Option<String> {
+    let raw = path.to_str()?;
+    let normalized = raw.replace('\\', "/");
+    let mut encoded = String::with_capacity(normalized.len() + 24);
+    encoded.push_str("file:");
+    if normalized.len() >= 2 && normalized.as_bytes()[1] == b':' {
+        encoded.push('/');
+    }
+    for ch in normalized.chars() {
+        match ch {
+            '%' => encoded.push_str("%25"),
+            '?' => encoded.push_str("%3F"),
+            '#' => encoded.push_str("%23"),
+            _ => encoded.push(ch),
+        }
+    }
+    encoded.push_str("?mode=ro&immutable=1");
+    Some(encoded)
+}
+
 fn open_ro(path: &Path) -> Result<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .with_context(|| format!("open SQLite database read-only {}", path.display()))?;
+    let wal_has_data = path
+        .parent()
+        .map(|dir| dir.join(DB_WAL_FILE))
+        .and_then(|wal| fs::metadata(wal).ok())
+        .is_some_and(|m| m.len() > 0);
+    let conn = if !wal_has_data {
+        if let Some(uri) = sqlite_immutable_ro_uri(path) {
+            Connection::open_with_flags(
+                uri,
+                OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | OpenFlags::SQLITE_OPEN_URI
+                    | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .with_context(|| {
+                format!(
+                    "open SQLite database immutable read-only {}",
+                    path.display()
+                )
+            })?
+        } else {
+            Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .with_context(|| format!("open SQLite database read-only {}", path.display()))?
+        }
+    } else {
+        Connection::open_with_flags(
+            path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .with_context(|| format!("open SQLite database read-only {}", path.display()))?
+    };
     configure_readonly_connection(&conn)?;
     Ok(conn)
 }
@@ -1698,6 +1746,21 @@ pub fn rebuild_shadow_index(save_dir: &Path) -> Result<RebuildSummary> {
         total_docs: out.total_docs,
         counts_by_kind: out.counts_by_kind,
     })
+}
+
+/// If `Saves/<slot>/save.db` already exists and is stale relative to the
+/// current YAML/Markdown files, rebuild it in place; otherwise no-op.
+/// Never creates `save.db` on YAML-only saves.
+pub fn refresh_if_present(save_dir: &Path) -> Result<bool> {
+    if !db_path(save_dir).is_file() {
+        return Ok(false);
+    }
+    let st = status(save_dir)?;
+    if st.freshness == Freshness::Fresh {
+        return Ok(false);
+    }
+    rebuild_shadow_index(save_dir)?;
+    Ok(true)
 }
 
 /// Import all present YAML ledgers + index documents into `save.db` atomically.

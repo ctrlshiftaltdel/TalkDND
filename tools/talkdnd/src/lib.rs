@@ -1763,6 +1763,35 @@ fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()>
     };
     let before = tracked.as_deref().map(combat_sim::integrity::snapshot);
     let result = dispatch(root, cli, rng, created);
+    // Keep an existing `save.db` fresh after ledger/log writes while SAVE lock
+    // is still held; never creates `save.db` on YAML-only saves.
+    let result = if result.is_ok() {
+        if let Some(s) = tracked.as_deref().filter(|p| p.is_dir()) {
+            if matches!(
+                cli.cmd,
+                Cmd::Entity { .. }
+                    | Cmd::Relation { .. }
+                    | Cmd::Memory { .. }
+                    | Cmd::Reveal { .. }
+                    | Cmd::Original { .. }
+                    | Cmd::Sandbox { .. }
+                    | Cmd::Clock { .. }
+                    | Cmd::Log { .. }
+                    | Cmd::Time { .. }
+                    | Cmd::Travel { .. }
+                    | Cmd::Scene { .. }
+                    | Cmd::Checkpoint { .. }
+            ) {
+                savedb::refresh_if_present(s).map(|_| ())
+            } else {
+                Ok(())
+            }
+        } else {
+            Ok(())
+        }
+    } else {
+        result
+    };
     let result = if let (Some(s), Some(before)) = (tracked.as_deref(), before.as_ref()) {
         if s.is_dir() {
             match result {

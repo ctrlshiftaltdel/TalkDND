@@ -851,3 +851,271 @@ fn cli_smoke_is_registered_and_read_only() {
         assert!(text.contains(cmd), "{text}");
     }
 }
+
+#[test]
+fn sandbox_and_clocks_are_indexed_with_dm_and_secret_boundaries() {
+    let root = fixture("sandbox-clocks");
+    let save = save(&root);
+    write(
+        &save.join("sandbox.yaml"),
+        r#"version: 1
+town:
+  name: "Amberharbor"
+  summary: "Foggy river trade town"
+  vibe: "Salt and pine"
+crisis:
+  title: "River Lantern Outage"
+  summary: "Signal beacons along the north bend stopped burning"
+  stakes: "Supply barges run aground"
+  urgency: "3 days"
+pois:
+  - id: POI-001
+    name: "Old Lockhouse"
+    distance: "half day north"
+    hook: "Strange brass chimes at dusk"
+    status: unvisited
+facts:
+  - id: FACT-001
+    text: "Harbormaster Orin owes the party a favor"
+    by: player
+    scene: 宴会厅
+    recorded: "2030-01-01 10:05"
+"#,
+    );
+    write(
+        &save.join("clocks.yaml"),
+        r#"version: 1
+clocks:
+  - id: CLK-001
+    name: "Barge Guild Strike"
+    faction: "River Guild"
+    segments: 6
+    filled: 2
+    consequence: "Harbor closes"
+    status: active
+    dm_only: false
+  - id: CLK-002
+    name: "Cult Ritual Beneath Pier"
+    faction: "Drowned Choir"
+    segments: 4
+    filled: 1
+    consequence: "Tide rises"
+    status: active
+    dm_only: true
+  - id: CLK-003
+    name: "Clock mentioning TOP-SECRET-MANUAL"
+    faction: "Hidden"
+    segments: 4
+    filled: 0
+    status: active
+    dm_only: false
+"#,
+    );
+
+    // Public sandbox + clock entries are searchable, fetchable, and citable.
+    for (needle, expected_id, cite_file) in [
+        ("Amberharbor", "save:sandbox:town", "sandbox.yaml"),
+        (
+            "River Lantern Outage",
+            "save:sandbox:crisis",
+            "sandbox.yaml",
+        ),
+        ("Old Lockhouse", "save:sandbox:poi:POI-001", "sandbox.yaml"),
+        (
+            "Harbormaster Orin",
+            "save:sandbox:fact:FACT-001",
+            "sandbox.yaml",
+        ),
+        ("Barge Guild Strike", "save:clock:CLK-001", "clocks.yaml"),
+    ] {
+        let hits = search(&root, &save, needle, Scope::Save, 20, false).unwrap();
+        assert!(
+            hits.iter().any(|e| e.id == expected_id),
+            "{needle}: {:?}",
+            ids(&hits)
+        );
+        let entry = get(&root, &save, expected_id, false).unwrap();
+        assert_eq!(entry.visibility, "player");
+        assert!(entry.known);
+        let c = cite(&root, &save, expected_id).unwrap();
+        assert!(c.contains(cite_file), "{expected_id}: {c}");
+    }
+
+    // dm_only clock is hidden by default and visible only with include_hidden.
+    assert!(
+        search(&root, &save, "Drowned Choir", Scope::Save, 20, false)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(get(&root, &save, "save:clock:CLK-002", false).is_err());
+    assert!(cite(&root, &save, "save:clock:CLK-002").is_err());
+    let dm_hits = search(&root, &save, "Drowned Choir", Scope::Save, 20, true).unwrap();
+    let dm_clk = dm_hits
+        .iter()
+        .find(|e| e.id == "save:clock:CLK-002")
+        .expect("CLK-002 visible with include_hidden");
+    assert_eq!(dm_clk.visibility, "dm");
+    assert!(!dm_clk.known);
+
+    // Secret-term-bearing clock stays blocked even with include_hidden.
+    assert!(
+        search(&root, &save, "TOP-SECRET-MANUAL", Scope::Save, 20, true)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(get(&root, &save, "save:clock:CLK-003", true).is_err());
+}
+
+#[test]
+fn fresh_savedb_enriches_knowledge_search_read_only_and_never_leaks_dm_secrets() {
+    let root = fixture("savedb-fts");
+    let save = save(&root);
+    write(
+        &save.join("canon.md"),
+        "# Canon\n\n- [FACT-001] The amber lighthouse rings a bronze bell at midnight.\n",
+    );
+    write(
+        &save.join("Sessions/2030-01-01-session-01.md"),
+        "# synthetic session\n\n- [10:15] Met the silver ferryman near the east dock.\n",
+    );
+    write(
+        &save.join("dm-secrets.md"),
+        "- term: TOP-SECRET-DMSECRET\n- Obsidian cipher opens the hidden vault.\n",
+    );
+
+    talkdnd::savedb::rebuild_shadow_index(&save).unwrap();
+    let before = snapshot(&root);
+
+    // Non-adjacent multi-token FTS5 recall hits canon.md and Sessions/*.md.
+    let canon_hits = search(&root, &save, "amber bell", Scope::Save, 20, false).unwrap();
+    assert!(
+        canon_hits.iter().any(|e| e.id == "save:canon:canon.md"),
+        "expected canon.md FTS hit: {:?}",
+        ids(&canon_hits)
+    );
+    let session_hits = search(&root, &save, "silver dock", Scope::Save, 20, false).unwrap();
+    assert!(
+        session_hits
+            .iter()
+            .any(|e| e.id == "save:session:Sessions/2030-01-01-session-01.md"),
+        "expected session log FTS hit: {:?}",
+        ids(&session_hits)
+    );
+
+    // dm-secrets.md content in save.db must NEVER surface, even with --include-hidden.
+    for q in ["TOP-SECRET-DMSECRET", "Obsidian cipher"] {
+        let hits = search(&root, &save, q, Scope::Save, 20, true).unwrap();
+        assert!(
+            hits.is_empty(),
+            "save.db leaked dm-secrets.md for `{q}`: {:?}",
+            ids(&hits)
+        );
+    }
+
+    // knowledge::search remains strictly read-only even with save.db present.
+    assert_eq!(
+        before,
+        snapshot(&root),
+        "knowledge search with save.db must not modify any file"
+    );
+}
+
+#[test]
+fn cli_writers_auto_refresh_existing_savedb_without_creating_one() {
+    let root = fixture("savedb-autorefresh");
+    let save = save(&root);
+
+    // Part A: YAML-only save without save.db -> writers must NOT create save.db.
+    let out = Command::new(env!("CARGO_BIN_EXE_talkdnd"))
+        .arg("--root")
+        .arg(&root)
+        .args(["clock", "add", "Harbor Fog Thickens", "--segments", "4"])
+        .env("TALKDND_NO_PDF2MD", "1")
+        .env("TALKDND_COMBAT_SIM", root.join("no-such-combat-sim"))
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        !talkdnd::savedb::db_path(&save).exists(),
+        "YAML-only save must not auto-create save.db"
+    );
+
+    // Part B: Once save.db exists, subsequent CLI writes auto-refresh it in place.
+    let rebuild = Command::new(env!("CARGO_BIN_EXE_talkdnd"))
+        .arg("--root")
+        .arg(&root)
+        .args(["db", "rebuild"])
+        .env("TALKDND_NO_PDF2MD", "1")
+        .env("TALKDND_COMBAT_SIM", root.join("no-such-combat-sim"))
+        .output()
+        .unwrap();
+    assert!(
+        rebuild.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&rebuild.stdout),
+        String::from_utf8_lossy(&rebuild.stderr)
+    );
+
+    for args in [
+        vec![
+            "clock",
+            "add",
+            "Copper Guild Blockade",
+            "--faction",
+            "Copper Guild",
+            "--segments",
+            "6",
+        ],
+        vec![
+            "sandbox",
+            "poi",
+            "add",
+            "Sunken Pier",
+            "--distance",
+            "2 miles",
+            "--hook",
+            "Glowing kelp below the pilings",
+        ],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_talkdnd"))
+            .arg("--root")
+            .arg(&root)
+            .args(&args)
+            .env("TALKDND_NO_PDF2MD", "1")
+            .env("TALKDND_COMBAT_SIM", root.join("no-such-combat-sim"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    let st = talkdnd::savedb::status(&save).unwrap();
+    assert_eq!(
+        st.freshness,
+        talkdnd::savedb::Freshness::Fresh,
+        "save.db should be auto-refreshed after CLI writes: {st:?}"
+    );
+
+    // Multi-token FTS5 query finds the newly written clock and POI immediately.
+    let clk_hits = search(&root, &save, "Copper Blockade", Scope::Save, 20, false).unwrap();
+    assert!(
+        clk_hits.iter().any(|e| e.id == "save:clock:CLK-002"),
+        "expected auto-refreshed CLK-002 hit: {:?}",
+        ids(&clk_hits)
+    );
+    let poi_hits = search(&root, &save, "Sunken kelp", Scope::Save, 20, false).unwrap();
+    assert!(
+        poi_hits.iter().any(|e| e.id == "save:sandbox:poi:POI-001"),
+        "expected auto-refreshed POI-001 hit: {:?}",
+        ids(&poi_hits)
+    );
+}
