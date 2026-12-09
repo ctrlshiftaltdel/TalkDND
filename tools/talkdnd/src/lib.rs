@@ -47,6 +47,7 @@ pub mod original;
 pub mod progress;
 pub mod reveal;
 pub mod rolls;
+pub mod sandbox;
 pub mod save;
 pub mod secret;
 pub mod service;
@@ -375,7 +376,14 @@ enum Cmd {
         #[arg(long, num_args = 2, value_names = ["THING", "DESCRIPTION"])]
         appearance: Option<Vec<String>>,
     },
-    /// Table settings (dice display) and `log rolls`
+    /// Local-growth sandbox starter (starting town, nearby POIs, active crisis, and player co-authored facts)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Sandbox {
+        #[command(subcommand)]
+        cmd: sandbox::Cmd,
+    },
+    /// Table settings (dice display, style, automation, hardness, world tone)
     ///
     /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
     Settings {
@@ -652,6 +660,13 @@ enum SettingsCmd {
     Hardness {
         #[command(subcommand)]
         cmd: Option<settings::HardnessCmd>,
+    },
+    /// World-tone guardrails (magic level, tech ceiling, campaign style, boundaries)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Tone {
+        #[command(subcommand)]
+        cmd: Option<settings::ToneCmd>,
     },
 }
 
@@ -1196,6 +1211,24 @@ fn gate_entry(cli: &Cli) -> &'static str {
                     "talkdnd:settings-hardness-write"
                 }
             },
+            Some(SettingsCmd::Tone { cmd }) => match cmd {
+                None => "talkdnd:settings-read",
+                Some(settings::ToneCmd::Show) => "talkdnd:settings-read",
+                Some(settings::ToneCmd::Set { .. } | settings::ToneCmd::Boundary { .. }) => {
+                    "talkdnd:settings-tone-write"
+                }
+            },
+        },
+        Cmd::Sandbox { cmd } => match cmd {
+            sandbox::Cmd::Show
+            | sandbox::Cmd::Fact {
+                cmd: sandbox::FactCmd::List,
+            } => "talkdnd:sandbox-read",
+            sandbox::Cmd::Init { .. }
+            | sandbox::Cmd::Poi { .. }
+            | sandbox::Cmd::Fact {
+                cmd: sandbox::FactCmd::Add { .. },
+            } => "talkdnd:sandbox-write",
         },
         Cmd::Reveal { cmd } => match cmd {
             RevealCmd::Add { .. } => "talkdnd:reveal-add",
@@ -1966,7 +1999,19 @@ fn dispatch(
                         }
                     }
                 },
+                Some(SettingsCmd::Tone { cmd }) => match cmd {
+                    Some(cmd) => settings::run_tone(&root, &s, cmd)?,
+                    None => {
+                        for l in settings::tone_lines(&s)? {
+                            println!("{l}");
+                        }
+                    }
+                },
             }
+        }
+        Cmd::Sandbox { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            sandbox::run(&s, cmd)?;
         }
         Cmd::Reveal { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;

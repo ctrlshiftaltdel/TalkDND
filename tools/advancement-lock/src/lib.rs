@@ -944,13 +944,43 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:settings-tone-write",
+        "talkdnd settings tone set|boundary add|boundary remove",
+        "lib.rs::dispatch Cmd::Settings; settings.rs::run_tone; migrate.rs::write_meta",
+        "save-meta.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["settings", "tone", "set", "magic", "low", "--reason", "gate-probe"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:settings-read",
-        "talkdnd settings / talkdnd settings dice / talkdnd settings automation / talkdnd settings hardness",
-        "lib.rs::dispatch Cmd::Settings; settings.rs::lines; settings.rs::automation_lines; settings.rs::hardness_lines",
+        "talkdnd settings / talkdnd settings dice / talkdnd settings automation / talkdnd settings hardness / talkdnd settings tone",
+        "lib.rs::dispatch Cmd::Settings; settings.rs::lines; settings.rs::automation_lines; settings.rs::hardness_lines; settings.rs::tone_lines",
         "none",
         ReadOnly,
         "prints settings; no subcommand and no value are read-only",
         &["settings"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:sandbox-write",
+        "talkdnd sandbox init|poi add|poi status|fact add",
+        "lib.rs::dispatch Cmd::Sandbox; sandbox.rs::run; sandbox.rs::store",
+        "sandbox.yaml, canon.md, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["sandbox", "fact", "add", "gate-probe-fact"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:sandbox-read",
+        "talkdnd sandbox show|fact list",
+        "lib.rs::dispatch Cmd::Sandbox; sandbox.rs::run Show/FactList",
+        "none",
+        ReadOnly,
+        "loads sandbox.yaml only",
+        &["sandbox", "show"]
     ),
     writer!(
         Talkdnd,

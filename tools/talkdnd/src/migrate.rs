@@ -178,6 +178,10 @@ pub fn load(save: &Path) -> Result<Option<SaveMeta>> {
         .hardness
         .check()
         .with_context(|| format!("invalid {}", p.display()))?;
+    meta.settings
+        .tone
+        .check()
+        .with_context(|| format!("invalid {}", p.display()))?;
     Ok(Some(meta))
 }
 
@@ -226,6 +230,7 @@ pub(crate) fn meta_bytes(meta: &SaveMeta) -> Result<Vec<u8>> {
     // Fail closed on any programmatic write too, not only on serde load.
     meta.settings.automation.check()?;
     meta.settings.hardness.check()?;
+    meta.settings.tone.check()?;
     let text = format!(
         "# TalkDND save schema metadata (written by talkdnd; do not edit).\n# Backups from migrations live in Saves/_backups/.\n{}",
         serde_norway::to_string(meta)?
