@@ -714,6 +714,26 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:check-group",
+        "talkdnd check group <what> --dc <N>",
+        "lib.rs::dispatch Cmd::Check; audit.rs::audit; check.rs::run_group",
+        "integrity.yaml, rolls.log, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): may create integrity.yaml and a baseline, and logs the group roll; takes SAVE before those writes, then the integrity lock; fails closed and writes nothing when the lock is unavailable",
+        &["check", "group", "perception", "--dc", "12"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:check-passive",
+        "talkdnd check passive",
+        "lib.rs::dispatch Cmd::Check; check.rs::run_passive",
+        "none",
+        ReadOnly,
+        "reads character sheets only; whole-CLI run is tree-identical under the protocol (no SAVE lock)",
+        &["check", "passive"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:integrity-status",
         "talkdnd integrity status",
         "lib.rs::dispatch Cmd::Integrity; lib.rs::print_audit; audit.rs::audit",
@@ -954,9 +974,19 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:settings-optional-rules",
+        "talkdnd settings optional-rules --flanking|--massive-damage|--morale|--spell-points",
+        "lib.rs::dispatch Cmd::Settings; settings.rs::run_optional_rules; migrate.rs::write_meta",
+        "save-meta.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["settings", "optional-rules", "--flanking", "on"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:settings-read",
-        "talkdnd settings / talkdnd settings dice / talkdnd settings automation / talkdnd settings hardness / talkdnd settings tone",
-        "lib.rs::dispatch Cmd::Settings; settings.rs::lines; settings.rs::automation_lines; settings.rs::hardness_lines; settings.rs::tone_lines",
+        "talkdnd settings / talkdnd settings dice / talkdnd settings automation / talkdnd settings hardness / talkdnd settings tone / talkdnd settings optional-rules",
+        "lib.rs::dispatch Cmd::Settings; settings.rs::lines; settings.rs::automation_lines; settings.rs::hardness_lines; settings.rs::tone_lines; settings.rs::optional_rules_lines",
         "none",
         ReadOnly,
         "prints settings; no subcommand and no value are read-only",

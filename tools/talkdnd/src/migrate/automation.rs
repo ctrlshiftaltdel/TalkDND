@@ -336,6 +336,7 @@ impl Default for Settings {
             automation: Automation::default(),
             hardness: Hardness::default(),
             tone: Tone::default(),
+            optional_rules: OptionalRules::default(),
         }
     }
 }

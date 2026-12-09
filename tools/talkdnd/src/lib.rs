@@ -98,8 +98,46 @@ struct Cli {
     cmd: Cmd,
 }
 
+#[derive(Subcommand, Clone)]
+enum CheckSubCmd {
+    /// Group ability/skill check for the party (succeeds if at least half succeed)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Group {
+        /// Skill id (e.g. stealth, perception) or ability (str..cha)
+        what: String,
+        /// Target DC
+        #[arg(long)]
+        dc: i32,
+        /// Comma-separated character ids or names (default: active party in Characters/)
+        #[arg(long)]
+        characters: Option<String>,
+        /// Roll with advantage
+        #[arg(long)]
+        adv: bool,
+        /// Roll with disadvantage
+        #[arg(long)]
+        dis: bool,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Party passive Perception, Insight, and Investigation summary (read-only)
+    Passive {
+        /// Comma-separated character ids or names (default: active party in Characters/)
+        #[arg(long)]
+        characters: Option<String>,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
 #[derive(clap::Args, Clone)]
+#[command(args_conflicts_with_subcommands = true)]
 struct CheckArgs {
+    #[command(subcommand)]
+    cmd: Option<CheckSubCmd>,
     /// Character id or name (Characters/: PCs and companions; NPCs/: story NPCs)
     #[arg(requires = "what")]
     who: Option<String>,
@@ -399,7 +437,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: savedb::Cmd,
     },
-    /// Table settings (dice display, style, automation, hardness, world tone)
+    /// Table settings (dice display, style, automation, hardness, world tone, optional rules)
     ///
     /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
     Settings {
@@ -717,6 +755,10 @@ enum SettingsCmd {
         #[command(subcommand)]
         cmd: Option<settings::ToneCmd>,
     },
+    /// DMG optional rules toggles (flanking, massive-damage, morale, spell-points)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    OptionalRules(settings::OptionalRulesArgs),
 }
 
 #[derive(Subcommand, Clone)]
@@ -1121,7 +1163,11 @@ fn gate_entry(cli: &Cli) -> &'static str {
             NpcCmd::Random { .. } => "talkdnd:companion-random",
             NpcCmd::Sheet { .. } => "talkdnd:companion-sheet",
         },
-        Cmd::Check { .. } => "talkdnd:check",
+        Cmd::Check(args) => match &args.cmd {
+            Some(CheckSubCmd::Group { .. }) => "talkdnd:check-group",
+            Some(CheckSubCmd::Passive { .. }) => "talkdnd:check-passive",
+            None => "talkdnd:check",
+        },
         Cmd::Checkpoint { cmd, .. } => match cmd {
             None => "talkdnd:checkpoint-text",
             Some(checkpoint::Cmd::Snapshot { .. }) => "talkdnd:checkpoint-snapshot",
@@ -1270,6 +1316,10 @@ fn gate_entry(cli: &Cli) -> &'static str {
                     "talkdnd:settings-tone-write"
                 }
             },
+            Some(SettingsCmd::OptionalRules(args)) if args.has_writes() => {
+                "talkdnd:settings-optional-rules"
+            }
+            Some(SettingsCmd::OptionalRules(_)) => "talkdnd:settings-read",
         },
         Cmd::Sandbox { cmd } => match cmd {
             sandbox::Cmd::Show
@@ -2082,6 +2132,9 @@ fn dispatch(
                         }
                     }
                 },
+                Some(SettingsCmd::OptionalRules(args)) => {
+                    settings::run_optional_rules(&root, &s, args)?;
+                }
             }
         }
         Cmd::Sandbox { cmd } => {
@@ -2241,6 +2294,40 @@ fn dispatch(
         }
         Cmd::Check(args) => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            if let Some(sub) = args.cmd {
+                match sub {
+                    CheckSubCmd::Group {
+                        what,
+                        dc,
+                        characters,
+                        adv,
+                        dis,
+                        json,
+                    } => {
+                        let r = audit::audit(&s)?;
+                        if !r.clean() {
+                            eprintln!("warning: save audit found {} issue(s); run `talkdnd check` (no arguments) for details", r.issue_count());
+                        }
+                        let out = check::run_group(
+                            &s,
+                            &what,
+                            dc,
+                            characters.as_deref(),
+                            adv,
+                            dis,
+                            json,
+                            rng,
+                            cli.seed.is_some(),
+                        )?;
+                        println!("{out}");
+                    }
+                    CheckSubCmd::Passive { characters, json } => {
+                        let out = check::run_passive(&s, characters.as_deref(), json)?;
+                        println!("{out}");
+                    }
+                }
+                return Ok(());
+            }
             let (Some(who), Some(what)) = (args.who, args.what) else {
                 return print_audit(&s);
             };

@@ -7,9 +7,12 @@ use crate::save;
 use anyhow::{anyhow, bail, Result};
 use combat_sim::dice::{DiceRng, RollMode};
 use combat_sim::roll::roll_command;
+use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct Sheet {
     pub id: String,
     pub name: String,
@@ -17,37 +20,92 @@ pub struct Sheet {
     pub block: serde_norway::Value,
 }
 
-pub fn sheets(save: &Path) -> Vec<Sheet> {
+fn sheets_in(save: &Path, dir: &str) -> Vec<Sheet> {
     let mut out = Vec::new();
-    for dir in ["Characters", "NPCs"] {
-        let Ok(rd) = fs::read_dir(save.join(dir)) else {
+    let Ok(rd) = fs::read_dir(save.join(dir)) else {
+        return out;
+    };
+    let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+    files.sort();
+    for f in files {
+        let Ok(text) = fs::read_to_string(&f) else {
             continue;
         };
-        let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
-        files.sort();
-        for f in files {
-            let Ok(text) = fs::read_to_string(&f) else {
-                continue;
-            };
-            let Some(block) = crate::start::combat_block(&text) else {
-                continue;
-            };
-            let s = |k: &str| {
-                block
-                    .get(k)
-                    .and_then(|v| v.as_str())
-                    .unwrap_or_default()
-                    .to_string()
-            };
-            out.push(Sheet {
-                id: s("id"),
-                name: s("name"),
-                file: f,
-                block,
-            });
-        }
+        let Some(block) = crate::start::combat_block(&text) else {
+            continue;
+        };
+        let s = |k: &str| {
+            block
+                .get(k)
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string()
+        };
+        out.push(Sheet {
+            id: s("id"),
+            name: s("name"),
+            file: f,
+            block,
+        });
     }
     out
+}
+
+pub fn sheets(save: &Path) -> Vec<Sheet> {
+    let mut out = sheets_in(save, "Characters");
+    out.extend(sheets_in(save, "NPCs"));
+    out
+}
+
+/// Resolve party members for group checks and passive summaries.
+///
+/// When `characters` is specified (comma-separated ids/names), resolves each
+/// from `Characters/` and `NPCs/` while preserving order and deduplicating.
+/// Otherwise resolves active party members from `Characters/` (filtered by
+/// `combat/campaign.yaml`'s `party:` list when present and non-empty).
+pub fn party_sheets(save_dir: &Path, characters: Option<&str>) -> Result<Vec<Sheet>> {
+    if let Some(raw) = characters {
+        let tokens: Vec<&str> = raw
+            .split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect();
+        if tokens.is_empty() {
+            bail!("--characters 不能为空");
+        }
+        let all = sheets(save_dir);
+        let mut selected = Vec::with_capacity(tokens.len());
+        let mut seen = HashSet::new();
+        for token in tokens {
+            let s = find(&all, token)?;
+            if seen.insert(s.id.to_ascii_lowercase()) {
+                selected.push(s.clone());
+            }
+        }
+        return Ok(selected);
+    }
+
+    let chars = sheets_in(save_dir, "Characters");
+    let pids = crate::start::party_ids(save_dir);
+    let selected = if !pids.is_empty() {
+        let mut by_party = Vec::new();
+        for pid in &pids {
+            if let Some(s) = chars.iter().find(|s| s.id.eq_ignore_ascii_case(pid)) {
+                by_party.push(s.clone());
+            }
+        }
+        if by_party.is_empty() {
+            chars
+        } else {
+            by_party
+        }
+    } else {
+        chars
+    };
+    if selected.is_empty() {
+        bail!("存档中没有可用的队伍角色（Characters/ 为空）");
+    }
+    Ok(selected)
 }
 
 pub fn find<'a>(sheets: &'a [Sheet], who: &str) -> Result<&'a Sheet> {
@@ -398,6 +456,248 @@ pub fn run(
     Ok(line)
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct GroupMemberRoll {
+    pub id: String,
+    pub name: String,
+    pub modifier: i32,
+    pub total: i32,
+    pub passed: bool,
+    pub roll_text: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GroupCheckReport {
+    pub skill: String,
+    pub label: String,
+    pub dc: i32,
+    pub mode: String,
+    pub total_members: usize,
+    pub successes: usize,
+    pub required: usize,
+    pub passed: bool,
+    pub members: Vec<GroupMemberRoll>,
+}
+
+/// Standard D&D 5e/5.5e group check rule: succeeds when at least half of the
+/// group succeeds (`successes >= ceil(total / 2)`).
+pub fn group_check_succeeded(successes: usize, total: usize) -> bool {
+    total > 0 && successes >= total.div_ceil(2)
+}
+
+pub fn evaluate_group_check(
+    selected: &[Sheet],
+    what: &str,
+    dc: i32,
+    adv: bool,
+    dis: bool,
+    rng: &mut dyn DiceRng,
+) -> Result<GroupCheckReport> {
+    if selected.is_empty() {
+        bail!("团队检定至少需要 1 名角色");
+    }
+    let mode = RollMode::from_flags(adv, dis);
+    let mode_name = match mode {
+        RollMode::Normal => "normal",
+        RollMode::Advantage => "advantage",
+        RollMode::Disadvantage => "disadvantage",
+    };
+    let mut members = Vec::with_capacity(selected.len());
+    let mut label = String::new();
+    let mut successes = 0usize;
+    for sheet in selected {
+        let (m, lbl) = modifier(sheet, what)?;
+        if label.is_empty() {
+            label = lbl;
+        }
+        let expr = if m >= 0 {
+            format!("1d20+{m}")
+        } else {
+            format!("1d20{m}")
+        };
+        let rolled = roll_command(&expr, mode, Some(dc), false, rng)?;
+        let passed = rolled.total >= dc;
+        if passed {
+            successes += 1;
+        }
+        members.push(GroupMemberRoll {
+            id: sheet.id.clone(),
+            name: sheet.name.clone(),
+            modifier: m,
+            total: rolled.total,
+            passed,
+            roll_text: rolled.text,
+        });
+    }
+    let total_members = members.len();
+    let required = total_members.div_ceil(2);
+    let passed = group_check_succeeded(successes, total_members);
+    Ok(GroupCheckReport {
+        skill: what.trim().to_ascii_lowercase().replace([' ', '_'], "-"),
+        label,
+        dc,
+        mode: mode_name.to_string(),
+        total_members,
+        successes,
+        required,
+        passed,
+        members,
+    })
+}
+
+pub fn format_group_report(report: &GroupCheckReport) -> String {
+    let verdict = if report.passed { "PASS" } else { "FAIL" };
+    let mut lines = vec![format!(
+        "团队检定 {} vs DC {}：{}（{}/{} 成功，需至少 {}）",
+        report.label, report.dc, verdict, report.successes, report.total_members, report.required
+    )];
+    for m in &report.members {
+        lines.push(format!("- {} ({:+}): {}", m.name, m.modifier, m.roll_text));
+    }
+    lines.join("\n")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_group(
+    save_dir: &Path,
+    what: &str,
+    dc: i32,
+    characters: Option<&str>,
+    adv: bool,
+    dis: bool,
+    json: bool,
+    rng: &mut dyn DiceRng,
+    seeded: bool,
+) -> Result<String> {
+    let selected = party_sheets(save_dir, characters)?;
+    let report = evaluate_group_check(&selected, what, dc, adv, dis, rng)?;
+    let verdict = if report.passed { "PASS" } else { "FAIL" };
+    let detail = report
+        .members
+        .iter()
+        .map(|m| {
+            format!(
+                "{} {}({})",
+                m.name,
+                m.total,
+                if m.passed { "PASS" } else { "FAIL" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let summary = format!(
+        "DC {} {} ({}/{}, need {}) [{}]",
+        report.dc, verdict, report.successes, report.total_members, report.required, detail
+    );
+    if let Some(log) = save::latest_log(save_dir) {
+        let tag = if seeded { " (seeded test roll)" } else { "" };
+        save::append(
+            &log,
+            &format!(
+                "- [{}] 团队检定{tag}：{} — {summary}",
+                chrono::Local::now().format("%H:%M"),
+                report.label
+            ),
+        )?;
+    }
+    crate::rolls::append(save_dir, "group", &report.label, &summary, seeded)?;
+    if json {
+        Ok(serde_json::to_string_pretty(&report)?)
+    } else {
+        Ok(format_group_report(&report))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PassiveScores {
+    pub id: String,
+    pub name: String,
+    pub perception: i32,
+    pub insight: i32,
+    pub investigation: i32,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+pub struct PassiveRange {
+    pub max: i32,
+    pub min: i32,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PassiveSummary {
+    pub perception: PassiveRange,
+    pub insight: PassiveRange,
+    pub investigation: PassiveRange,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct PassiveReport {
+    pub members: Vec<PassiveScores>,
+    pub summary: PassiveSummary,
+}
+
+pub fn compute_passive(selected: &[Sheet]) -> Result<PassiveReport> {
+    if selected.is_empty() {
+        bail!("被动检定汇总至少需要 1 名角色");
+    }
+    let mut members = Vec::with_capacity(selected.len());
+    for sheet in selected {
+        let perception = 10 + modifier(sheet, "perception")?.0;
+        let insight = 10 + modifier(sheet, "insight")?.0;
+        let investigation = 10 + modifier(sheet, "investigation")?.0;
+        members.push(PassiveScores {
+            id: sheet.id.clone(),
+            name: sheet.name.clone(),
+            perception,
+            insight,
+            investigation,
+        });
+    }
+    let range = |f: fn(&PassiveScores) -> i32| PassiveRange {
+        max: members.iter().map(f).max().unwrap_or(10),
+        min: members.iter().map(f).min().unwrap_or(10),
+    };
+    let summary = PassiveSummary {
+        perception: range(|m| m.perception),
+        insight: range(|m| m.insight),
+        investigation: range(|m| m.investigation),
+    };
+    Ok(PassiveReport { members, summary })
+}
+
+pub fn format_passive_report(report: &PassiveReport) -> String {
+    let mut lines = vec![format!(
+        "队伍被动察觉 / 洞悉 / 调查（共 {} 人）：",
+        report.members.len()
+    )];
+    for m in &report.members {
+        lines.push(format!(
+            "- {} (`{}`): 被动察觉 {} | 被动洞悉 {} | 被动调查 {}",
+            m.name, m.id, m.perception, m.insight, m.investigation
+        ));
+    }
+    lines.push(format!(
+        "队伍极值：被动察觉 最高 {} / 最低 {}；被动洞悉 最高 {} / 最低 {}；被动调查 最高 {} / 最低 {}",
+        report.summary.perception.max,
+        report.summary.perception.min,
+        report.summary.insight.max,
+        report.summary.insight.min,
+        report.summary.investigation.max,
+        report.summary.investigation.min,
+    ));
+    lines.join("\n")
+}
+
+pub fn run_passive(save_dir: &Path, characters: Option<&str>, json: bool) -> Result<String> {
+    let selected = party_sheets(save_dir, characters)?;
+    let report = compute_passive(&selected)?;
+    if json {
+        Ok(serde_json::to_string_pretty(&report)?)
+    } else {
+        Ok(format_passive_report(&report))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -510,5 +810,137 @@ mod tests {
         assert_eq!(prof_bonus_of(&v), 3);
         let v: serde_norway::Value = serde_norway::from_str("{}\n").unwrap();
         assert_eq!(prof_bonus_of(&v), 2, "default level 1");
+    }
+
+    struct FixedRng {
+        rolls: std::collections::VecDeque<u32>,
+    }
+
+    impl FixedRng {
+        fn new(values: &[u32]) -> Self {
+            Self {
+                rolls: values.iter().copied().collect(),
+            }
+        }
+    }
+
+    impl DiceRng for FixedRng {
+        fn roll_die(&mut self, sides: u32) -> u32 {
+            self.rolls.pop_front().unwrap_or(1).clamp(1, sides)
+        }
+    }
+
+    fn make_sheet(id: &str, name: &str, yaml: &str) -> Sheet {
+        let block: serde_norway::Value = serde_norway::from_str(yaml).unwrap();
+        Sheet {
+            id: id.into(),
+            name: name.into(),
+            file: PathBuf::new(),
+            block,
+        }
+    }
+
+    #[test]
+    fn group_check_majority_edge_cases_odd_and_even() {
+        assert!(!group_check_succeeded(0, 0));
+        // Size 1: need 1
+        assert!(!group_check_succeeded(0, 1));
+        assert!(group_check_succeeded(1, 1));
+        // Size 2 (even): need 1 (ceil(2/2) = 1)
+        assert!(!group_check_succeeded(0, 2));
+        assert!(group_check_succeeded(1, 2));
+        assert!(group_check_succeeded(2, 2));
+        // Size 3 (odd): need 2 (ceil(3/2) = 2)
+        assert!(!group_check_succeeded(1, 3));
+        assert!(group_check_succeeded(2, 3));
+        // Size 4 (even): need 2 (ceil(4/2) = 2)
+        assert!(!group_check_succeeded(1, 4));
+        assert!(group_check_succeeded(2, 4));
+        assert!(group_check_succeeded(3, 4));
+        // Size 5 (odd): need 3 (ceil(5/2) = 3)
+        assert!(!group_check_succeeded(2, 5));
+        assert!(group_check_succeeded(3, 5));
+
+        let party3 = vec![
+            make_sheet(
+                "a",
+                "Aria",
+                "id: a\nname: Aria\nabilities: {dex: 16}\nskills: {stealth: 5}\n",
+            ),
+            make_sheet("b", "Bruni", "id: b\nname: Bruni\nabilities: {dex: 10}\n"),
+            make_sheet(
+                "c",
+                "Cora",
+                "id: c\nname: Cora\nabilities: {dex: 14}\nskills: {stealth: 4}\n",
+            ),
+        ];
+        // 3 members vs DC 12: rolls 8+5=13 (PASS), 5+0=5 (FAIL), 8+4=12 (PASS) -> 2/3 PASS
+        let mut rng = FixedRng::new(&[8, 5, 8]);
+        let r = evaluate_group_check(&party3, "stealth", 12, false, false, &mut rng).unwrap();
+        assert_eq!(r.total_members, 3);
+        assert_eq!(r.required, 2);
+        assert_eq!(r.successes, 2);
+        assert!(r.passed);
+
+        // 3 members vs DC 12: 1/3 FAIL
+        let mut rng = FixedRng::new(&[10, 5, 7]);
+        let r = evaluate_group_check(&party3, "stealth", 12, false, false, &mut rng).unwrap();
+        assert_eq!(r.successes, 1);
+        assert!(!r.passed);
+
+        // 4 members (even) vs DC 12: 2/4 PASS (exact half succeeds)
+        let mut party4 = party3;
+        party4.push(make_sheet(
+            "d",
+            "Dain",
+            "id: d\nname: Dain\nabilities: {dex: 8}\n",
+        ));
+        let mut rng = FixedRng::new(&[8, 5, 8, 5]);
+        let r = evaluate_group_check(&party4, "stealth", 12, false, false, &mut rng).unwrap();
+        assert_eq!(r.total_members, 4);
+        assert_eq!(r.required, 2);
+        assert_eq!(r.successes, 2);
+        assert!(r.passed);
+
+        // Advantage takes higher of two d20 rolls per member.
+        let mut rng = FixedRng::new(&[2, 15, 3, 14, 1, 10, 4, 15]);
+        let r = evaluate_group_check(&party4, "stealth", 14, true, false, &mut rng).unwrap();
+        assert_eq!(r.mode, "advantage");
+        assert_eq!(r.successes, 4);
+        assert!(r.passed);
+    }
+
+    #[test]
+    fn passive_perception_insight_investigation_summary() {
+        let party = vec![
+            // Bruni: wis 17 (+3), int 8 (-1), insight +5 -> passive perc 13, ins 15, inv 9
+            sheet(),
+            // Lyra: wis 12 (+1), int 16 (+3), perception +5, investigation +7 -> passive perc 15, ins 11, inv 17
+            make_sheet(
+                "lyra",
+                "Lyra",
+                "id: lyra\nname: Lyra\nabilities: {wis: 12, int: 16}\nskills: {perception: 5, investigation: 7}\n",
+            ),
+        ];
+        let report = compute_passive(&party).unwrap();
+        assert_eq!(report.members.len(), 2);
+        assert_eq!(report.members[0].perception, 13);
+        assert_eq!(report.members[0].insight, 15);
+        assert_eq!(report.members[0].investigation, 9);
+        assert_eq!(report.members[1].perception, 15);
+        assert_eq!(report.members[1].insight, 11);
+        assert_eq!(report.members[1].investigation, 17);
+
+        assert_eq!(report.summary.perception, PassiveRange { max: 15, min: 13 });
+        assert_eq!(report.summary.insight, PassiveRange { max: 15, min: 11 });
+        assert_eq!(
+            report.summary.investigation,
+            PassiveRange { max: 17, min: 9 }
+        );
+
+        let text = format_passive_report(&report);
+        assert!(text.contains("被动察觉 最高 15 / 最低 13"), "{text}");
+        assert!(text.contains("被动洞悉 最高 15 / 最低 11"), "{text}");
+        assert!(text.contains("被动调查 最高 17 / 最低 9"), "{text}");
     }
 }

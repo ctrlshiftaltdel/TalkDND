@@ -281,6 +281,9 @@ fn adopted_writers_run_under_a_ready_protocol_and_do_not_auto_init() {
             "p1a-ready",
         ],
     );
+    ok_slot(&root, &["settings", "optional-rules", "--flanking", "on"]);
+    ok_slot(&root, &["check", "group", "perception", "--dc", "12"]);
+    ok_slot(&root, &["check", "passive"]);
     ok_slot(
         &root,
         &["sandbox", "fact", "add", "p1a ready co-authored fact"],
@@ -387,7 +390,7 @@ fn missing_state_or_lock_refuses_every_adopted_writer_and_writes_nothing() {
     let rows = adopted_rows();
     assert_eq!(
         rows.len(),
-        42,
+        44,
         "group A + group C + group D adopted talkdnd registry size"
     );
 
