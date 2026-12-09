@@ -299,6 +299,7 @@
 | §2.6 `settings hardness set/reset` | `talkdnd:settings-hardness-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `settings tone set/boundary` | `talkdnd:settings-tone-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `sandbox init/poi/fact add` | `talkdnd:sandbox-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
+| §2.6 `clock add/tick/resolve` | `talkdnd:clock-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `secret add/remove` | `talkdnd:secret-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `secret import --apply` | `talkdnd:secret-import-apply` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `handout show` | `talkdnd:handout-show` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
@@ -319,7 +320,7 @@
 | §2.9 `save-meta.yaml`（`migrate::write_meta`） | 无独立条目（helper，随调用方） | — | 协议存档上 `write_meta` 本身要求已持有 SAVE；未初始化存档保持原写入 |
 | §2.9 选择 sidecar / schema 11 / 候选树 / D 备份 | 无条目 | — | 仍不存在；sidecar 与主 schema 元数据将由 `ADV-P1-6` 按 `ADV-P1-4` 注册。本块只记录归属，不声称已覆盖 |
 
-**只读条目（同样逐条列入注册表并由测试覆盖）：** `talkdnd:xp-show`、`talkdnd:loot-show`、`talkdnd:memory-list`、`talkdnd:entity-read`、`talkdnd:relation-read`、`talkdnd:time-read`、`talkdnd:settings-read`、`talkdnd:settings-style-read`、`talkdnd:checkpoint-read`、`talkdnd:snapshot-diff`、`talkdnd:migrate-dry-run`、`talkdnd:secret-scan`、`talkdnd:secret-import-dry-run`、`talkdnd:handout-list`（player 视图）、`talkdnd:original-read`、`talkdnd:reveal-read`、`talkdnd:chargen-status`、`talkdnd:chargen-validate`、`talkdnd:char-spells-read`、`talkdnd:adventure-search`、`talkdnd:adventure-index-read`、`talkdnd:adventure-section-read`、`talkdnd:known`、`talkdnd:knowledge`、`talkdnd:oracle`、`talkdnd:options`、`talkdnd:data-status`、`talkdnd:library`、`talkdnd:log-rolls`，以及 `combat-sim:status`、`combat-sim:scene`、`combat-sim:log`、`combat-sim:simulate`、`combat-sim:content-read`、`combat-sim:pack-read`、`combat-sim:party-show`。
+**只读条目（同样逐条列入注册表并由测试覆盖）：** `talkdnd:xp-show`、`talkdnd:loot-show`、`talkdnd:memory-list`、`talkdnd:entity-read`、`talkdnd:relation-read`、`talkdnd:time-read`、`talkdnd:sandbox-read`、`talkdnd:clock-read`、`talkdnd:settings-read`、`talkdnd:settings-style-read`、`talkdnd:checkpoint-read`、`talkdnd:snapshot-diff`、`talkdnd:migrate-dry-run`、`talkdnd:secret-scan`、`talkdnd:secret-import-dry-run`、`talkdnd:handout-list`（player 视图）、`talkdnd:original-read`、`talkdnd:reveal-read`、`talkdnd:chargen-status`、`talkdnd:chargen-validate`、`talkdnd:char-spells-read`、`talkdnd:adventure-search`、`talkdnd:adventure-index-read`、`talkdnd:adventure-section-read`、`talkdnd:known`、`talkdnd:knowledge`、`talkdnd:oracle`、`talkdnd:options`、`talkdnd:data-status`、`talkdnd:library`、`talkdnd:log-rolls`，以及 `combat-sim:status`、`combat-sim:scene`、`combat-sim:log`、`combat-sim:simulate`、`combat-sim:content-read`、`combat-sim:pack-read`、`combat-sim:party-show`。
 
 **证据与已知限制：**
 

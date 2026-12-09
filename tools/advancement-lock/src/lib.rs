@@ -984,6 +984,26 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:clock-write",
+        "talkdnd clock add|tick|resolve",
+        "lib.rs::dispatch Cmd::Clock; clocks.rs::run; clocks.rs::store",
+        "clocks.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["clock", "add", "gate-probe-clock"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:clock-read",
+        "talkdnd clock list|show",
+        "lib.rs::dispatch Cmd::Clock; clocks.rs::run List/Show",
+        "none",
+        ReadOnly,
+        "loads clocks.yaml only",
+        &["clock", "list"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:secret-write",
         "talkdnd secret add|remove",
         "lib.rs::dispatch Cmd::Secret; secret.rs::add/remove; secret.rs::store_manual; secret.rs::invalidate",

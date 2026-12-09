@@ -719,6 +719,14 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             store(save, &wt)?;
             log_line(save, &line)?;
             println!("{line}");
+            let current_elapsed_days = if let Some(clock) = &wt.clock {
+                combat_sim::campaign_time::as_days(clock.elapsed_seconds)
+            } else {
+                wt.elapsed_days
+            };
+            for clock_line in crate::clocks::advance_on_world_time(save, current_elapsed_days)? {
+                println!("{clock_line}");
+            }
         }
         Cmd::Casting { cmd } => run_casting(save, cmd)?,
         Cmd::Event { cmd } => match cmd {

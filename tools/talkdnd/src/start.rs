@@ -833,6 +833,9 @@ pub fn digest_with(
     if let Some(sec) = crate::sandbox::digest_section(save) {
         d += &sec;
     }
+    if let Some(sec) = crate::clocks::digest_section(save) {
+        d += &sec;
+    }
     // dm-secrets.md with content but zero recognized markers would silently
     // protect nothing; the warning carries counts only, never file content.
     if let Some(w) = crate::secret::zero_marker_warning(save) {
