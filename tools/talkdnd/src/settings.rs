@@ -12,8 +12,8 @@
 //! log without save contents or secrets.
 
 use crate::migrate::{
-    self, automation_category, check_id, CampaignStyle, HardnessTier, Level, MagicLevel, Settings,
-    TechLevel, Tone, AUTOMATION_CATEGORIES,
+    self, automation_category, check_id, CampaignStyle, HardnessTier, Level, MagicLevel,
+    OptionalRules, Settings, TechLevel, Tone, AUTOMATION_CATEGORIES,
 };
 use crate::{progress, save, save::append};
 use anyhow::{bail, Result};
@@ -52,6 +52,7 @@ pub fn lines(save_dir: &Path) -> Result<Vec<String>> {
     out.push(format!("自动化：{}", automation_digest(save_dir)?));
     out.push(format!("规则硬度：{}", hardness_digest(save_dir)?));
     out.push(format!("战役基调：{}", tone_digest(save_dir)?));
+    out.push(format!("可选规则：{}", optional_rules_digest(save_dir)?));
     Ok(out)
 }
 
@@ -1288,6 +1289,186 @@ pub fn run_tone(root: &Path, save_dir: &Path, cmd: ToneCmd) -> Result<()> {
 }
 
 // ---------------------------------------------------------------------------
+// DMG Optional Rules toggles (Phase G1: flanking, massive_damage, morale, spell_points)
+// ---------------------------------------------------------------------------
+
+/// `talkdnd settings optional-rules [--flanking on|off] [--massive-damage on|off] [--morale on|off] [--spell-points on|off] [--json]`.
+#[derive(clap::Args, Clone, Debug, Default)]
+pub struct OptionalRulesArgs {
+    /// Flanking optional rule (`on` | `off`)
+    #[arg(long)]
+    pub flanking: Option<String>,
+    /// Massive damage optional rule (`on` | `off`)
+    #[arg(long = "massive-damage")]
+    pub massive_damage: Option<String>,
+    /// Morale optional rule (`on` | `off`)
+    #[arg(long)]
+    pub morale: Option<String>,
+    /// Spell points optional rule (`on` | `off`)
+    #[arg(long = "spell-points")]
+    pub spell_points: Option<String>,
+    /// Output machine-readable JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
+impl OptionalRulesArgs {
+    pub fn has_writes(&self) -> bool {
+        self.flanking.is_some()
+            || self.massive_damage.is_some()
+            || self.morale.is_some()
+            || self.spell_points.is_some()
+    }
+}
+
+fn parse_toggle(flag: &str, value: &str) -> Result<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "开" => Ok(true),
+        "off" | "false" | "关" => Ok(false),
+        other => bail!("{flag} 只能是 on 或 off（收到 `{other}`）；存档未改动"),
+    }
+}
+
+fn on_off(v: bool) -> &'static str {
+    if v {
+        "on（开）"
+    } else {
+        "off（关）"
+    }
+}
+
+/// One deterministic line for bare `settings`.
+pub fn optional_rules_digest(save_dir: &Path) -> Result<String> {
+    let rules = migrate::load(save_dir)?
+        .map(|m| m.settings.optional_rules)
+        .unwrap_or_default();
+    match rules.describe_enabled() {
+        Some(list) => Ok(format!(
+            "已启用 {list}（`talkdnd settings optional-rules` 查看或切换）"
+        )),
+        None => Ok("全部关闭（默认；`talkdnd settings optional-rules` 查看或切换）".to_string()),
+    }
+}
+
+/// Compact digest line for `talkdnd start` only when at least one optional rule
+/// is enabled (omitted when all are default `false` so `digest.md` stays compact).
+pub fn optional_rules_digest_if_custom(save_dir: &Path) -> Result<Option<String>> {
+    let rules = migrate::load(save_dir)?
+        .map(|m| m.settings.optional_rules)
+        .unwrap_or_default();
+    Ok(rules
+        .describe_enabled()
+        .map(|list| format!("已启用 {list}（`talkdnd settings optional-rules` 查看或切换）")))
+}
+
+pub fn optional_rules_lines(rules: &OptionalRules) -> Vec<String> {
+    vec![
+        "DMG 可选规则开关（settings.optional_rules；默认全关）".to_string(),
+        format!("- flanking（夹击）：{}", on_off(rules.flanking)),
+        format!(
+            "- massive_damage（巨额伤害）：{}",
+            on_off(rules.massive_damage)
+        ),
+        format!("- morale（士气）：{}", on_off(rules.morale)),
+        format!("- spell_points（法术点数）：{}", on_off(rules.spell_points)),
+    ]
+}
+
+pub fn set_optional_rules(
+    root: &Path,
+    save_dir: &Path,
+    args: &OptionalRulesArgs,
+) -> Result<(OptionalRules, Vec<String>)> {
+    // Parse all flags before touching disk so invalid inputs fail closed.
+    let flanking = args
+        .flanking
+        .as_deref()
+        .map(|v| parse_toggle("--flanking", v))
+        .transpose()?;
+    let massive_damage = args
+        .massive_damage
+        .as_deref()
+        .map(|v| parse_toggle("--massive-damage", v))
+        .transpose()?;
+    let morale = args
+        .morale
+        .as_deref()
+        .map(|v| parse_toggle("--morale", v))
+        .transpose()?;
+    let spell_points = args
+        .spell_points
+        .as_deref()
+        .map(|v| parse_toggle("--spell-points", v))
+        .transpose()?;
+
+    migrate::ensure(save_dir, root, false)?;
+    let Some(mut meta) = migrate::load(save_dir)? else {
+        bail!("{}: save-meta.yaml is missing", save_dir.display());
+    };
+    let mut changes = Vec::new();
+    let mut apply = |name: &str, slot: &mut bool, next: Option<bool>| {
+        if let Some(v) = next {
+            if *slot != v {
+                changes.push(format!("{name}: {} → {}", on_off(*slot), on_off(v)));
+                *slot = v;
+            }
+        }
+    };
+    apply(
+        "flanking",
+        &mut meta.settings.optional_rules.flanking,
+        flanking,
+    );
+    apply(
+        "massive_damage",
+        &mut meta.settings.optional_rules.massive_damage,
+        massive_damage,
+    );
+    apply("morale", &mut meta.settings.optional_rules.morale, morale);
+    apply(
+        "spell_points",
+        &mut meta.settings.optional_rules.spell_points,
+        spell_points,
+    );
+
+    if changes.is_empty() {
+        return Ok((
+            meta.settings.optional_rules,
+            vec!["DMG 可选规则已是目标状态；未改动、未记日志".to_string()],
+        ));
+    }
+    migrate::write_meta(save_dir, &meta)?;
+    let line = format!("DMG 可选规则更新：{}", changes.join("；"));
+    log_line(save_dir, &line)?;
+    Ok((meta.settings.optional_rules, vec![line]))
+}
+
+pub fn run_optional_rules(root: &Path, save_dir: &Path, args: OptionalRulesArgs) -> Result<()> {
+    if !args.has_writes() {
+        let rules = migrate::load(save_dir)?
+            .map(|m| m.settings.optional_rules)
+            .unwrap_or_default();
+        if args.json {
+            println!("{}", serde_json::to_string_pretty(&rules)?);
+        } else {
+            for line in optional_rules_lines(&rules) {
+                println!("{line}");
+            }
+        }
+        return Ok(());
+    }
+    let (rules, lines) = set_optional_rules(root, save_dir, &args)?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&rules)?);
+    } else {
+        for line in lines {
+            println!("{line}");
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // Known scene/encounter ids
 // ---------------------------------------------------------------------------
 
@@ -1674,6 +1855,92 @@ mod tests {
         // Invalid field/value fails closed.
         assert!(set_tone(&r, &save, "magic", "ultra", "bad").is_err());
         assert!(set_tone(&r, &save, "unknown", "low", "bad").is_err());
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn optional_rules_defaults_toggles_and_backward_compat() {
+        let r = root("optional-rules");
+        let save = r.join("Saves/2030-01-01-01");
+
+        // Default: all off, omitted from start digest.
+        assert_eq!(get(&save).optional_rules, OptionalRules::default());
+        assert!(!get(&save).optional_rules.flanking);
+        assert!(!get(&save).optional_rules.massive_damage);
+        assert!(!get(&save).optional_rules.morale);
+        assert!(!get(&save).optional_rules.spell_points);
+        assert!(optional_rules_digest_if_custom(&save).unwrap().is_none());
+        assert!(lines(&save).unwrap().iter().any(|l| l.contains("可选规则")));
+
+        // Toggle flanking and morale on.
+        let (rules, out) = set_optional_rules(
+            &r,
+            &save,
+            &OptionalRulesArgs {
+                flanking: Some("on".into()),
+                morale: Some("on".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(rules.flanking);
+        assert!(!rules.massive_damage);
+        assert!(rules.morale);
+        assert!(!rules.spell_points);
+        assert!(out[0].contains("flanking") && out[0].contains("morale"));
+        let digest = optional_rules_digest_if_custom(&save).unwrap().unwrap();
+        assert!(digest.contains("flanking") && digest.contains("morale"));
+        let log = std::fs::read_to_string(save.join("Sessions/2030-01-01-session-00.md")).unwrap();
+        assert!(log.contains("DMG 可选规则更新"), "{log}");
+
+        // Toggle massive_damage and spell_points on, flanking off.
+        let (rules, _) = set_optional_rules(
+            &r,
+            &save,
+            &OptionalRulesArgs {
+                flanking: Some("off".into()),
+                massive_damage: Some("on".into()),
+                spell_points: Some("on".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(!rules.flanking);
+        assert!(rules.massive_damage);
+        assert!(rules.morale);
+        assert!(rules.spell_points);
+
+        // Invalid toggle fails closed without mutating disk.
+        assert!(set_optional_rules(
+            &r,
+            &save,
+            &OptionalRulesArgs {
+                flanking: Some("maybe".into()),
+                ..Default::default()
+            },
+        )
+        .is_err());
+        assert!(!get(&save).optional_rules.flanking);
+
+        // Toggle all back off -> digest returns None.
+        set_optional_rules(
+            &r,
+            &save,
+            &OptionalRulesArgs {
+                massive_damage: Some("off".into()),
+                morale: Some("off".into()),
+                spell_points: Some("off".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(get(&save).optional_rules, OptionalRules::default());
+        assert!(optional_rules_digest_if_custom(&save).unwrap().is_none());
+
+        // Backward-compatible deserialization of legacy settings YAML without optional_rules.
+        let legacy: Settings = serde_norway::from_str("dice_display: true\n").unwrap();
+        assert_eq!(legacy.optional_rules, OptionalRules::default());
+
         let _ = std::fs::remove_dir_all(&r);
     }
 }

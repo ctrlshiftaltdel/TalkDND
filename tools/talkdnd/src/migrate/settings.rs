@@ -29,6 +29,57 @@ pub struct Settings {
     /// older saves backward-compatible without a schema bump.
     #[serde(default)]
     pub tone: Tone,
+    /// Per-save DMG optional rules toggles (flanking, massive damage, morale,
+    /// spell points; all off by default). Additive default keeps older saves
+    /// backward-compatible without a schema bump.
+    #[serde(default, skip_serializing_if = "OptionalRules::is_default")]
+    pub optional_rules: OptionalRules,
+}
+
+/// Explicit DMG optional rules toggles for a save (all default `false`).
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalRules {
+    #[serde(default)]
+    pub flanking: bool,
+    #[serde(default)]
+    pub massive_damage: bool,
+    #[serde(default)]
+    pub morale: bool,
+    #[serde(default)]
+    pub spell_points: bool,
+}
+
+impl OptionalRules {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn enabled_zh(&self) -> Vec<&'static str> {
+        let mut out = Vec::new();
+        if self.flanking {
+            out.push("flanking（夹击）");
+        }
+        if self.massive_damage {
+            out.push("massive_damage（巨额伤害）");
+        }
+        if self.morale {
+            out.push("morale（士气）");
+        }
+        if self.spell_points {
+            out.push("spell_points（法术点数）");
+        }
+        out
+    }
+
+    pub fn describe_enabled(&self) -> Option<String> {
+        let enabled = self.enabled_zh();
+        if enabled.is_empty() {
+            None
+        } else {
+            Some(enabled.join("、"))
+        }
+    }
 }
 
 /// Magic prevalence guardrail for this campaign.

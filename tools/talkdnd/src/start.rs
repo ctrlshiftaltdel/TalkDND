@@ -659,6 +659,9 @@ pub fn digest_with(
     if let Some(tone) = crate::settings::tone_digest_if_custom(save)? {
         d += &format!("- 战役基调：{tone}\n");
     }
+    if let Some(opt) = crate::settings::optional_rules_digest_if_custom(save)? {
+        d += &format!("- 可选规则：{opt}\n");
+    }
     d += &rules_source_line(root, &rs);
     let pack_digest = crate::library::pack_digest_line(root, save)?;
     d += &format!("- 完整书内容包：{pack_digest}\n");
