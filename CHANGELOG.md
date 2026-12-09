@@ -4,6 +4,41 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.14.0 — 2026-12-09
+
+### 新功能
+
+- **DMG 可选规则与规则硬度引擎接线（Phase H3 Feature 1，#553）**：
+  - **Sidecar 与遭遇快照冻结**：`talkdnd settings hardness` 与 `talkdnd settings optional-rules` 原子同步 `<存档>/combat/options.yaml`（纳入 `integrity::after_write`）；`combat-sim new` / `quick` 在未显式传入 `--mode` 或可选规则旗标时自动读取并冻结进 `<enc>.state.json`，命令行参数（`--mode`、`--flanking`、`--massive-damage`、`--morale`、`--spell-points`、`--options-from`）优先覆盖。
+  - **夹击（Flanking）**：`Rules/combat/common/rules.yaml` 的 `rules.optional_rules.flanking` 默认提供网格模式 `+2` 近战命中加值（可配置为 `advantage`），同步接入 AI 预测；ToTM 模式自动忽略并记一行日志。
+  - **巨额伤害与混合士气（Massive Damage & Hybrid Morale）**：数据驱动巨额伤害（单次伤害 ≥ 50% 最大 HP 且剩余 > 0 HP 时做 CON DC 15 豁免与系统休克 d10 表，即死溢出优先）；混合士气在首次重伤 / 领袖倒地 / 己方半数倒下时触发 WIS DC 10 豁免——普通 NPC 施加 `morale-broken` 并驱动三套 AI 撤退，Boss 仅输出 `[MORALE]` DM 建议行，PC 与 `undead`/`construct`/`morale-immune` 免疫。
+  - **法术点数（Spell Points）**：跨 `combat-sim` 与 `talkdnd` 接线 DMG 环位点数表（`spell-points` 与 `spell-points-high-6..9`，6–9 环各 1/长休），契约魔法与秘法奥义保持独立。
+- **两版严格隔离的多职业成长 M1 + M2（Phase H3 Feature 2，#554）**：
+  - **数据驱动的两版兼职规则**：`classes-2014.yaml` 与 `classes-2024.yaml` 补齐全部 12 个 SRD 职业的 `multiclass_prereq` 与 `multiclass_proficiencies`；按所选版本计算合并有效施法者等级（ECL：2014 半施法向下取整、2024 SRD 5.2.1 半施法向上取整）、兼职熟练项、目标职业生命骰与子职解锁等级。
+  - **RAW 先决条件与 DM 桌规豁免审计**：`talkdnd level-up <角色> --class <职业>` 默认严格校验原职业与目标职业属性先决条件；支持 `--ignore-prereq --dm-confirm "<理由>"` 显式豁免并在命令输出、会话日志与角色卡升级记录中留痕。
+  - **按卡隔离 `CharFile.version = 2`**：兼职角色卡在 `sheets/<id>.yaml` 升级为 `version: 2`（含 `classes` 与 `spells_by_class`），单职业队友保持 `version: 1` 零强制迁移；旧版二进制读到 `version: 2` 失败关闭。
+  - **混合生命骰与分职业子职/施法管理**：支持多池生命骰（`hit-dice-d10`、`hit-dice-d6` 等）、`char <角色> rest short --hd N [--die dN]` 与两版长休恢复（2014 恢复总生命骰数一半、至少 1、优先最大面数；2024 全额恢复）；`char <角色> set subclass <子职> --class <职业>` 与 `char <角色> spells|prepare|unprepare|learn|scribe|ritual --class <职业>` 分职业管理，契约魔法独立记在 `pact-slot` 并兼容 `optional_rules.spell_points`。
+
+### 变更
+
+- **文档与宪章同步**：更新 `docs/PROJECT-CHARTER.md`、`LetsPlay/docs/combat.md`、`LetsPlay/docs/character-data.md` 与 `LetsPlay/docs/spellcasting.md`；`LetsPlay/AGENTS.md` 保持 150 行上限。
+- **零新增依赖与稳定格式**：工作区无新增第三方依赖；战斗状态 `STATE_SCHEMA_VERSION` 保持 1；主存档 schema 保持 10（已启用成长协议的 Linux ext4 存档保持 11）。
+
+### 修复
+
+- 无（本版为 Phase H3 可选规则引擎接线与多职业成长功能发布）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.14.0` 发布包覆盖到现有游玩目录，存档目录原样保留。单职业角色卡保持 `CharFile.version = 1` 无需迁移；仅在角色执行跨职业 `level-up --class` 时按卡升级为 `version = 2`。
+- 四 crate 版本同步从 `1.13.0` 升至 `1.14.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 冻结中的 Linux ext4 schema-11 D 协议（`advancement identity-preview` / `submit`）对兼职角色（`version > 1`）保持失败关闭，兼职升级统一走 `talkdnd level-up`。
+- Windows / macOS 的受保护成长提交继续保持既有冻结边界（M3.5 审计手改）。
+
 ## v1.13.0 — 2026-12-09
 
 ### 新功能
