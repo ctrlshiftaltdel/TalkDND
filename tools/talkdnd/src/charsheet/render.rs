@@ -17,6 +17,9 @@ pub fn render_with(
     md += BEGIN;
     md += "\n\n## 角色选项\n\n";
     md += &controller_line(cf.controller());
+    if let Some(sub) = cf.info.get("subclass").filter(|s| !s.trim().is_empty()) {
+        md += &format!("- **子职**：{sub}\n");
+    }
     let info = |k: &str| cf.info.get(k).cloned().unwrap_or_else(|| "—".into());
     if let Some(s) = &cf.fighting_style {
         let (n, e) = options::style(s)

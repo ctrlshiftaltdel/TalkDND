@@ -388,11 +388,21 @@ fn set_on_confirmed_draft_edits_only_the_draft() {
     assert!(out.contains("不会改动已确认角色 nell"), "{out}");
     assert!(out.contains("talkdnd char nell"), "{out}");
     assert!(
-        out.contains("没有在确认后给角色卡设置子职"),
-        "subclass has no post-confirm command and must say so: {out}"
+        out.contains("talkdnd char nell set subclass"),
+        "subclass hint should direct user to char set subclass: {out}"
     );
     assert!(out.contains("character creation complete"), "{out}");
     assert_eq!(fs::read(&sheet).unwrap(), before, "confirmed sheet changed");
+
+    // Actually setting subclass on the confirmed character works via `char set subclass`.
+    let char_out = ok(&r, &["char", "nell", "set", "subclass", "life"]);
+    assert!(char_out.contains("子职 life"), "{char_out}");
+    assert!(
+        fs::read_to_string(&sheet)
+            .unwrap()
+            .contains("- **子职**：life"),
+        "rendered sheet should contain subclass"
+    );
 
     // Renaming the draft for the next character no longer refers to `nell`.
     let out = ok(&r, &["chargen", "set", "name", "Tob"]);

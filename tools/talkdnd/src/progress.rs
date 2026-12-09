@@ -651,14 +651,14 @@ fn is_spell_slot(key: &Value) -> bool {
         .is_some_and(|key| key.starts_with("spell-slot-"))
 }
 
-/// Rebuild the class-derived parts of a combat block after a level-up:
-/// resources (maxima and recharge), spell slots and spellcasting attack/DC.
-/// Current resource values are kept (clamped to the new maxima); unknown
-/// custom resources are never removed.
-fn rebuild_class_derived(
+/// Rebuild the class-derived parts of a combat block after a level-up or
+/// subclass selection: resources (maxima and recharge), spell slots and
+/// spellcasting attack/DC. Current resource values are kept (clamped to the
+/// new maxima); unknown custom resources are never removed.
+pub(crate) fn rebuild_class_derived(
     block: &mut Value,
     book: &classdata::Book,
-    root: &Path,
+    root: Option<&Path>,
     rs: &str,
     class: &str,
     subclass: Option<&str>,
@@ -682,7 +682,7 @@ fn rebuild_class_derived(
         scores,
         ..Default::default()
     };
-    let generated = classdata::generate(&creation, book, Some(root));
+    let generated = classdata::generate(&creation, book, root);
     let Value::Mapping(map) = block else {
         return;
     };
@@ -962,7 +962,7 @@ pub fn level_up(
         rebuild_class_derived(
             &mut block,
             &book,
-            root,
+            Some(root),
             &rs,
             class,
             subclass.as_deref(),
@@ -1077,14 +1077,11 @@ pub fn level_up(
         for f in c.features.iter().filter(|f| f.0 == new) {
             r.lines.push(format!("new feature: {} — {}", f.1, f.2));
         }
-        if c.subclass_level == Some(new) {
-            r.lines.push(
-                "subclass level reached: this version has no CLI command to set a subclass \
-after confirmation (`chargen set subclass` only edits the creation draft); decide the \
-subclass with the player, record it in the session log / `dm-note`, and apply its \
-effects by hand"
-                    .into(),
-            );
+        if c.subclass_level == Some(new) && subclass.is_none() {
+            r.lines.push(format!(
+                "subclass level reached (level {new}): decide the subclass with the player, then run `talkdnd char {} set subclass <id>`",
+                s.id
+            ));
         }
         if c.asi.as_ref().is_some_and(|a| a.contains(&new)) {
             r.lines.push(
@@ -1631,7 +1628,7 @@ mod tests {
     }
 
     #[test]
-    fn level_up_subclass_hint_is_honest_about_the_missing_command() {
+    fn level_up_subclass_hint_points_to_char_set_subclass() {
         let d = std::env::temp_dir().join(format!("talkdnd-lvsub-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("Characters")).unwrap();
@@ -1659,7 +1656,7 @@ mod tests {
         assert!(
             r.lines
                 .iter()
-                .any(|l| l.contains("no CLI command to set a subclass")),
+                .any(|l| l.contains("talkdnd char wiz set subclass <id>")),
             "{:?}",
             r.lines
         );
@@ -1668,6 +1665,25 @@ mod tests {
             "{:?}",
             r.lines
         );
+        let set_out = charsheet::run(
+            &d,
+            "wiz",
+            charsheet::Op::Set {
+                field: "subclass".into(),
+                value: vec!["evocation".into()],
+                option: None,
+                no_gold: false,
+                no_items: false,
+            },
+            &mut rng,
+        )
+        .unwrap();
+        assert!(
+            set_out.iter().any(|l| l.contains("子职 evocation")),
+            "{set_out:?}"
+        );
+        let rendered = fs::read_to_string(d.join("Characters/Wiz.md")).unwrap();
+        assert!(rendered.contains("- **子职**：evocation"), "{rendered}");
         let _ = fs::remove_dir_all(&d);
     }
 }

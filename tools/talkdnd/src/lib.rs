@@ -3266,7 +3266,7 @@ fn chargen_cmd(save: &Path, cmd: ChargenCmd, rng: &mut dyn DiceRng, seeded: bool
                 );
                 if field == "subclass" {
                     println!(
-                        "注意：当前版本没有在确认后给角色卡设置子职的 CLI 命令（`chargen set subclass` 只改建卡草稿）；子职由 DM 与玩家确定并记录在会话日志/`dm-note`，程序效果手动处理。"
+                        "提示：已确认角色请用 `talkdnd char {id} set subclass <子职 id>` 设置子职（会自动同步已解锁的子职特性与职业派生资源）。"
                     );
                 }
             }

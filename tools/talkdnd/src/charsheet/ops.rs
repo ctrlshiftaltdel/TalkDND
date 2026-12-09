@@ -140,9 +140,9 @@ pub enum Op {
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     DmNote { text: Vec<String> },
-    /// Sheet choices: fighting-style, background, feats, languages, tools,
-    /// masteries, class, alignment, traits, ideals, bonds, flaws, appearance,
-    /// backstory, allies, ac-base
+    /// Sheet choices: fighting-style, background, subclass, feats, languages,
+    /// tools, masteries, class, alignment, traits, ideals, bonds, flaws,
+    /// appearance, backstory, allies, ac-base
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Set {
@@ -1041,6 +1041,69 @@ pub(super) fn apply_with_rolls(
                     let c = crate::chargen::slug(&v);
                     cf.info.insert("class".into(), c.clone());
                     format!("职业 {c}")
+                }
+                "subclass" => {
+                    let sid = crate::chargen::slug(&v);
+                    if sid.is_empty() {
+                        bail!("subclass id is empty");
+                    }
+                    let class_id = cf
+                        .class()
+                        .ok_or_else(|| anyhow!("set class first (`char set class <id>`)"))?;
+                    let root = save_dir.parent().and_then(|p| p.parent());
+                    if let Some(cd) = book.class(&class_id) {
+                        let unlock = cd.subclass_level.unwrap_or(3);
+                        if cf.level() < unlock {
+                            out.push(format!(
+                                "warning: {class_id} chooses a subclass at level {unlock} (current level {})",
+                                cf.level()
+                            ));
+                        }
+                        if let Some(sub) = cd.subclasses.get(&sid) {
+                            for (lv, fname, summary) in &sub.features {
+                                if *lv <= cf.level() {
+                                    let line = if summary.trim().is_empty() {
+                                        format!("子职特性：{fname}")
+                                    } else {
+                                        format!("子职特性：{fname}（{summary}）")
+                                    };
+                                    if !cf.features.contains(&line) {
+                                        cf.features.push(line);
+                                    }
+                                }
+                            }
+                            if !sub.spells.is_empty() || cf.spells.is_some() {
+                                out.push(format!(
+                                    "hint: run `talkdnd char {} spells sync` to refresh subclass/spell refs",
+                                    cf.id
+                                ));
+                            }
+                        } else {
+                            let known: Vec<&str> =
+                                cd.subclasses.keys().map(String::as_str).collect();
+                            let list = if known.is_empty() {
+                                "none".to_string()
+                            } else {
+                                known.join(", ")
+                            };
+                            out.push(format!(
+                                "warning: `{sid}` is not in {class_id}'s loaded subclass data (known: {list}); recorded, apply non-SRD effects by hand or via `dm-note`"
+                            ));
+                        }
+                    }
+                    cf.info.insert("subclass".into(), sid.clone());
+                    let level = cf.level();
+                    crate::progress::rebuild_class_derived(
+                        &mut cf.combat,
+                        book,
+                        root,
+                        &cf.ruleset,
+                        &class_id,
+                        Some(&sid),
+                        level,
+                    );
+                    recompute(cf, book);
+                    format!("子职 {sid}（特性与职业派生资源已更新）")
                 }
                 k @ ("alignment" | "traits" | "personality" | "ideals" | "bonds" | "flaws"
                 | "appearance" | "backstory" | "allies" | "player" | "species") => {
