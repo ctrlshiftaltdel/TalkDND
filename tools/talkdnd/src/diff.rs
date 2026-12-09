@@ -60,6 +60,15 @@ struct Side {
     items: BTreeMap<String, Vec<String>>,
     xp: BTreeMap<String, i64>,
     party: Option<Vec<String>>,
+    rations: Option<i64>,
+    water_days: Option<i64>,
+    ammo: BTreeMap<String, i64>,
+    consumables: BTreeMap<String, i64>,
+    attunements: BTreeMap<String, Vec<String>>,
+    downtime: BTreeMap<String, String>,
+    clocks: BTreeMap<String, String>,
+    pois: BTreeMap<String, String>,
+    facts: BTreeMap<String, String>,
 }
 
 impl Side {
@@ -87,6 +96,15 @@ impl Side {
             items: BTreeMap::new(),
             xp: BTreeMap::new(),
             party: party_list(dir),
+            rations: None,
+            water_days: None,
+            ammo: BTreeMap::new(),
+            consumables: BTreeMap::new(),
+            attunements: BTreeMap::new(),
+            downtime: BTreeMap::new(),
+            clocks: BTreeMap::new(),
+            pois: BTreeMap::new(),
+            facts: BTreeMap::new(),
         };
         if let Ok(ps) = PartyState::load(&dir.join("combat").join(party::FILE_NAME)) {
             for (id, m) in &ps.members {
@@ -120,6 +138,58 @@ impl Side {
                 let mut items = purse.items.clone();
                 items.sort();
                 side.items.insert(key.clone(), items);
+            }
+        }
+        if crate::supplies::path(dir).is_file() {
+            if let Ok(ledger) = crate::supplies::load(dir) {
+                side.rations = Some(i64::from(ledger.party_supplies.rations));
+                side.water_days = Some(i64::from(ledger.party_supplies.water_days));
+                for (k, v) in ledger.party_supplies.ammunition {
+                    side.ammo.insert(k, i64::from(v));
+                }
+                for (k, v) in ledger.party_supplies.consumables {
+                    side.consumables.insert(k, i64::from(v));
+                }
+                for (ch, items) in ledger.attunements {
+                    let mut names: Vec<String> = items.into_iter().map(|i| i.name).collect();
+                    names.sort();
+                    side.attunements.insert(ch, names);
+                }
+                for d in ledger.downtime {
+                    side.downtime.insert(
+                        d.id,
+                        format!(
+                            "{} {}「{}」{}/{}天 [{}]",
+                            d.character,
+                            d.activity,
+                            d.target,
+                            d.days_spent,
+                            d.days_required,
+                            d.status.zh()
+                        ),
+                    );
+                }
+            }
+        }
+        if crate::clocks::path(dir).is_file() {
+            if let Ok(cf) = crate::clocks::load(dir) {
+                for c in cf.clocks {
+                    side.clocks.insert(
+                        c.id,
+                        format!("{} {}/{} [{}]", c.name, c.filled, c.segments, c.status.zh()),
+                    );
+                }
+            }
+        }
+        if crate::sandbox::path(dir).is_file() {
+            if let Ok(Some(sb)) = crate::sandbox::load(dir) {
+                for poi in sb.pois {
+                    side.pois
+                        .insert(poi.id, format!("{} [{}]", poi.name, poi.status.zh()));
+                }
+                for fact in sb.facts {
+                    side.facts.insert(fact.id, fact.text);
+                }
             }
         }
         side
@@ -265,6 +335,88 @@ impl Side {
                 (None, None) => {}
             }
         }
+        cmp(&mut out, "补给", "rations", self.rations, other.rations);
+        cmp(
+            &mut out,
+            "补给",
+            "water_days",
+            self.water_days,
+            other.water_days,
+        );
+        for key in union_keys(&self.ammo, &other.ammo) {
+            cmp(
+                &mut out,
+                "弹药",
+                &key,
+                self.ammo.get(&key).copied(),
+                other.ammo.get(&key).copied(),
+            );
+        }
+        for key in union_keys(&self.consumables, &other.consumables) {
+            cmp(
+                &mut out,
+                "消耗品",
+                &key,
+                self.consumables.get(&key).copied(),
+                other.consumables.get(&key).copied(),
+            );
+        }
+        for key in union_keys(&self.attunements, &other.attunements) {
+            match (self.attunements.get(&key), other.attunements.get(&key)) {
+                (Some(a), Some(b)) if a != b => {
+                    let (added, gone) = multiset(a, b);
+                    let mut parts = Vec::new();
+                    for i in &added {
+                        parts.push(format!("+{i}"));
+                    }
+                    for i in &gone {
+                        parts.push(format!("-{i}"));
+                    }
+                    if !parts.is_empty() {
+                        out.push(format!("同调: {key} {}", parts.join(", ")));
+                    }
+                }
+                (Some(a), None) => out.push(format!("同调: {key} {} → 未知", a.join(", "))),
+                (None, Some(b)) => out.push(format!("同调: {key} 未知 → {}", b.join(", "))),
+                _ => {}
+            }
+        }
+        for id in union_keys(&self.downtime, &other.downtime) {
+            cmp_text(
+                &mut out,
+                "休整",
+                &id,
+                self.downtime.get(&id).map(String::as_str),
+                other.downtime.get(&id).map(String::as_str),
+            );
+        }
+        for id in union_keys(&self.clocks, &other.clocks) {
+            cmp_text(
+                &mut out,
+                "时钟",
+                &id,
+                self.clocks.get(&id).map(String::as_str),
+                other.clocks.get(&id).map(String::as_str),
+            );
+        }
+        for id in union_keys(&self.pois, &other.pois) {
+            cmp_text(
+                &mut out,
+                "兴趣点",
+                &id,
+                self.pois.get(&id).map(String::as_str),
+                other.pois.get(&id).map(String::as_str),
+            );
+        }
+        for id in union_keys(&self.facts, &other.facts) {
+            cmp_text(
+                &mut out,
+                "共创设定",
+                &id,
+                self.facts.get(&id).map(String::as_str),
+                other.facts.get(&id).map(String::as_str),
+            );
+        }
         out
     }
 }
@@ -274,6 +426,17 @@ fn cmp(out: &mut Vec<String>, label: &str, id: &str, a: Option<i64>, b: Option<i
         return;
     }
     out.push(format!("{label}: {id} {} → {}", show(a), show(b)));
+}
+
+fn cmp_text(out: &mut Vec<String>, label: &str, id: &str, a: Option<&str>, b: Option<&str>) {
+    if a == b {
+        return;
+    }
+    out.push(format!(
+        "{label}: {id} {} → {}",
+        a.unwrap_or("未知"),
+        b.unwrap_or("未知")
+    ));
 }
 
 fn show(v: Option<i64>) -> String {

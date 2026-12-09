@@ -251,3 +251,64 @@ fn diff_works_with_spaces_in_the_play_folder_path() {
     assert!(lines.iter().any(|l| l == "XP: tess 300 → 900"), "{lines:?}");
     let _ = fs::remove_dir_all(&play);
 }
+
+#[test]
+fn diff_reports_supplies_clocks_and_sandbox_changes() {
+    let (root, save) = fixture("h12-diff");
+    fs::write(
+        save.join("supplies.yaml"),
+        "version: 1\nparty_supplies:\n  rations: 10\n  water_days: 6\n  ammunition:\n    arrows: 20\n  consumables:\n    healing_potion: 2\nattunements:\n  tess:\n    - name: Cloak of Protection\n      attuned_at: \"2030-01-02 10:00\"\ndowntime:\n  - id: DT-001\n    character: tess\n    activity: crafting\n    target: Potion\n    days_spent: 1\n    days_required: 5\n    status: in_progress\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("clocks.yaml"),
+        "version: 1\nclocks:\n- id: CLK-001\n  name: 红手渗透\n  segments: 4\n  filled: 1\n  status: active\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("sandbox.yaml"),
+        "version: 1\ntown: {name: 灰溪镇}\npois:\n- id: POI-001\n  name: 旧磨坊\n  status: unvisited\ncrisis: {title: 矿井失联}\nfacts: []\n",
+    )
+    .unwrap();
+    let a = snapshot(&save, Some("first"));
+
+    fs::write(
+        save.join("supplies.yaml"),
+        "version: 1\nparty_supplies:\n  rations: 7\n  water_days: 4\n  ammunition:\n    arrows: 15\n  consumables:\n    healing_potion: 1\nattunements:\n  tess:\n    - name: Bag of Holding\n      attuned_at: \"2030-01-02 12:00\"\ndowntime:\n  - id: DT-001\n    character: tess\n    activity: crafting\n    target: Potion\n    days_spent: 5\n    days_required: 5\n    status: completed\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("clocks.yaml"),
+        "version: 1\nclocks:\n- id: CLK-001\n  name: 红手渗透\n  segments: 4\n  filled: 4\n  status: triggered\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("sandbox.yaml"),
+        "version: 1\ntown: {name: 灰溪镇}\npois:\n- id: POI-001\n  name: 旧磨坊\n  status: visited\ncrisis: {title: 矿井失联}\nfacts:\n- id: FACT-001\n  text: 酒馆老板是旧识\n",
+    )
+    .unwrap();
+    let b = snapshot(&save, Some("second"));
+    assert_ne!(a, b);
+
+    let lines = diff::diff_lines(&save, &a, &b).unwrap();
+    for want in [
+        "补给: rations 10 → 7",
+        "补给: water_days 6 → 4",
+        "弹药: arrows 20 → 15",
+        "消耗品: healing_potion 2 → 1",
+        "同调: tess +Bag of Holding, -Cloak of Protection",
+        "休整: DT-001 tess crafting「Potion」1/5天 [进行中] → tess crafting「Potion」5/5天 [已完成]",
+        "时钟: CLK-001 红手渗透 1/4 [进行中] → 红手渗透 4/4 [已触发]",
+        "兴趣点: POI-001 旧磨坊 [未探索] → 旧磨坊 [已探访]",
+        "共创设定: FACT-001 未知 → 酒馆老板是旧识",
+    ] {
+        assert!(
+            lines.iter().any(|l| l == want),
+            "missing {want:?} in {lines:?}"
+        );
+    }
+    assert_eq!(lines.len(), 9, "{lines:?}");
+    // Deterministic on repeated runs.
+    assert_eq!(diff::diff_lines(&save, &a, &b).unwrap(), lines);
+    let _ = fs::remove_dir_all(&root);
+}

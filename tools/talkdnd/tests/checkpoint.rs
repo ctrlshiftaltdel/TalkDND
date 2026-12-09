@@ -1723,3 +1723,65 @@ fn playtest_feedback_preserves_existing_checkpoint_refusals() {
     }));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn snapshot_and_restore_cover_sandbox_clocks_supplies_and_continuity_sidecars() {
+    let (root, save) = fixture("h12-sidecars");
+    let covered = [
+        (
+            "sandbox.yaml",
+            "version: 1\ntown: {name: 灰溪镇}\npois: []\ncrisis: {title: 矿井失联}\n",
+            "version: 1\ntown: {name: 已被改动}\npois: []\ncrisis: {title: 矿井失联}\n",
+        ),
+        (
+            "clocks.yaml",
+            "version: 1\nclocks:\n- id: CLK-001\n  name: 渗透\n  segments: 4\n  filled: 1\n",
+            "version: 1\nclocks:\n- id: CLK-001\n  name: 渗透\n  segments: 4\n  filled: 4\n",
+        ),
+        (
+            "supplies.yaml",
+            "version: 1\nparty_supplies:\n  rations: 10\n  water_days: 8\n",
+            "version: 1\nparty_supplies:\n  rations: 2\n  water_days: 1\n",
+        ),
+        (
+            "entities.yaml",
+            "version: 1\nentities: []\n",
+            "version: 1\nentities: [tampered]\n",
+        ),
+        (
+            "relations.yaml",
+            "version: 1\nrelations: []\n",
+            "version: 1\nrelations: [tampered]\n",
+        ),
+    ];
+    for (name, initial, _) in covered {
+        fs::write(save.join(name), initial).unwrap();
+    }
+    let id = snapshot(&save, Some("before-sidecar-changes"));
+    let m = checkpoint::manifest(&save, &id).unwrap();
+    for (name, _, _) in covered {
+        assert!(m.files.contains_key(name), "{name} missing from manifest");
+    }
+    // Mutate existing covered sidecars AND add memory.yaml after snapshot.
+    for (name, _, mutated) in covered {
+        fs::write(save.join(name), mutated).unwrap();
+    }
+    fs::write(save.join("memory.yaml"), "version: 1\nentries: [post]\n").unwrap();
+
+    restore(&save, &id, true).unwrap();
+
+    for (name, initial, _) in covered {
+        assert_eq!(
+            fs::read_to_string(save.join(name)).unwrap(),
+            initial,
+            "{name} was not restored"
+        );
+    }
+    assert!(
+        !save.join("memory.yaml").exists(),
+        "post-snapshot memory.yaml must be removed on restore"
+    );
+    let report = talkdnd::audit::audit(&save).unwrap();
+    assert!(report.clean(), "{:?}", report.lines());
+    let _ = fs::remove_dir_all(&root);
+}
