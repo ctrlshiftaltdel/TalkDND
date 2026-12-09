@@ -27,6 +27,11 @@ classes:
       - [18, Indomitable Might, 力量检定或豁免低于力量值时按力量值计]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
       - [20, Primal Champion, 力量与体质 +4（上限 25）]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: rage, list: actions}
+      - {level: 2, ref: reckless-attack, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: rage, name: Rage, recharge: long, short_regain: 1, by_level: [2,2,3,3,3,4,4,4,4,4,4,5,5,5,5,5,6,6,6,6], notes: "伤害加值 +2（9 级 +3，16 级 +4）；短休恢复 1 次"}
     subclasses:
@@ -195,6 +200,9 @@ classes:
       - [18, Superior Inspiration, 投先攻时激励至少恢复到 2 次]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
       - [20, Words of Creation, 常备律令死亡与律令医疗，可多一个目标]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: bardic-inspiration, list: actions}
     resources:
       - {id: bardic-inspiration, name: Bardic Inspiration, recharge: long, formula: cha, short_from: 5, notes: "d6（5 级 d8，10 级 d10，15 级 d12）；5 级起短休恢复"}
     subclasses:
@@ -364,6 +372,9 @@ classes:
           - [3, Preserve Life, 引导神力分配治疗，最多到各自一半上限]
           - [6, Blessed Healer, 为他人治疗时自己也恢复]
           - [17, Supreme Healing, 治疗骰取最大值]
+        # combat_features: (subclass level, combat ref, list)
+        combat_features:
+          - {level: 3, ref: disciple-of-life, list: features}
   druid:
     # 基础职业法术表（只收 SRD 法术），生成自上游 5e-database
     # 2024 spells[].classes（2026-10-28，TASK-0123）.
@@ -567,6 +578,13 @@ classes:
       - [9, Tactical Master, 攻击时可把精通替换为推离、削弱或缓速]
       - [13, Studied Attacks, 未命中后下次攻击该目标优势]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: second-wind, list: actions}
+      - {level: 2, ref: action-surge, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
+      - {level: 11, ref: two-extra-attacks, list: features}
+      - {level: 20, ref: three-extra-attacks, list: features}
     resources:
       - {id: second-wind, name: Second Wind, recharge: long, short_regain: 1, by_level: [2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4,4,4,4]}
       - {id: action-surge, name: Action Surge, recharge: short, from: 2, by_level: [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,2,2,2]}
@@ -609,6 +627,12 @@ classes:
       - [18, Superior Defense, 花功力获得除力场外的抗性]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
       - [20, Body and Mind, 敏捷与感知 +4（上限 25）]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 2, ref: flurry-of-blows, list: actions}
+      - {level: 2, ref: patient-defense, list: actions}
+      - {level: 2, ref: step-of-the-wind, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: focus, name: Focus Points, recharge: short, from: 2, formula: level, notes: "豁免 DC = 8 + 熟练 + 感知"}
       - {id: uncanny-metabolism, name: Uncanny Metabolism, recharge: long, from: 2, by_level: [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}
@@ -686,6 +710,11 @@ classes:
       - [14, Restoring Touch, 圣疗可额外移除状态]
       - [18, Aura Expansion, 光环扩大到 30 尺]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: lay-on-hands, list: actions}
+      - {level: 2, ref: paladin-smite, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: lay-on-hands, name: Lay on Hands, recharge: long, formula: 5*level, notes: 治疗池（HP）}
       - {id: channel-divinity, name: Channel Divinity, recharge: long, short_regain: 1, from: 3, by_level: [0,0,2,2,2,2,2,2,2,2,3,3,3,3,3,3,3,3,3,3]}
@@ -774,6 +803,9 @@ classes:
       - [18, Feral Senses, 30 尺盲视]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
       - [20, Foe Slayer, 猎人印记伤害骰改为 d10]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: favored-enemy, name: "Favored Enemy (Hunter's Mark)", recharge: long, by_level: [2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,6,6,6,6], notes: 免费施放猎人印记次数}
       - {id: natures-veil, name: "Nature's Veil", recharge: long, from: 14, formula: wis}
@@ -811,6 +843,11 @@ classes:
       - [18, Elusive, 未失能时攻击你不能有优势]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
       - [20, Stroke of Luck, 失败的 d20 检定改为 20，每短休一次]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: sneak-attack, list: features, params: {dice: "{sneak_attack_dice}"}}
+      - {level: 2, ref: cunning-action, list: actions}
+      - {level: 5, ref: uncanny-dodge, list: actions}
     subclasses:
       thief:
         name: Thief
@@ -981,6 +1018,9 @@ classes:
       - [7, Sorcery Incarnate, 无天生术法次数时可花 2 点启动；可同时用两种超魔]
       - [19, Epic Boon, 选择一个史诗恩惠专长]
       - [20, Arcane Apotheosis, 天生术法期间每回合一次超魔免费]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 2, ref: metamagic-quickened-spell, list: actions}
     resources:
       - {id: sorcery-points, name: Sorcery Points, recharge: long, from: 2, formula: level}
       - {id: innate-sorcery, name: Innate Sorcery, recharge: long, by_level: [2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]}
