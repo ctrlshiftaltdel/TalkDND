@@ -3,7 +3,7 @@
 - **Issue**: #537 (Phase F0)
 - **Epic**: #534 (Post-`v1.11.0` Roadmap)
 - **Date**: 2026-12-09
-- **Status**: **Proposed — Awaiting Owner Approval for `rusqlite` Crate (`Cargo.toml` Gate)**
+- **Status**: **Implemented (F0–F3)** — Delivered via `rusqlite = "0.41"` (`bundled`) and `talkdnd db status|rebuild|search|import-yaml|export-yaml|query|verify`, with automatic WAL checkpointing before snapshots and backups while keeping YAML/Markdown human-readable and backward-compatible.
 
 ## 1. Problem & Motivation
 
