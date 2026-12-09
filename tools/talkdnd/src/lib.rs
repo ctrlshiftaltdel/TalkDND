@@ -1290,6 +1290,7 @@ fn gate_entry(cli: &Cli) -> &'static str {
         },
         Cmd::Db { cmd } => match cmd {
             savedb::Cmd::Status { .. }
+            | savedb::Cmd::Verify { .. }
             | savedb::Cmd::Search { .. }
             | savedb::Cmd::Query { .. }
             | savedb::Cmd::ExportYaml { out: Some(_), .. } => "talkdnd:db-read",

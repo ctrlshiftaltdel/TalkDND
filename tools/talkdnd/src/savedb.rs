@@ -120,6 +120,12 @@ pub enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Verify `save.db` SQLite integrity, schema version, FTS5 availability, and ledger sync state
+    Verify {
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -248,6 +254,52 @@ pub struct SearchHit {
     pub visibility: String,
     pub title: String,
     pub snippet: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LedgerSyncState {
+    Synced,
+    YamlAhead,
+    DbOnly,
+    MissingBoth,
+}
+
+impl LedgerSyncState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Synced => "synced",
+            Self::YamlAhead => "yaml_ahead",
+            Self::DbOnly => "db_only",
+            Self::MissingBoth => "missing_both",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LedgerVerifyEntry {
+    pub ledger: String,
+    pub state: LedgerSyncState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub db_sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VerifyReport {
+    pub path: String,
+    pub exists: bool,
+    pub ok: bool,
+    pub status: String,
+    pub integrity_ok: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub integrity_messages: Vec<String>,
+    pub schema_version: Option<String>,
+    pub schema_valid: bool,
+    pub sqlite_version: String,
+    pub fts5_enabled: bool,
+    pub ledgers: Vec<LedgerVerifyEntry>,
 }
 
 #[derive(Debug, Clone)]
@@ -1231,6 +1283,149 @@ fn checkpoint_wal(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Flush any pending SQLite WAL frames into `save.db` with `PRAGMA wal_checkpoint(TRUNCATE)`.
+///
+/// Returns `Ok(false)` when `save.db` does not exist (no-op for YAML-only saves),
+/// or `Ok(true)` after opening `save.db` read-write and checkpointing the WAL.
+pub fn checkpoint_if_present(save_dir: &Path) -> Result<bool> {
+    let path = db_path(save_dir);
+    if !path.is_file() {
+        return Ok(false);
+    }
+    let conn = open_rw(&path)?;
+    checkpoint_wal(&conn)?;
+    Ok(true)
+}
+
+/// Verify `Saves/<slot>/save.db` SQLite integrity, schema version, FTS5 availability,
+/// and per-ledger SHA-256 sync state against disk YAML files (read-only).
+pub fn verify(save_dir: &Path) -> Result<VerifyReport> {
+    let path = db_path(save_dir);
+    let (sqlite_version, fts5_enabled) = probe_sqlite_runtime()?;
+
+    if !path.is_file() {
+        return Ok(VerifyReport {
+            path: path.display().to_string(),
+            exists: false,
+            ok: true,
+            status: "missing".to_string(),
+            integrity_ok: true,
+            integrity_messages: Vec::new(),
+            schema_version: None,
+            schema_valid: false,
+            sqlite_version,
+            fts5_enabled,
+            ledgers: Vec::new(),
+        });
+    }
+
+    let conn = match open_ro(&path) {
+        Ok(c) => c,
+        Err(err) => {
+            return Ok(VerifyReport {
+                path: path.display().to_string(),
+                exists: true,
+                ok: false,
+                status: "corrupt".to_string(),
+                integrity_ok: false,
+                integrity_messages: vec![format!("{err:#}")],
+                schema_version: None,
+                schema_valid: false,
+                sqlite_version,
+                fts5_enabled,
+                ledgers: Vec::new(),
+            });
+        }
+    };
+
+    let (integrity_ok, integrity_messages) = match conn.prepare("PRAGMA integrity_check;") {
+        Ok(mut stmt) => match stmt.query_map([], |row| row.get::<_, String>(0)) {
+            Ok(rows) => {
+                let mut msgs = Vec::new();
+                for r in rows {
+                    match r {
+                        Ok(s) => msgs.push(s),
+                        Err(err) => msgs.push(err.to_string()),
+                    }
+                }
+                let ok = msgs.len() == 1 && msgs[0].eq_ignore_ascii_case("ok");
+                (ok, if ok { Vec::new() } else { msgs })
+            }
+            Err(err) => (false, vec![err.to_string()]),
+        },
+        Err(err) => (false, vec![err.to_string()]),
+    };
+
+    let schema_version: Option<String> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'schema_version'",
+            [],
+            |row| row.get(0),
+        )
+        .ok();
+    let schema_valid = schema_version.as_deref() == Some(SCHEMA_VERSION);
+
+    let mut db_ledgers: BTreeMap<String, String> = BTreeMap::new();
+    if let Ok(mut stmt) = conn.prepare("SELECT ledger_name, content_sha256 FROM ledgers") {
+        if let Ok(rows) = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        }) {
+            for (name, sha) in rows.flatten() {
+                db_ledgers.insert(name, sha);
+            }
+        }
+    }
+
+    let mut ledgers = Vec::with_capacity(LEDGER_FILES.len());
+    for ledger_name in LEDGER_FILES {
+        let disk_path = save_dir.join(ledger_name);
+        let disk_sha256 = if disk_path.is_file() {
+            let bytes =
+                fs::read(&disk_path).with_context(|| format!("read {}", disk_path.display()))?;
+            Some(sha256_hex(&bytes))
+        } else {
+            None
+        };
+        let db_sha256 = db_ledgers.get(ledger_name).cloned();
+        let state = match (&disk_sha256, &db_sha256) {
+            (Some(d), Some(b)) if d == b => LedgerSyncState::Synced,
+            (Some(_), _) => LedgerSyncState::YamlAhead,
+            (None, Some(_)) => LedgerSyncState::DbOnly,
+            (None, None) => LedgerSyncState::MissingBoth,
+        };
+        ledgers.push(LedgerVerifyEntry {
+            ledger: ledger_name.to_string(),
+            state,
+            disk_sha256,
+            db_sha256,
+        });
+    }
+
+    let ok = integrity_ok && schema_valid && fts5_enabled;
+    let status = if !integrity_ok {
+        "corrupt"
+    } else if !schema_valid || !fts5_enabled {
+        "invalid_schema"
+    } else {
+        "ok"
+    }
+    .to_string();
+
+    Ok(VerifyReport {
+        path: path.display().to_string(),
+        exists: true,
+        ok,
+        status,
+        integrity_ok,
+        integrity_messages,
+        schema_version,
+        schema_valid,
+        sqlite_version,
+        fts5_enabled,
+        ledgers,
+    })
+}
+
 /// Upgrade an existing v1 `save.db` to Schema v2 idempotently in place,
 /// preserving `meta`, `docs`, and `fts_knowledge`. Returns `Ok(true)` if an
 /// upgrade was performed, or `Ok(false)` if already at v2.
@@ -1923,7 +2118,7 @@ pub fn search_shadow_index(
     Ok(hits)
 }
 
-/// CLI entrypoint for `talkdnd db status|rebuild|import-yaml|export-yaml|query|search`.
+/// CLI entrypoint for `talkdnd db status|rebuild|import-yaml|export-yaml|query|search|verify`.
 pub fn run(root: &Path, save_dir: &Path, cmd: Cmd) -> Result<()> {
     match cmd {
         Cmd::Status { json } => {
@@ -2156,6 +2351,55 @@ pub fn run(root: &Path, save_dir: &Path, cmd: Cmd) -> Result<()> {
                         println!("   {}", hit.snippet);
                     }
                 }
+            }
+            Ok(())
+        }
+        Cmd::Verify { json } => {
+            let report = verify(save_dir)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                println!("save.db: {}", report.path);
+                println!(
+                    "status: {} (exists: {}, ok: {})",
+                    report.status, report.exists, report.ok
+                );
+                println!(
+                    "sqlite: {} (fts5: {})",
+                    report.sqlite_version,
+                    if report.fts5_enabled {
+                        "enabled"
+                    } else {
+                        "disabled"
+                    }
+                );
+                if report.exists {
+                    println!(
+                        "integrity_check: {}",
+                        if report.integrity_ok { "ok" } else { "FAILED" }
+                    );
+                    for msg in &report.integrity_messages {
+                        println!("  integrity_error: {msg}");
+                    }
+                    println!(
+                        "schema_version: {} (valid: {})",
+                        report.schema_version.as_deref().unwrap_or("unknown"),
+                        report.schema_valid
+                    );
+                    println!("ledgers:");
+                    for entry in &report.ledgers {
+                        println!("  {}: {}", entry.ledger, entry.state.as_str());
+                    }
+                }
+            }
+            if !report.ok {
+                bail!(
+                    "save.db verification failed (status={}, integrity_ok={}, schema_valid={}, fts5_enabled={})",
+                    report.status,
+                    report.integrity_ok,
+                    report.schema_valid,
+                    report.fts5_enabled
+                );
             }
             Ok(())
         }
@@ -2610,6 +2854,124 @@ clocks:
             query_table(&dir, QueryTable::Sandbox, false).unwrap(),
             QueryResult::Sandbox(rows) if rows.len() == 1
         ));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn checkpoint_if_present_handles_absent_and_present_db() {
+        let dir = temp_save("checkpoint-wal");
+        seed_sample_save(&dir);
+
+        // Absent save.db -> Ok(false) and does not create save.db.
+        assert!(!checkpoint_if_present(&dir).unwrap());
+        assert!(!db_path(&dir).exists());
+
+        // Create save.db and leave an uncheckpointed WAL write.
+        import_yaml_ledgers(&dir).unwrap();
+        {
+            let conn = open_rw(&db_path(&dir)).unwrap();
+            conn.execute(
+                "INSERT OR REPLACE INTO meta (key, value) VALUES ('wal_test', 'pending')",
+                [],
+            )
+            .unwrap();
+        }
+
+        // checkpoint_if_present flushes and truncates the WAL and returns Ok(true).
+        assert!(checkpoint_if_present(&dir).unwrap());
+        if let Ok(meta) = fs::metadata(dir.join(DB_WAL_FILE)) {
+            assert_eq!(
+                meta.len(),
+                0,
+                "WAL should be truncated after checkpoint_if_present"
+            );
+        }
+
+        // Verify the committed write is readable from save.db.
+        let conn = open_ro(&db_path(&dir)).unwrap();
+        let val: String = conn
+            .query_row("SELECT value FROM meta WHERE key = 'wal_test'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(val, "pending");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn verify_reports_missing_synced_yaml_ahead_db_only_and_corrupt() {
+        let dir = temp_save("verify-states");
+        seed_sample_save(&dir);
+
+        // 1. Missing save.db -> exists=false, ok=true, status="missing"
+        let r0 = verify(&dir).unwrap();
+        assert!(!r0.exists);
+        assert!(r0.ok);
+        assert_eq!(r0.status, "missing");
+        assert!(!db_path(&dir).exists(), "verify must not create save.db");
+
+        // 2. Right after import-yaml -> ok=true, present ledgers are synced, absent are missing_both.
+        import_yaml_ledgers(&dir).unwrap();
+        let r1 = verify(&dir).unwrap();
+        assert!(r1.exists);
+        assert!(r1.ok);
+        assert_eq!(r1.status, "ok");
+        assert!(r1.integrity_ok);
+        assert!(r1.schema_valid);
+        assert_eq!(r1.schema_version.as_deref(), Some("2"));
+        assert!(r1.fts5_enabled);
+        assert_eq!(r1.ledgers.len(), LEDGER_FILES.len());
+
+        let state_of = |report: &VerifyReport, name: &str| -> LedgerSyncState {
+            report
+                .ledgers
+                .iter()
+                .find(|e| e.ledger == name)
+                .unwrap_or_else(|| panic!("missing ledger {name} in verify report"))
+                .state
+        };
+
+        assert_eq!(state_of(&r1, "entities.yaml"), LedgerSyncState::Synced);
+        assert_eq!(state_of(&r1, "clocks.yaml"), LedgerSyncState::Synced);
+        assert_eq!(state_of(&r1, "memory.yaml"), LedgerSyncState::Synced);
+        assert_eq!(state_of(&r1, "sandbox.yaml"), LedgerSyncState::Synced);
+        assert_eq!(
+            state_of(&r1, "relations.yaml"),
+            LedgerSyncState::MissingBoth
+        );
+        assert_eq!(state_of(&r1, "reveals.yaml"), LedgerSyncState::MissingBoth);
+        assert_eq!(state_of(&r1, "original.yaml"), LedgerSyncState::MissingBoth);
+
+        // 3. Modify a disk YAML file -> yaml_ahead.
+        fs::write(
+            dir.join("entities.yaml"),
+            "version: 1\nentities:\n  - id: npc-modified\n    type: npc\n    name: Modified\n",
+        )
+        .unwrap();
+        let r2 = verify(&dir).unwrap();
+        assert!(r2.ok);
+        assert!(r2.integrity_ok);
+        assert_eq!(state_of(&r2, "entities.yaml"), LedgerSyncState::YamlAhead);
+        assert_eq!(state_of(&r2, "clocks.yaml"), LedgerSyncState::Synced);
+
+        // 4. Remove a disk YAML file that was imported -> db_only.
+        fs::remove_file(dir.join("clocks.yaml")).unwrap();
+        let r3 = verify(&dir).unwrap();
+        assert!(r3.ok);
+        assert!(r3.integrity_ok);
+        assert_eq!(state_of(&r3, "clocks.yaml"), LedgerSyncState::DbOnly);
+        assert_eq!(state_of(&r3, "entities.yaml"), LedgerSyncState::YamlAhead);
+        assert_eq!(state_of(&r3, "memory.yaml"), LedgerSyncState::Synced);
+
+        // 5. Corrupted save.db -> integrity_ok=false, ok=false, status="corrupt".
+        fs::write(db_path(&dir), b"not a valid sqlite database file").unwrap();
+        let r4 = verify(&dir).unwrap();
+        assert!(r4.exists);
+        assert!(!r4.ok);
+        assert!(!r4.integrity_ok);
+        assert_eq!(r4.status, "corrupt");
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -217,6 +217,7 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
         .map(|t| t.lines().count())
         .unwrap_or(0);
     let schema = migrate::detect(save)?;
+    crate::savedb::checkpoint_if_present(save)?;
     let files = covered_hashes(save)?;
     let id = new_id(save, reason.as_deref());
     let dir = checkpoint_dir(save, &id);
@@ -526,6 +527,12 @@ fn restore_inner(
     // by an earlier restore would keep files this save no longer has.
     let backup = allocate_restore_backup(&parent, &slot, &stamp, id)
         .with_context(|| "恢复已中止：当前存档未改动；无法分配独立的整份备份")?;
+    crate::savedb::checkpoint_if_present(save).with_context(|| {
+        format!(
+            "恢复已中止：当前存档未改动；无法在备份前刷新 {}",
+            crate::savedb::DB_FILE
+        )
+    })?;
     copy_tree(save, &backup).with_context(|| {
         format!(
             "恢复已中止：当前存档未改动；无法完整备份到 {}",

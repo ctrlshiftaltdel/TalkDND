@@ -11,6 +11,7 @@ pub(super) fn backup_save(save: &Path, root: &Path, slot: &str, schema: u32) -> 
         n += 1;
     }
     let dest = parent.join(&name);
+    crate::savedb::checkpoint_if_present(save)?;
     copy_tree(save, &dest)?;
     Ok(format!("Saves/{BACKUP_DIR}/{name}"))
 }
