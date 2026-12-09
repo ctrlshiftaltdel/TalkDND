@@ -646,6 +646,13 @@ enum SettingsCmd {
         #[command(subcommand)]
         cmd: Option<settings::AutomationCmd>,
     },
+    /// Rule hardness tier (`tactical` | `narrative`): save default and scene/encounter overrides
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Hardness {
+        #[command(subcommand)]
+        cmd: Option<settings::HardnessCmd>,
+    },
 }
 
 #[derive(Subcommand, Clone)]
@@ -1181,6 +1188,13 @@ fn gate_entry(cli: &Cli) -> &'static str {
                 Some(
                     settings::AutomationCmd::Set { .. } | settings::AutomationCmd::Reset { .. },
                 ) => "talkdnd:settings-automation-write",
+            },
+            Some(SettingsCmd::Hardness { cmd }) => match cmd {
+                None => "talkdnd:settings-read",
+                Some(settings::HardnessCmd::Show { .. }) => "talkdnd:settings-read",
+                Some(settings::HardnessCmd::Set { .. } | settings::HardnessCmd::Reset { .. }) => {
+                    "talkdnd:settings-hardness-write"
+                }
             },
         },
         Cmd::Reveal { cmd } => match cmd {
@@ -1940,6 +1954,14 @@ fn dispatch(
                     Some(cmd) => settings::run_automation(&root, &s, cmd)?,
                     None => {
                         for l in settings::automation_lines(&s, None, None)? {
+                            println!("{l}");
+                        }
+                    }
+                },
+                Some(SettingsCmd::Hardness { cmd }) => match cmd {
+                    Some(cmd) => settings::run_hardness(&root, &s, cmd)?,
+                    None => {
+                        for l in settings::hardness_lines(&s, None, None)? {
                             println!("{l}");
                         }
                     }

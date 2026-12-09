@@ -334,6 +334,7 @@ impl Default for Settings {
             dice_display: true,
             style: Style::default(),
             automation: Automation::default(),
+            hardness: Hardness::default(),
         }
     }
 }

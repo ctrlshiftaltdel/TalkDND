@@ -1,21 +1,54 @@
 use super::*;
 
-/// YAML for the ad-hoc `quick` scene and encounter.
+/// YAML for the ad-hoc `quick` scene and encounter (default `grid` mode).
 pub fn quick_yaml(foes: &[String], distance: i32, light: &str) -> Result<String> {
+    quick_yaml_with_mode(foes, distance, light, QuickModeArg::Grid)
+}
+
+/// YAML for the ad-hoc `quick` scene and encounter in `grid` or `totm` mode.
+pub fn quick_yaml_with_mode(
+    foes: &[String],
+    distance: i32,
+    light: &str,
+    mode: QuickModeArg,
+) -> Result<String> {
     if !["bright", "dim", "dark"].contains(&light) {
         bail!("--light must be bright, dim or dark");
     }
     if distance < 0 {
         bail!("--distance must be 0 or more");
     }
+    let default_zone = match mode {
+        QuickModeArg::Grid => "far",
+        QuickModeArg::Totm => {
+            if distance <= 5 {
+                "engaged"
+            } else if distance <= 35 {
+                "near"
+            } else {
+                "far"
+            }
+        }
+    };
     let mut members = String::new();
     for spec in foes {
         let (rest, zone) = match spec.split_once('@') {
             Some((r, z)) => (r, z.trim()),
-            None => (spec.as_str(), "far"),
+            None => (spec.as_str(), default_zone),
         };
-        if zone != "near" && zone != "far" {
-            bail!("foe zone must be `near` or `far`, got `{zone}`");
+        match mode {
+            QuickModeArg::Grid => {
+                if zone != "near" && zone != "far" {
+                    bail!("foe zone must be `near` or `far`, got `{zone}`");
+                }
+            }
+            QuickModeArg::Totm => {
+                if !matches!(zone, "engaged" | "near" | "far") {
+                    bail!(
+                        "foe zone in totm mode must be `engaged`, `near`, or `far`, got `{zone}`"
+                    );
+                }
+            }
         }
         let (id, count) = match rest.split_once(':') {
             Some((i, n)) => (
@@ -39,15 +72,99 @@ pub fn quick_yaml(foes: &[String], distance: i32, light: &str) -> Result<String>
             "      - {{creature: {id}, count: {count}, zone: {zone}}}\n"
         ));
     }
-    // A grid so creatures really close the distance: 5 rows, the party in
-    // the left column (`n`), foes in `f` exactly `distance` ft away (rounded
-    // down to a 5 ft cell, at least one cell apart).
-    let gap = (distance / 5).max(1) as usize;
-    let row = format!("n{}f", ".".repeat(gap - 1));
-    let rows: String = (0..5).map(|_| format!("        - \"{row}\"\n")).collect();
-    Ok(format!(
-        "scenes:\n  - id: quick-scene\n    name: Quick encounter\n    mode: grid\n    light: {light}\n    grid:\n      cell: 5\n      legend:\n        \".\": {{}}\n        \"n\": {{zone: near}}\n        \"f\": {{zone: far}}\n      rows:\n{rows}encounters:\n  - id: quick\n    name: Quick encounter\n    scene: quick-scene\n    party_zone: near\n    members:\n{members}"
-    ))
+    match mode {
+        QuickModeArg::Grid => {
+            // A grid so creatures really close the distance: 5 rows, the party in
+            // the left column (`n`), foes in `f` exactly `distance` ft away (rounded
+            // down to a 5 ft cell, at least one cell apart).
+            let gap = (distance / 5).max(1) as usize;
+            let row = format!("n{}f", ".".repeat(gap - 1));
+            let rows: String = (0..5).map(|_| format!("        - \"{row}\"\n")).collect();
+            Ok(format!(
+                "scenes:\n  - id: quick-scene\n    name: Quick encounter\n    mode: grid\n    light: {light}\n    grid:\n      cell: 5\n      legend:\n        \".\": {{}}\n        \"n\": {{zone: near}}\n        \"f\": {{zone: far}}\n      rows:\n{rows}encounters:\n  - id: quick\n    name: Quick encounter\n    scene: quick-scene\n    party_zone: near\n    members:\n{members}"
+            ))
+        }
+        QuickModeArg::Totm => {
+            // Theater of the Mind 3-band zone graph: engaged (近身) <-> near (中距, 30 ft) <-> far (远距, 60 ft).
+            Ok(format!(
+                "scenes:\n  - id: quick-scene\n    name: Quick encounter (ToTM)\n    mode: zones\n    light: {light}\n    zones:\n      - id: engaged\n        name: Engaged (近身)\n      - id: near\n        name: Near (中距)\n      - id: far\n        name: Far (远距)\n    edges:\n      - {{a: engaged, b: near, distance: 30}}\n      - {{a: near, b: far, distance: 60}}\nencounters:\n  - id: quick\n    name: Quick encounter (ToTM)\n    scene: quick-scene\n    party_zone: engaged\n    members:\n{members}"
+            ))
+        }
+    }
+}
+
+/// DMG p.249 Theater of the Mind AoE target estimate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AoeEstimate {
+    pub shape: &'static str,
+    pub size_ft: i32,
+    pub density: &'static str,
+    pub base_targets: u32,
+    pub estimated_targets: u32,
+    pub formula: &'static str,
+    pub source: &'static str,
+}
+
+/// Estimate affected targets in Theater of the Mind using 2014 DMG p.249
+/// "Adjudicating Areas of Effect" (rounded up, minimum 1).
+pub fn estimate_aoe(
+    shape: AoeShapeArg,
+    size_ft: i32,
+    density: AoeDensityArg,
+) -> Result<AoeEstimate> {
+    if size_ft <= 0 {
+        bail!("--size must be a positive number of feet (got {size_ft})");
+    }
+    let size = size_ft as u32;
+    let (divisor, formula) = match shape {
+        AoeShapeArg::Cone => (10u32, "ceil(size / 10)"),
+        AoeShapeArg::Cube => (5u32, "ceil(size / 5)"),
+        AoeShapeArg::Cylinder => (5u32, "ceil(radius / 5)"),
+        AoeShapeArg::Sphere => (5u32, "ceil(radius / 5)"),
+        AoeShapeArg::Line => (30u32, "ceil(length / 30)"),
+    };
+    let base_targets = size.div_ceil(divisor).max(1);
+    let estimated_targets = match density {
+        AoeDensityArg::Normal => base_targets,
+        AoeDensityArg::Clustered => base_targets + (base_targets / 2).max(1),
+        AoeDensityArg::Spread => base_targets.saturating_sub(1).max(1),
+    };
+    Ok(AoeEstimate {
+        shape: shape.as_str(),
+        size_ft,
+        density: density.as_str(),
+        base_targets,
+        estimated_targets,
+        formula,
+        source: "2014 DMG p.249 (Adjudicating Areas of Effect)",
+    })
+}
+
+pub(super) fn run_aoe(
+    json: bool,
+    shape: AoeShapeArg,
+    size_ft: i32,
+    density: AoeDensityArg,
+) -> Result<()> {
+    let est = estimate_aoe(shape, size_ft, density)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&est).context("failed to serialize AoE estimate")?
+        );
+    } else {
+        println!(
+            "ToTM AoE estimate ({} {} ft, density {}): {} target(s) (base {}, formula {}; {})",
+            est.shape,
+            est.size_ft,
+            est.density,
+            est.estimated_targets,
+            est.base_targets,
+            est.formula,
+            est.source
+        );
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -58,9 +175,10 @@ pub(super) fn quick_state(
     party: Option<String>,
     distance: i32,
     light: &str,
+    mode: QuickModeArg,
     in_lair: bool,
 ) -> Result<()> {
-    let yaml = quick_yaml(foes, distance, light)?;
+    let yaml = quick_yaml_with_mode(foes, distance, light, mode)?;
     let dir = std::env::temp_dir().join(format!("combat-sim-quick-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("quick.yaml");
@@ -430,4 +548,97 @@ pub(super) fn run_simulate(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_yaml_supports_grid_and_totm_modes() {
+        let grid =
+            quick_yaml_with_mode(&["goblin:2".into()], 30, "bright", QuickModeArg::Grid).unwrap();
+        assert!(grid.contains("mode: grid"));
+        assert!(grid.contains("party_zone: near"));
+        assert!(grid.contains("zone: far"));
+
+        let totm_near = quick_yaml_with_mode(
+            &["goblin:2".into(), "orc@engaged".into()],
+            30,
+            "dim",
+            QuickModeArg::Totm,
+        )
+        .unwrap();
+        assert!(totm_near.contains("mode: zones"));
+        assert!(totm_near.contains("party_zone: engaged"));
+        assert!(totm_near.contains("id: engaged"));
+        assert!(totm_near.contains("id: near"));
+        assert!(totm_near.contains("id: far"));
+        assert!(totm_near.contains("{creature: goblin, count: 2, zone: near}"));
+        assert!(totm_near.contains("{creature: orc, count: 1, zone: engaged}"));
+
+        let totm_far =
+            quick_yaml_with_mode(&["archer".into()], 60, "bright", QuickModeArg::Totm).unwrap();
+        assert!(totm_far.contains("{creature: archer, count: 1, zone: far}"));
+
+        let totm_close =
+            quick_yaml_with_mode(&["wolf".into()], 5, "bright", QuickModeArg::Totm).unwrap();
+        assert!(totm_close.contains("{creature: wolf, count: 1, zone: engaged}"));
+
+        assert!(
+            quick_yaml_with_mode(&["goblin@invalid".into()], 30, "bright", QuickModeArg::Totm)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn estimate_aoe_follows_dmg_249_formulas_and_densities() {
+        // 15-ft cone: ceil(15/10) = 2
+        let cone = estimate_aoe(AoeShapeArg::Cone, 15, AoeDensityArg::Normal).unwrap();
+        assert_eq!(cone.base_targets, 2);
+        assert_eq!(cone.estimated_targets, 2);
+
+        // 20-ft radius sphere (Fireball): ceil(20/5) = 4
+        let sphere = estimate_aoe(AoeShapeArg::Sphere, 20, AoeDensityArg::Normal).unwrap();
+        assert_eq!(sphere.base_targets, 4);
+        assert_eq!(sphere.estimated_targets, 4);
+
+        // Clustered fireball: 4 + max(1, 4/2) = 6
+        let clustered = estimate_aoe(AoeShapeArg::Sphere, 20, AoeDensityArg::Clustered).unwrap();
+        assert_eq!(clustered.estimated_targets, 6);
+
+        // Spread fireball: 4 - 1 = 3
+        let spread = estimate_aoe(AoeShapeArg::Sphere, 20, AoeDensityArg::Spread).unwrap();
+        assert_eq!(spread.estimated_targets, 3);
+
+        // 100-ft line (Lightning Bolt): ceil(100/30) = 4
+        let line = estimate_aoe(AoeShapeArg::Line, 100, AoeDensityArg::Normal).unwrap();
+        assert_eq!(line.base_targets, 4);
+
+        // 10-ft cube / cylinder: ceil(10/5) = 2
+        assert_eq!(
+            estimate_aoe(AoeShapeArg::Cube, 10, AoeDensityArg::Normal)
+                .unwrap()
+                .base_targets,
+            2
+        );
+        assert_eq!(
+            estimate_aoe(AoeShapeArg::Cylinder, 10, AoeDensityArg::Normal)
+                .unwrap()
+                .base_targets,
+            2
+        );
+
+        // Spread never drops below 1.
+        assert_eq!(
+            estimate_aoe(AoeShapeArg::Line, 30, AoeDensityArg::Spread)
+                .unwrap()
+                .estimated_targets,
+            1
+        );
+
+        // Non-positive size fails closed.
+        assert!(estimate_aoe(AoeShapeArg::Sphere, 0, AoeDensityArg::Normal).is_err());
+        assert!(estimate_aoe(AoeShapeArg::Cone, -10, AoeDensityArg::Normal).is_err());
+    }
 }

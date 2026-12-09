@@ -934,9 +934,19 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:settings-hardness-write",
+        "talkdnd settings hardness set|reset",
+        "lib.rs::dispatch Cmd::Settings; settings.rs::run_hardness; migrate.rs::write_meta",
+        "save-meta.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["settings", "hardness", "set", "narrative", "--reason", "gate-probe"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:settings-read",
-        "talkdnd settings / talkdnd settings dice / talkdnd settings automation",
-        "lib.rs::dispatch Cmd::Settings; settings.rs::lines; settings.rs::automation_lines",
+        "talkdnd settings / talkdnd settings dice / talkdnd settings automation / talkdnd settings hardness",
+        "lib.rs::dispatch Cmd::Settings; settings.rs::lines; settings.rs::automation_lines; settings.rs::hardness_lines",
         "none",
         ReadOnly,
         "prints settings; no subcommand and no value are read-only",

@@ -198,6 +198,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             party,
             distance,
             light,
+            mode,
             in_lair,
         } => quick_state(
             &sources,
@@ -206,6 +207,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             party,
             distance,
             &light,
+            mode,
             in_lair,
         ),
         Command::Init {
@@ -1159,6 +1161,11 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             monsters,
             cr,
         } => run_budget(&sources, rules.as_deref(), json, &party, &monsters, &cr),
+        Command::Aoe {
+            shape,
+            size,
+            density,
+        } => run_aoe(json, shape, size, density),
         Command::Party { command } => run_party(&sources, state.as_deref(), seed, command),
         Command::Simulate {
             encounter,
