@@ -4,7 +4,7 @@
 //! Non-SRD content comes from local, gitignored files in `Rules/chargen/local/*.yaml`
 //! (written by `talkdnd data import` or by hand) and is merged over the SRD data at runtime.
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use combat_sim::content::loader::Ruleset;
 use combat_sim::fsutil::atomic_write;
 use serde::{Deserialize, Serialize};
@@ -110,12 +110,35 @@ pub struct Res {
     pub notes: Option<String>,
 }
 
+/// A combat ref a class grants at a class level (written into the sheet
+/// combat block's `actions:` / `features:` lists). Data mistakes fail closed:
+/// `level < 1`, an empty `ref`, an unknown `list` or an unknown param template.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CombatFeature {
+    /// Class level (or subclass level for [`Sub`]) that grants the ref.
+    #[serde(default)]
+    pub level: i32,
+    /// Combat ability id (`features.yaml` in the same edition).
+    #[serde(default, rename = "ref")]
+    pub reference: String,
+    /// `actions` or `features` (passive abilities go under `features`).
+    #[serde(default)]
+    pub list: String,
+    /// Optional `params` for the ref. Values may use the template
+    /// `{sneak_attack_dice}`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Sub {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
     pub features: Vec<Feature>,
+    /// Combat refs granted at subclass levels: `(level, ref, list)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combat_features: Vec<CombatFeature>,
     /// Armor proficiencies granted by this subclass (e.g. 2014 Life: heavy).
     #[serde(default)]
     pub armor_proficiency: Vec<String>,
@@ -268,6 +291,9 @@ pub struct ClassDef {
     pub subclass_level: Option<i32>,
     #[serde(default)]
     pub features: Vec<Feature>,
+    /// Combat refs this class grants at class levels: `(class level, ref, list)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combat_features: Vec<CombatFeature>,
     #[serde(default)]
     pub resources: Vec<Res>,
     #[serde(default)]
@@ -433,6 +459,7 @@ impl Book {
                             e.armor_proficiency = s.armor_proficiency;
                         }
                         e.features.extend(s.features);
+                        e.combat_features.extend(s.combat_features);
                         e.spells.extend(s.spells);
                     }
                     if c.multiclass_prereq.is_some() {
@@ -442,6 +469,7 @@ impl Book {
                         have.multiclass_proficiencies = c.multiclass_proficiencies;
                     }
                     have.features.extend(c.features);
+                    have.combat_features.extend(c.combat_features);
                     have.resources.extend(c.resources);
                     have.spells.extend(c.spells);
                     have.features_grants.extend(c.features_grants);
@@ -469,6 +497,279 @@ impl Book {
     pub fn class(&self, id: &str) -> Option<&ClassDef> {
         self.classes.get(id)
     }
+}
+
+/// The only param template the class data may use (before the class level is
+/// known): Sneak Attack scales `((level + 1) / 2)` d6 at the granting class's
+/// level.
+const SNEAK_ATTACK_DICE_TEMPLATE: &str = "sneak_attack_dice";
+
+fn sneak_attack_dice(level: i32) -> i32 {
+    ((level.clamp(1, 20) + 1) / 2).max(1)
+}
+
+/// Substitute `{sneak_attack_dice}` in one param value; unknown or unterminated
+/// templates are data mistakes and fail closed.
+fn resolve_template(value: &str, level: i32, reference: &str, param: &str) -> Result<String> {
+    let mut out = String::new();
+    let mut rest = value;
+    while let Some(start) = rest.find('{') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        let Some(end) = after.find('}') else {
+            bail!("combat feature `{reference}` param `{param}` has an unterminated `{{` template");
+        };
+        let name = &after[..end];
+        if name != SNEAK_ATTACK_DICE_TEMPLATE {
+            bail!(
+                "combat feature `{reference}` param `{param}` uses unknown template `{{{name}}}`"
+            );
+        }
+        out.push_str(&format!("{}d6", sneak_attack_dice(level)));
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+/// Resolve one class-data grant at a class level: `(is_action, params)`. Fails
+/// closed on data mistakes (`level < 1`, an empty ref, an unknown list or an
+/// unknown template).
+fn resolve_combat_feature(
+    grant: &CombatFeature,
+    level: i32,
+) -> Result<(bool, BTreeMap<String, String>)> {
+    if grant.level < 1 {
+        bail!(
+            "combat feature `{}` has level {} (must be >= 1)",
+            grant.reference,
+            grant.level
+        );
+    }
+    if grant.reference.trim().is_empty() {
+        bail!("combat feature at level {} has an empty `ref`", grant.level);
+    }
+    let is_action = match grant.list.as_str() {
+        "actions" => true,
+        "features" => false,
+        other => bail!(
+            "combat feature `{}` has unknown list `{other}` (expected `actions` or `features`)",
+            grant.reference
+        ),
+    };
+    let mut params = BTreeMap::new();
+    for (key, value) in &grant.params {
+        params.insert(
+            key.clone(),
+            resolve_template(value, level, &grant.reference, key)?,
+        );
+    }
+    Ok((is_action, params))
+}
+
+/// The flow-style `params` value written into the sheet (`{dice: "1d6"}`).
+fn params_yaml(params: &BTreeMap<String, String>) -> Option<String> {
+    if params.is_empty() {
+        return None;
+    }
+    let inner = params
+        .iter()
+        .map(|(key, value)| {
+            let value = value.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("{key}: \"{value}\"")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!("{{{inner}}}"))
+}
+
+/// The `dice` of a program-written Sneak Attack ref: `Nd6` for `N` in 1..=10.
+fn program_sneak_dice(value: &str) -> bool {
+    value
+        .strip_suffix("d6")
+        .and_then(|n| n.parse::<i32>().ok())
+        .is_some_and(|n| (1..=10).contains(&n))
+}
+
+fn find_ref(block: &serde_norway::Value, id: &str) -> Option<(&'static str, usize)> {
+    for list in ["actions", "features"] {
+        if let Some(serde_norway::Value::Sequence(entries)) = block.get(list) {
+            if let Some(index) = entries
+                .iter()
+                .position(|entry| entry.get("ref").and_then(|v| v.as_str()) == Some(id))
+            {
+                return Some((list, index));
+            }
+        }
+    }
+    None
+}
+
+fn append_ref(
+    block: &mut serde_norway::Value,
+    list: &str,
+    reference: &str,
+    params: Option<&str>,
+) -> Result<()> {
+    let serde_norway::Value::Mapping(map) = block else {
+        bail!("the combat block is not a mapping");
+    };
+    let key = serde_norway::Value::String(list.to_string());
+    let mut entry = serde_norway::Mapping::new();
+    entry.insert(
+        serde_norway::Value::String("ref".into()),
+        serde_norway::Value::String(reference.to_string()),
+    );
+    if let Some(params) = params {
+        let value: serde_norway::Value = serde_norway::from_str(params)
+            .with_context(|| format!("combat ref `{reference}` params are invalid"))?;
+        entry.insert(serde_norway::Value::String("params".into()), value);
+    }
+    let entry = serde_norway::Value::Mapping(entry);
+    match map.get_mut(&key) {
+        Some(serde_norway::Value::Sequence(entries)) => entries.push(entry),
+        Some(_) => bail!("combat block `{list}` is not a list"),
+        None => {
+            map.insert(key, serde_norway::Value::Sequence(vec![entry]));
+        }
+    }
+    Ok(())
+}
+
+/// Rewrite a program-written `Nd6` Sneak Attack dice value; keep every other
+/// value verbatim and report it.
+fn sync_sneak_dice(
+    block: &mut serde_norway::Value,
+    list: &str,
+    index: usize,
+    reference: &str,
+    desired: &str,
+    lines: &mut Vec<String>,
+) -> Result<()> {
+    let Some(serde_norway::Value::Sequence(entries)) = block.get_mut(list) else {
+        bail!("combat block `{list}` is not a list");
+    };
+    let Some(entry) = entries.get_mut(index) else {
+        bail!("combat block `{list}` entry {index} vanished");
+    };
+    let current = entry
+        .get("params")
+        .and_then(|params| params.get("dice"))
+        .and_then(|dice| dice.as_str())
+        .map(str::to_string);
+    match current {
+        Some(current) if current == desired => {}
+        Some(current) if program_sneak_dice(&current) => {
+            let Some(serde_norway::Value::Mapping(params)) = entry.get_mut("params") else {
+                bail!("combat ref `{reference}` params are not a mapping");
+            };
+            params.insert(
+                serde_norway::Value::String("dice".into()),
+                serde_norway::Value::String(desired.to_string()),
+            );
+            lines.push(format!(
+                "combat block: {reference} dice {current} → {desired}"
+            ));
+        }
+        Some(current) => lines.push(format!(
+            "combat block: {reference} dice {current} kept (hand-edited; class grants {desired})"
+        )),
+        None => {
+            let serde_norway::Value::Mapping(entry) = entry else {
+                bail!("combat ref `{reference}` is not a mapping");
+            };
+            let params = match entry
+                .entry(serde_norway::Value::String("params".into()))
+                .or_insert_with(|| serde_norway::Value::Mapping(serde_norway::Mapping::new()))
+            {
+                serde_norway::Value::Mapping(params) => params,
+                _ => bail!("combat ref `{reference}` params are not a mapping"),
+            };
+            params.insert(
+                serde_norway::Value::String("dice".into()),
+                serde_norway::Value::String(desired.to_string()),
+            );
+            lines.push(format!("combat block: {reference} dice added ({desired})"));
+        }
+    }
+    Ok(())
+}
+
+/// Idempotently add the class-granted combat refs to a sheet combat block.
+/// Returns one human-readable line per change (empty = nothing to do).
+///
+/// Add-only: a ref that already exists in `actions` or `features` is never
+/// duplicated, moved or removed; a missing/empty list is created. Hand-written
+/// params are kept — only a program-written `Nd6` Sneak Attack dice value is
+/// refreshed to the class level's value.
+pub fn sync_combat_feature_refs(
+    block: &mut serde_norway::Value,
+    book: &Book,
+    ruleset: &str,
+    classes: &[crate::charsheet::ClassEntry],
+) -> Result<Vec<String>> {
+    if classes.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !matches!(block, serde_norway::Value::Mapping(_)) {
+        bail!("{ruleset} combat block is not a mapping");
+    }
+    let mut lines = Vec::new();
+    for entry in classes {
+        if entry.level < 1 {
+            continue;
+        }
+        let Some(class) = book.class(&entry.id) else {
+            continue;
+        };
+        let mut grants: Vec<&CombatFeature> = class
+            .combat_features
+            .iter()
+            .filter(|grant| grant.level <= entry.level)
+            .collect();
+        if let Some(sub) = entry
+            .subclass
+            .as_deref()
+            .and_then(|sub| class.subclasses.get(sub))
+        {
+            grants.extend(
+                sub.combat_features
+                    .iter()
+                    .filter(|grant| grant.level <= entry.level),
+            );
+        }
+        for grant in grants {
+            let (is_action, params) = resolve_combat_feature(grant, entry.level)?;
+            let target_list = if is_action { "actions" } else { "features" };
+            if let Some((found_list, index)) = find_ref(block, &grant.reference) {
+                if found_list != target_list {
+                    lines.push(format!(
+                        "combat block: {} is in {found_list} (kept; class grants it as {target_list})",
+                        grant.reference
+                    ));
+                } else if grant.reference == "sneak-attack" {
+                    if let Some(desired) = params.get("dice") {
+                        sync_sneak_dice(
+                            block,
+                            found_list,
+                            index,
+                            &grant.reference,
+                            desired,
+                            &mut lines,
+                        )?;
+                    }
+                }
+                continue;
+            }
+            let params = params_yaml(&params);
+            append_ref(block, target_list, &grant.reference, params.as_deref())?;
+            lines.push(format!(
+                "combat block: added {target_list} ref {} ({} {})",
+                grant.reference, entry.id, entry.level
+            ));
+        }
+    }
+    Ok(lines)
 }
 
 /// The sheet list mode for a class: `spellbook` (wizard), else `known`

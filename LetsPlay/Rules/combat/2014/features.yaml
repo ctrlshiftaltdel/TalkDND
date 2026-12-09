@@ -153,3 +153,24 @@ abilities:
     effects: [{note: "Bardic Inspiration (2014): target gains one Bardic Inspiration die (d6, d8 at L5, d10 at L10, d12 at L15) usable within 10 minutes."}]
     ai: {role: buff}
     source: "SRD 5.1 Bard L1: bonus action, one creature within 60 ft gains a Bardic Inspiration die usable within 10 minutes"
+  # Extra Attack is a passive feat: the engine takes the maximum `extra_attacks`
+  # across the creature's passive features, so Extra Attack from two classes
+  # (multiclassing) does not stack. 2014 names: Extra Attack / (2) / (3).
+  - id: extra-attack
+    name: Extra Attack
+    tags: [class]
+    activation: passive
+    extra_attacks: 1
+    source: "SRD 5.1 Fighter L5, Barbarian L5, Monk L5, Paladin L5, Ranger L5: Beginning at 5th level, you can attack twice, instead of once, whenever you take the Attack action on your turn. The number of attacks increases to three when you reach 11th level in this class and to four when you reach 20th level in this class."
+  - id: two-extra-attacks
+    name: Extra Attack (2)
+    tags: [class]
+    activation: passive
+    extra_attacks: 2
+    source: "SRD 5.1 Fighter L11: your number of attacks increases to three when you reach 11th level in this class"
+  - id: three-extra-attacks
+    name: Extra Attack (3)
+    tags: [class]
+    activation: passive
+    extra_attacks: 3
+    source: "SRD 5.1 Fighter L20: your number of attacks increases to four when you reach 20th level in this class"

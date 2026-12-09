@@ -1,6 +1,9 @@
 //! Character sheet generation: weapon attacks, class features, resources, and spell slots.
 
-use super::{at, import_hint, Book, ClassDef, Count, Feature, Weapon};
+use super::{
+    at, import_hint, params_yaml, resolve_combat_feature, Book, ClassDef, CombatFeature, Count,
+    Feature, Weapon,
+};
 use crate::chargen::Creation;
 use crate::data;
 use std::collections::BTreeMap;
@@ -469,25 +472,37 @@ pub fn generate(c: &Creation, book: &Book, root: Option<&Path>) -> Generated {
         }
     }
     feats.sort_by_key(|f| f.0);
-    if cid == "rogue" {
-        let n = (lvl + 1) / 2;
-        for f in feats.iter_mut().filter(|f| f.1 == "Sneak Attack") {
-            f.2 = format!("{}（当前 {n}d6）", f.2);
-        }
-        g.refs.push((
-            "sneak-attack".into(),
-            Some(format!("{{dice: \"{n}d6\"}}")),
-            false,
-        ));
-        if lvl >= 2 {
-            g.refs.push(("cunning-action".into(), None, true));
-        }
+    // Class/subclass combat refs (data-driven; replaces the former hard-coded
+    // rogue/fighter/Life pushes). A bad data row is reported, not silently
+    // dropped; shipped data is covered by the classdata data-integrity test.
+    let mut grants: Vec<&CombatFeature> = cl
+        .combat_features
+        .iter()
+        .filter(|grant| grant.level <= lvl)
+        .collect();
+    if let Some(s) = sub.as_deref().and_then(|s| cl.subclasses.get(s)) {
+        grants.extend(s.combat_features.iter().filter(|grant| grant.level <= lvl));
     }
-    if cid == "fighter" {
-        g.refs.push(("second-wind".into(), None, true));
-    }
-    if cid == "cleric" && sub.as_deref() == Some("life") {
-        g.refs.push(("disciple-of-life".into(), None, false));
+    for grant in grants {
+        let (is_action, params) = match resolve_combat_feature(grant, lvl) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                g.warnings
+                    .push(format!("combat_features data error: {error}"));
+                continue;
+            }
+        };
+        if let Some(dice) = params.get("dice") {
+            // Level-scaled prose on the matching feature row (Sneak Attack).
+            for f in feats
+                .iter_mut()
+                .filter(|f| crate::chargen::slug(&f.1) == grant.reference)
+            {
+                f.2 = format!("{}（当前 {dice}）", f.2);
+            }
+        }
+        g.refs
+            .push((grant.reference.clone(), params_yaml(&params), is_action));
     }
     g.features = feats;
 

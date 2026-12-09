@@ -427,3 +427,250 @@ mod background_import_tests {
         assert_eq!(x.options["B"].gold, 50);
     }
 }
+
+fn refs(g: &Generated) -> Vec<(String, Option<String>, bool)> {
+    g.refs.clone()
+}
+
+#[test]
+fn class_combat_features_are_data_driven_in_both_editions() {
+    for rs in ["2014", "2024"] {
+        let book = Book::srd(rs);
+
+        let rogue1 = generate(&pc(rs, "rogue", 1, [10; 6], &[]), &book, None);
+        assert_eq!(
+            refs(&rogue1),
+            vec![(
+                "sneak-attack".to_string(),
+                Some("{dice: \"1d6\"}".to_string()),
+                false
+            )],
+            "{rs} rogue 1"
+        );
+        let rogue2 = generate(&pc(rs, "rogue", 2, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&rogue2).contains(&("cunning-action".into(), None, true)),
+            "{rs} rogue 2: {:?}",
+            refs(&rogue2)
+        );
+        let rogue5 = generate(&pc(rs, "rogue", 5, [10; 6], &[]), &book, None);
+        assert_eq!(
+            refs(&rogue5),
+            vec![
+                (
+                    "sneak-attack".to_string(),
+                    Some("{dice: \"3d6\"}".to_string()),
+                    false
+                ),
+                ("cunning-action".to_string(), None, true),
+                ("uncanny-dodge".to_string(), None, true),
+            ],
+            "{rs} rogue 5"
+        );
+
+        let fighter1 = generate(&pc(rs, "fighter", 1, [10; 6], &[]), &book, None);
+        assert_eq!(
+            refs(&fighter1),
+            vec![("second-wind".to_string(), None, true)],
+            "{rs} fighter 1"
+        );
+        let fighter5 = generate(&pc(rs, "fighter", 5, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&fighter5).contains(&("extra-attack".into(), None, false)),
+            "{rs} fighter 5: {:?}",
+            refs(&fighter5)
+        );
+        let fighter11 = generate(&pc(rs, "fighter", 11, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&fighter11).contains(&("two-extra-attacks".into(), None, false)),
+            "{rs} fighter 11: {:?}",
+            refs(&fighter11)
+        );
+        let fighter20 = generate(&pc(rs, "fighter", 20, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&fighter20).contains(&("three-extra-attacks".into(), None, false)),
+            "{rs} fighter 20: {:?}",
+            refs(&fighter20)
+        );
+
+        let barbarian1 = generate(&pc(rs, "barbarian", 1, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&barbarian1).contains(&("rage".into(), None, true)),
+            "{rs} barbarian 1: {:?}",
+            refs(&barbarian1)
+        );
+        let barbarian2 = generate(&pc(rs, "barbarian", 2, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&barbarian2).contains(&("reckless-attack".into(), None, true)),
+            "{rs} barbarian 2: {:?}",
+            refs(&barbarian2)
+        );
+
+        let monk2 = generate(&pc(rs, "monk", 2, [10; 6], &[]), &book, None);
+        for id in ["flurry-of-blows", "patient-defense", "step-of-the-wind"] {
+            assert!(
+                refs(&monk2).contains(&(id.into(), None, true)),
+                "{rs} monk 2 missing {id}: {:?}",
+                refs(&monk2)
+            );
+        }
+
+        let smite = if rs == "2014" {
+            "divine-smite"
+        } else {
+            "paladin-smite"
+        };
+        let paladin2 = generate(&pc(rs, "paladin", 2, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&paladin2).contains(&(smite.into(), None, true)),
+            "{rs} paladin 2: {:?}",
+            refs(&paladin2)
+        );
+
+        let bard1 = generate(&pc(rs, "bard", 1, [10; 6], &[]), &book, None);
+        assert!(
+            refs(&bard1).contains(&("bardic-inspiration".into(), None, true)),
+            "{rs} bard 1: {:?}",
+            refs(&bard1)
+        );
+    }
+    // Life Domain: subclass grant at its own level (2014: 1, 2024: 3).
+    let book14 = Book::srd("2014");
+    let mut life14 = pc("2014", "cleric", 1, [10; 6], &[]);
+    life14.subclass = Some("life".into());
+    assert!(
+        refs(&generate(&life14, &book14, None)).contains(&("disciple-of-life".into(), None, false)),
+        "2014 life 1"
+    );
+    let book24 = Book::srd("2024");
+    let mut life24 = pc("2024", "cleric", 3, [10; 6], &[]);
+    life24.subclass = Some("life".into());
+    assert!(
+        refs(&generate(&life24, &book24, None)).contains(&("disciple-of-life".into(), None, false)),
+        "2024 life 3"
+    );
+}
+
+#[test]
+fn sneak_attack_dice_scale_with_the_class_level() {
+    let book = Book::srd("2014");
+    for (level, dice) in [
+        (1, "1d6"),
+        (2, "1d6"),
+        (3, "2d6"),
+        (5, "3d6"),
+        (19, "10d6"),
+        (20, "10d6"),
+    ] {
+        let g = generate(&pc("2014", "rogue", level, [10; 6], &[]), &book, None);
+        let sneak = g
+            .refs
+            .iter()
+            .find(|r| r.0 == "sneak-attack")
+            .unwrap_or_else(|| panic!("level {level} has no sneak-attack ref"));
+        assert_eq!(
+            sneak.1.as_deref(),
+            Some(&*format!("{{dice: \"{dice}\"}}")),
+            "level {level}"
+        );
+        assert!(g
+            .features
+            .iter()
+            .any(|f| f.1 == "Sneak Attack" && f.2.contains(dice)));
+    }
+}
+
+#[test]
+fn combat_feature_data_mistakes_fail_closed() {
+    let grant = |level, reference: &str, list: &str, params: &[(&str, &str)]| CombatFeature {
+        level,
+        reference: reference.into(),
+        list: list.into(),
+        params: params
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect(),
+    };
+    let cases = [
+        (grant(1, "x", "bogus", &[]), "unknown list `bogus`"),
+        (grant(0, "x", "actions", &[]), "must be >= 1"),
+        (grant(1, "  ", "actions", &[]), "empty `ref`"),
+        (
+            grant(1, "x", "features", &[("dice", "{nonesuch}")]),
+            "unknown template `{nonesuch}`",
+        ),
+        (
+            grant(1, "x", "features", &[("dice", "{sneak_attack_dice")]),
+            "unterminated",
+        ),
+    ];
+    for (grant, expected) in cases {
+        let error = resolve_combat_feature(&grant, 5)
+            .err()
+            .unwrap_or_else(|| panic!("`{expected}` was accepted"));
+        assert!(
+            error.to_string().contains(expected),
+            "expected `{expected}`, got `{error}`"
+        );
+    }
+    let (action, params) = resolve_combat_feature(
+        &grant(
+            1,
+            "sneak-attack",
+            "features",
+            &[("dice", "{sneak_attack_dice}d6")],
+        ),
+        5,
+    )
+    .unwrap();
+    assert!(!action);
+    assert_eq!(params["dice"], "3d6d6");
+}
+
+fn combat_feature_refs(rs: &str) -> Vec<String> {
+    let book = Book::srd(rs);
+    let mut out = Vec::new();
+    for class in book.classes.values() {
+        out.extend(class.combat_features.iter().map(|g| g.reference.clone()));
+        for sub in class.subclasses.values() {
+            out.extend(sub.combat_features.iter().map(|g| g.reference.clone()));
+        }
+    }
+    out
+}
+
+#[test]
+fn class_data_combat_refs_exist_in_the_edition_features_file() {
+    for rs in ["2014", "2024"] {
+        let path = format!(
+            "{}/../../LetsPlay/Rules/combat/{rs}/features.yaml",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
+        let value: serde_norway::Value = serde_norway::from_str(&text).unwrap();
+        let ids: std::collections::BTreeSet<&str> = value
+            .get("abilities")
+            .and_then(|v| v.as_sequence())
+            .unwrap_or_else(|| panic!("{path} has no abilities"))
+            .iter()
+            .filter_map(|ability| ability.get("id").and_then(|id| id.as_str()))
+            .collect();
+        for reference in combat_feature_refs(rs) {
+            assert!(
+                ids.contains(reference.as_str()),
+                "{rs}: combat_features references `{reference}`, not in {path}"
+            );
+        }
+        let refs = combat_feature_refs(rs);
+        let (present, absent) = if rs == "2014" {
+            ("divine-smite", "paladin-smite")
+        } else {
+            ("paladin-smite", "divine-smite")
+        };
+        assert!(refs.iter().any(|r| r == present), "{rs} misses {present}");
+        assert!(
+            !refs.iter().any(|r| r == absent),
+            "{rs} references the other edition's smite id `{absent}`"
+        );
+    }
+}

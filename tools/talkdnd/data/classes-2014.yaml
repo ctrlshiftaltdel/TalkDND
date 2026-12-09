@@ -26,6 +26,11 @@ classes:
       - [15, Persistent Rage, 狂暴只在昏迷或主动结束时提前结束]
       - [18, Indomitable Might, 力量检定结果低于力量值时按力量值计]
       - [20, Primal Champion, 力量与体质 +4（上限 24）]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: rage, list: actions}
+      - {level: 2, ref: reckless-attack, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: rage, name: Rage, recharge: long, by_level: [2,2,3,3,3,4,4,4,4,4,4,5,5,5,5,5,6,6,6,99], notes: "伤害加值 +2（9 级 +3，16 级 +4）；20 级无限"}
     subclasses:
@@ -176,6 +181,9 @@ classes:
       - [6, Countercharm, 动作演奏，附近盟友对恐慌与魅惑豁免优势]
       - [10, Magical Secrets, 从任意职业法术表学两个法术（14、18 级再学）]
       - [20, Superior Inspiration, 投先攻时若无激励次数则恢复 1 次]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: bardic-inspiration, list: actions}
     resources:
       - {id: bardic-inspiration, name: Bardic Inspiration, recharge: long, formula: cha, notes: "d6（5 级 d8，10 级 d10，15 级 d12）；5 级起短休恢复", short_from: 5}
     subclasses:
@@ -338,6 +346,9 @@ classes:
           - [6, Blessed Healer, 为他人治疗时自己也恢复]
           - [8, Divine Strike, 每回合一次武器命中额外光耀伤害]
           - [17, Supreme Healing, 治疗骰取最大值]
+        # combat_features: (subclass level, combat ref, list)
+        combat_features:
+          - {level: 1, ref: disciple-of-life, list: features}
   druid:
     # 基础职业法术表（只收 SRD 法术），生成自上游 5e-database
     # 2014 spells[].classes（2026-10-28，TASK-0123）.
@@ -548,6 +559,13 @@ classes:
       - [3, Martial Archetype, 选择子职]
       - [5, Extra Attack, 攻击动作攻击两次（11 级三次，20 级四次）]
       - [9, Indomitable, 重骰一次失败的豁免]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: second-wind, list: actions}
+      - {level: 2, ref: action-surge, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
+      - {level: 11, ref: two-extra-attacks, list: features}
+      - {level: 20, ref: three-extra-attacks, list: features}
     resources:
       - {id: second-wind, name: Second Wind, recharge: short, by_level: [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]}
       - {id: action-surge, name: Action Surge, recharge: short, from: 2, by_level: [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,2,2,2,2]}
@@ -586,6 +604,12 @@ classes:
       - [15, Timeless Body, 不再衰老，不需饮食]
       - [18, Empty Body, 花气隐形并获得抗性]
       - [20, Perfect Self, 投先攻时无气则恢复 4 点]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 2, ref: flurry-of-blows, list: actions}
+      - {level: 2, ref: patient-defense, list: actions}
+      - {level: 2, ref: step-of-the-wind, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: ki, name: Ki, recharge: short, from: 2, formula: level, notes: "豁免 DC = 8 + 熟练 + 感知"}
     subclasses:
@@ -651,6 +675,11 @@ classes:
       - [10, Aura of Courage, 光环内盟友不会恐慌]
       - [11, Improved Divine Smite, 近战武器命中额外 1d8 光耀]
       - [14, Cleansing Touch, 动作结束法术效果，次数 = 魅力调整值]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: lay-on-hands, list: actions}
+      - {level: 2, ref: divine-smite, list: actions}
+      - {level: 5, ref: extra-attack, list: features}
     resources:
       - {id: lay-on-hands, name: Lay on Hands, recharge: long, formula: 5*level, notes: 治疗池（HP）}
       - {id: divine-sense, name: Divine Sense, recharge: long, formula: 1+cha}
@@ -737,6 +766,9 @@ classes:
       - [14, Vanish, 附赠动作躲藏，不可被非魔法追踪]
       - [18, Feral Senses, 感知看不见的生物]
       - [20, Foe Slayer, 每回合一次对宿敌攻击或伤害加感知调整值]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 5, ref: extra-attack, list: features}
     subclasses:
       hunter:
         name: Hunter
@@ -764,6 +796,11 @@ classes:
       - [15, Slippery Mind, 感知豁免熟练]
       - [18, Elusive, 未失能时攻击你不能有优势]
       - [20, Stroke of Luck, 未命中改为命中或检定按 20 计，每短休一次]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 1, ref: sneak-attack, list: features, params: {dice: "{sneak_attack_dice}"}}
+      - {level: 2, ref: cunning-action, list: actions}
+      - {level: 5, ref: uncanny-dodge, list: actions}
     subclasses:
       thief:
         name: Thief
@@ -911,6 +948,9 @@ classes:
       - [2, Font of Magic, 术法点：与法术位互换]
       - [3, Metamagic, 选择两种超魔（10、17 级再加）]
       - [20, Sorcerous Restoration, 短休恢复 4 术法点]
+    # combat_features: (class level, combat ref, list)
+    combat_features:
+      - {level: 3, ref: metamagic-quickened-spell, list: actions}
     resources:
       - {id: sorcery-points, name: Sorcery Points, recharge: long, from: 2, formula: level}
     subclasses:

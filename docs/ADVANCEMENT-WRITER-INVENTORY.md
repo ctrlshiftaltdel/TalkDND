@@ -43,7 +43,7 @@
 | 命令 / 代码定位 | 写入对象 | 现有锁 | 可与成长提交并发 | 建议接入 | 未接入时的行为 | 备注 |
 |---|---|---|---|---|---|---|
 | `talkdnd char <who> <op>`（除 `spells` 只读视图）：`charsheet::run`（`charsheet.rs:3672`）→ `apply` → `commit`（`charsheet.rs:993`） | `sheets/<id>.yaml`、`combat/party-state.yaml`、`Characters/*.md`，并追加最新会话日志（`charsheet.rs:2952`） | 无保存级锁；party 保存后取完整性锁 | **是**（三个目标都在 D 发布集合内） | **SAVE 锁** | 所有 op 先在内存应用，再 `commit()` 一次写 YAML → party → Markdown；批量中任一 op 失败则不写（注释声明），但跨文件仍非事务。 | **`char show` 也走这条路径**，不是只读；#285 已明确排除“char show 是只读候选”。 |
-| `talkdnd char <who> spells`（普通视图）：`charsheet::run` 提前返回 `spells_view`（`charsheet.rs:3696`） | 无（不写 sheet/party/Markdown） | 无 | 否（命令本身不写；外层审计可能写清单） | **声明只读** | 不写 sheet、party、Markdown；`spells adopt/sync/terrain` 不在此提前返回范围内，仍会写。 | 只读判定必须区分 `SpellsCmd` 子命令；`Cmd::Char` 仍走 tracked 外层审计，可能改写 `integrity.yaml` baseline（§3.1）。 |
+| `talkdnd char <who> spells`（普通视图）：`charsheet::run` 提前返回 `spells_view`（`charsheet.rs:3696`） | 无（不写 sheet/party/Markdown） | 无 | 否（命令本身不写；外层审计可能写清单） | **声明只读** | 不写 sheet、party、Markdown；`spells adopt/sync/terrain` 与 `features sync` 不在此提前返回范围内，仍会写。 | 只读判定必须区分 `SpellsCmd` 子命令；`Cmd::Char` 仍走 tracked 外层审计，可能改写 `integrity.yaml` baseline（§3.1）。 |
 | `talkdnd chargen *`：`chargen_cmd`（`lib.rs:1599`）→ `chargen::store`（`chargen.rs:173`，路径 `chargen.rs:149`） | `chargen.json` | 无 | **是**（存档内文件；不在 D 发布集合，但会与迁移/提交交错） | **SAVE 锁** | `status`/`roll`/`array`/`pointbuy`/`assign`/`asi`/`set`/`validate` 等都会在命令末尾写回 `chargen.json`；`roll` 还会写会话日志/`rolls.log`。 | 建卡状态是存档内容的一部分；不是“只读查询”。 |
 | `talkdnd chargen sheet`：`lib.rs:1860` → `atomic_write(Characters/<id>.md)` → `add_to_party`（`lib.rs:1560`）→ `charsheet::from_chargen`（`charsheet.rs:1226`） | `Characters/<id>.md`、`combat/campaign.yaml`（party 列表）、`sheets/<id>.yaml`（`from_chargen` 内 `commit`/`store`） | 无 | **是** | **SAVE 锁** | 写 Markdown → 改 campaign party → 写结构化 sheet；分步执行，非事务。 | 与升级/角色卡写者共享 `Characters/`、`sheets/`、`campaign.yaml`。 |
 | `talkdnd chargen confirm`：`lib.rs:1882` → 可能 `progress::loot` → `chargen::store` | `progress.yaml`、`Sessions/*.md`、`chargen.json` | 无 | **是** | **SAVE 锁** | 首次确认可能发放起始金币（写进度 + 日志），然后写回 `chargen.json`。 | 不能只按“建卡状态”处理。 |
@@ -171,9 +171,9 @@
 | `combat-sim content list/show/check` / `pack list/show/verify` | 只读内容文件。 | `N/A` | `content import-srd-prose`/`content import-srd-pack`/`content import-srd` 与 `content pack build/release` 按 `--out` 位置区分；目标在存档内时是写者。 |
 | `combat-sim party show` | 只读 party-state。 | `N/A` | `party rest/set-hp/sync` 会写。 |
 
-**只读命令 ≠ 整次运行不写存档。** 上表条目按 `tools/advancement-lock` 登记表分类：`ReadOnly`/`ControlMetadata` 条目自 #317（`ab6d7f24`，#285 已收口）起不再走 `lib.rs::run` 的外层 `audit::after_command`，干净存档上整次运行整树字节一致（`transition_gate.rs::read_only_commands_preserve_a_clean_legacy_save_and_baseline` 以固定旧 baseline 日期回归）；`guard`/`secret list` 属 `ControlMetadata`，仅允许 `secret-terms.cache.json` 增量。仍未移出的是 `char` 写者条目（含 `char show` 与 `spells adopt/sync/terrain`；普通 `spells` 视图走 `char-spells-read` 只读条目）。不得把“未跟踪”当成“无写入”；写者条目仍以各自 Issue 与代码为准。
+**只读命令 ≠ 整次运行不写存档。** 上表条目按 `tools/advancement-lock` 登记表分类：`ReadOnly`/`ControlMetadata` 条目自 #317（`ab6d7f24`，#285 已收口）起不再走 `lib.rs::run` 的外层 `audit::after_command`，干净存档上整次运行整树字节一致（`transition_gate.rs::read_only_commands_preserve_a_clean_legacy_save_and_baseline` 以固定旧 baseline 日期回归）；`guard`/`secret list` 属 `ControlMetadata`，仅允许 `secret-terms.cache.json` 增量。仍未移出的是 `char` 写者条目（含 `char show`、`spells adopt/sync/terrain` 与 `features sync`；普通 `spells` 视图走 `char-spells-read` 只读条目）。不得把“未跟踪”当成“无写入”；写者条目仍以各自 Issue 与代码为准。
 
-**`char <who> spells` 的只读视图**：`charsheet::run` 在 `commit()` 之前提前返回（`charsheet.rs:3696`），本身不写 sheet/party/Markdown；#317 起该视图走 gate `char-spells-read` 只读条目，不触发外层审计。`spells adopt/sync/terrain` 与其他 `char` op（含 `char show`）仍走写者条目 `talkdnd:char`，可能改写 `integrity.yaml` baseline。
+**`char <who> spells` 的只读视图**：`charsheet::run` 在 `commit()` 之前提前返回（`charsheet.rs:3696`），本身不写 sheet/party/Markdown；#317 起该视图走 gate `char-spells-read` 只读条目，不触发外层审计。`spells adopt/sync/terrain`、`features sync` 与其他 `char` op（含 `char show`）仍走写者条目 `talkdnd:char`，可能改写 `integrity.yaml` baseline。
 
 ### 3.2 明确**不是**只读的易混路径
 
@@ -182,7 +182,7 @@
 | `guard` | `secret::guard_terms` → `collect` → `store_cache` 写 `secret-terms.cache.json` | #285 提醒；`secret.rs:237`/`458`/`493`。 |
 | `secret list` | 同上，`list_lines` → `collect` → 缓存写入 | `secret.rs:145`/`458`。 |
 | `char show` | `Op::Show` 走 `charsheet::run` 的 `commit()`，写 YAML/party/Markdown；普通 `spells` 视图在 `commit()` 前提前返回 | #285 已明确；`charsheet.rs:3672`/`993`/`3696`。 |
-| `char <who> spells adopt/sync/terrain` | 不满足只读提前返回条件，仍走 `commit()` | `charsheet.rs:3696`。 |
+| `char <who> spells adopt/sync/terrain`、`char <who> features sync` | 不满足只读提前返回条件，仍走 `commit()` | `charsheet.rs:3696`。 |
 | `adventure index build` | 可在书目录（含存档内目录）写 `structured.json` | #281 已明确；`bookindex.rs:208`。 |
 | `adventure section`（超前/DM-only + `--reason`） | 追加会话日志 | #281 已明确；`adventure.rs:617`。 |
 | `check`（无参数）/ `integrity status` | `audit::audit` 可能为旧存档创建清单/baseline | `audit.rs:294`。 |

@@ -50,6 +50,16 @@ combat-sim 仍从角色卡的 `combat yaml` 块读数据，从 `party-state.yaml
 
 **数量与来源**：来源校验按职业表 + 子职授予 + Magical Secrets（`classes-<版本>.yaml`）失败关闭；D-8——工具不强制"刚长休才能准备"，只在成功时提示。升级后数量上限变化由 `level-up` 提示新增选择，已有法术与 ref 不会被静默删除。
 
+### 职业战斗特性 refs（v1.15）
+
+combat 块的 `actions:` / `features:` 除了法术 ref，还写职业按等级授予的战斗能力 ref（授予表随 `talkdnd` 内置的职业数据，能力本体在该版本 `Rules/combat/<版本>/features.yaml`）：
+
+- 授予时机：`chargen sheet` 建卡时写入；`talkdnd level-up` 每升一级按新职业等级补齐；`char <名字> set subclass <子职>` 写入子职授予（如生命领域中，2014 生命领域 1 级、2024 生命领域 3 级授予 `disciple-of-life`）。旧存档用 `char <名字> features sync` 一次性补齐。
+- **只增不改**：sync 只会新增缺失的 ref；已有 ref（包括玩家/DM 手写的）绝不删除、不换列表、不覆盖手写参数。同一能力若已在另一个列表里，只提示、不复制。两个职业给同一 id（战士 5 + 圣武士 5 的 `extra-attack`）只保留一条。
+- **按等级缩放的值**：`sneak-attack` 的 `params.dice` 按游荡者职业等级为 `((等级+1)/2)d6`（1 级 `1d6`、5 级 `3d6`）。只有程序自己写过的 `Nd6` 会被刷新；手写值（如 `2d4`）原样保留并在输出里标为 hand-edited。
+- **额外攻击不叠加**：2014/2024 的 `extra-attack` / `two-extra-attacks` / `three-extra-attacks` 都是被动特性（`extra_attacks: 1/2/3`），引擎取所有被动特性中的最大值，所以战士/圣武士等兼职都拿 `extra-attack` 时仍然只多攻击一次。
+- `char <名字> features sync` 幂等：没有可补的 ref 时输出 `combat block: class features already in sync`，不改动任何内容。
+
 ### 兼职（多职业，`CharFile.version = 2`）
 
 - 单职业角色卡保持 `version: 1` 不变；一旦角色通过 `talkdnd level-up <名字> --class <新职业>` 兼职，该角色自己的 `sheets/<id>.yaml` 升级为 `version: 2`（按卡隔离，其余单职业队友不受影响；旧版二进制读到 `version: 2` 会失败关闭）。

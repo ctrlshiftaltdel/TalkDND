@@ -1366,6 +1366,22 @@ pub fn level_up_with_opts(
         );
     }
 
+    // Add the class-granted combat refs (add-only; heals sheets created before
+    // v1.15 on their next level-up).
+    let sync_classes: Vec<charsheet::ClassEntry> = if will_be_multiclass {
+        updated_classes.clone()
+    } else if let Some(class) = target_class.as_deref() {
+        vec![charsheet::ClassEntry {
+            id: class.to_string(),
+            level: new,
+            subclass: target_subclass.clone(),
+            primary: true,
+        }]
+    } else {
+        Vec::new()
+    };
+    let combat_lines = classdata::sync_combat_feature_refs(&mut block, &book, &rs, &sync_classes)?;
+
     // Multiclass proficiencies & spells_by_class migration.
     let mut prof_lines: Vec<String> = Vec::new();
     if let Some(cf) = structured_cf.as_mut() {
@@ -1580,6 +1596,7 @@ pub fn level_up_with_opts(
         if d != 0 { " (saves, proficient skills and to-hit adjusted)" } else { "" }
     ));
     r.lines.extend(prof_lines);
+    r.lines.extend(combat_lines);
     if let Some(c) = target_class.as_deref().and_then(|c| book.classes.get(c)) {
         for f in c.features.iter().filter(|f| f.0 == new_class_level) {
             r.lines.push(format!("new feature: {} — {}", f.1, f.2));
