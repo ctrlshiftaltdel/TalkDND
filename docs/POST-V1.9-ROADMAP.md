@@ -61,42 +61,37 @@
   4. ~~**遭遇预算/难度评估只读 CLI**：新增遭遇评估入口，严格隔离 2014（DMG XP 乘数表）与 2024（2024 DMG 预算表、无数量乘数）。~~（**已完成**：#532，`combat-sim budget`）
   5. ~~**文档更新**：同步更新 [LetsPlay/docs/combat.md](../LetsPlay/docs/combat.md)。~~（**已完成**：#532）
 
-### Phase D — 战术 AI 基准评测与双档规则硬度（`v1.12.0`，[#535](https://github.com/ctrlshiftaltdel/TalkDND/issues/535)）
+### Phase D — 战术 AI 基准评测与双档规则硬度（`v1.12.0`，已完成，[#535](https://github.com/ctrlshiftaltdel/TalkDND/issues/535)）
 
 - **目标**：发挥 AI + `combat-sim` 的高精度战术算力优势，同时为对话跑团补齐流畅的一等剧场思维（Theater of the Mind）体验，将“后台精确计算”与“前台流畅叙事”解耦。
 - **具体工作**：
-  1. **D1 — 战术 AI 基准评测与默认化决策**：建立可复现的战术基准套件（覆盖掩护利用、高低差与飞行、远程拉扯、施法者保护、借机攻击规避与集火收割），对比 `legacy` 与 `tactics`（Utility / Search）在胜率、目标达成率、单回合延迟与种子确定性上的表现；仅在证明质量与延迟均无回归时将 `tactics` 设为 `tactical` 档默认 AI（并保留显式 `--ai legacy` 回退开关），若存在退化先记录瓶颈并优化后再复评。
-  2. **D2 — 双档规则硬度（`tactical` / `narrative`）与一等剧场模式**：
-     - 存档级支持两档规则硬度预设（`settings hardness tactical|narrative`，支持按场景或遭遇临时覆盖）。
-     - **`tactical`（重战术）**：完整 3D 5 尺网格、持续区域墙体几何、借机攻击、传奇/巢穴状态机与战术 AI；优化聚合状态摘要以减少 AI DM 的 CLI 往返摩擦。
-     - **`narrative`（重叙事）**：一等剧场模式，使用抽象距离（`engaged / near / far`）、DMG p.249 经验法则估算 AoE 目标数与轻量快捷裁决，同时保留真实 OS 掷骰（`rolls.log`）与资源消耗，避免滑向纯文字接龙。
+  1. ~~**D1 — 战术 AI 基准评测与默认化决策**：建立可复现的战术基准套件（覆盖掩护利用、高低差与飞行、远程拉扯、施法者保护、借机攻击规避与集火收割），对比 `legacy` 与 `tactics`（Utility / Search）在胜率、目标达成率、单回合延迟与种子确定性上的表现；仅在证明质量与延迟均无回归时将 `tactics` 设为 `tactical` 档默认 AI（并保留显式 `--ai legacy` 回退开关），若存在退化先记录瓶颈并优化后再复评。~~（**已完成**：#540，随 `v1.12.0` 发布）
+  2. ~~**D2 — 双档规则硬度（`tactical` / `narrative`）与一等剧场模式**：存档级支持两档规则硬度预设（`settings hardness tactical|narrative`，支持按场景或遭遇临时覆盖），`combat-sim quick --mode grid|totm` 与 `combat-sim aoe` 落地一等剧场模式并保留真实 OS 掷骰与资源消耗。~~（**已完成**：#541，随 `v1.12.0` 发布）
 
-### Phase E — 原创沙盒冷启动、基调护栏、势力时钟与剧本偏离度 v2（`v1.13.0`，[#536](https://github.com/ctrlshiftaltdel/TalkDND/issues/536)）
+### Phase E — 原创沙盒冷启动、基调护栏、势力时钟与剧本偏离度 v2（`v1.12.0`，已完成，[#536](https://github.com/ctrlshiftaltdel/TalkDND/issues/536)）
 
 - **目标**：让脱离官方冒险书的原创团与由官方模组自然分叉的高自由度冒险都成为一等玩法。
 - **具体工作**：
-  1. **E1 — 战役基调护栏（`tone`）与 `adventure none` 冷启动引导**：开局锁定魔力等级、科技上限、画风与允许能力边界（为 AI DM 温和拒绝越界行为提供结构化依据）；遵循 2024 DMG 第 5 章最佳实践生成“局部生长”起点（1 起始城镇 + 2–3 周边 POI + 1 当前危机），避免开局设定倾倒。
-  2. **E2 — 势力时钟（Faction Clocks）与玩家共创持久化**：将反派无干预行动时间线/势力倒计时接入 `world-time`，随旅行、长休或耗时行动推进自动触发或向 DM 预警；提供玩家共创事实（如“酒馆老板是我旧识”）的一键持久化入口，写入实体、关系与 `canon`。
-  3. **E3 — 剧本偏离度 v2（`anchored / branching / detached`）**：升级既有 `deviation`（原固定 `scope 0/1/2` + 比例上限），改为三态弹性模型，记录“已改写的原书前提”与受影响的后续节点/势力态度，支持官方模组自然分叉并在彻底离轨时平滑转入局势沙盒。
+  1. ~~**E1 — 战役基调护栏（`tone`）与 `adventure none` 冷启动引导**：开局锁定魔力等级、科技上限、画风与允许能力边界，提供 `sandbox.yaml` 局部生长起点（1 起始城镇 + 2–3 周边 POI + 1 当前危机）。~~（**已完成**：#542，随 `v1.12.0` 发布）
+  2. ~~**E2 — 势力时钟（Faction Clocks）与玩家共创持久化**：将反派无干预行动时间线/势力倒计时接入 `world-time`，并提供玩家共创事实持久化入口。~~（**已完成**：#543，随 `v1.12.0` 发布）
+  3. ~~**E3 — 剧本偏离度 v2（`anchored / branching / detached`）**：升级既有 `deviation` 为三态弹性模型，支持 `original branch|premise|detach` 记录已改写前提并在彻底离轨时平滑转入局势沙盒。~~（**已完成**：#544，随 `v1.12.0` 发布）
 
-### Phase F — 嵌入式 SQLite 存储引擎与 FTS5 知识索引（`v1.14.0` / `v2.0.0`，[#537](https://github.com/ctrlshiftaltdel/TalkDND/issues/537)）
+### Phase F — 嵌入式 SQLite 存储引擎与 FTS5 知识索引（`v1.12.0`，已完成，[#537](https://github.com/ctrlshiftaltdel/TalkDND/issues/537)）
 
 - **目标**：采用“SQLite 做真相与索引，Markdown 做人类可读投影”的混合存储架构，解决长战役与双版规则数据持续膨胀带来的查询、一致性与快照备份瓶颈，保持 Play Root 自包含。
 - **具体工作**：
-  1. **F0 — 架构 RFC 与依赖审批**：完成独立 RFC，明确 `rusqlite`（`bundled` + `backup` + `fts5`）依赖引入审批、表结构设计、事务化快照与 2014/2024 隔离契约。
-  2. **F1 — `save.db` 落盘与 `talkdnd migrate` 无损迁移**：将实体、关系、记忆、揭示、秘密、世界时钟/势力时钟、XP/战利品账本与掷骰流水迁入单文件 `Saves/<存档>/save.db`，保留 `Characters/*.md` 与会话日志的可读 Markdown 视图；提供带整档备份的无损自动迁移与 SQLite 在线备份式 `checkpoint snapshot`。
-  3. **F2 — FTS5 知识检索/防剧透加速与 53-EU 全量验收**：将 `knowledge search` 与 `guard` 接入 FTS5 索引，切换为默认存储并确保 53-EU 基线 `S >= 90.00`、`FAIL = 0`。
+  1. ~~**F0 — 架构 RFC 与依赖审批**：完成独立 RFC（`docs/decisions/2026-12-09-phase-f-sqlite-storage-rfc.md`），批准并引入 `rusqlite = { version = "0.41", features = ["bundled"] }`。~~（**已完成**：#545，随 `v1.12.0` 发布）
+  2. ~~**F1 — `save.db` 影子索引与 FTS5 检索**：落地单文件 `save.db` 与 `talkdnd db status|rebuild|search`。~~（**已完成**：#546，随 `v1.12.0` 发布）
+  3. ~~**F2 — Schema v2 台账表与 YAML 双向同步**：落地 `talkdnd db import-yaml|export-yaml|query`。~~（**已完成**：#547，随 `v1.12.0` 发布）
+  4. ~~**F3 — 快照/备份 WAL checkpoint 联动与只读校验**：接入 `checkpoint` / 备份 WAL checkpoint 并新增只读 `talkdnd db verify`。~~（**已完成**：#548，随 `v1.12.0` 发布）
 
-### Phase G — 探索经济轻量补齐与可选规则（`v1.15.0+`，[#538](https://github.com/ctrlshiftaltdel/TalkDND/issues/538)）
+### Phase G — 探索经济轻量补齐与可选规则（`v1.12.0`，已完成，[#538](https://github.com/ctrlshiftaltdel/TalkDND/issues/538)）
 
 - **目标**：承接高性价比的机械记账与按需开关能力，严格维持 2014/2024 隔离。
 - **具体工作**：
-  1. **补给与危险记账**：口粮/饮水/弹药消耗与 `near_limit` 警告、长休进食饮水与力竭恢复联动、常见环境危险检定辅助。
-  2. **群体检定与小队被动值**：新增 `talkdnd check group`（按半数通过规则结算并记录完整骰式）与小队被动察觉/洞察/调查摘要。
-  3. **魔法物品同调与消费品**：角色卡同调槽位上限（3 槽）校验，以及治疗药水、法术卷轴等常用消耗品的使用与扣减。
-  4. **轻量 Downtime / 制造台账**：对接 `world-time`、金币/材料记账并纳入 `checkpoint` 恢复。
-  5. **可选规则开关（DMG Optional Rules）**：以显式开关形式提供 Flanking、Massive Damage、Morale、Spell Points 等规则（默认全部关闭）。
-  6. **按需推进项**：多职业成长（Multiclassing，需先出独立 RFC 并经所有者批准）、Linux ext4 受保护 `advancement submit/recover` 完整回归与本地 DMG/MM FULL 内容包构建指引维护（不入仓库）。
+  1. ~~**G1 — 群体检定、小队被动值与可选规则开关**：新增 `talkdnd check group`、`talkdnd check passive` 与 `talkdnd settings optional-rules`（`flanking`/`massive_damage`/`morale`/`spell_points`，默认全部关闭）。~~（**已完成**：#549，随 `v1.12.0` 发布）
+  2. ~~**G2 — 补给、同调、消耗品、Downtime 与环境危险**：新增 `supplies.yaml` 补给/消耗品/3 槽同调/Downtime 轻量台账、`char rest long --consume-supplies` 联动与 `check hazard` 环境危险检定辅助。~~（**已完成**：#550，随 `v1.12.0` 发布）
+  3. **按需推进项**：多职业成长（Multiclassing，需先出独立 RFC 并经所有者批准）、Linux ext4 受保护 `advancement submit/recover` 完整回归与本地 DMG/MM FULL 内容包构建指引维护（不入仓库）。
 
 ---
 

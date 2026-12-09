@@ -4,6 +4,39 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.12.0 — 2026-12-09
+
+### 新功能
+
+- **战术 AI 策略切换与基准套件（Phase D1，#540）**：`combat-sim` 新增战术 AI 策略切换（`legacy|utility|search`）与可复现的多场景战术基准套件（覆盖掩护、高低差/飞行、远程拉扯、施法者保护、借机攻击规避与集火收割）；默认仍保持 `legacy`，通过显式参数按需启用 `utility` / `search`。
+- **双档规则硬度与一等剧场模式（Phase D2，#541）**：`talkdnd settings hardness` 支持存档级及场景/遭遇覆盖的双档规则硬度（`tactical` 重战术 / `narrative` 重叙事）；`combat-sim quick --mode grid|totm` 新增一等剧场思维（ToTM）抽象距离段（`engaged`/`near`/`far`）战斗流程，并新增 `combat-sim aoe` 估算范围法术命中目标数，同时保留真实 OS 掷骰与资源消耗记录。
+- **战役基调护栏与局部生长原创沙盒（Phase E1，#542）**：新增 `talkdnd settings tone` 锁定魔力等级、科技上限、画风与允许能力边界，以及 `sandbox.yaml` 局部生长原创沙盒台账（1 起始城镇 + 2–3 周边 POI + 1 当前危机），让 `adventure none` 脱离官方冒险书的原创团成为一等玩法。
+- **势力/反派倒计时时钟与玩家共创持久化（Phase E2，#543）**：新增 `clocks.yaml` 与 `talkdnd clock` 命令组管理势力与反派无干预行动时间线，并与世界时钟（`world-time`）联动推进与预警；支持将玩家共创事实持久化进实体、关系与正典记录。
+- **剧本偏离度 v2（Phase E3，#544）**：升级既有 `deviation` 模型为三态弹性模式（`anchored` / `branching` / `detached`），新增 `talkdnd original branch|premise|detach` 记录已改写的原书前提与受影响节点，支持官方冒险书自然分叉并在彻底离轨时平滑转入局势沙盒。
+- **嵌入式 SQLite 与 FTS5 存储引擎（Phase F0–F3，#545，#546，#547，#548）**：新增架构 RFC（`docs/decisions/2026-12-09-phase-f-sqlite-storage-rfc.md`）并引入 `rusqlite`（`bundled`，零外部运行库依赖）；落地单文件 `save.db`、FTS5 影子索引（`talkdnd db status|rebuild|search`）、Schema v2 台账表及 YAML 双向同步与查询（`talkdnd db import-yaml|export-yaml|query`），以及与快照/备份联动的 WAL checkpoint 与只读校验（`talkdnd db verify`）。
+- **探索经济轻量补齐与可选规则开关（Phase G1–G2，#549，#550）**：新增 `talkdnd check group`（群体检定半数通过结算）、`talkdnd check passive`（小队被动察觉/洞察/调查摘要）、`talkdnd settings optional-rules`（DMG 可选规则 `flanking`/`massive_damage`/`morale`/`spell_points`，默认全部关闭）；新增 `supplies.yaml` 补给/消耗品/3 槽魔法物品同调/Downtime 轻量台账、`talkdnd char <角色> rest long --consume-supplies` 长休补给联动与 `talkdnd check hazard` 环境危险检定辅助。
+
+### 变更
+
+- **新增依赖与许可配置（#546）**：工作区引入已批准的 `rusqlite = { version = "0.41", features = ["bundled"] }`（并在 `deny.toml` 中允许其传递依赖 `foldhash` 的 `Zlib` 许可），保持 Play Root 完全自包含。
+- **文档同步与 `LetsPlay/AGENTS.md` 上限守恒（#540–#550）**：同步更新游玩文档、架构 RFC、路线图与章程；`LetsPlay/AGENTS.md` 维持 150 行上限。
+
+### 修复
+
+- **Windows 调试构建 CLI 启动栈溢出修复（#550）**：在 `talkdnd::run` 中改用 8 MiB 工作线程执行命令解析与分发（与 `combat-sim` 保持一致），解决子命令树扩大后 Windows 默认 1 MiB 主线程调试栈溢出问题。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.12.0` 发布包覆盖到现有游玩目录，存档目录原样保留。本版无主存档 schema 破坏性变更（仍为 schema 10；已启用成长协议的 Linux ext4 存档仍为 schema 11）；战斗状态 `STATE_SCHEMA_VERSION` 保持 1。
+- 新增的 `save-meta.yaml` 可选字段（`settings.hardness`、`settings.tone`、`settings.optional_rules`、`deviation` v2 字段）及按需生成的存档文件（`sandbox.yaml`、`clocks.yaml`、`supplies.yaml`、`save.db`）均向后兼容现有存档，旧存档无需迁移即可继续打开。
+- 四 crate 版本同步从 `1.11.0` 升至 `1.12.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 确认后的角色卡仍没有设置子职的 CLI 命令（`chargen set subclass` 只改建卡草稿）。
+- Windows / macOS 的受保护成长提交保持冻结，采用角色卡维护 + `integrity accept --reason` 留痕（M3.5）；macOS 实机未手工实测（以 GitHub Actions `macos-15` CI 与发布构建为准）。
+
 ## v1.11.0 — 2026-12-08
 
 ### 新功能
