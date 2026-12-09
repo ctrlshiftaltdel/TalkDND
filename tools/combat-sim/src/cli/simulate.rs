@@ -167,18 +167,89 @@ pub(super) fn run_aoe(
     Ok(())
 }
 
+#[derive(Debug, Clone, Default)]
+pub(super) struct EncounterOptionOverrides {
+    pub flanking: Option<bool>,
+    pub massive_damage: Option<bool>,
+    pub morale: Option<bool>,
+    pub spell_points: Option<bool>,
+    pub options_from: Option<PathBuf>,
+}
+
+fn resolve_options_sidecar(
+    sources: &ContentSources,
+    save: Option<&Path>,
+    explicit: Option<&Path>,
+) -> Result<Option<crate::state::CombatOptionsSidecar>> {
+    if let Some(path) = explicit {
+        if !path.is_file() {
+            bail!("--options-from path does not exist: {}", path.display());
+        }
+        return crate::state::CombatOptionsSidecar::load(path);
+    }
+    if let Some(state_dir) = manifest_state_dir(sources) {
+        let candidate = state_dir.join(crate::state::COMBAT_OPTIONS_FILE);
+        if candidate.is_file() {
+            return crate::state::CombatOptionsSidecar::load(&candidate);
+        }
+    }
+    if let Some(save_dir) = save {
+        let candidate = save_dir
+            .join("combat")
+            .join(crate::state::COMBAT_OPTIONS_FILE);
+        if candidate.is_file() {
+            return crate::state::CombatOptionsSidecar::load(&candidate);
+        }
+    }
+    Ok(None)
+}
+
+fn merge_encounter_options(
+    sidecar: Option<&crate::state::CombatOptionsSidecar>,
+    overrides: &EncounterOptionOverrides,
+) -> crate::state::EncounterOptions {
+    let base = sidecar.map(|s| s.optional_rules).unwrap_or_default();
+    crate::state::EncounterOptions {
+        flanking: overrides.flanking.unwrap_or(base.flanking),
+        massive_damage: overrides.massive_damage.unwrap_or(base.massive_damage),
+        morale: overrides.morale.unwrap_or(base.morale),
+        spell_points: overrides.spell_points.unwrap_or(base.spell_points),
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn quick_state(
     sources: &ContentSources,
+    save: Option<&Path>,
     requested: Option<&Path>,
     foes: &[String],
     party: Option<String>,
     distance: i32,
     light: &str,
-    mode: QuickModeArg,
+    mode: Option<QuickModeArg>,
     in_lair: bool,
+    option_overrides: EncounterOptionOverrides,
 ) -> Result<()> {
-    let yaml = quick_yaml_with_mode(foes, distance, light, mode)?;
+    let sidecar = resolve_options_sidecar(sources, save, option_overrides.options_from.as_deref())?;
+    let effective_mode = match mode {
+        Some(explicit) => explicit,
+        None => {
+            let state_name = requested
+                .and_then(|p| p.file_stem())
+                .and_then(|s| s.to_str())
+                .map(|s| s.strip_suffix(".state").unwrap_or(s));
+            let hardness = sidecar
+                .as_ref()
+                .map(|s| s.effective_hardness(None, state_name))
+                .unwrap_or("tactical");
+            if hardness.eq_ignore_ascii_case("narrative") {
+                QuickModeArg::Totm
+            } else {
+                QuickModeArg::Grid
+            }
+        }
+    };
+    let yaml = quick_yaml_with_mode(foes, distance, light, effective_mode)?;
     let dir = std::env::temp_dir().join(format!("combat-sim-quick-{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let file = dir.join("quick.yaml");
@@ -187,12 +258,14 @@ pub(super) fn quick_state(
     sources.adventures.push(file);
     let result = new_state(
         &sources,
+        save,
         requested,
         "quick".into(),
         party,
         None,
         Vec::new(),
         in_lair,
+        option_overrides,
     );
     let _ = std::fs::remove_dir_all(&dir);
     result
@@ -201,13 +274,17 @@ pub(super) fn quick_state(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn new_state(
     sources: &ContentSources,
+    save: Option<&Path>,
     requested: Option<&Path>,
     encounter: String,
     party: Option<String>,
     party_zone: Option<String>,
     add: Vec<String>,
     in_lair: bool,
+    option_overrides: EncounterOptionOverrides,
 ) -> Result<()> {
+    let sidecar = resolve_options_sidecar(sources, save, option_overrides.options_from.as_deref())?;
+    let encounter_options = merge_encounter_options(sidecar.as_ref(), &option_overrides);
     let content = load_content(sources)?;
     let party = resolve_party(sources, party).unwrap_or_else(|error| {
         eprintln!("warning: {error}");
@@ -225,6 +302,10 @@ pub(super) fn new_state(
         in_lair,
     };
     let mut state = EncounterState::from_encounter(content, &options)?;
+    state.encounter_options = encounter_options;
+    if let Some(desc) = state.encounter_options.describe_enabled() {
+        state.log.push(format!("Optional rules active: {desc}"));
+    }
     let state_dir = manifest_state_dir(sources);
     let path = resolve_state_path(requested, state_dir.as_deref());
     // Party state is used only for encounters saved in the save's state_dir,

@@ -52,6 +52,10 @@ pub struct Rules {
     /// across editions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encounter_budget: Option<EncounterBudgetRules>,
+    /// Data-driven DMG optional rules (Phase H3: flanking, massive damage,
+    /// morale, spell points). Off by default per encounter until enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optional_rules: Option<OptionalRulesConfig>,
 }
 
 /// Encounter difficulty evaluation semantics.
@@ -215,6 +219,251 @@ impl Rules {
         }
         if other.encounter_budget.is_some() {
             self.encounter_budget = other.encounter_budget;
+        }
+        if let Some(other) = other.optional_rules {
+            match &mut self.optional_rules {
+                Some(existing) => existing.merge_from(other),
+                slot @ None => *slot = Some(other),
+            }
+        }
+    }
+}
+
+/// Data-driven DMG optional rules configuration (Phase H3).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionalRulesConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flanking: Option<FlankingRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub massive_damage: Option<MassiveDamageRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub morale: Option<MoraleRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_points: Option<SpellPointsRule>,
+}
+
+impl OptionalRulesConfig {
+    fn merge_from(&mut self, other: Self) {
+        merge_rule(&mut self.flanking, other.flanking);
+        merge_rule(&mut self.massive_damage, other.massive_damage);
+        merge_rule(&mut self.morale, other.morale);
+        merge_rule(&mut self.spell_points, other.spell_points);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlankingMode {
+    #[default]
+    FlatBonus,
+    Advantage,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlankingRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<FlankingMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bonus: Option<i32>,
+}
+
+impl FlankingRule {
+    pub fn effective_mode(&self) -> FlankingMode {
+        self.mode.unwrap_or(FlankingMode::FlatBonus)
+    }
+
+    pub fn effective_bonus(&self) -> i32 {
+        self.bonus.unwrap_or(2)
+    }
+}
+
+impl MergeRule for FlankingRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.mode.is_some() {
+            self.mode = other.mode;
+        }
+        if other.bonus.is_some() {
+            self.bonus = other.bonus;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MassiveDamageEffect {
+    DropToZero,
+    DropToZeroStable,
+    StunnedUntilEndOfNextTurn,
+    NoReactionsAndDisadvantage,
+    NoReactions,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MassiveDamageEntry {
+    pub min: u32,
+    pub max: u32,
+    pub effect: MassiveDamageEffect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MassiveDamageRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold_ratio: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_ability: Option<AbilityName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_dc: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<Vec<MassiveDamageEntry>>,
+}
+
+impl MassiveDamageRule {
+    pub fn effective_threshold_ratio(&self) -> f64 {
+        self.threshold_ratio.unwrap_or(0.5)
+    }
+
+    pub fn effective_save_ability(&self) -> AbilityName {
+        self.save_ability.unwrap_or(AbilityName::Con)
+    }
+
+    pub fn effective_save_dc(&self) -> i32 {
+        self.save_dc.unwrap_or(15)
+    }
+}
+
+impl MergeRule for MassiveDamageRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.threshold_ratio.is_some() {
+            self.threshold_ratio = other.threshold_ratio;
+        }
+        if other.save_ability.is_some() {
+            self.save_ability = other.save_ability;
+        }
+        if other.save_dc.is_some() {
+            self.save_dc = other.save_dc;
+        }
+        if other.table.is_some() {
+            self.table = other.table;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MoraleRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_ability: Option<AbilityName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub save_dc: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_tags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub immune_tags: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader_tags: Option<Vec<String>>,
+}
+
+impl MoraleRule {
+    pub fn effective_save_ability(&self) -> AbilityName {
+        self.save_ability.unwrap_or(AbilityName::Wis)
+    }
+
+    pub fn effective_save_dc(&self) -> i32 {
+        self.save_dc.unwrap_or(10)
+    }
+
+    pub fn effective_broken_condition(&self) -> &str {
+        self.broken_condition.as_deref().unwrap_or("morale-broken")
+    }
+}
+
+impl MergeRule for MoraleRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.save_ability.is_some() {
+            self.save_ability = other.save_ability;
+        }
+        if other.save_dc.is_some() {
+            self.save_dc = other.save_dc;
+        }
+        if other.broken_condition.is_some() {
+            self.broken_condition = other.broken_condition;
+        }
+        if other.boss_tags.is_some() {
+            self.boss_tags = other.boss_tags;
+        }
+        if other.immune_tags.is_some() {
+            self.immune_tags = other.immune_tags;
+        }
+        if other.leader_tags.is_some() {
+            self.leader_tags = other.leader_tags;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpellPointsRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_by_level: Option<BTreeMap<u32, i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_single_cast_per_level_6_to_9: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub points_by_caster_level: Option<BTreeMap<u32, i32>>,
+}
+
+impl SpellPointsRule {
+    pub fn cost_for_level(&self, level: u32) -> Option<i32> {
+        self.cost_by_level
+            .as_ref()
+            .and_then(|map| map.get(&level).copied())
+            .or(match level {
+                1 => Some(2),
+                2 => Some(3),
+                3 => Some(5),
+                4 => Some(6),
+                5 => Some(7),
+                6 => Some(9),
+                7 => Some(10),
+                8 => Some(11),
+                9 => Some(13),
+                _ => None,
+            })
+    }
+
+    pub fn max_high_level_casts(&self) -> u32 {
+        self.max_single_cast_per_level_6_to_9.unwrap_or(1)
+    }
+
+    pub fn points_for_caster_level(&self, level: u32) -> Option<i32> {
+        self.points_by_caster_level
+            .as_ref()
+            .and_then(|map| map.get(&level).copied())
+    }
+}
+
+impl MergeRule for SpellPointsRule {
+    fn merge_from(&mut self, other: Self) {
+        if let Some(costs) = other.cost_by_level {
+            self.cost_by_level
+                .get_or_insert_with(BTreeMap::new)
+                .extend(costs);
+        }
+        if other.max_single_cast_per_level_6_to_9.is_some() {
+            self.max_single_cast_per_level_6_to_9 = other.max_single_cast_per_level_6_to_9;
+        }
+        if let Some(points) = other.points_by_caster_level {
+            self.points_by_caster_level
+                .get_or_insert_with(BTreeMap::new)
+                .extend(points);
         }
     }
 }

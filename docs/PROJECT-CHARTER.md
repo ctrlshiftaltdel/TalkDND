@@ -231,6 +231,14 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-09 — Delivered Optional Rules & Hardness Engine Wiring (Phase H3 Feature 1)
+
+Delivered the owner-approved DMG optional-rules and hardness engine wiring (`docs/decisions/2026-12-09-phase-h3-optional-rules-engine-rfc.md`) with zero new crate dependencies, `STATE_SCHEMA_VERSION` unchanged at `1`, and `combat-sim` remaining decoupled from `talkdnd`:
+- **Sidecar & Encounter Freeze (Option B)**: `talkdnd settings hardness` and `talkdnd settings optional-rules` atomically sync `<save>/combat/options.yaml` (covered by `integrity::after_write`); `combat-sim new` / `quick` auto-read it when `--mode` or optional-rule flags are omitted, while explicit CLI flags (`--mode`, `--flanking`, `--massive-damage`, `--morale`, `--spell-points`, `--options-from`) override. Encounter snapshots freeze `encounter_options` inside `<enc>.state.json` (additive, omitted when all false for byte-compatible legacy saves).
+- **Flanking (Option B)**: Data-driven `rules.optional_rules.flanking` in `LetsPlay/Rules/combat/common/rules.yaml` defaults to `mode: flat_bonus, bonus: 2` (+2 melee attack bonus on Grid; configurable to `advantage`), updates AI forecasts, and emits a one-line ignore note in ToTM.
+- **Massive Damage & Hybrid Morale**: Data-driven `massive_damage` (`>= 50% max HP` leaving `> 0 HP` → CON DC 15 save + d10 System Shock table; instant-death overflow runs first) and hybrid `morale` (`first_bloodied`, `leader_down`, `half_side_down`; regular NPCs apply `morale-broken` and retreat across `LegacyHeuristic`/`Utility`/`Search` AI; Bosses emit `[MORALE]` DM advisory only; PCs and `undead`/`construct`/`morale-immune` are skipped), backed by helper conditions in `common/conditions.yaml`.
+- **Spell Points (Option A)**: Data-driven `rules.optional_rules.spell_points` wired across `combat-sim` (`abilities.rs`, `triggers.rs`) and `talkdnd` (`progress.rs`, `charsheet/{ops,spells,render}.rs`), deducting DMG slot-level costs from `spell-points`, enforcing 1/long-rest per 6th–9th level (`spell-points-high-6..9`), and keeping Pact Magic & Mystic Arcanum separate.
+
 ### 2026-12-09 — Owner approval for post-v1.13.0 optional-rules/hardness engine wiring & multiclassing RFCs
 
 The owner approved both Phase H3 RFCs for post-`v1.13.0` implementation:

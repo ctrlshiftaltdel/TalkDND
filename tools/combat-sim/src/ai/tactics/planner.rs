@@ -92,7 +92,7 @@ pub(in crate::ai::tactics) fn build_profile(
     let guard_zone = params.guard_zone.clone();
     let fleeing = params.flee_below_pct.is_some_and(|threshold| {
         threshold > 0 && hp_percent(&state.combatants[actor]) <= threshold
-    });
+    }) || engine::is_morale_broken(state, actor);
     let ally_in_guard = guard_zone.as_deref().is_some_and(|zone| {
         state
             .combatants
@@ -214,7 +214,7 @@ impl<'a> Planner<'a> {
     fn fleeing(&self) -> bool {
         self.profile.flee_below_pct.is_some_and(|threshold| {
             threshold > 0 && hp_percent(&self.state.combatants[self.actor]) <= threshold
-        })
+        }) || engine::is_morale_broken(self.state, self.actor)
     }
 
     fn current_position(&self) -> Position {

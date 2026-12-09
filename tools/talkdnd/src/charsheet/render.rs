@@ -202,6 +202,9 @@ pub fn status_line(cf: &CharFile, m: Option<&Member>) -> String {
             .filter(|(k, _)| k.starts_with("spell-slot-"))
             .map(|(k, r)| format!("{}:{}/{}", &k[11..], r.current, r.max))
             .collect();
+        if let Some(sp) = m.resources.get("spell-points") {
+            s += &format!(" | 法术点 {}/{}", sp.current, sp.max);
+        }
         if !slots.is_empty() {
             s += &format!(" | 法术位 {}", slots.join(" "));
         }

@@ -358,7 +358,10 @@ fn resolve_interrupt_spell(
         ));
         if interrupt.cancel.refund_slot {
             if let Some(cost) = event.spent_cost {
-                if cost.amount > 0 && cost_slot_level(&cost.resource).is_some_and(|l| l > 0) {
+                if cost.amount > 0
+                    && (cost_slot_level(&cost.resource).is_some_and(|l| l > 0)
+                        || cost.resource == "spell-points")
+                {
                     refund_cost(state, event.caster, cost);
                     log.log(format_args!("SLOT REFUNDED: {}", cost.resource));
                 }
@@ -577,7 +580,7 @@ pub(super) fn can_afford(state: &EncounterState, owner: usize, cost: &AbilityCos
         .is_some_and(|resource| resource.current >= i32::try_from(cost.amount).unwrap_or(i32::MAX))
 }
 
-/// Spends one `spell-slot-N` from `owner` (used by `heal --slot`).
+/// Spends one `spell-slot-N` (or equivalent `spell-points` when enabled) from `owner` (used by `heal --slot`).
 pub fn spend_spell_slot(
     state: &mut EncounterState,
     owner_name: &str,
@@ -587,16 +590,59 @@ pub fn spend_spell_slot(
     let owner = state
         .find_index(owner_name)
         .map_err(|error| anyhow!(error.to_string()))?;
-    let cost = AbilityCost {
-        resource: format!("spell-slot-{level}"),
-        amount: 1,
+    let use_points = state.encounter_options.spell_points
+        && state.combatants[owner]
+            .resources
+            .contains_key("spell-points");
+    let cost = if use_points {
+        let pts = spell_points_cost_for_level(state, level)
+            .ok_or_else(|| anyhow!("no spell-points cost configured for spell level {level}"))?;
+        AbilityCost {
+            resource: "spell-points".to_string(),
+            amount: pts,
+        }
+    } else {
+        AbilityCost {
+            resource: format!("spell-slot-{level}"),
+            amount: 1,
+        }
+    };
+    let extra_cost = if use_points && level >= 6 {
+        let high_res = format!("spell-points-high-{level}");
+        if state.combatants[owner].resources.contains_key(&high_res) {
+            let c = AbilityCost {
+                resource: high_res,
+                amount: 1,
+            };
+            if !can_afford(state, owner, &c) {
+                bail!(
+                    "`{}` cannot afford {} {}",
+                    state.combatants[owner].name,
+                    c.amount,
+                    c.resource
+                );
+            }
+            Some(c)
+        } else {
+            None
+        }
+    } else {
+        None
     };
     let cast_marker = check_slot_spell_turn(state, owner, Some(&cost))?;
     if !spend_cost(state, owner, &cost, log)? {
         bail!(
-            "`{}` has no level {level} spell slot left",
-            state.combatants[owner].name
+            "`{}` has no level {level} {} left",
+            state.combatants[owner].name,
+            if use_points {
+                "spell points"
+            } else {
+                "spell slot"
+            }
         );
+    }
+    if let Some(extra) = &extra_cost {
+        let _ = spend_cost(state, owner, extra, log)?;
     }
     record_spell_turn(state, owner, cast_marker);
     Ok(())

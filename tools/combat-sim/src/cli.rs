@@ -114,11 +114,32 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         in_lair: bool,
+        /// Enable or disable Flanking optional rule (overrides combat/options.yaml).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        flanking: Option<bool>,
+        /// Enable or disable Massive Damage optional rule (overrides combat/options.yaml).
+        #[arg(long = "massive-damage", num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        massive_damage: Option<bool>,
+        /// Enable or disable Morale optional rule (overrides combat/options.yaml).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        morale: Option<bool>,
+        /// Enable or disable Spell Points optional rule (overrides combat/options.yaml).
+        #[arg(long = "spell-points", num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        spell_points: Option<bool>,
+        /// Explicit combat/options.yaml sidecar path (overrides auto-discovery).
+        #[arg(long = "options-from", value_name = "PATH")]
+        #[serde(default)]
+        options_from: Option<PathBuf>,
     },
 
     /// Start an ad-hoc encounter without writing scene/encounter YAML:
     /// `grid` (default) builds a 5-row grid with party in `near` and foes in `far`;
     /// `totm` builds a Theater of the Mind zone graph (`engaged` / `near` / `far`).
+    /// When `--mode` is omitted, reads `combat/options.yaml` hardness (`narrative` -> `totm`).
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Quick {
@@ -134,14 +155,35 @@ pub enum Command {
         /// Light: bright, dim or dark.
         #[arg(long, default_value = "bright")]
         light: String,
-        /// Scene spatial mode: `grid` (tactical default) or `totm` (Theater of the Mind zones).
-        #[arg(long, value_enum, default_value_t = QuickModeArg::Grid)]
+        /// Scene spatial mode: `grid` (tactical) or `totm` (Theater of the Mind zones).
+        /// Omit to inherit from `combat/options.yaml` hardness (`narrative` -> `totm`, else `grid`).
+        #[arg(long, value_enum)]
         #[serde(default)]
-        mode: QuickModeArg,
+        mode: Option<QuickModeArg>,
         /// Fight inside a boss creature's lair (applies lair bonuses).
         #[arg(long)]
         #[serde(default)]
         in_lair: bool,
+        /// Enable or disable Flanking optional rule (overrides combat/options.yaml).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        flanking: Option<bool>,
+        /// Enable or disable Massive Damage optional rule (overrides combat/options.yaml).
+        #[arg(long = "massive-damage", num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        massive_damage: Option<bool>,
+        /// Enable or disable Morale optional rule (overrides combat/options.yaml).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        morale: Option<bool>,
+        /// Enable or disable Spell Points optional rule (overrides combat/options.yaml).
+        #[arg(long = "spell-points", num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        spell_points: Option<bool>,
+        /// Explicit combat/options.yaml sidecar path (overrides auto-discovery).
+        #[arg(long = "options-from", value_name = "PATH")]
+        #[serde(default)]
+        options_from: Option<PathBuf>,
     },
 
     /// Roll initiative.

@@ -1093,6 +1093,8 @@ pub(super) fn apply_with_rolls(
                     }
                     cf.info.insert("subclass".into(), sid.clone());
                     let level = cf.level();
+                    let use_spell_points =
+                        crate::settings::get(save_dir).optional_rules.spell_points;
                     crate::progress::rebuild_class_derived(
                         &mut cf.combat,
                         book,
@@ -1101,6 +1103,7 @@ pub(super) fn apply_with_rolls(
                         &class_id,
                         Some(&sid),
                         level,
+                        use_spell_points,
                     );
                     recompute(cf, book);
                     format!("子职 {sid}（特性与职业派生资源已更新）")

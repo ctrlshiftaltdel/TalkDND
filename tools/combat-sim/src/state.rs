@@ -111,6 +111,13 @@ pub struct EncounterState {
     /// Runtime state for Lair Actions (initiative-20 trigger & repeat tracking).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lair: Option<LairRuntimeState>,
+    /// Optional-rule switches frozen at encounter creation (`new` / `quick`).
+    /// Additive: omitted when all false so legacy saves remain byte-compatible.
+    #[serde(default, skip_serializing_if = "EncounterOptions::is_default")]
+    pub encounter_options: EncounterOptions,
+    /// Per-encounter morale trigger tracking (additive; omitted when empty).
+    #[serde(default, skip_serializing_if = "MoraleRuntimeState::is_empty")]
+    pub morale: MoraleRuntimeState,
     #[serde(skip)]
     pub(crate) reaction_replay: Option<crate::reactions::ReactionReplay>,
     /// Unknown top-level fields from compatible extensions, preserved on save
@@ -171,7 +178,135 @@ impl PartialEq for EncounterState {
             && self.in_lair == other.in_lair
             && self.turn_token == other.turn_token
             && self.lair == other.lair
+            && self.encounter_options == other.encounter_options
+            && self.morale == other.morale
             && self.extra == other.extra
+    }
+}
+
+/// Optional-rule switches frozen onto an encounter when created via `new` or `quick`.
+/// Additive field: omitted when all false so legacy saves stay byte-compatible
+/// and `STATE_SCHEMA_VERSION` stays 1.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EncounterOptions {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub flanking: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub massive_damage: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub morale: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub spell_points: bool,
+}
+
+impl EncounterOptions {
+    pub fn is_default(&self) -> bool {
+        !self.flanking && !self.massive_damage && !self.morale && !self.spell_points
+    }
+
+    pub fn describe_enabled(&self) -> Option<String> {
+        let mut names = Vec::new();
+        if self.flanking {
+            names.push("flanking");
+        }
+        if self.massive_damage {
+            names.push("massive_damage");
+        }
+        if self.morale {
+            names.push("morale");
+        }
+        if self.spell_points {
+            names.push("spell_points");
+        }
+        if names.is_empty() {
+            None
+        } else {
+            Some(names.join(", "))
+        }
+    }
+}
+
+/// Runtime morale bookkeeping per encounter so each trigger fires once per
+/// qualifying event (additive, omitted when empty).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MoraleRuntimeState {
+    /// Combatant names that already triggered `first_bloodied`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub bloodied_checked: BTreeSet<String>,
+    /// Side names that already triggered `half_side_down`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub half_down_checked: BTreeSet<String>,
+    /// Leader combatant names whose fall already triggered `leader_down`.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub leader_down_checked: BTreeSet<String>,
+}
+
+impl MoraleRuntimeState {
+    pub fn is_empty(&self) -> bool {
+        self.bloodied_checked.is_empty()
+            && self.half_down_checked.is_empty()
+            && self.leader_down_checked.is_empty()
+    }
+}
+
+/// Filename of the lightweight sidecar synced by `talkdnd settings` into `<save>/combat/`.
+pub const COMBAT_OPTIONS_FILE: &str = "options.yaml";
+
+/// Sidecar `combat/options.yaml` shared between `talkdnd` and `combat-sim`
+/// (Option B: keeps `combat-sim` completely decoupled from `talkdnd`).
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CombatOptionsSidecar {
+    /// Save-level rule hardness (`tactical` or `narrative`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hardness: Option<String>,
+    /// Per-scene hardness overrides (`scene_id -> tactical|narrative`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hardness_scenes: BTreeMap<String, String>,
+    /// Per-encounter hardness overrides (`encounter_id -> tactical|narrative`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub hardness_encounters: BTreeMap<String, String>,
+    /// Save-level DMG optional rules.
+    #[serde(default)]
+    pub optional_rules: EncounterOptions,
+}
+
+impl CombatOptionsSidecar {
+    /// Loads `options.yaml` from `path`. Missing file returns `Ok(None)`.
+    pub fn load(path: &Path) -> Result<Option<Self>> {
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let text = fs::read_to_string(path)
+            .with_context(|| format!("failed to read combat options {}", path.display()))?;
+        let parsed: Self = serde_norway::from_str(&text)
+            .with_context(|| format!("failed to parse combat options {}", path.display()))?;
+        Ok(Some(parsed))
+    }
+
+    /// Effective hardness tier (`encounter > scene > save default`), defaulting
+    /// to `"tactical"`.
+    pub fn effective_hardness(&self, scene: Option<&str>, encounter: Option<&str>) -> &str {
+        if let Some(enc) = encounter {
+            if let Some(tier) = self.hardness_encounters.get(enc) {
+                return tier.as_str();
+            }
+        }
+        if let Some(sc) = scene {
+            if let Some(tier) = self.hardness_scenes.get(sc) {
+                return tier.as_str();
+            }
+        }
+        self.hardness.as_deref().unwrap_or("tactical")
+    }
+
+    pub fn is_default(&self) -> bool {
+        self.hardness.as_deref().unwrap_or("tactical") == "tactical"
+            && self.hardness_scenes.is_empty()
+            && self.hardness_encounters.is_empty()
+            && self.optional_rules.is_default()
     }
 }
 
@@ -1414,6 +1549,8 @@ impl EncounterState {
             in_lair: options.in_lair,
             turn_token: 0,
             lair,
+            encounter_options: EncounterOptions::default(),
+            morale: MoraleRuntimeState::default(),
             reaction_replay: None,
         };
         state.refresh_initial_conditions()?;

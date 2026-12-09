@@ -40,7 +40,7 @@ pub(in crate::ai) fn take_utility_turn(
     let profile = build_profile(state, actor, plan);
     let fleeing = profile.flee_below_pct.is_some_and(|threshold| {
         threshold > 0 && hp_percent(&state.combatants[actor]) <= threshold
-    });
+    }) || engine::is_morale_broken(state, actor);
 
     if fleeing {
         let preview = Planner::new(ai, state, actor, plan).build();

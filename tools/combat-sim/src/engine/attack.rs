@@ -556,6 +556,12 @@ pub(super) fn forecast_profile(
             in_range = false;
         }
     }
+    let is_melee_forecast = profile.kind == AttackKind::Melee
+        || (profile.kind == AttackKind::MeleeOrRanged && in_range);
+    let (flank_bonus, flank_adv) = flanking_forecast(state, attacker, target, is_melee_forecast);
+    if flank_adv {
+        has_advantage = true;
+    }
     let mode = RollMode::from_flags(has_advantage, has_disadvantage);
     let advantage = mode == RollMode::Advantage;
     let disadvantage = mode == RollMode::Disadvantage;
@@ -577,7 +583,8 @@ pub(super) fn forecast_profile(
     );
     let to_hit = evaluate_value(&context, &profile.to_hit)
         .map(|(_, expression)| expression.modifier)
-        .unwrap_or(0);
+        .unwrap_or(0)
+        + flank_bonus;
     AttackForecast {
         to_hit,
         ac,
@@ -665,6 +672,12 @@ pub fn simple_attack_forecast(
     if total_cover {
         in_range = false;
     }
+    let is_melee_forecast =
+        kind == AttackKind::Melee || (kind == AttackKind::MeleeOrRanged && in_range);
+    let (flank_bonus, flank_adv) = flanking_forecast(state, attacker, target, is_melee_forecast);
+    if flank_adv {
+        has_advantage = true;
+    }
     let mode = RollMode::from_flags(has_advantage, has_disadvantage);
     let advantage = mode == RollMode::Advantage;
     let disadvantage = mode == RollMode::Disadvantage;
@@ -674,7 +687,7 @@ pub fn simple_attack_forecast(
         RollMode::Disadvantage => 0.0025,
     };
     AttackForecast {
-        to_hit,
+        to_hit: to_hit + flank_bonus,
         ac,
         advantage,
         disadvantage,
