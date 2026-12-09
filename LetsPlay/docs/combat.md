@@ -39,7 +39,7 @@ $CS --state v13 heal Will 1d10+1                    # 第二阵风等非法术�
 $CS --state v13 next                                # 结束当前回合
 $CS --state v13 log --tail 30
 $CS --rules 2024 budget --party 5,5,5,5 --monsters troll:2,mage:1 [--cr 3:2] [--json]  # 只读遭遇难度评估
-$CS simulate --encounter v13-gemstone-guards --runs 2000 [--in-lair]  # 胜率预估（只给 DM 参考）
+$CS simulate --encounter v13-gemstone-guards --runs 2000 [--in-lair] [--ai legacy|utility|search]  # 胜率预估（只给 DM 参考）
 $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 ```
 
@@ -74,7 +74,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 ## 怪物回合
 
 - 敌人的行动由 DM 执行：轮到敌人时，按怪物数据块用 `attack`、`cast`、`use`、`move` 下命令，然后 `next`。
-- 想让引擎按 AI 模板替敌人行动，可用 `combat-sim simulate --from-state <名字> --runs 1` 看一遍推演，再照着执行（推演不改原 state）。
+- 想让引擎按 AI 模板替敌人行动，可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai legacy|utility|search]` 看一遍推演，再照着执行（推演不改原 state）；立体/飞行遭遇建议加 `--ai search`。
 - 敌人做什么由 DM 根据性格和战况决定，AI 推演只是参考；玩家角色永远由玩家决定。
 
 ## 临时遭遇：`combat-sim quick`
