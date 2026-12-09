@@ -286,6 +286,38 @@ fn adopted_writers_run_under_a_ready_protocol_and_do_not_auto_init() {
     ok_slot(&root, &["check", "passive"]);
     ok_slot(
         &root,
+        &[
+            "check",
+            "hazard",
+            "extreme-cold",
+            "--ability",
+            "con",
+            "--dc",
+            "10",
+        ],
+    );
+    ok_slot(
+        &root,
+        &["supplies", "set", "--rations", "6", "--water", "6"],
+    );
+    ok_slot(&root, &["supplies", "show"]);
+    ok_slot(
+        &root,
+        &[
+            "downtime",
+            "log",
+            "Aria",
+            "crafting",
+            "Potion of Healing",
+            "--days",
+            "2",
+            "--required",
+            "5",
+        ],
+    );
+    ok_slot(&root, &["downtime", "list"]);
+    ok_slot(
+        &root,
         &["sandbox", "fact", "add", "p1a ready co-authored fact"],
     );
     ok_slot(&root, &["clock", "add", "p1a ready clock"]);
@@ -390,7 +422,7 @@ fn missing_state_or_lock_refuses_every_adopted_writer_and_writes_nothing() {
     let rows = adopted_rows();
     assert_eq!(
         rows.len(),
-        44,
+        47,
         "group A + group C + group D adopted talkdnd registry size"
     );
 

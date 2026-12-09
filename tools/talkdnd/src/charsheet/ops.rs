@@ -63,6 +63,9 @@ pub enum Op {
         /// Long rest: confirm the character ate and drank for 2014 exhaustion recovery.
         #[arg(long)]
         food_and_water: bool,
+        /// Long rest: deduct 1 ration + 1 water_day per resting member from supplies.yaml if present.
+        #[arg(long)]
+        consume_supplies: bool,
     },
     /// `condition add poisoned` / `condition remove poisoned`
     ///
@@ -608,6 +611,7 @@ pub(super) fn apply_with_rolls(
             kind,
             hd,
             food_and_water,
+            consume_supplies,
         } => {
             let prone = prone_condition(save_dir);
             let mut log = Vec::new();
@@ -615,6 +619,9 @@ pub(super) fn apply_with_rolls(
                 "short" | "短休" => {
                     if food_and_water {
                         bail!("--food-and-water is only for long rests");
+                    }
+                    if consume_supplies {
+                        bail!("--consume-supplies is only for long rests");
                     }
                     m.short_rest(hd, prone.as_deref(), rng, &mut log)?;
                     if hd > 0 {
@@ -634,6 +641,11 @@ pub(super) fn apply_with_rolls(
                         } else {
                             cf.exhaustion -= 1;
                             log.push(format!("exhaustion → {}", cf.exhaustion));
+                        }
+                    }
+                    if consume_supplies {
+                        if let Some(msg) = crate::supplies::consume_for_long_rest(save_dir, 1)? {
+                            log.push(msg);
                         }
                     }
                 }
@@ -1100,13 +1112,41 @@ pub fn run_with_seed(
     let root = save_dir.parent().and_then(|p| p.parent());
     let book = Book::load(&rs, root)?;
     if who == "all" || who == "party" {
-        let Op::Rest { .. } = op else {
+        let Op::Rest {
+            kind,
+            hd,
+            food_and_water,
+            consume_supplies,
+        } = op
+        else {
             bail!("`all` works with `rest` only");
         };
+        if consume_supplies && (kind == "short" || kind == "短休") {
+            bail!("--consume-supplies is only for long rests");
+        }
+        let per_member_op = Op::Rest {
+            kind: kind.clone(),
+            hd,
+            food_and_water,
+            consume_supplies: false,
+        };
         let mut out = Vec::new();
+        let mut rested_count = 0u32;
         for id in crate::start::party_ids(save_dir) {
             if check::find(&check::sheets(save_dir), &id).is_ok() {
-                out.extend(run_with_seed(save_dir, &id, op.clone(), rng, seeded)?);
+                out.extend(run_with_seed(
+                    save_dir,
+                    &id,
+                    per_member_op.clone(),
+                    rng,
+                    seeded,
+                )?);
+                rested_count += 1;
+            }
+        }
+        if consume_supplies && (kind == "long" || kind == "长休") && rested_count > 0 {
+            if let Some(msg) = crate::supplies::consume_for_long_rest(save_dir, rested_count)? {
+                out.push(msg);
             }
         }
         return Ok(out);

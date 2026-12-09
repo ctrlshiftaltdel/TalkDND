@@ -698,6 +698,144 @@ pub fn run_passive(save_dir: &Path, characters: Option<&str>, json: bool) -> Res
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct HazardCheckReport {
+    pub hazard: String,
+    pub ability: String,
+    pub label: String,
+    pub dc: i32,
+    pub mode: String,
+    pub total_members: usize,
+    pub passed_count: usize,
+    pub failed_count: usize,
+    pub members: Vec<GroupMemberRoll>,
+}
+
+pub fn evaluate_hazard_check(
+    selected: &[Sheet],
+    hazard_name: &str,
+    ability: &str,
+    dc: i32,
+    adv: bool,
+    dis: bool,
+    rng: &mut dyn DiceRng,
+) -> Result<HazardCheckReport> {
+    let hazard = hazard_name.trim();
+    if hazard.is_empty() {
+        bail!("环境危险名称不能为空");
+    }
+    let ab = ability_id(ability.trim())
+        .ok_or_else(|| anyhow!("未知属性 `{ability}`：请使用 str、dex、con、int、wis 或 cha"))?;
+    if selected.is_empty() {
+        bail!("环境危险豁免至少需要 1 名角色");
+    }
+    let save_key = format!("save:{ab}");
+    let mode = RollMode::from_flags(adv, dis);
+    let mode_name = match mode {
+        RollMode::Normal => "normal",
+        RollMode::Advantage => "advantage",
+        RollMode::Disadvantage => "disadvantage",
+    };
+    let mut members = Vec::with_capacity(selected.len());
+    let mut passed_count = 0usize;
+    for sheet in selected {
+        let (m, _) = modifier(sheet, &save_key)?;
+        let expr = if m >= 0 {
+            format!("1d20+{m}")
+        } else {
+            format!("1d20{m}")
+        };
+        let rolled = roll_command(&expr, mode, Some(dc), false, rng)?;
+        let passed = rolled.total >= dc;
+        if passed {
+            passed_count += 1;
+        }
+        members.push(GroupMemberRoll {
+            id: sheet.id.clone(),
+            name: sheet.name.clone(),
+            modifier: m,
+            total: rolled.total,
+            passed,
+            roll_text: rolled.text,
+        });
+    }
+    let total_members = members.len();
+    let failed_count = total_members.saturating_sub(passed_count);
+    Ok(HazardCheckReport {
+        hazard: hazard.to_string(),
+        ability: ab.to_string(),
+        label: format!("{hazard} ({ab} saving throw)"),
+        dc,
+        mode: mode_name.to_string(),
+        total_members,
+        passed_count,
+        failed_count,
+        members,
+    })
+}
+
+pub fn format_hazard_report(report: &HazardCheckReport) -> String {
+    let mut lines = vec![format!(
+        "环境危险豁免 {} vs DC {}（{}/{} 通过，{} 失败）：",
+        report.label, report.dc, report.passed_count, report.total_members, report.failed_count
+    )];
+    for m in &report.members {
+        lines.push(format!("- {} ({:+}): {}", m.name, m.modifier, m.roll_text));
+    }
+    lines.join("\n")
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_hazard(
+    save_dir: &Path,
+    hazard_name: &str,
+    ability: &str,
+    dc: i32,
+    characters: Option<&str>,
+    adv: bool,
+    dis: bool,
+    json: bool,
+    rng: &mut dyn DiceRng,
+    seeded: bool,
+) -> Result<String> {
+    let selected = party_sheets(save_dir, characters)?;
+    let report = evaluate_hazard_check(&selected, hazard_name, ability, dc, adv, dis, rng)?;
+    let detail = report
+        .members
+        .iter()
+        .map(|m| {
+            format!(
+                "{} {}({})",
+                m.name,
+                m.total,
+                if m.passed { "PASS" } else { "FAIL" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let summary = format!(
+        "DC {} ({}/{} passed, {} failed) [{}]",
+        report.dc, report.passed_count, report.total_members, report.failed_count, detail
+    );
+    if let Some(log) = save::latest_log(save_dir) {
+        let tag = if seeded { " (seeded test roll)" } else { "" };
+        save::append(
+            &log,
+            &format!(
+                "- [{}] 环境危险豁免{tag}：{} — {summary}",
+                chrono::Local::now().format("%H:%M"),
+                report.label
+            ),
+        )?;
+    }
+    crate::rolls::append(save_dir, "hazard", &report.label, &summary, seeded)?;
+    if json {
+        Ok(serde_json::to_string_pretty(&report)?)
+    } else {
+        Ok(format_hazard_report(&report))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -942,5 +1080,40 @@ mod tests {
         assert!(text.contains("被动察觉 最高 15 / 最低 13"), "{text}");
         assert!(text.contains("被动洞悉 最高 15 / 最低 11"), "{text}");
         assert!(text.contains("被动调查 最高 17 / 最低 9"), "{text}");
+    }
+
+    #[test]
+    fn hazard_check_evaluates_party_saving_throws() {
+        let party = vec![
+            // Bruni: con 16 (+3), no con save proficiency -> +3
+            sheet(),
+            // Aria: con 14 (+2), proficient con save (+4)
+            make_sheet(
+                "aria",
+                "Aria",
+                "id: aria\nname: Aria\nabilities: {con: 14}\nsaves: {con: 4}\n",
+            ),
+        ];
+        // DC 12: Bruni rolls 10+3=13 (PASS), Aria rolls 7+4=11 (FAIL)
+        let mut rng = FixedRng::new(&[10, 7]);
+        let report =
+            evaluate_hazard_check(&party, "extreme-cold", "con", 12, false, false, &mut rng)
+                .unwrap();
+        assert_eq!(report.hazard, "extreme-cold");
+        assert_eq!(report.ability, "con");
+        assert_eq!(report.dc, 12);
+        assert_eq!(report.total_members, 2);
+        assert_eq!(report.passed_count, 1);
+        assert_eq!(report.failed_count, 1);
+        assert!(report.members[0].passed);
+        assert!(!report.members[1].passed);
+
+        let text = format_hazard_report(&report);
+        assert!(text.contains("extreme-cold (con saving throw)"), "{text}");
+        assert!(text.contains("1/2 通过，1 失败"), "{text}");
+
+        // Invalid ability fails cleanly.
+        let mut rng = FixedRng::new(&[10]);
+        assert!(evaluate_hazard_check(&party, "trap", "luck", 10, false, false, &mut rng).is_err());
     }
 }
