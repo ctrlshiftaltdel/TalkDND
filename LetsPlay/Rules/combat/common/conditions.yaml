@@ -176,3 +176,20 @@ conditions:
     manual: "Reckless Attack: advantage on melee STR attacks this turn; attack rolls against you have advantage until the start of your next turn."
   # Not an official condition: TalkDND bookkeeping marker. 2024 PHB: carrying,
   # dragging or pushing a creature/heavy load halves Speed (see LetsPlay/Rules/rulings.md).
+  # --- DMG Optional Rules helper conditions (Phase H3) ---
+  - id: morale-broken
+    name: Morale Broken
+    manual: "Morale broken (DMG optional rule): creature seeks to flee or surrender; AI prioritizes Disengage/Dash retreat."
+  - id: system-shock-shaken
+    name: System Shock (Shaken)
+    flags: [no_reactions]
+    modifiers:
+      - {applies: attack_roll, effect: disadvantage}
+      - {applies: check, effect: disadvantage}
+    duration_default: {until: end_of_target_next_turn}
+    manual: "System Shock (Massive Damage d10 6-7): cannot take reactions and has disadvantage on attack rolls and ability checks until the end of its next turn."
+  - id: system-shock-reeling
+    name: System Shock (Reeling)
+    flags: [no_reactions]
+    duration_default: {until: end_of_target_next_turn}
+    manual: "System Shock (Massive Damage d10 8-10): cannot take reactions until the end of its next turn."

@@ -349,6 +349,19 @@ pub(super) fn resolve_attack_inner(
         }
     }
 
+    let is_melee_attack = matches!(profile.kind, AttackKind::Melee)
+        || (profile.kind == AttackKind::MeleeOrRanged && in_reach);
+    apply_flanking_to_attack(
+        state,
+        attacker,
+        target,
+        is_melee_attack,
+        &mut has_advantage,
+        &mut advantage_sources,
+        &mut bonuses,
+        log,
+    );
+
     let (base_ac, ac_terms) = effective_ac(state, target, Some(attacker), &facts)?;
     let attack_mod = profile.attack_modifier(&state.combatants[attacker]);
     let context = source_context(state, attacker, source, Some(attack_mod), None);
@@ -357,9 +370,11 @@ pub(super) fn resolve_attack_inner(
             .with_context(|| format!("attack `{}` to_hit", profile.name))?;
         to_hit_expr.modifier
     } else {
+        let bonus_total: i32 = bonuses.iter().map(|term| term.record.total).sum();
         evaluate_dice(&context, &profile.to_hit)
             .with_context(|| format!("attack `{}` to_hit", profile.name))?
             .modifier
+            + bonus_total
     };
     let mode = RollMode::from_flags(has_advantage, has_disadvantage);
     let result = if log.enabled() {

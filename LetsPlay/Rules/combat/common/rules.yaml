@@ -37,3 +37,57 @@ rules:
     frightened: {cannot_move_closer_to_source: true, ends_when_source_dies: true}
     hidden: {hidden: true}
     invisible: {hidden: true}
+  optional_rules:
+    flanking:
+      mode: flat_bonus
+      bonus: 2
+    massive_damage:
+      threshold_ratio: 0.5
+      save_ability: con
+      save_dc: 15
+      table:
+        - {min: 1, max: 1, effect: drop_to_zero, note: "Drop to 0 HP"}
+        - {min: 2, max: 3, effect: drop_to_zero_stable, note: "Drop to 0 HP and stable"}
+        - {min: 4, max: 5, effect: stunned_until_end_of_next_turn, condition: stunned, note: "Stunned until end of next turn"}
+        - {min: 6, max: 7, effect: no_reactions_and_disadvantage, condition: system-shock-shaken, note: "No reactions; disadvantage on attacks and ability checks until end of next turn"}
+        - {min: 8, max: 10, effect: no_reactions, condition: system-shock-reeling, note: "No reactions until end of next turn"}
+    morale:
+      save_ability: wis
+      save_dc: 10
+      broken_condition: morale-broken
+      boss_tags: [boss, elite]
+      immune_tags: [morale-immune, undead, construct]
+      leader_tags: [leader, boss, captain, commander]
+    spell_points:
+      cost_by_level:
+        1: 2
+        2: 3
+        3: 5
+        4: 6
+        5: 7
+        6: 9
+        7: 10
+        8: 11
+        9: 13
+      max_single_cast_per_level_6_to_9: 1
+      points_by_caster_level:
+        1: 4
+        2: 6
+        3: 14
+        4: 17
+        5: 27
+        6: 32
+        7: 38
+        8: 44
+        9: 57
+        10: 64
+        11: 73
+        12: 73
+        13: 83
+        14: 83
+        15: 94
+        16: 94
+        17: 107
+        18: 114
+        19: 123
+        20: 133

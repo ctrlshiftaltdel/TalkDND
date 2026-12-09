@@ -535,7 +535,7 @@ impl Ai {
         }
         let hp_pct = hp_percent(&state.combatants[actor]);
         let flee_below = plan.params.flee_below_pct.unwrap_or(0);
-        if flee_below > 0 && hp_pct <= flee_below {
+        if (flee_below > 0 && hp_pct <= flee_below) || engine::is_morale_broken(state, actor) {
             self.flee(state, actor, plan, rng, log)?;
             state.combatants[actor].opening_used = true;
             return Ok(());

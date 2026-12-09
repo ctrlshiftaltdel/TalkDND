@@ -932,6 +932,7 @@ pub fn set_hardness(
     }
     meta.settings.hardness.check()?;
     migrate::write_meta(save_dir, &meta)?;
+    sync_combat_options(save_dir, &meta.settings)?;
     let line = format!(
         "规则硬度（{}）：{old_text} → {tier}（{}）（{reason}）",
         scope.describe(),
@@ -984,6 +985,7 @@ pub fn reset_hardness(
     };
     meta.settings.hardness.check()?;
     migrate::write_meta(save_dir, &meta)?;
+    sync_combat_options(save_dir, &meta.settings)?;
     let target = if matches!(scope, Scope::Save) {
         "tactical（默认）"
     } else {
@@ -1441,9 +1443,46 @@ pub fn set_optional_rules(
         ));
     }
     migrate::write_meta(save_dir, &meta)?;
+    sync_combat_options(save_dir, &meta.settings)?;
     let line = format!("DMG 可选规则更新：{}", changes.join("；"));
     log_line(save_dir, &line)?;
     Ok((meta.settings.optional_rules, vec![line]))
+}
+
+/// Syncs `save-meta.yaml` hardness & optional rules to `<save>/combat/options.yaml`
+/// so `combat-sim` can read them without depending on `talkdnd` (Phase H3 Option B).
+pub fn sync_combat_options(save_dir: &Path, settings: &Settings) -> Result<()> {
+    let combat_dir = save_dir.join("combat");
+    let sidecar = combat_sim::state::CombatOptionsSidecar {
+        hardness: Some(settings.hardness.default.to_string()),
+        hardness_scenes: settings
+            .hardness
+            .scenes
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_string()))
+            .collect(),
+        hardness_encounters: settings
+            .hardness
+            .encounters
+            .iter()
+            .map(|(k, v)| (k.clone(), v.to_string()))
+            .collect(),
+        optional_rules: combat_sim::state::EncounterOptions {
+            flanking: settings.optional_rules.flanking,
+            massive_damage: settings.optional_rules.massive_damage,
+            morale: settings.optional_rules.morale,
+            spell_points: settings.optional_rules.spell_points,
+        },
+    };
+    let path = combat_dir.join(combat_sim::state::COMBAT_OPTIONS_FILE);
+    let before = combat_sim::integrity::snapshot(save_dir);
+    fs::create_dir_all(&combat_dir)?;
+    let yaml = serde_norway::to_string(&sidecar)?;
+    combat_sim::fsutil::atomic_write(&path, yaml.as_bytes())?;
+    if combat_sim::integrity::load(save_dir)?.is_some() {
+        combat_sim::integrity::after_write(save_dir, &before)?;
+    }
+    Ok(())
 }
 
 pub fn run_optional_rules(root: &Path, save_dir: &Path, args: OptionalRulesArgs) -> Result<()> {
@@ -1943,6 +1982,32 @@ mod tests {
         // Backward-compatible deserialization of legacy settings YAML without optional_rules.
         let legacy: Settings = serde_norway::from_str("dice_display: true\n").unwrap();
         assert_eq!(legacy.optional_rules, OptionalRules::default());
+
+        // Verify combat/options.yaml sidecar syncs hardness & optional rules cleanly.
+        set_hardness(&r, &save, "narrative", None, None, "sidecar test").unwrap();
+        set_optional_rules(
+            &r,
+            &save,
+            &OptionalRulesArgs {
+                flanking: Some("on".into()),
+                morale: Some("on".into()),
+                spell_points: Some("on".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let sidecar = combat_sim::state::CombatOptionsSidecar::load(
+            &save
+                .join("combat")
+                .join(combat_sim::state::COMBAT_OPTIONS_FILE),
+        )
+        .unwrap()
+        .expect("combat/options.yaml should be written");
+        assert_eq!(sidecar.hardness.as_deref(), Some("narrative"));
+        assert!(sidecar.optional_rules.flanking);
+        assert!(!sidecar.optional_rules.massive_damage);
+        assert!(sidecar.optional_rules.morale);
+        assert!(sidecar.optional_rules.spell_points);
 
         let _ = std::fs::remove_dir_all(&r);
     }

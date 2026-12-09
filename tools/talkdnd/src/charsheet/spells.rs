@@ -151,7 +151,12 @@ pub fn spells_view(cf: &CharFile, ps: &PartyState, book: &Book, json: bool) -> R
         .map(|m| {
             m.resources
                 .iter()
-                .filter(|(k, _)| k.starts_with("spell-slot-") || k.starts_with("arcanum-"))
+                .filter(|(k, _)| {
+                    k.starts_with("spell-slot-")
+                        || k.starts_with("arcanum-")
+                        || k.as_str() == "spell-points"
+                        || k.starts_with("spell-points-high-")
+                })
                 .map(|(k, r)| (k.clone(), r.current, r.max, r.recharge.to_string()))
                 .collect()
         })
@@ -266,7 +271,11 @@ pub fn spells_view(cf: &CharFile, ps: &PartyState, book: &Book, json: bool) -> R
         let pact = sc.gen.pact;
         let mut parts: Vec<String> = Vec::new();
         for (id, cur, max, _) in &slots {
-            if let Some(level) = id.strip_prefix("spell-slot-") {
+            if id == "spell-points" {
+                parts.push(format!("法术点 {cur}/{max}（长休）"));
+            } else if let Some(level) = id.strip_prefix("spell-points-high-") {
+                parts.push(format!("{level}环高阶限额 {cur}/{max}（长休）"));
+            } else if let Some(level) = id.strip_prefix("spell-slot-") {
                 if pact.is_some_and(|(_, l)| l.to_string() == level) {
                     parts.push(format!("契约法术位（{level} 环，短休）：{cur}/{max}"));
                     continue;

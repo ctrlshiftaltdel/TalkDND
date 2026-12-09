@@ -152,6 +152,12 @@ pub(super) fn apply_damage_rolls(
         }
     }
 
+    // DMG Optional Rule: Massive Damage System Shock (only when creature remains > 0 HP).
+    check_massive_damage(state, target, source, hp_damage, max_hp, rng, log);
+
+    // DMG Optional Rule: Hybrid Morale triggers (first_bloodied, leader_down, half_side_down).
+    check_morale_triggers(state, target, before, max_hp, rng, log);
+
     // Damage-taken triggers and concentration.
     concentration_damage_check(state, target, total, rng, log)?;
     run_damage_taken_triggers(state, target, source, total, &dealt_types, rng, log);

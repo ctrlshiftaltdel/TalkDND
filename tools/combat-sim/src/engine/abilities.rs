@@ -91,8 +91,24 @@ pub(super) fn check_slot_spell_turn(
 
 pub(super) fn uses_spell_slot(cost: Option<&AbilityCost>) -> bool {
     cost.is_some_and(|cost| {
-        cost.amount > 0 && cost_slot_level(&cost.resource).is_some_and(|level| level > 0)
+        cost.amount > 0
+            && (cost_slot_level(&cost.resource).is_some_and(|level| level > 0)
+                || cost.resource == "spell-points")
     })
+}
+
+pub(super) fn spell_points_cost_for_level(state: &EncounterState, level: i32) -> Option<u32> {
+    let lvl = u32::try_from(level).ok()?;
+    let rule = state
+        .content
+        .rules
+        .optional_rules
+        .as_ref()
+        .and_then(|o| o.spell_points.as_ref())
+        .cloned()
+        .unwrap_or_default();
+    rule.cost_for_level(lvl)
+        .and_then(|pts| u32::try_from(pts).ok())
 }
 
 pub(super) fn record_spell_turn(state: &mut EncounterState, actor: usize, marker: Option<&str>) {
@@ -107,8 +123,12 @@ pub(super) fn record_spell_turn(state: &mut EncounterState, actor: usize, marker
 /// decided up front so a rejected cast leaves no partial state behind.
 #[derive(Debug, Default)]
 pub(super) struct SpellCastPlan {
-    /// Resource actually charged (may be overridden by an explicit slot).
+    /// Resource actually charged (may be overridden by an explicit slot or spell points).
     pub(super) cost: Option<AbilityCost>,
+    /// Optional secondary resource (e.g. `spell-points-high-6..9` 1/long-rest gate).
+    pub(super) extra_cost: Option<AbilityCost>,
+    /// Fallback per-encounter once-used key when `spell-points-high-N` resource is absent.
+    pub(super) high_level_once_key: Option<String>,
     /// Effective slot level for the slot-level context and SlotLevelMin.
     pub(super) slot_level: Option<i32>,
     /// Replacement dice for the main damage/heal effect (upcast or cantrip
@@ -327,6 +347,60 @@ pub(super) fn plan_spell_cast(
         // everyone else at the base ring.
         plan.slot_level = pact_level.or(cost_arcanum).or(ability.slot_level);
         plan.cost = ability.cost.clone();
+    }
+
+    // DMG Spell Points variant: rewrite standard `spell-slot-N` casts to
+    // `spell-points` when active and the caster holds a `spell-points` pool.
+    // Pact Magic and Mystic Arcanum stay untouched.
+    if state.encounter_options.spell_points && pact_level.is_none() && cost_arcanum.is_none() {
+        if let Some(cost) = plan.cost.as_ref() {
+            if let Some(level) = cost_slot_level(&cost.resource).filter(|level| *level >= 1) {
+                if state.combatants[actor]
+                    .resources
+                    .contains_key("spell-points")
+                {
+                    let pts = spell_points_cost_for_level(state, level).ok_or_else(|| {
+                        anyhow!("no spell-points cost configured for spell level {level}")
+                    })?;
+                    let total_pts = pts.saturating_mul(cost.amount.max(1));
+                    plan.cost = Some(AbilityCost {
+                        resource: "spell-points".to_string(),
+                        amount: total_pts,
+                    });
+                    if level >= 6 {
+                        let high_res = format!("spell-points-high-{level}");
+                        if state.combatants[actor].resources.contains_key(&high_res) {
+                            plan.extra_cost = Some(AbilityCost {
+                                resource: high_res,
+                                amount: 1,
+                            });
+                        } else {
+                            let once_key = format!("long_rest:spell-points-high-{level}");
+                            let max_casts = state
+                                .content
+                                .rules
+                                .optional_rules
+                                .as_ref()
+                                .and_then(|o| o.spell_points.as_ref())
+                                .map(|sp| sp.max_high_level_casts())
+                                .unwrap_or(1);
+                            let used = state.combatants[actor]
+                                .once_used
+                                .get(&once_key)
+                                .copied()
+                                .unwrap_or(0) as u32;
+                            if used >= max_casts {
+                                bail!(
+                                    "`{}` has already used its spell-points limit ({max_casts}) for level {level} spells until a long rest",
+                                    state.combatants[actor].name
+                                );
+                            }
+                            plan.high_level_once_key = Some(once_key);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Main-dice replacement (D-6). Arcanum never adds dice; cantrips grow
@@ -926,6 +1000,7 @@ pub(super) fn use_resolved_ability(
     } else {
         check_spell_turn(state, actor, ability, effective_cost.as_ref())?
     };
+    let extra_cost = plan.as_ref().and_then(|plan| plan.extra_cost.clone());
     if let Some(cost) = &effective_cost {
         if !settlement.cost_paid && !can_afford(state, actor, cost) {
             bail!(
@@ -936,12 +1011,39 @@ pub(super) fn use_resolved_ability(
             );
         }
     }
+    if let Some(extra) = &extra_cost {
+        if !settlement.cost_paid && !can_afford(state, actor, extra) {
+            bail!(
+                "`{}` cannot afford {} {}",
+                state.combatants[actor].name,
+                extra.amount,
+                extra.resource
+            );
+        }
+    }
     if !settlement.action_spent {
         spend_action(state, actor, ability.activation, log)?;
     }
     if let Some(cost) = &effective_cost {
         if !settlement.cost_paid {
             let _ = spend_cost(state, actor, cost, log)?;
+        }
+    }
+    if let Some(extra) = &extra_cost {
+        if !settlement.cost_paid {
+            let _ = spend_cost(state, actor, extra, log)?;
+        }
+    }
+    if let Some(key) = plan
+        .as_ref()
+        .and_then(|plan| plan.high_level_once_key.as_deref())
+    {
+        if !settlement.cost_paid {
+            let entry = state.combatants[actor]
+                .once_used
+                .entry(key.to_string())
+                .or_insert(0);
+            *entry += 1;
         }
     }
     record_spell_turn(state, actor, cast_marker);

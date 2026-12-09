@@ -646,15 +646,41 @@ fn resource_entry(max: i32, recharge: &str) -> Mapping {
     entry
 }
 
-fn is_spell_slot(key: &Value) -> bool {
-    key.as_str()
-        .is_some_and(|key| key.starts_with("spell-slot-"))
+fn is_spell_slot_or_points(key: &Value) -> bool {
+    key.as_str().is_some_and(|key| {
+        key.starts_with("spell-slot-")
+            || key == "spell-points"
+            || key.starts_with("spell-points-high-")
+    })
+}
+
+/// Computes DMG spell points and 6th–9th level high-slot gates from a class's
+/// standard slot progression (Pact Magic is excluded and kept separate).
+pub(crate) fn spell_points_from_slots(slots: &[i32]) -> (i32, Vec<usize>) {
+    let rule = combat_sim::content::schema::SpellPointsRule::default();
+    let mut total = 0i32;
+    let mut high_levels = Vec::new();
+    for (index, &count) in slots.iter().enumerate() {
+        if count <= 0 {
+            continue;
+        }
+        let level = index + 1;
+        if let Some(cost) = rule.cost_for_level(level as u32) {
+            total += count * cost;
+        }
+        if level >= 6 {
+            high_levels.push(level);
+        }
+    }
+    (total, high_levels)
 }
 
 /// Rebuild the class-derived parts of a combat block after a level-up or
-/// subclass selection: resources (maxima and recharge), spell slots and
-/// spellcasting attack/DC. Current resource values are kept (clamped to the
-/// new maxima); unknown custom resources are never removed.
+/// subclass selection: resources (maxima and recharge), spell slots (or DMG
+/// spell points when enabled) and spellcasting attack/DC. Current resource
+/// values are kept (clamped to the new maxima); unknown custom resources are
+/// never removed.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn rebuild_class_derived(
     block: &mut Value,
     book: &classdata::Book,
@@ -663,6 +689,7 @@ pub(crate) fn rebuild_class_derived(
     class: &str,
     subclass: Option<&str>,
     level: i32,
+    spell_points: bool,
 ) {
     let Some(_) = book.class(class) else {
         return;
@@ -693,7 +720,7 @@ pub(crate) fn rebuild_class_derived(
     };
     let mut resources = Mapping::new();
     for (key, value) in &old_resources {
-        if !is_spell_slot(key) {
+        if !is_spell_slot_or_points(key) {
             resources.insert(key.clone(), value.clone());
         }
     }
@@ -731,14 +758,45 @@ pub(crate) fn rebuild_class_derived(
         }
         resources.insert(key, Value::Mapping(entry));
     }
-    for (index, count) in generated.slots.iter().enumerate() {
-        if *count <= 0 {
-            continue;
+    if spell_points {
+        let (total_points, high_levels) = spell_points_from_slots(&generated.slots);
+        if total_points > 0 {
+            let key = Value::String("spell-points".into());
+            let mut entry = resource_entry(total_points, "long");
+            if let Some(current) = old_resources
+                .get(&key)
+                .and_then(|value| value.get("current"))
+                .and_then(Value::as_i64)
+            {
+                entry.insert(
+                    Value::String("current".into()),
+                    Value::from(current.min(i64::from(total_points))),
+                );
+            }
+            resources.insert(key, Value::Mapping(entry));
+            for high_level in high_levels {
+                let hkey = Value::String(format!("spell-points-high-{high_level}"));
+                let mut hentry = resource_entry(1, "long");
+                if let Some(current) = old_resources
+                    .get(&hkey)
+                    .and_then(|value| value.get("current"))
+                    .and_then(Value::as_i64)
+                {
+                    hentry.insert(Value::String("current".into()), Value::from(current.min(1)));
+                }
+                resources.insert(hkey, Value::Mapping(hentry));
+            }
         }
-        resources.insert(
-            Value::String(format!("spell-slot-{}", index + 1)),
-            Value::Mapping(resource_entry(*count, "long")),
-        );
+    } else {
+        for (index, count) in generated.slots.iter().enumerate() {
+            if *count <= 0 {
+                continue;
+            }
+            resources.insert(
+                Value::String(format!("spell-slot-{}", index + 1)),
+                Value::Mapping(resource_entry(*count, "long")),
+            );
+        }
     }
     if let Some((count, slot_level)) = generated.pact {
         let mut entry = resource_entry(count, "short");
@@ -959,6 +1017,7 @@ pub fn level_up(
     let mut block: Value = serde_norway::from_str(&lines.join("\n"))
         .with_context(|| format!("{} combat block is not valid YAML", s.file.display()))?;
     if let Some(class) = class.as_deref() {
+        let use_spell_points = crate::settings::get(save_dir).optional_rules.spell_points;
         rebuild_class_derived(
             &mut block,
             &book,
@@ -967,6 +1026,7 @@ pub fn level_up(
             class,
             subclass.as_deref(),
             new,
+            use_spell_points,
         );
     }
     // v1.6 T3: recompute the list counts and prompt for the new choices.

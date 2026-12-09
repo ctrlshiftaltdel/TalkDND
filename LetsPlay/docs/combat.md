@@ -77,12 +77,18 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 - 想让引擎按 AI 模板替敌人行动，可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai legacy|utility|search]` 看一遍推演，再照着执行（推演不改原 state）；立体/飞行遭遇建议加 `--ai search`。
 - 敌人做什么由 DM 根据性格和战况决定，AI 推演只是参考；玩家角色永远由玩家决定。
 
-## 临时遭遇与剧场思维：`combat-sim quick` 与 `combat-sim aoe`
+## 临时遭遇与剧场思维：`combat-sim quick`、`combat-sim aoe` 与可选规则
 
 没有现成遭遇时不用写 YAML：
 
-- **网格模式（默认，`--mode grid`）**：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`；`--distance` 是队伍列与敌人列的实际相距英尺（向下取整到 5 尺格，最小 5 尺）。
-- **剧场思维模式（`--mode totm`）**：适合 `talkdnd settings hardness set narrative`（重叙事档）或不需要精确战棋的遭遇：`$CS --state q quick --mode totm --foe goblin:3 --foe archer:1@far --distance 30`。自动生成 3 档抽象距离带（`engaged` 近身 ↔ `near` 中距 30 ft ↔ `far` 远距 60 ft），省略 `@zone` 时按 `--distance` 自动映射（`<=5` 为 `engaged`、`<=35` 为 `near`、`>35` 为 `far`），保留完整掷骰与资源账本。
+- **自动继承存档规则硬度与可选规则（`combat/options.yaml`）**：`talkdnd settings hardness` 与 `talkdnd settings optional-rules` 会自动同步 `<存档>/combat/options.yaml`；`combat-sim new` / `quick` 省略 `--mode` 或可选规则开关时自动读取并冻结进本场 `<enc>.state.json`（显式传 `--mode grid|totm`、`--flanking`、`--massive-damage`、`--morale`、`--spell-points` 或 `--options-from <文件>` 时以命令行为准）。
+- **网格模式（默认，或 `--mode grid`）**：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`；`--distance` 是队伍列与敌人列的实际相距英尺（向下取整到 5 尺格，最小 5 尺）。
+- **剧场思维模式（`--mode totm`，或在 `narrative` 硬度下默认启用）**：适合 `talkdnd settings hardness set narrative`（重叙事档）或不需要精确战棋的遭遇：`$CS --state q quick --mode totm --foe goblin:3 --foe archer:1@far --distance 30`。自动生成 3 档抽象距离带（`engaged` 近身 ↔ `near` 中距 30 ft ↔ `far` 远距 60 ft），省略 `@zone` 时按 `--distance` 自动映射（`<=5` 为 `engaged`、`<=35` 为 `near`、`>35` 为 `far`），保留完整掷骰与资源账本。
+- **DMG 可选规则（默认全关）**：
+  - **夹击（`flanking`）**：仅网格模式生效（ToTM 自动忽略并写一行提示）；默认 `+2` 近战攻击命中加值（可在 `Rules/combat/common/rules.yaml` 改为 `advantage`）。
+  - **巨额伤害（`massive_damage`）**：单次 HP 伤害 `>= 50% 最大 HP` 且未归零时触发 `CON DC 15` 豁免与系统休克 d10 表（即死溢出优先）。
+  - **混合士气（`morale`）**：普通 NPC 在首次重伤 / 领袖倒地 / 己方半数倒下时做 `WIS DC 10` 豁免，失败获得 `morale-broken` 并驱动 AI 撤退；Boss（带传奇抗性/传奇动作或 `boss`/`elite` 标签）仅输出 `[MORALE]` DM 建议行、不强制溃逃；PC 与 `undead`/`construct`/`morale-immune` 免疫。
+  - **法术点数（`spell_points`）**：启用后 `talkdnd level-up` / `char set subclass` 生成 `spell-points` 与 `spell-points-high-6..9`（6–9 环各 1/长休），战斗施法按 DMG 环位点数表扣减；契约魔法与秘法奥义保持独立。
 - **剧场思维范围法术估算（`combat-sim aoe`，只读）**：按 2014 DMG p.249 规则估算无格战下的范围法术波及目标数：`$CS aoe --shape sphere --size 20 [--density normal|clustered|spread] [--json]`（支持 `cone` / `cube` / `cylinder` / `line` / `sphere`）。
 - 2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
 
