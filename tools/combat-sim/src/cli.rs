@@ -117,24 +117,27 @@ pub enum Command {
     },
 
     /// Start an ad-hoc encounter without writing scene/encounter YAML:
-    /// a 5-row grid, the party in zone `near`, foes in zone `far`, exactly
-    /// `--distance` ft apart (rounded down to a 5 ft cell, at least 5 ft).
+    /// `grid` (default) builds a 5-row grid with party in `near` and foes in `far`;
+    /// `totm` builds a Theater of the Mind zone graph (`engaged` / `near` / `far`).
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Quick {
-        /// Foes: `id[:count][@zone]` (repeatable; zone `near` or `far`, default far).
+        /// Foes: `id[:count][@zone]` (repeatable; grid: `near`/`far`, totm: `engaged`/`near`/`far`).
         #[arg(long = "foe", value_name = "ID[:N][@ZONE]", required = true)]
         foes: Vec<String>,
         /// Comma-separated party creature ids (default: the campaign party).
         #[arg(long, value_name = "A,B,C")]
         party: Option<String>,
-        /// Feet between the party column and the foe column (multiple of 5,
-        /// rounded down; minimum 5).
+        /// Feet between the party and foes (grid: 5 ft cells, min 5; totm: default zone band).
         #[arg(long, default_value_t = 30)]
         distance: i32,
         /// Light: bright, dim or dark.
         #[arg(long, default_value = "bright")]
         light: String,
+        /// Scene spatial mode: `grid` (tactical default) or `totm` (Theater of the Mind zones).
+        #[arg(long, value_enum, default_value_t = QuickModeArg::Grid)]
+        #[serde(default)]
+        mode: QuickModeArg,
         /// Fight inside a boss creature's lair (applies lair bonuses).
         #[arg(long)]
         #[serde(default)]
@@ -822,6 +825,20 @@ pub enum Command {
         #[serde(default)]
         cr: Vec<String>,
     },
+
+    /// Estimate Theater of the Mind AoE target count using 2014 DMG p.249 rules (read-only).
+    Aoe {
+        /// Area shape: cone, cube, cylinder, line, or sphere.
+        #[arg(long, value_enum)]
+        shape: AoeShapeArg,
+        /// Size in feet (cone/line length, cube side, or sphere/cylinder radius).
+        #[arg(long, value_name = "FEET")]
+        size: i32,
+        /// Target density adjustment: normal, clustered, or spread.
+        #[arg(long, value_enum, default_value_t = AoeDensityArg::Normal)]
+        #[serde(default)]
+        density: AoeDensityArg,
+    },
 }
 
 #[derive(Debug, Subcommand, Serialize, Deserialize)]
@@ -1043,6 +1060,55 @@ impl From<ShoveModeArg> for ShoveMode {
         match value {
             ShoveModeArg::KnockDown => Self::KnockDown,
             ShoveModeArg::Away => Self::Away,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickModeArg {
+    #[default]
+    Grid,
+    Totm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AoeShapeArg {
+    Cone,
+    Cube,
+    Cylinder,
+    Line,
+    Sphere,
+}
+
+impl AoeShapeArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cone => "cone",
+            Self::Cube => "cube",
+            Self::Cylinder => "cylinder",
+            Self::Line => "line",
+            Self::Sphere => "sphere",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AoeDensityArg {
+    #[default]
+    Normal,
+    Clustered,
+    Spread,
+}
+
+impl AoeDensityArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Clustered => "clustered",
+            Self::Spread => "spread",
         }
     }
 }

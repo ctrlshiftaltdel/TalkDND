@@ -77,9 +77,14 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 - 想让引擎按 AI 模板替敌人行动，可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai legacy|utility|search]` 看一遍推演，再照着执行（推演不改原 state）；立体/飞行遭遇建议加 `--ai search`。
 - 敌人做什么由 DM 根据性格和战况决定，AI 推演只是参考；玩家角色永远由玩家决定。
 
-## 临时遭遇：`combat-sim quick`
+## 临时遭遇与剧场思维：`combat-sim quick` 与 `combat-sim aoe`
 
-没有现成遭遇时不用写 YAML：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`；`--distance` 是队伍列与敌人列的实际相距英尺（向下取整到 5 尺格，最小 5 尺）。2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
+没有现成遭遇时不用写 YAML：
+
+- **网格模式（默认，`--mode grid`）**：`combat-sim --campaign <存档>/combat/campaign.yaml --state q quick --foe goblin:4 --foe wolf:2@near --distance 40 --light dim`。5 行网格，队伍在 `near`，敌人默认在 `far`；`--distance` 是队伍列与敌人列的实际相距英尺（向下取整到 5 尺格，最小 5 尺）。
+- **剧场思维模式（`--mode totm`）**：适合 `talkdnd settings hardness set narrative`（重叙事档）或不需要精确战棋的遭遇：`$CS --state q quick --mode totm --foe goblin:3 --foe archer:1@far --distance 30`。自动生成 3 档抽象距离带（`engaged` 近身 ↔ `near` 中距 30 ft ↔ `far` 远距 60 ft），省略 `@zone` 时按 `--distance` 自动映射（`<=5` 为 `engaged`、`<=35` 为 `near`、`>35` 为 `far`），保留完整掷骰与资源账本。
+- **剧场思维范围法术估算（`combat-sim aoe`，只读）**：按 2014 DMG p.249 规则估算无格战下的范围法术波及目标数：`$CS aoe --shape sphere --size 20 [--density normal|clustered|spread] [--json]`（支持 `cone` / `cube` / `cylinder` / `line` / `sphere`）。
+- 2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
 
 ## Boss 机制与遭遇预算
 

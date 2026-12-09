@@ -258,6 +258,17 @@ fn adopted_writers_run_under_a_ready_protocol_and_do_not_auto_init() {
     ok_slot(&root, &["memory", "add", "p1a ready fact"]);
     ok_slot(&root, &["secret", "add", "p1a-ready-secret"]);
     ok_slot(&root, &["time", "enable"]);
+    ok_slot(
+        &root,
+        &[
+            "settings",
+            "hardness",
+            "set",
+            "narrative",
+            "--reason",
+            "p1a-ready",
+        ],
+    );
 
     // Existing structured level-up, including `--hp roll`, stays available
     // under the protocol (AC-4). Milestone avoids depending on XP thresholds.
@@ -355,7 +366,7 @@ fn missing_state_or_lock_refuses_every_adopted_writer_and_writes_nothing() {
     let rows = adopted_rows();
     assert_eq!(
         rows.len(),
-        34,
+        35,
         "group A + group C + group D adopted talkdnd registry size"
     );
 

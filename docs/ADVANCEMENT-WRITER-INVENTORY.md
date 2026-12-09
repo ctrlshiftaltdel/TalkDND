@@ -296,6 +296,7 @@
 | §2.6 `settings dice on/off` | `talkdnd:settings-dice` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `settings style set` | `talkdnd:settings-style-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `settings automation set/reset` | `talkdnd:settings-automation-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
+| §2.6 `settings hardness set/reset` | `talkdnd:settings-hardness-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `secret add/remove` | `talkdnd:secret-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `secret import --apply` | `talkdnd:secret-import-apply` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `handout show` | `talkdnd:handout-show` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
