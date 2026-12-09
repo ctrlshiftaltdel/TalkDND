@@ -128,8 +128,8 @@ Saves/<slot>/chargen.json 的 Creation.spells（自由文本）
 
 手写覆盖层增加了结构化条目：
 
-- `LetsPlay/Rules/combat/2014/spells.yaml`：**47 个法术**（Batch 1 后的真实数量，含 L0–L3 高频道法术；`dispel-magic` 仍只有 `2014/srd/srd-spells.yaml` 的旧占位条目，见 §10）。
-- `LetsPlay/Rules/combat/2024/spells.yaml`：**50 个法术**（Batch 1 后的真实数量；比 2014 多出 `burning-hands`、`fireball`、`lightning-bolt`、`thunderwave`、`ray-of-sickness` 等，少 `guidance`、`mending` 等；`moonbeam`、`spirit-guardians` 仍是 `Note` + `manual`）。
+- `LetsPlay/Rules/combat/2014/spells.yaml`：**85 个法术**（2026-12-10 B4a 后；此前 Batch 3 开工时 77、Batch 1 后 47。含 L0–L9 结构化法术；`dispel-magic` 等旧占位已按 §10 迁入手写层）。
+- `LetsPlay/Rules/combat/2024/spells.yaml`：**86 个法术**（2026-12-10 B4a 后；此前 78、Batch 1 后 50；比 2014 多出 `burning-hands`、`fireball`、`lightning-bolt`、`thunderwave`、`ray-of-sickness` 等，少 `guidance`、`mending` 等）。
 - 2024 文件还包含 SRD 5.2.1 的 AoE 形状 overlay（注释在文件内），但多数仍是 `note` + `manual`，没有 `save`/`damage` 结构。
 - 加载顺序保证手写 `spells.yaml` 覆盖同 id 的 pack 条目（`content/loader.rs::load_source` 先 pack 后普通文件；测试见上）。
 
@@ -1903,6 +1903,8 @@ Zone wall-of-fire-1: wall-of-fire (line 60 ft) at (4,2) — 9r [fire] side: near
 **B3c as-built（2026-12-08）。** 七个持续区域法术（`stinking-cloud`、`sleet-storm`、`black-tentacles`、`cloudkill`、`insect-plague`、`ice-storm`、`guardian-of-faith`）进入两版手写层，2014 七个旧占位从 `2014/srd/srd-spells.yaml` 删除，2024 覆盖 pack，`manual` 逐字复制各自 pack；`common/conditions.yaml` 新增 `stinking-cloud-nausea`、`stinking-cloud-poisoned`。区域内核做四项最小 additive 扩展（`STATE_SCHEMA_VERSION` 保持 1）：（1）`ZoneSpec.auto_move_away_ft` 在施法者后续回合开始自动远离施法者移动并复用 `sweep_zone_origin`（`cloudkill` 10 尺，2024 开 `enter_on_moved_into`、2014 关，DEC-B3-9/10）；（2）`ZoneSpec.hostile_only` 与 `ZoneSpec.damage_pool` / `ActiveZone.damage_pool_remaining`（`guardian-of-faith` 仅敌对生效且累计造成 60 伤害后自动移除，DEC-B3-13）；（3）`ZoneEscape.alt_ability` 在 2014 `black-tentacles` 挣脱时自动取 STR/DEX 较高调整值（DEC-B3-6）；（4）`zones::replace_all_main_dice` 在 `Save.on_fail` 仅替换首段 `Damage`（`ice-storm` 升环只替换钝击骰 2d8→3d8 / 2d10→3d10，保留 `4d6` 冷冻，DEC-B3-11）。
 
 **B3d as-built（2026-12-08）。** 五个阻挡几何与地形区域法术（`plant-growth`、`wind-wall`、`wall-of-force`、`wall-of-stone`、`antilife-shell`）进入两版手写层，2014 五个旧占位从 `2014/srd/srd-spells.yaml` 删除，2024 覆盖 pack，`manual` 逐字复制各自 pack。区域内核新增 `ZoneTag::BlocksMovement`（`STATE_SCHEMA_VERSION` 保持 1）：`zones::blocking_zone_cells` 汇总阻挡移动的格子（遵循 `immune`、`hostile_only`、`follow_caster` 排除施法者与 `Wall` 的 `height_ft` 高度判定，飞行单位越过墙高可通行）并接入 `spatial_movement_map` 与遗留 `move_to_at`；`has_automated_effects` 计入 `!zone.tags.is_empty()` 与 `on_turn_end_side`，纯标签区域施放不再误触 `--confirm-manual`。`wall-of-force` / `wall-of-stone` 复用直墙与 `--ring` 环墙（10 尺高）；`antilife-shell` 2014 用 `sphere 10` / 2024 用 `emanation 10` + `follow_caster: true`（DEC-B3-12）；`wind-wall` 2014 `3d8` / 2024 `4d8` `on_appear` STR 豁免半伤；`plant-growth` 为非专注 `difficult_terrain` 区域。结构 HP、射弹拦截、不死/构装豁免等子句留作 `notes` / `manual` 由 DM 裁定。
+
+**Batch 3（L6–9）指针。** 高环法术的设计与 as-built 记录在 [2026-12-10-batch-3-l6-9-spells-design.md](decisions/2026-12-10-batch-3-l6-9-spells-design.md)：B4a（纯数据 8 个瞬时法术）已实现，B4b（4 个持续区域）待实现；两者沿用本节与 §11 的规则。
 
 ### 12.5 与路线图 Phase B 第 1、4 条的对应
 

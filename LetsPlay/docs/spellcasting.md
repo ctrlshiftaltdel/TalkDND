@@ -64,10 +64,10 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 | 类别 | 结构化（自动结算）样本 | 手动（note + manual） |
 |------|------------------------|------------------------|
 | 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp、Eldritch Blast、Ray of Frost、Chill Touch、Produce Flame、Poison Spray(2024)、Guiding Bolt、Inflict Wounds(2014)、Ray of Sickness(2024)、Scorching Ray、Acid Arrow、Vampiric Touch（两版：近战法术攻击 3d6 黯蚀，命中回复造成伤害的一半 HP，升环 +1d6，1 分钟专注） | Eldritch Blast/Scorching Ray 多光束/射线、Acid Arrow 延迟与未命中半伤；Vampiric Touch 后续回合重复攻击 |
-| 豁免 + 半伤 | Burning Hands、Blight（两版：CON 豁免 8d8 黯蚀半伤，升环 +1d8）、Cone of Cold（两版 60 尺锥、CON 豁免、8d8 冷冻半伤，升环 +1d8）、Fireball、Flame Strike（两版：10 尺半径/40 尺高圆柱、DEX 豁免半伤，2014 4d6+4d6 / 2024 5d6+5d6）、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024) | Blight 植物条款与 2014 不死/构装排除；Flame Strike 升环（`--confirm-manual`） |
-| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Fear（两版：30 尺锥、WIS 豁免→恐慌，回合结束复豁免）、Hold Person、Hold Monster（两版：WIS 豁免→麻痹，目标自己回合结束重复豁免）、Hypnotic Pattern（两版：30 尺立方、WIS 豁免→魅惑+失能+速度 0，受伤结束）、Slow（两版至多 6 目标：WIS 豁免→速度减半/AC -2/DEX 豁免 -2/无反应，回合结束复豁免） | Hold Person 回合末复豁免；Hold Monster 仅 2014：对不死无效、升环额外目标须彼此 30 尺内；Fear Dash/掉物；Hypnotic Pattern 看见图案/摇醒；Slow 动作经济/施法干扰（DM 处理） |
+| 豁免 + 半伤 | Burning Hands、Blight（两版：CON 豁免 8d8 黯蚀半伤，升环 +1d8）、Cone of Cold（两版 60 尺锥、CON 豁免、8d8 冷冻半伤，升环 +1d8）、Fireball、Flame Strike（两版：10 尺半径/40 尺高圆柱、DEX 豁免半伤，2014 4d6+4d6 / 2024 5d6+5d6）、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024)、Circle of Death（两版：60 尺球、CON 豁免，2014 8d6 / 2024 8d8 黯蚀半伤，升环 +2d6 / +2d8，需声明 500 GP 黑珍珠粉）、Freezing Sphere（两版：60 尺球、CON 豁免 10d6 冷冻半伤，升环 +1d6）、Finger of Death（两版：单体 CON 豁免 7d8+30 黯蚀半伤）、Fire Storm（两版：`cube 30` 近似十个 10 尺立方、DEX 豁免 7d10 火焰半伤）、Meteor Swarm（两版：40 尺球、DEX 豁免 20d6 火焰 + 20d6 钝击半伤） | Blight 植物条款与 2014 不死/构装排除；Flame Strike 升环（`--confirm-manual`） |
+| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Fear（两版：30 尺锥、WIS 豁免→恐慌，回合结束复豁免）、Hold Person、Hold Monster（两版：WIS 豁免→麻痹，目标自己回合结束重复豁免）、Hypnotic Pattern（两版：30 尺立方、WIS 豁免→魅惑+失能+速度 0，受伤结束）、Slow（两版至多 6 目标：WIS 豁免→速度减半/AC -2/DEX 豁免 -2/无反应，回合结束复豁免）、Sunburst（两版：60 尺球、CON 豁免 12d6 光耀半伤，失败 Blinded 1 分钟，回合结束复豁免） | Hold Person 回合末复豁免；Hold Monster 仅 2014：对不死无效、升环额外目标须彼此 30 尺内；Fear Dash/掉物；Hypnotic Pattern 看见图案/摇醒；Slow 动作经济/施法干扰（DM 处理） |
 | 自动命中伤害 | Magic Missile | — |
-| 治疗 | Cure Wounds、Healing Word、Mass Healing Word、Mass Cure Wounds（两版至多 6 友军：2014 3d8+调整值 / 2024 5d8+调整值，升环 +1d8） | Aid（上限+当前 HP）、False Life（临时 HP）；Mass Cure Wounds 30 尺聚簇与 2014 不死/构装排除 |
+| 治疗 | Cure Wounds、Healing Word、Mass Healing Word、Mass Cure Wounds（两版至多 6 友军：2014 3d8+调整值 / 2024 5d8+调整值，升环 +1d8）、Heal（两版：60 尺友军恢复 70，升环 80/90/100；2014 解除失明/失聪，2024 另解除中毒） | Aid（上限+当前 HP）、False Life（临时 HP）；Mass Cure Wounds 30 尺聚簇与 2014 不死/构装排除；Heal 2014 的疾病与「对构装/不死无效」由 DM 处理 |
 | 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势、Greater Invisibility（两版：触及目标隐形 1 分钟，专注）、Protection from Energy（两版：`--option 1..5` 选酸/冷/火/闪电/雷鸣抗性，1 小时，专注）、Stoneskin（两版：触及友军、B/P/S 抗性、1 小时专注，需 100 GP 消耗材料）、Greater Restoration（两版：触及目标、需 100 GP 消耗材料，`--option 1..4` 减 1 级力竭 / 解除魅惑 / 解除石化 / 诅咒与属性减损 Note） | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon；Stoneskin 仅 2014 非魔法限制；Greater Restoration 选项 4（诅咒/属性减损/HP 上限减损由 DM 处理） |
 | 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
 | 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域（Phase B2a） |
@@ -81,6 +81,17 @@ Protection from Energy 施放时必须带 `--option 1..5` 选择抗性类型，�
 持续区域（Moonbeam、Spirit Guardians、Spike Growth、Web、Wall of Fire）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句。Moonbeam 可用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。Spirit Guardians 是以施法者为中心、随其移动的 15 尺区域，没有移动动作；施放时可用 `cast ... --exempt <生物>`（可重复）指定不受影响、不减速的生物。Spike Growth 是以目标点为中心的 20 尺球体，区域同时是困难地形；进入后每移动 5 尺结算一次 2d4 穿刺，站立不动不结算，没有回合触发。Web 是 60 尺内一点的 20 尺立方：生物进入或在回合开始时位于网内做 DEX 豁免，失败被束缚；被束缚者用 `$CS zone escape <id> <生物>` 支付动作挣脱，2014 做 STR 检定、2024 做 STR（Athletics）检定；离开网（含被强制推出）时束缚解除，网到期、专注被打断或 `zone remove` 时同样解除当前成员的束缚。网内是困难地形并造成轻度遮蔽（只影响侦查，不改变攻击判定）。`cast ... web <x,y> --unanchored` 声明网没有锚定，区域会在施法者下回合开始崩塌（`remaining_rounds` 变为 1）。两条已知近似：`remove_condition` 不按来源过滤，走出网会同时解除另一个来源施加的同名束缚；Cube 从目标点沿朝向向前延伸，不是以目标点居中。Wall of Fire 是 120 尺内一点的 60 尺长、20 尺高直墙：墙出现时区域内生物做 DEX 豁免，失败 5d8 火焰、成功半伤；首次进入墙内、在自己的回合结束时位于墙内、以及回合结束时位于所选一侧 10 尺带内，各受 5d8 火焰（无豁免）。施放时必须用 `--side near|far` 选侧：直墙的 `near` 是近侧法线所指的一侧（默认朝向施法者），环墙的 `near` 是环内；`--facing north|east|south|west` 旋转直墙。墙不透明与「同一回合进入墙内并在墙内结束回合只结算一次」两条近似由 DM 结算。5 环起三处伤害都增加 1d8。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
 
 直线形区域墙（当前的真实数据是 Wall of Fire）在施放时可选侧与摆法：`cast ... --side near|far` 选定结算伤害的一侧，`--ring` 摆成环形墙，`--facing north|east|south|west` 指定直墙的近侧法线。三个选项只对 `line` 形状的区域技能有效；带选侧触发而数据与 `--side` 都没有 side 时，施放会在扣法术位之前被拒。直墙默认以目标点为中心、横在施法者与目标之间；`--ring` 的环直径取自数据的 `ring_diameter_ft`，缺省时等于墙长。副作用是同一回合进入墙内并在墙内结束回合只结算一次（已知近似）。
+
+## 高环瞬时法术（Batch 3 B4a）
+
+- **Disintegrate**（两版）：单体 DEX 豁免，失败 10d6+40 力场，成功不减半；升环 7/8/9 环 13d6+40 / 16d6+40 / 19d6+40。降到 0 HP 后的「化为灰烬」以及物件/力场造物由 DM 裁定。
+- **Circle of Death**（两版）：60 尺球内每个生物 CON 豁免；2014 8d6、2024 8d8 黯蚀半伤；升环每环 +2d6 / +2d8。500 GP 黑珍珠粉不消耗，但必须声明 `--material`。
+- **Freezing Sphere**（两版）：60 尺球 CON 豁免 10d6 冷冻半伤，升环 +1d6；冻结水面与延迟投掷由 DM 裁定。
+- **Heal**（两版）：60 尺友军恢复 70，升环 80/90/100；2014 解除失明/失聪，2024 另解除中毒。2014 的疾病、对构装/不死无效由 DM 核对。
+- **Finger of Death**（两版）：单体 CON 豁免 7d8+30 黯蚀半伤；无升环表，高环走 `UPCAST NOT MODELED` + `--confirm-manual`。被杀的人形生物变成僵尸，用 `add` 加入。
+- **Fire Storm**（两版）：`cube 30` 近似十个 10 尺立方，DEX 豁免 7d10 火焰半伤；自由排列与点燃由 DM 裁定。无升环表。
+- **Sunburst**（两版）：60 尺球 CON 豁免 12d6 光耀半伤，失败 Blinded 1 分钟并在目标回合结束复豁免；2014 不死/软泥豁免劣势与驱散魔法黑暗由 DM 裁定。无升环表。
+- **Meteor Swarm**（两版）：一次只建一个 40 尺球，DEX 豁免 20d6 火焰 + 20d6 钝击半伤；另外三个落点由 DM 手动结算。射程写作 5280 尺（1 英里）。无升环表。
 
 ## 同回合施法限制
 
@@ -105,6 +116,9 @@ Protection from Energy 施放时必须带 `--option 1..5` 选择抗性类型，�
 | 主题 | 2014 | 2024 |
 |------|------|------|
 | Cure Wounds | 1d8+调整值，塑能；每高 1 环 +1d8 | 2d8+调整值，防护；每高 1 环 +2d8 |
+| Circle of Death | 60 尺球，8d6 黯蚀；每高 1 环 +2d6 | 8d8 黯蚀；每高 1 环 +2d8 |
+| Heal | 塑能；解除失明/失聪 | 防护；解除失明/失聪/中毒 |
+| Freezing Sphere / Sunburst | Freezing Sphere 只有 Wizard，Sunburst 无 Cleric | Freezing Sphere 加 Sorcerer，Sunburst 加 Cleric |
 | Healing Word / Mass | 1d4+调整值（塑能）；Healing Word 升环 +1d4 | 2d4+调整值（防护）；Healing Word 升环 +2d4 |
 | Inflict Wounds | 近战法术攻击，3d10 暗蚀（升环 +1d10） | 体质豁免半伤，2d10 暗蚀（升环 +1d10） |
 | Vicious Mockery / Chill Touch | 1d4 心灵；Chill Touch 120 尺远程 1d8 | 1d6 心灵；Chill Touch 触及近战 1d10 |

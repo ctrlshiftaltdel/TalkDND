@@ -90,6 +90,12 @@ fn has_area_effects(ability: &Ability) -> bool {
 }
 
 fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) -> EncounterState {
+    let radius = registry
+        .abilities
+        .get(ability_id)
+        .and_then(|ability| ability.area.as_ref())
+        .map(|area| area.radius)
+        .unwrap_or(0);
     let mut registry = registry.clone();
     let scene: Scene = serde_json::from_value(json!({
         "id": "guard-grid",
@@ -97,7 +103,11 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
         "mode": "grid",
         "light": "bright",
         "zones": [{"id": "floor"}],
-        "grid": {"cell": 5, "legend": {".": {}}, "rows": ["............", "............", "............"]}
+        "grid": {"cell": 5, "legend": {".": {}}, "rows": [
+            "..............................",
+            "..............................",
+            ".............................."
+        ]}
     }))
     .expect("grid scene");
     registry.scenes.insert(scene.id.clone(), scene, source());
@@ -111,7 +121,11 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
             "spell-slot-2": {"max": 3, "recharge": "long"},
             "spell-slot-3": {"max": 2, "recharge": "long"},
             "spell-slot-4": {"max": 2, "recharge": "long"},
-            "spell-slot-5": {"max": 2, "recharge": "long"}
+            "spell-slot-5": {"max": 2, "recharge": "long"},
+            "spell-slot-6": {"max": 2, "recharge": "long"},
+            "spell-slot-7": {"max": 2, "recharge": "long"},
+            "spell-slot-8": {"max": 2, "recharge": "long"},
+            "spell-slot-9": {"max": 2, "recharge": "long"}
         },
         "actions": [{"ref": ability_id}]
     }))
@@ -153,9 +167,14 @@ fn grid_state(registry: &ContentRegistry, ability_id: &str, zone_centred: bool) 
     // Caster at the origin, foe on the same row.
     // Self-origin: one cell east, inside a 15-ft cone/cube/line aimed east and
     // inside every 5-ft-or-larger sphere/emanation.
-    // Point-centred: thirty-five feet east, so the foe is the centre while the
-    // caster stays outside a 30-ft sphere/cube (e.g. hypnotic-pattern).
-    let foe_x = if zone_centred { 8 } else { 2 };
+    // Point-centred: the foe is the centre and sits just beyond the spell's
+    // own radius (at least 35 ft), so the caster stays outside even the 60-ft
+    // B4a spheres while remaining inside every spell's range.
+    let foe_x = if zone_centred {
+        (radius.max(30) / 5 + 2).max(8)
+    } else {
+        2
+    };
     state.combatants[caster].set_cell(1, 1, "floor");
     state.combatants[foe].set_cell(foe_x, 1, "floor");
     state.rebuild_caches();
@@ -197,6 +216,15 @@ fn assert_area_catches_a_creature(manifest: &str, edition: &str) {
         let caster_hp = state.combatants[caster].hp;
         let foe_hp = state.combatants[foe].hp;
         let foe_conditions = state.combatants[foe].conditions.len();
+        // B4a adds the first costly-material area spell (Circle of Death's
+        // 500 gp black pearl powder); declare it so the guard tests settlement.
+        let material = registry
+            .abilities
+            .get(&id)
+            .and_then(|ability| ability.spell.as_ref())
+            .and_then(|spell| spell.components.material.as_ref())
+            .filter(|material| material.cost_gp.is_some() || material.consumed)
+            .map(|material| material.text.clone());
         let mut logs = Vec::new();
         engine::use_ability(
             &mut state,
@@ -204,6 +232,7 @@ fn assert_area_catches_a_creature(manifest: &str, edition: &str) {
             &id,
             &UseOptions {
                 targets: vec!["Foe".to_string()],
+                material,
                 ..Default::default()
             },
             &mut FailRng,
@@ -260,6 +289,11 @@ fn real_point_centred_areas_target_a_point() {
                 "wind-wall",
                 "wall-of-force",
                 "wall-of-stone",
+                "circle-of-death",
+                "freezing-sphere",
+                "fire-storm",
+                "sunburst",
+                "meteor-swarm",
             ],
         ),
         (
@@ -285,6 +319,11 @@ fn real_point_centred_areas_target_a_point() {
                 "wind-wall",
                 "wall-of-force",
                 "wall-of-stone",
+                "circle-of-death",
+                "freezing-sphere",
+                "fire-storm",
+                "sunburst",
+                "meteor-swarm",
             ],
         ),
     ];

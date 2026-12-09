@@ -2578,3 +2578,247 @@ abilities:
     notes: "2024: 10-ft emanation moving with caster (follow_caster, blocks_movement); Construct/Undead exemption (bypassing barrier) and ending the spell if the caster forces an affected creature through are DM-adjudicated."
     manual: "action; Self ; V, S; up to 1 hour.\n\nAn aura extends from you in a 10-foot Emanation for the duration. The aura prevents creatures other than Constructs and Undead from passing or reaching through it. An affected creature can cast spells or make attacks with Ranged or Reach weapons through the barrier.\n  If you move so that an affected creature is forced to pass through the barrier, the spell ends."
     source: "SRD 5.2.1 Antilife Shell"
+
+  # B4a: L6-9 instant spells
+
+  - id: circle-of-death
+    name: "Circle of Death"
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 150
+    target: {type: zone}
+    area: {shape: sphere, radius: 60}
+    effects:
+      - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "8d8", type: necrotic}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Circle of Death"
+    manual: "action; 150 feet ; V, S, M; Instantaneous.\n\nNegative energy ripples out in a 60-foot-radius Sphere from a point you choose within range. Each creature in that area makes a Constitution saving throw, taking 8d8 Necrotic damage on a failed save or half as much damage on a successful one.\n\nAt higher levels: The damage increases by 2d8 for each spell slot level above 6."
+    spell:
+      level: 6
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "the powder of a crushed black pearl worth 500+ GP", cost_gp: 500}
+      ritual: false
+      range_text: "150 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "The damage increases by 2d8 for each spell slot level above 6."
+        dice_by_level: {7: "10d8", 8: "12d8", 9: "14d8"}
+      classes: [sorcerer, warlock, wizard]
+
+  - id: disintegrate
+    name: "Disintegrate"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save: {ability: dex, dc: "{spell_dc}", on_fail: [{damage: {dice: "10d6+40", type: force}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Disintegrate"
+    notes: "Reduced to 0 HP = disintegrated; objects and creations of force are DM-adjudicated (DEC-B4-6, DEC-B4-7)."
+    manual: "action; 60 feet ; V, S, M; Instantaneous.\n\nYou launch a green ray at a target you can see within range. The target can be a creature, a nonmagical object, or a creation of magical force, such as the wall created by Wall of Force.\n  A creature targeted by this spell makes a Dexterity saving throw. On a failed save, the target takes 10d6 + 40 Force damage. If this damage reduces it to 0 Hit Points, it and everything nonmagical it is wearing and carrying are disintegrated into gray dust. The target can be revived only by a True Resurrection or a Wish spell.\n  This spell automatically disintegrates a Large or smaller nonmagical object or a creation of magical force. If such a target is Huge or larger, this spell disintegrates a 10-foot-Cube portion of it.\n\nAt higher levels: The damage increases by 3d6 for each spell slot level above 6."
+    spell:
+      level: 6
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a lodestone and dust"}
+      ritual: false
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "The damage increases by 3d6 for each spell slot level above 6."
+        dice_by_level: {7: "13d6+40", 8: "16d6+40", 9: "19d6+40"}
+      classes: [sorcerer, wizard]
+
+  - id: freezing-sphere
+    name: "Freezing Sphere"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 300
+    target: {type: zone}
+    area: {shape: sphere, radius: 60}
+    effects:
+      - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "10d6", type: cold}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Freezing Sphere"
+    notes: "Freezing a body of water and the delayed globe throw are DM-adjudicated (DEC-B4-18)."
+    manual: "action; 300 feet ; V, S, M; Instantaneous.\n\nA frigid globe streaks from you to a point of your choice within range, where it explodes in a 60-foot-radius Sphere. Each creature in that area makes a Constitution saving throw, taking 10d6 Cold damage on failed save or half as much damage on a successful one.\n  If the globe strikes a body of water, it freezes the water to a depth of 6 inches over an area 30 feet square. This ice lasts for 1 minute. Creatures that were swimming on the surface of frozen water are trapped in the ice and have the Restrained condition. A trapped creature can take an action to make a Strength (Athletics) check against your spell save DC to break free.\n  You can refrain from firing the globe after completing the spell's casting. If you do so, a globe about the size of a sling bullet, cool to the touch, appears in your hand. At any time, you or a creature you give the globe to can throw the globe (to a range of 40 feet) or hurl it with a sling (to the sling's normal range). It shatters on impact, with the same effect as a normal casting of the spell. You can also set the globe down without shattering it. After 1 minute, if the globe hasn't already shattered, it explodes.\n\nAt higher levels: The damage increases by 1d6 for each spell slot level above 6."
+    spell:
+      level: 6
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a miniature crystal sphere"}
+      ritual: false
+      range_text: "300 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "The damage increases by 1d6 for each spell slot level above 6."
+        dice_by_level: {7: "11d6", 8: "12d6", 9: "13d6"}
+      classes: [sorcerer, wizard]
+
+  - id: heal
+    name: "Heal"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 60
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - heal: {dice: "70"}
+      - remove_condition: {condition: blinded, from: target}
+      - remove_condition: {condition: deafened, from: target}
+      - remove_condition: {condition: poisoned, from: target}
+    ai: {role: heal}
+    source: "SRD 5.2.1 Heal"
+    manual: "action; 60 feet ; V, S; Instantaneous.\n\nChoose a creature that you can see within range. Positive energy washes through the target, restoring 70 Hit Points. This spell also ends the Blinded, Deafened, and Poisoned conditions on the target.\n\nAt higher levels: The healing increases by 10 for each spell slot level above 6."
+    spell:
+      level: 6
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+      ritual: false
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      upcast:
+        text: "The healing increases by 10 for each spell slot level above 6."
+        dice_by_level: {7: "80", 8: "90", 9: "100"}
+      classes: [cleric, druid]
+
+  - id: finger-of-death
+    name: "Finger of Death"
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-7, amount: 1}
+    slot_level: 7
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save: {ability: con, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "7d8+30", type: necrotic}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Finger of Death"
+    notes: "A humanoid killed by this spell rises as a zombie under the caster's command; add it with `combat-sim add` (DEC-B4-7)."
+    manual: "action; 60 feet ; V, S; Instantaneous.\n\nYou unleash negative energy toward a creature you can see within range. The target makes a Constitution saving throw, taking 7d8 + 30 Necrotic damage on a failed save or half as much damage on a successful one.\n  A Humanoid killed by this spell rises at the start of your next turn as a Zombie (see \"Monsters\") that follows your verbal orders."
+    spell:
+      level: 7
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+      ritual: false
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      classes: [sorcerer, warlock, wizard]
+
+  - id: fire-storm
+    name: "Fire Storm"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-7, amount: 1}
+    slot_level: 7
+    range: 150
+    target: {type: zone}
+    area: {shape: cube, radius: 30}
+    effects:
+      - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "7d10", type: fire}}]}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Fire Storm"
+    notes: "The ten 10-foot cubes are approximated by one 30-foot cube; free arrangement and ignition are DM-adjudicated (DEC-B4-1)."
+    manual: "action; 150 feet ; V, S; Instantaneous.\n\nA storm of fire appears within range. The area of the storm consists of up to ten 10-foot Cubes, which you arrange as you like. Each Cube must be contiguous with at least one other Cube. Each creature in the area makes a Dexterity saving throw, taking 7d10 Fire damage on a failed save or half as much damage on a successful one.\n  Flammable objects in the area that aren't being worn or carried start burning."
+    spell:
+      level: 7
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+      ritual: false
+      range_text: "150 feet"
+      duration_text: "Instantaneous"
+      classes: [cleric, druid, sorcerer]
+
+  - id: sunburst
+    name: "Sunburst"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-8, amount: 1}
+    slot_level: 8
+    range: 150
+    target: {type: zone}
+    area: {shape: sphere, radius: 60}
+    effects:
+      - save:
+          ability: con
+          dc: "{spell_dc}"
+          half: true
+          on_fail:
+            - damage: {dice: "12d6", type: radiant}
+            - apply_condition: {condition: blinded, to: target, duration: {minutes: 1}, save_ends: {ability: con, dc: "{spell_dc}", at: end_of_turn}}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Sunburst"
+    notes: "Dispelling magical darkness is DM-adjudicated (DEC-B4-8)."
+    manual: "action; 150 feet ; V, S, M; Instantaneous.\n\nBrilliant sunlight flashes in a 60-foot-radius Sphere centered on a point you choose within range. Each creature in the Sphere makes a Constitution saving throw. On a failed save, a creature takes 12d6 Radiant damage and has the Blinded condition for 1 minute. On a successful save, it takes half as much damage only.\n  A creature Blinded by this spell makes another Constitution saving throw at the end of each of its turns, ending the effect on itself on a success.\n  This spell dispels Darkness in its area that was created by any spell."
+    spell:
+      level: 8
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a piece of sunstone"}
+      ritual: false
+      range_text: "150 feet"
+      duration_text: "Instantaneous"
+      classes: [cleric, druid, sorcerer, wizard]
+
+  - id: meteor-swarm
+    name: "Meteor Swarm"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-9, amount: 1}
+    slot_level: 9
+    range: 5280
+    target: {type: zone}
+    area: {shape: sphere, radius: 40}
+    effects:
+      - save:
+          ability: dex
+          dc: "{spell_dc}"
+          half: true
+          on_fail:
+            - damage: {dice: "20d6", type: fire}
+            - damage: {dice: "20d6", type: bludgeoning}
+    ai: {role: damage}
+    source: "SRD 5.2.1 Meteor Swarm"
+    notes: "One 40-foot sphere per cast; the other three points are settled by the DM (DEC-B4-2)."
+    manual: "action; 1 mile ; V, S; Instantaneous.\n\nBlazing orbs of fire plummet to the ground at four different points you can see within range. Each creature in a 40-foot-radius Sphere centered on each of those points makes a Dexterity saving throw. A creature takes 20d6 Fire damage and 20d6 Bludgeoning damage on a failed save or half as much damage on a successful one. A creature in the area of more than one fiery Sphere is affected only once.\n  A nonmagical object that isn't being worn or carried also takes the damage if it's in the spell's area, and the object starts burning if it's flammable."
+    spell:
+      level: 9
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+      ritual: false
+      range_text: "1 mile"
+      duration_text: "Instantaneous"
+      classes: [sorcerer, wizard]
