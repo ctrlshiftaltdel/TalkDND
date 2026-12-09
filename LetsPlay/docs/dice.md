@@ -81,4 +81,7 @@ $T log rolls --last 5       # 查看最近的掷骰记录
 - 工具熟练只看结构化角色数据（`Saves/<存档>/sheets/<id>.yaml` 的 `tools` 列表），不看角色卡正文。已熟练：属性调整值 + 当前熟练加值；未熟练：只加属性调整值与 `--extra`，输出会明确标注 `not proficient (no proficiency bonus added)`。写法正确但角色没练过的工具同样按未熟练检定，不会静默当成已熟练。
 - 工具名忽略大小写、多余空格、撇号/引号，连字符当空格（`thieves' tools`、`Thieves Tools`、`thieves-tools` 一样），另有少量常见别名（如 `thief's tools`、`dice sets`）；参数写错报错，不会猜。
 - 例：`talkdnd check Bruni perception --dc 15`、`talkdnd check bruni save:con --dis`、`talkdnd check Ilsa stealth --adv --extra 1d4`（神导术）、`talkdnd check Rina tool:thieves-tools --ability dex --dc 15`。
+- **群体检定**：`talkdnd check group <技能|属性> --dc <N> [--characters a,b] [--adv|--dis] [--json]`——为全队（或指定角色）分别掷骰并按半数及以上成功判定整队结果，自动记入会话日志与 `rolls.log`。
+- **被动值汇总**：`talkdnd check passive [--characters a,b] [--json]`——只读列出队伍的被动察觉、被动洞察与被动调查，不写存档。
+- **环境危害豁免**：`talkdnd check hazard <危害名> --ability <str|dex|con|int|wis|cha> --dc <N> [--characters a,b] [--adv|--dis] [--json]`——用于严寒（`extreme-cold`）、酷热（`extreme-heat`）、强行军（`forced-march`）、窒息（`suffocation`）或陷阱（`trap`）等全队豁免，自动记入会话日志与 `rolls.log`。
 - 结果自动写进最新的会话日志。战斗中仍用 `combat-sim check/save`。

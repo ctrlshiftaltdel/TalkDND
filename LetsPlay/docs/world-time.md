@@ -51,3 +51,16 @@
 ## 推进纪律
 
 开团时由 DM 决定何时 `time advance`：长休、赶路、过夜这类「时间过去了」的时刻才推进；场景内推进（一场普通的战斗、一段对话）不推进；长施法的遭遇接管是例外，交还时合并，见上一条与 `docs/campaign-continuity.md` §4.5。事件到期只是提示——按剧情处置，处置结果（改数值、触发遭遇、改场景）由 DM 显式操作，程序不自动做任何事。需要按步速与地形换算行程耗时并推进整秒时钟时，使用 `talkdnd travel plan|commit`，详见 `docs/travel.md`。
+
+## 补给、同调与休整台账（`talkdnd supplies` / `talkdnd downtime`）
+
+队伍的口粮、饮水、弹药、消耗品、魔法物品同调槽位与休整期活动记在 `Saves/<slot>/supplies.yaml`（version 1，已纳入完整性校验与结构化检查点）：
+
+| 命令 | 说明 |
+|---|---|
+| `supplies show [--json]` | 只读查看当前补给、同调与休整汇总（不创建文件） |
+| `supplies set [--rations N] [--water N] [--ammo kind=N] [--consumable name=N]` | 直接设定对应存量（`--ammo` / `--consumable` 可重复） |
+| `supplies use [--rations N] [--water N] [--ammo kind=N] [--consumable name=N]` | 扣减存量；任一项不足时原子拒绝（退出码 1，不写文件） |
+| `supplies attune <角色> "<物品>" [--notes "..."]` / `unattune <角色> "<物品>"` | 登记或解除魔法物品同调，严格强制每名角色最多 3 个同调槽位 |
+| `downtime list [--json]` | 列出全部休整/制作/研究项目及其进度与花费 |
+| `downtime log <角色> <活动> "<目标>" --days N [--required M] [--gold G]` | 记录休整天数与金币花费；累计天数达到 `--required` 时自动标记完成 |
