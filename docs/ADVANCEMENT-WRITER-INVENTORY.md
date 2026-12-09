@@ -301,6 +301,8 @@
 | §2.6 `sandbox init/poi/fact add` | `talkdnd:sandbox-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `clock add/tick/resolve` | `talkdnd:clock-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `db rebuild` | `talkdnd:db-rebuild` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
+| §2.6 `db import-yaml` | `talkdnd:db-import` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
+| §2.6 `db export-yaml` | `talkdnd:db-export` | `AdoptedWrite` | 是（写回存档槽时接入 SAVE 锁；`--out <dir>` 导出到外部目录时走只读 `talkdnd:db-read`） |
 | §2.6 `secret add/remove` | `talkdnd:secret-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `secret import --apply` | `talkdnd:secret-import-apply` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `handout show` | `talkdnd:handout-show` | `AdoptedWrite` | 是（已接入 SAVE 锁） |

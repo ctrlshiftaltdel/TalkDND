@@ -1289,8 +1289,13 @@ fn gate_entry(cli: &Cli) -> &'static str {
             }
         },
         Cmd::Db { cmd } => match cmd {
-            savedb::Cmd::Status { .. } | savedb::Cmd::Search { .. } => "talkdnd:db-read",
+            savedb::Cmd::Status { .. }
+            | savedb::Cmd::Search { .. }
+            | savedb::Cmd::Query { .. }
+            | savedb::Cmd::ExportYaml { out: Some(_), .. } => "talkdnd:db-read",
             savedb::Cmd::Rebuild { .. } => "talkdnd:db-rebuild",
+            savedb::Cmd::ImportYaml { .. } => "talkdnd:db-import",
+            savedb::Cmd::ExportYaml { out: None, .. } => "talkdnd:db-export",
         },
         Cmd::Reveal { cmd } => match cmd {
             RevealCmd::Add { .. } => "talkdnd:reveal-add",
