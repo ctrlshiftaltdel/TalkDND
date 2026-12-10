@@ -2591,3 +2591,161 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: "1 mile"
       duration_text: "Instantaneous"
+
+  # B4b: L6-9 persistent zone and wall spells
+  - id: blade-barrier
+    name: Blade Barrier
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 90
+    target: {type: zone}
+    area: {shape: line, radius: 100}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: line, radius: 100}
+      ring_diameter_ft: 60
+      height_ft: 20
+      tags: [difficult_terrain]
+      triggers:
+        on_enter:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "6d10", type: slashing}}]}
+        on_turn_start:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "6d10", type: slashing}}]}
+    ai: {role: damage}
+    source: "SRD 5.1 Blade Barrier"
+    notes: "Three-quarters cover is not modelled (DEC-B4-9); a creature that starts its turn inside and re-enters in the same turn is settled once by the per-turn `fired` map (DEC-B4-10)."
+    manual: "1 action; 90 feet ; V, S; Up to 10 minutes.\n\nYou create a vertical wall of whirling, razor-sharp blades made of magical energy. The wall appears within range and lasts for the duration. You can make a straight wall up to 100 feet long, 20 feet high, and 5 feet thick, or a ringed wall up to 60 feet in diameter, 20 feet high, and 5 feet thick. The wall provides three-quarters cover to creatures behind it, and its space is difficult terrain.\n\nWhen a creature enters the wall's area for the first time on a turn or starts its turn there, the creature must make a dexterity saving throw. On a failed save, the creature takes 6d10 slashing damage. On a successful save, the creature takes half as much damage."
+    spell:
+      level: 6
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric]
+      range_text: "90 feet"
+      duration_text: "Up to 10 minutes"
+
+  - id: wall-of-ice
+    name: Wall of Ice
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 120
+    target: {type: zone}
+    area: {shape: line, radius: 100}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: line, radius: 100}
+      ring_diameter_ft: 20
+      height_ft: 10
+      tags: [blocks_movement]
+      triggers:
+        on_appear:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "10d6", type: cold}}]}
+    ai: {role: control}
+    source: "SRD 5.1 Wall of Ice"
+    notes: "Dome and globe forms, AC 12 / 30 HP per 10-foot section, vulnerability to fire (2024 also immunity to cold, poison, and psychic), the frigid-air sheet after a breach, and the push to one side are DM-adjudicated (DEC-B4-11); only the appear damage scales on upcast (DEC-B4-15)."
+    manual: "1 action; 120 feet ; V, S, M; Up to 10 minutes.\n\nYou create a wall of ice on a solid surface within range. You can form it into a hemispherical dome or a sphere with a radius of up to 10 feet, or you can shape a flat surface made up of ten 10-foot-square panels. Each panel must be contiguous with another panel. In any form, the wall is 1 foot thick and lasts for the duration.\n\nIf the wall cuts through a creature's space when it appears, the creature within its area is pushed to one side of the wall and must make a dexterity saving throw. On a failed save, the creature takes 10d6 cold damage, or half as much damage on a successful save.\n\nThe wall is an object that can be damaged and thus breached. It has AC 12 and 30 hit points per 10-foot section, and it is vulnerable to fire damage. Reducing a 10-foot section of wall to 0 hit points destroys it and leaves behind a sheet of frigid air in the space the wall occupied. A creature moving through the sheet of frigid air for the first time on a turn must make a constitution saving throw. That creature takes 5d6 cold damage on a failed save, or half as much damage on a successful one.\n\nAt higher levels: When you cast this spell using a spell slot of 7th level or higher, the damage the wall deals when it appears increases by 2d6, and the damage from passing through the sheet of frigid air increases by 1d6, for each slot level above 6th."
+    spell:
+      level: 6
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A small piece of quartz."}
+      ritual: false
+      classes: [wizard]
+      range_text: "120 feet"
+      duration_text: "Up to 10 minutes"
+      upcast:
+        text: "When you cast this spell using a spell slot of 7th level or higher, the damage the wall deals when it appears increases by 2d6, and the damage from passing through the sheet of frigid air increases by 1d6, for each slot level above 6th."
+        dice_by_level: {7: "12d6", 8: "14d6", 9: "16d6"}
+
+  - id: wall-of-thorns
+    name: Wall of Thorns
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 120
+    target: {type: zone}
+    area: {shape: line, radius: 60}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: line, radius: 60}
+      ring_diameter_ft: 20
+      height_ft: 10
+      tags: [difficult_terrain, speed_halved]
+      triggers:
+        on_appear:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "7d8", type: piercing}}]}
+        on_enter:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "7d8", type: slashing}}]}
+        on_turn_end:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "7d8", type: slashing}}]}
+    ai: {role: control}
+    source: "SRD 5.1 Wall of Thorns"
+    notes: "Blocks line of sight (DEC-B4-13); the ring wall is 20 ft high in the text but the single height_ft keeps 10 (DEC-B4-14); the 4-ft-per-1-ft movement cost is expressed as difficult_terrain plus speed_halved (DEC-B4-12)."
+    manual: "1 action; 120 feet ; V, S, M; Up to 10 minutes.\n\nYou create a wall of tough, pliable, tangled brush bristling with needle-sharp thorns. The wall appears within range on a solid surface and lasts for the duration. You choose to make the wall up to 60 feet long, 10 feet high, and 5 feet thick or a circle that has a 20-foot diameter and is up to 20 feet high and 5 feet thick. The wall blocks line of sight.\n\nWhen the wall appears, each creature within its area must make a dexterity saving throw. On a failed save, a creature takes 7d8 piercing damage, or half as much damage on a successful save.\n\nA creature can move through the wall, albeit slowly and painfully. For every 1 foot a creature moves through the wall, it must spend 4 feet of movement. Furthermore, the first time a creature enters the wall on a turn or ends its turn there, the creature must make a dexterity saving throw. It takes 7d8 slashing damage on a failed save, or half as much damage on a successful one.\n\nAt higher levels: When you cast this spell using a spell slot of 7th level or higher, both types of damage increase by 1d8 for each slot level above 6th."
+    spell:
+      level: 6
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A handful of thorns."}
+      ritual: false
+      classes: [druid]
+      range_text: "120 feet"
+      duration_text: "Up to 10 minutes"
+      upcast:
+        text: "When you cast this spell using a spell slot of 7th level or higher, both types of damage increase by 1d8 for each slot level above 6th."
+        dice_by_level: {7: "8d8", 8: "9d8", 9: "10d8"}
+
+  - id: incendiary-cloud
+    name: Incendiary Cloud
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-8, amount: 1}
+    slot_level: 8
+    range: 150
+    target: {type: zone}
+    area: {shape: sphere, radius: 20}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 20}
+      tags: [heavily_obscured]
+      auto_move_away_ft: 10
+      triggers:
+        on_appear:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "10d8", type: fire}}]}
+        on_enter:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "10d8", type: fire}}]}
+        on_turn_end:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "10d8", type: fire}}]}
+    ai: {role: damage}
+    source: "SRD 5.1 Incendiary Cloud"
+    notes: "The cloud drifts 10 ft directly away from the caster; direction choice and wind dispersal are DM-adjudicated (DEC-B4-16)."
+    manual: "1 action; 150 feet ; V, S; Up to 1 minute.\n\nA swirling cloud of smoke shot through with white-hot embers appears in a 20-foot-radius sphere centered on a point within range. The cloud spreads around corners and is heavily obscured. It lasts for the duration or until a wind of moderate or greater speed (at least 10 miles per hour) disperses it.\n\nWhen the cloud appears, each creature in it must make a dexterity saving throw. A creature takes 10d8 fire damage on a failed save, or half as much damage on a successful one. A creature must also make this saving throw when it enters the spell's area for the first time on a turn or ends its turn there.\n\nThe cloud moves 10 feet directly away from you in a direction that you choose at the start of each of your turns."
+    spell:
+      level: 8
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "150 feet"
+      duration_text: "Up to 1 minute"

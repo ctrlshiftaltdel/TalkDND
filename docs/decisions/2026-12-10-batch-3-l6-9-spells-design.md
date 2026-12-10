@@ -1,6 +1,6 @@
 # Batch 3：L6–9 高环法术结构化设计（B4a / B4b）
 
-> 状态：**设计定稿**；**B4a 已实现**（2026-12-10），B4b 待实现。
+> 状态：**设计定稿**；**B4a 与 B4b 均已实现**（2026-12-10）。
 > 日期：2026-12-10。基线：`v1.14.0`（`6d280fa`）。跟踪 Issue：[#556](https://github.com/ctrlshiftaltdel/TalkDND/issues/556)。
 > 承接 [SPELLCASTING.md §12](../SPELLCASTING.md)（Batch 2，L3–L5）。分类口径、每个 PR 的固定要求与「不弱化测试」沿用 §12.4；区域内核的几何、触发与升环规则见 §11.2–§11.4。本文只写 L6–9 的新增内容与待裁定点，不重复 §11 / §12。
 
@@ -106,6 +106,8 @@
 - **玩家文档**：`LetsPlay/docs/spellcasting.md` 在实现 PR 里补上这 12 个法术与它们的未自动化子句。
 
 **B4a as-built（2026-12-10）。** 八个瞬时法术（`circle-of-death`、`disintegrate`、`freezing-sphere`、`heal`、`finger-of-death`、`fire-storm`、`sunburst`、`meteor-swarm`）进入两版手写层，2014 的八个生成占位从 `2014/srd/srd-spells.yaml` 删除，2024 由手写层覆盖 pack；`manual` 逐字复制各自 pack。两版差异只写在数据里：`circle-of-death` 2014 `8d6`/每环 `+2d6`、2024 `8d8`/`+2d8`；`heal` 学派 2014 `evocation` / 2024 `abjuration`，2024 多解除 `poisoned`；`freezing-sphere` 职业表 2014 只有 `wizard`、2024 加 `sorcerer`；`sunburst` 2024 职业表加 `cleric`。`finger-of-death`、`fire-storm`、`sunburst`、`meteor-swarm` 按 DEC-B4-3 不写 `upcast`，`--slot` 走既有 `UPCAST NOT MODELED` + `--confirm-manual` 路径；`fire-storm` 用 `cube 30` 近似十个 10 尺立方（DEC-B4-1），`meteor-swarm` 写 `range: 5280` 并一次只建一个 `sphere 40`（DEC-B4-2 / DEC-B4-17），`circle-of-death` 的 500 GP 黑珍珠粉不消耗但必须声明 `--material`。唯一与字母规定的偏差：2024 `circle-of-death` 的材料文本删去 pack 里的多余逗号，读作 `the powder of a crushed black pearl worth 500+ GP`（brief 明确要求）。手写层计数变为 2014 85 / 2024 86，`content check` 两版均 0 error（2014 256→247 warning、2024 21→21，新增条目没有引入 warning）。引擎、`STATE_SCHEMA_VERSION`、存档结构与依赖均未改动。
+
+**B4b as-built（2026-12-10）。** 四个持续区域与墙法术（`blade-barrier`、`wall-of-ice`、`wall-of-thorns`、`incendiary-cloud`）进入两版手写层，全部复用既有区域内核，`tools/combat-sim/src` 与 `tools/talkdnd/src` 零改动；2014 的四个生成占位从 `2014/srd/srd-spells.yaml` 删除，`manual` 逐字复制各自 pack。两版差异只写在数据里：`blade-barrier` 2014 为 `on_enter` + `on_turn_start` / 6d10 斩击，2024 为 `on_appear` + `on_enter` + `on_turn_end` / 6d10 力场（每回合一次由 `fired` 近似，DEC-B4-10）；`incendiary-cloud` 仅 2024 开 `enter_on_moved_into`，职业表 2014 为 sorcerer、wizard，2024 加 druid。`wall-of-ice` 与 `wall-of-thorns` 只写出现伤害 / 三处主骰的升环表（DEC-B4-15），`blade-barrier` 与 `incendiary-cloud` 按 DEC-B4-3 不写 `upcast`，高环走 `UPCAST NOT MODELED` + `--confirm-manual`。几何按 §3：直墙 100/100/60 尺（`--ring` 60/20/20 尺），`blade-barrier` 高 20 尺、两面墙高 10 尺，`incendiary-cloud` 为 `sphere 20` 并在施法者下回合开始远离 10 尺漂移。契约测试 `tools/combat-sim/tests/structured_spells_b4b.rs` 覆盖 B4-15..B4-23 与 B4-25；B4-21 实测速度 30 的生物先花 5 尺接近，进入一格墙再花 10 尺，并因 `speed_halved` 损失 15 尺，整回合停在墙格内、无法当回合穿出（DEC-B4-12 的“一回合只能过一格”成立）。手写层计数变为 2014 89 / 2024 90；删除占位使 2014 `content check` warning 从 247 降到 243，2024 保持 21，均 0 error，新增数据未引入 warning。`STATE_SCHEMA_VERSION`、存档结构、引擎与依赖均未改动。
 
 ## 7. B5 候选（需要引擎小扩展，不在本批）
 
