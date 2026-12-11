@@ -4,6 +4,41 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.15.0 — 2026-12-10
+
+### 新功能
+
+- **职业战斗特性按等级授予并随升级同步（#556 第 1 项，PR #558）**：
+  - 建卡、`talkdnd level-up` 与 `char <角色> set subclass` 现在按两版职业数据把 `actions:` / `features:` 引用写入角色卡战斗块：盗贼（偷袭 1 / 灵巧动作 2 / 直觉闪避 5）、战士（回气 1 / 动作如潮 2 / 额外攻击 5·11·20）、野蛮人（狂暴 1 / 鲁莽攻击 2 / 额外攻击 5）、武僧（疾风连击 / 耐心防御 / 疾风步 2 / 额外攻击 5）、圣武士（圣疗 1 / 至圣斩 2 / 额外攻击 5）、游侠（额外攻击 5）、吟游诗人（激励 1）、术士（超魔 2014 三级 / 2024 二级）、生命领域牧师（生命门徒 2014 一级 / 2024 三级）。数据错误（等级、`ref`、列表名、模板名）失败关闭。
+  - 两版 `Rules/combat/<版本>/features.yaml` 新增被动特性 `extra-attack` / `two-extra-attacks` / `three-extra-attacks`（`extra_attacks: 1/2/3`）；引擎取被动特性的最大值，兼职获得的额外攻击不叠加（SRD 5.2.1 多重职业规则）。无引擎改动。
+  - 新增 `talkdnd char <角色> features sync`：为旧存档一次性补齐职业特性引用；幂等、只增不删、不移动列表、不覆盖手写参数，只刷新程序自己写过的 `Nd6` 偷袭骰。
+- **Batch 3 B4a：6–9 环结构化法术 8 个（两版，#556 第 2 项，PR #559）**：`circle-of-death`、`disintegrate`、`freezing-sphere`、`heal`、`finger-of-death`、`fire-storm`、`sunburst`、`meteor-swarm`。两版数值与职业表按各自随包 SRD 文本；2014 的八个生成占位已删除；未自动化的子句（解离灰烬、丧尸、不死/软泥劣势、点燃、其余落点、冻结水面等）写入 `notes`。
+- **Batch 3 B4b：6–9 环持续区域/墙法术 4 个（两版，#556 第 3 项，PR #560）**：`blade-barrier`、`wall-of-ice`、`wall-of-thorns`、`incendiary-cloud`。复用既有区域内核，零引擎改动；两侧差异（`blade-barrier` 2014 斩击/回合开始 vs 2024 力场/回合结束；`incendiary-cloud` 2024 区域移入算进入）只写在数据里。
+- **文档漂移修正（#556 第 4 项，PR #557）**：SQLite RFC 状态改为「存储层与 `db` 命令面已实现；F3 未实现」并新增 §7 as-built（完整性清单不含 `save.db`、WAL checkpoint 的调用点、`knowledge search` 的召回校验）；DM 指南索引补 `docs/entities.md` 与 `docs/campaign-continuity.md`；`acceptance_53eu` 的 `#[ignore]` 补原因串。
+
+### 变更
+
+- 手写法术计数：2014 **77 → 89**、2024 **78 → 90**（Batch 3 共 12 个）；`docs/SPELLCASTING.md` §1.4 的滞后计数更正并指向新的 Batch 3 设计记录 `docs/decisions/2026-12-10-batch-3-l6-9-spells-design.md`（DEC-B4-1..18、测试矩阵）。
+- `LetsPlay/docs/character-data.md`、`combat-actions.md`、`spellcasting.md` 同步职业特性授予规则与 12 个新法术的边界。
+
+### 修复
+
+- 游荡者从 1 级升到 5 级后偷袭骰一直停在 `1d6`，且不获得 `cunning-action` / `uncanny-dodge`；现在升级按职业等级补齐引用并把骰子更新到 `3d6`。
+- 玩家角色从未真正获得 Extra Attack（`tools/talkdnd/src` 没有任何 `extra_attacks` 写入）；战士 5 级起现在自动获得第二次攻击。
+- 1 级野蛮人有 `rage` 资源却没有 `rage` / `reckless-attack` 动作引用，资源无法通过 `use` 花费；现在建卡即写入。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.15.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变。
+- 旧角色卡可用 `talkdnd char <角色> features sync` 补齐职业特性引用；不运行也会在下次 `level-up` 时自动补齐。
+- 四 crate 版本同步从 `1.14.0` 升至 `1.15.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 需要小扩展的 6–9 环法术仍为手动结算：`harm`（HP 下限与上限削减）、`power-word-stun` / `power-word-kill` / `divine-word`（当前 HP 阈值谓词）、`chain-lightning`（多骰升环）、`regenerate`（持续恢复）、`delayed-blast-fireball`（延迟引爆与累积伤害）、`sunbeam`（可重新指向的线形区域）、`eyebite`（每回合切换目标），见设计记录 §7。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
 ## v1.14.0 — 2026-12-09
 
 ### 新功能
