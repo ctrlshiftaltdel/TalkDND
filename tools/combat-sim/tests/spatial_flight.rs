@@ -53,6 +53,7 @@ fn condition(id: &str, flags: Vec<ConditionFlag>) -> ConditionDef {
         flags,
         implies: Vec::new(),
         modifiers: Vec::new(),
+        triggers: Vec::new(),
         duration_default: None,
         ends_on: Vec::new(),
         manual: None,

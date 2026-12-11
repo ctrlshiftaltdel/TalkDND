@@ -243,6 +243,10 @@ fn effects_need_spellcasting_modifier(effects: &[Effect]) -> bool {
         Effect::Choice(options) => options
             .iter()
             .any(|branch| effects_need_spellcasting_modifier(branch)),
+        Effect::If(branch) => {
+            effects_need_spellcasting_modifier(&branch.then)
+                || effects_need_spellcasting_modifier(&branch.otherwise)
+        }
         _ => false,
     })
 }

@@ -575,6 +575,10 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
+}
+
 fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
@@ -668,6 +672,9 @@ pub struct CombatantState {
     pub name: String,
     pub side: Side,
     pub max_hp: i32,
+    /// Cumulative reduction to HP maximum (e.g. Harm). Additive: omitted when 0.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub max_hp_reduction: i32,
     pub hp: i32,
     #[serde(default)]
     pub temp_hp: i32,
@@ -2406,6 +2413,7 @@ fn combatant_from_creature(
         name,
         side,
         max_hp,
+        max_hp_reduction: 0,
         hp,
         temp_hp: 0,
         zone: zone.to_string(),

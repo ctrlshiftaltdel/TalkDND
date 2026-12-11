@@ -2749,3 +2749,171 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: "150 feet"
       duration_text: "Up to 1 minute"
+
+  - id: harm
+    name: "Harm"
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - save:
+          ability: con
+          dc: "{spell_dc}"
+          half: true
+          on_fail:
+            - damage: {dice: "14d6", type: necrotic, min_hp: 1, reduce_max_hp: true}
+    ai: {role: damage}
+    source: "SRD 5.1 Harm"
+    notes: "Damage cannot reduce HP below 1 (min_hp: 1); failed save also reduces max HP by necrotic damage taken (restored on Long Rest or disease removal; 1-hour expiry is DM-tracked)."
+    manual: "1 action; 60 feet ; V, S; Instantaneous.\n\nYou unleash a virulent disease on a creature that you can see within range. The target must make a constitution saving throw. On a failed save, it takes 14d6 necrotic damage, or half as much damage on a successful save. The damage can't reduce the target's hit points below 1. If the target fails the saving throw, its hit point maximum is reduced for 1 hour by an amount equal to the necrotic damage it took. Any effect that removes a disease allows a creature's hit point maximum to return to normal before that time passes."
+    spell:
+      level: 6
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      classes: [cleric]
+
+  - id: divine-word
+    name: "Divine Word"
+    tags: [spell, evocation]
+    activation: bonus
+    cost: {resource: spell-slot-7, amount: 1}
+    slot_level: 7
+    range: 30
+    target: {type: creature, side: enemy, count: 10}
+    effects:
+      - save:
+          ability: cha
+          dc: "{spell_dc}"
+          half: false
+          on_fail:
+            - if:
+                when: {target_hp_at_most: 20}
+                then:
+                  - kill: {reason: "Divine Word"}
+                otherwise:
+                  - if:
+                      when: {target_hp_at_most: 30}
+                      then:
+                        - apply_condition: {condition: blinded, to: target, duration: {minutes: 60}}
+                        - apply_condition: {condition: deafened, to: target, duration: {minutes: 60}}
+                        - apply_condition: {condition: stunned, to: target, duration: {minutes: 60}}
+                      otherwise:
+                        - if:
+                            when: {target_hp_at_most: 40}
+                            then:
+                              - apply_condition: {condition: blinded, to: target, duration: {minutes: 10}}
+                              - apply_condition: {condition: deafened, to: target, duration: {minutes: 10}}
+                            otherwise:
+                              - if:
+                                  when: {target_hp_at_most: 50}
+                                  then:
+                                    - apply_condition: {condition: deafened, to: target, duration: {minutes: 1}}
+                                  otherwise:
+                                    - note: "Divine Word: target has more than 50 HP (no HP-threshold effect; check planar banishment if celestial/elemental/fey/fiend)."
+    ai: {role: control}
+    source: "SRD 5.1 Divine Word"
+    notes: "Targets up to 10 chosen creatures within 30 ft; planar banishment for celestials, elementals, fey, and fiends and the hearing requirement are DM-adjudicated."
+    manual: "1 bonus action; 30 feet ; V; Instantaneous.\n\nYou utter a divine word, imbued with the power that shaped the world at the dawn of creation. Choose any number of creatures you can see within range. Each creature that can hear you must make a Charisma saving throw. On a failed save, a creature suffers an effect based on its current hit points:\n\n- 50 hit points or fewer: deafened for 1 minute\n\n- 40 hit points or fewer: deafened and blinded for 10 minutes\n\n- 30 hit points or fewer: blinded, deafened, and stunned for 1 hour\n\n- 20 hit points or fewer: killed instantly\n\nRegardless of its current hit points, a celestial, an elemental, a fey, or a fiend that fails its save is forced back to its plane of origin (if it isn't there already) and can't return to your current plane for 24 hours by any means short of a wish spell."
+    spell:
+      level: 7
+      school: evocation
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true}
+      ritual: false
+      range_text: "30 feet"
+      duration_text: "Instantaneous"
+      classes: [cleric]
+
+  - id: regenerate
+    name: "Regenerate"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-7, amount: 1}
+    slot_level: 7
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    duration: {minutes: 60}
+    effects:
+      - heal: {dice: "4d8+15"}
+      - apply_condition: {condition: regenerating, to: target, duration: {minutes: 60}}
+    ai: {role: heal}
+    source: "SRD 5.1 Regenerate"
+    notes: "1-minute casting time (tracked in spell.casting_time); heals 4d8+15 immediately and 1 HP at the start of each of the target's turns for 1 hour via the regenerating condition; severed limb regrowth after 2 minutes is DM-adjudicated."
+    manual: "1 minute; Touch ; V, S, M; 1 hour.\n\nYou touch a creature and stimulate its natural healing ability. The target regains 4d8 + 15 hit points. For the duration of the spell, the target regains 1 hit point at the start of each of its turns (10 hit points each minute).\n\nThe target's severed body members (fingers, legs, tails, and so on), if any, are restored after 2 minutes. If you have the severed part and hold it to the stump, the spell instantaneously causes the limb to knit to the stump."
+    spell:
+      level: 7
+      school: transmutation
+      casting_time: {amount: 1, unit: minute}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A prayer wheel and holy water."}
+      ritual: false
+      range_text: "Touch"
+      duration_text: "1 hour"
+      classes: [bard, cleric, druid]
+
+  - id: power-word-stun
+    name: "Power Word Stun"
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-8, amount: 1}
+    slot_level: 8
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - if:
+          when: {target_hp_at_most: 150}
+          then:
+            - apply_condition: {condition: stunned, to: target, save_ends: {ability: con, dc: "{spell_dc}", at: end_of_turn}}
+          otherwise:
+            - note: "Power Word Stun (2014): target has more than 150 HP; spell has no effect."
+    ai: {role: control}
+    source: "SRD 5.1 Power Word Stun"
+    notes: "Targets with 150 HP or fewer are stunned with an end-of-turn Constitution save to end; targets above 150 HP are unaffected."
+    manual: "1 action; 60 feet ; V; Instantaneous.\n\nYou speak a word of power that can overwhelm the mind of one creature you can see within range, leaving it dumbfounded. If the target has 150 hit points or fewer, it is stunned. Otherwise, the spell has no effect.\n\nThe stunned target must make a constitution saving throw at the end of each of its turns. On a successful save, this stunning effect ends."
+    spell:
+      level: 8
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true}
+      ritual: false
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      classes: [bard, sorcerer, warlock, wizard]
+
+  - id: power-word-kill
+    name: "Power Word Kill"
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-9, amount: 1}
+    slot_level: 9
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - if:
+          when: {target_hp_at_most: 100}
+          then:
+            - kill: {reason: "Power Word Kill"}
+          otherwise:
+            - note: "Power Word Kill (2014): target has more than 100 HP; spell has no effect."
+    ai: {role: damage}
+    source: "SRD 5.1 Power Word Kill"
+    notes: "Kills a target with 100 HP or fewer immediately; targets above 100 HP are unaffected."
+    manual: "1 action; 60 feet ; V; Instantaneous.\n\nYou utter a word of power that can compel one creature you can see within range to die instantly. If the creature you choose has 100 hit points or fewer, it dies. Otherwise, the spell has no effect."
+    spell:
+      level: 9
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true}
+      ritual: false
+      range_text: "60 feet"
+      duration_text: "Instantaneous"
+      classes: [bard, sorcerer, warlock, wizard]

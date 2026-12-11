@@ -244,6 +244,7 @@ pub(super) fn start_turn(
     expire_start_phases(state, index, log);
     expire_subject_conditions(state, index, UntilPhase::Start, log);
     recharge_resources(state, index, RechargePhase::Turn, rng, log);
+    run_condition_triggers(state, index, TriggerWhen::StartOfTurn, rng, log);
     if state.combatants[index].is_dying() {
         let name = state.combatants[index].name.clone();
         log.log(format_args!(
@@ -288,6 +289,7 @@ pub(super) fn end_turn(
         break_concentration(state, index, log);
     }
     run_owned_triggers(state, index, TriggerWhen::EndOfTurn, None, rng, log);
+    run_condition_triggers(state, index, TriggerWhen::EndOfTurn, rng, log);
     zones::fire_turn_end(state, index, rng, log)?;
     expire_conditions(state, index, rng, log)?;
     expire_subject_conditions(state, index, UntilPhase::End, log);

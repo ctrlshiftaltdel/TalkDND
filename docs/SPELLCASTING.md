@@ -128,8 +128,8 @@ Saves/<slot>/chargen.json 的 Creation.spells（自由文本）
 
 手写覆盖层增加了结构化条目：
 
-- `LetsPlay/Rules/combat/2014/spells.yaml`：**89 个法术**（2026-12-10 B4b 后；B4a 后 85、Batch 3 开工时 77、Batch 1 后 47。含 L0–L9 结构化法术；`dispel-magic` 等旧占位已按 §10 迁入手写层）。
-- `LetsPlay/Rules/combat/2024/spells.yaml`：**90 个法术**（2026-12-10 B4b 后；B4a 后 86、此前 78、Batch 1 后 50；比 2014 多出 `burning-hands`、`fireball`、`lightning-bolt`、`thunderwave`、`ray-of-sickness` 等，少 `guidance`、`mending` 等）。
+- `LetsPlay/Rules/combat/2014/spells.yaml`：**94 个法术**（2026-12-11 B5a 后；B4b 后 89、B4a 后 85、Batch 3 开工时 77、Batch 1 后 47。含 L0–L9 结构化法术；`dispel-magic` 等旧占位已按 §10 迁入手写层）。
+- `LetsPlay/Rules/combat/2024/spells.yaml`：**95 个法术**（2026-12-11 B5a 后；B4b 后 90、B4a 后 86、此前 78、Batch 1 后 50；比 2014 多出 `burning-hands`、`fireball`、`lightning-bolt`、`thunderwave`、`ray-of-sickness` 等，少 `guidance`、`mending` 等）。
 - 2024 文件还包含 SRD 5.2.1 的 AoE 形状 overlay（注释在文件内），但多数仍是 `note` + `manual`，没有 `save`/`damage` 结构。
 - 加载顺序保证手写 `spells.yaml` 覆盖同 id 的 pack 条目（`content/loader.rs::load_source` 先 pack 后普通文件；测试见上）。
 

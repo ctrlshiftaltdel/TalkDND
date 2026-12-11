@@ -135,9 +135,10 @@ pub(super) fn exact_index(state: &EncounterState, name: &str) -> Option<usize> {
         .position(|combatant| combatant.name.eq_ignore_ascii_case(name))
 }
 
-/// Effective HP maximum after 2014 level-4 exhaustion.
+/// Effective HP maximum after max-HP reductions and 2014 level-4 exhaustion.
 pub fn effective_max_hp(state: &EncounterState, index: usize) -> i32 {
-    let base = state.combatants[index].max_hp.max(1);
+    let base =
+        (state.combatants[index].max_hp - state.combatants[index].max_hp_reduction.max(0)).max(1);
     let halved_from = state
         .content
         .rules
@@ -336,7 +337,7 @@ pub(super) fn ensure_not_charmed_target(
 
 pub(super) fn effects_have_damage(effects: &[Effect]) -> bool {
     effects.iter().any(|effect| match effect {
-        Effect::Damage(_) => true,
+        Effect::Damage(_) | Effect::Kill(_) => true,
         Effect::Attack(attack) => {
             !attack.damage.is_empty()
                 || effects_have_damage(&attack.on_hit)
@@ -346,6 +347,9 @@ pub(super) fn effects_have_damage(effects: &[Effect]) -> bool {
             effects_have_damage(&save.on_fail) || effects_have_damage(&save.on_success)
         }
         Effect::Choice(branches) => branches.iter().any(|branch| effects_have_damage(branch)),
+        Effect::If(branch) => {
+            effects_have_damage(&branch.then) || effects_have_damage(&branch.otherwise)
+        }
         _ => false,
     })
 }

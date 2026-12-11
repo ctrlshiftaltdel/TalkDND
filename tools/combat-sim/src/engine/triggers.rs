@@ -1012,6 +1012,96 @@ pub(super) fn run_owned_triggers(
     }
 }
 
+/// Runs `triggers` declared on active [`ConditionDef`] instances held by `owner`.
+pub(super) fn run_condition_triggers(
+    state: &mut EncounterState,
+    owner: usize,
+    when: TriggerWhen,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
+    if state.combatants[owner].is_dead() || state.combatants[owner].conditions.is_empty() {
+        return;
+    }
+    let condition_ids: Vec<String> = state.combatants[owner]
+        .conditions
+        .iter()
+        .map(|active| active.condition.clone())
+        .collect();
+    for condition_id in condition_ids {
+        let Some(def) = state.content.conditions.get(&condition_id).cloned() else {
+            continue;
+        };
+        for (index, trigger) in def.triggers.iter().enumerate() {
+            if trigger.on != when {
+                continue;
+            }
+            let key = format!("cond-trigger:{owner}:{}:{index}", def.id);
+            if !trigger_available(state, owner, trigger, &key) {
+                continue;
+            }
+            if !trigger_affordable(state, owner, trigger) {
+                continue;
+            }
+            let predicate_context = PredicateContext {
+                self_idx: owner,
+                actor: owner,
+                target: Some(owner),
+                attacker: None,
+                linked: None,
+                source: None,
+                attack: AttackFacts::default(),
+                has_advantage: false,
+                has_disadvantage: false,
+                damage_dealt: 0,
+                slot_level: None,
+                current_attack_total: None,
+                current_ac: None,
+                ability: None,
+                damage_type: None,
+                source_tags: Vec::new(),
+                source_has_any_component: false,
+            };
+            if let Some(predicate) = &trigger.when {
+                if !eval_predicate(state, predicate, &predicate_context) {
+                    continue;
+                }
+            }
+            if let Some(cost) = &trigger.cost {
+                if !spend_cost(state, owner, cost, log).unwrap_or(false) {
+                    continue;
+                }
+            }
+            mark_trigger_used(state, owner, trigger, &key);
+            let effect_source = EffectSource {
+                id: def.id.clone(),
+                name: def.display_name().to_string(),
+                tags: Vec::new(),
+                slot_level: None,
+                concentration: false,
+                params: BTreeMap::new(),
+                duration: None,
+                range: None,
+                modifiers: Vec::new(),
+            };
+            let effect_context = EffectContext {
+                actor: owner,
+                target: Some(owner),
+                source: Some(effect_source),
+                attack: None,
+                option: None,
+                crit: false,
+                damage_dealt: 0,
+                damage_scale: 1.0,
+                has_advantage: false,
+                has_disadvantage: false,
+                dc_override: None,
+            };
+            let _ = apply_effects(state, &effect_context, &trigger.effects, rng, log);
+        }
+    }
+}
+
 pub(super) fn fire_ends_on(
     state: &mut EncounterState,
     owner: usize,
