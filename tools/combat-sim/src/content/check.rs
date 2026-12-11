@@ -1929,6 +1929,9 @@ impl<'a> Walker<'a> {
 
     fn condition(&mut self, condition: &ConditionDef) {
         self.modifiers(&condition.modifiers);
+        for (index, trigger) in condition.triggers.iter().enumerate() {
+            self.trigger(trigger, &format!("trigger #{}", index + 1));
+        }
         self.duration(condition.duration_default.as_ref());
     }
 
@@ -2033,7 +2036,16 @@ impl<'a> Walker<'a> {
                 self.effects(&save.on_fail);
                 self.effects(&save.on_success);
             }
-            Effect::Damage(damage) => self.expression(&damage.dice, "damage dice"),
+            Effect::Damage(damage) => {
+                self.expression(&damage.dice, "damage dice");
+                if let Some(min_hp) = damage.min_hp {
+                    if min_hp < 0 {
+                        self.error(format!(
+                            "`damage.min_hp` must not be negative (got {min_hp})"
+                        ));
+                    }
+                }
+            }
             Effect::Heal(heal) => match (&heal.dice, heal.half_damage_dealt) {
                 (Some(dice), false) => self.expression(dice, "heal dice"),
                 (None, true) => {}
@@ -2201,6 +2213,12 @@ impl<'a> Walker<'a> {
                     self.error("`adjust_exhaustion.delta` must be non-zero");
                 }
             }
+            Effect::If(branch) => {
+                self.predicate(&branch.when);
+                self.effects(&branch.then);
+                self.effects(&branch.otherwise);
+            }
+            Effect::Kill(_) => {}
         }
     }
 

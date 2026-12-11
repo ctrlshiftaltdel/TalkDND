@@ -193,3 +193,18 @@ conditions:
     flags: [no_reactions]
     duration_default: {until: end_of_target_next_turn}
     manual: "System Shock (Massive Damage d10 8-10): cannot take reactions until the end of its next turn."
+  # --- Batch 3 B5a L6-9 spell helper conditions ---
+  - id: power-word-stun-slowed
+    name: Power Word Stun (Speed 0)
+    flags: [speed_zero]
+    duration_default: {until: start_of_source_next_turn}
+    manual: "Power Word Stun (2024, >150 HP): Speed is 0 until the start of the caster's next turn."
+  - id: regenerating
+    name: Regenerating
+    triggers:
+      - on: start_of_turn
+        effects:
+          - heal:
+              dice: "1"
+              to: self
+    manual: "Regenerate: target regains 1 Hit Point at the start of each of its turns (10 HP per minute) for 1 hour; severed body parts regrow after 2 minutes."

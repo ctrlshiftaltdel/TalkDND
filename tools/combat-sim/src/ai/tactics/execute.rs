@@ -452,6 +452,8 @@ pub(in crate::ai::tactics) fn unsupported_effects(action: &PlannedAction) -> Opt
                 Effect::InterruptSpell(_) => support.unsupported.push("interrupt_spell"),
                 Effect::DispelMagic(_) => support.unsupported.push("dispel_magic"),
                 Effect::AdjustExhaustion(_) => support.unsupported.push("adjust_exhaustion"),
+                Effect::If(_) => support.unsupported.push("if"),
+                Effect::Kill(_) => support.unsupported.push("kill"),
             }
         }
     }

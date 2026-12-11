@@ -14,6 +14,31 @@ pub(super) fn apply_damage_rolls(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<i32> {
+    apply_damage_rolls_with_floor(
+        state,
+        target,
+        source,
+        rolls,
+        source_tags,
+        critical,
+        None,
+        rng,
+        log,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_damage_rolls_with_floor(
+    state: &mut EncounterState,
+    target: usize,
+    source: usize,
+    rolls: Vec<(RollRecord, String)>,
+    source_tags: &[String],
+    critical: bool,
+    min_hp: Option<i32>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<i32> {
     if rolls.is_empty() {
         return Ok(0);
     }
@@ -67,7 +92,11 @@ pub(super) fn apply_damage_rolls(
     let hp_damage = total - absorbed;
     let before = state.combatants[target].hp;
     let was_at_zero = before <= 0;
-    state.combatants[target].hp = (before - hp_damage).max(0);
+    let floor = match min_hp {
+        Some(floor) => floor.max(0).min(before.max(0)),
+        None => 0,
+    };
+    state.combatants[target].hp = (before - hp_damage).max(floor);
     if log.enabled() {
         log.log(format_args!(
             "{name} takes {total} damage ({}){}",

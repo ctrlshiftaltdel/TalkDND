@@ -313,7 +313,80 @@ pub(super) fn apply_effect(
                 set_exhaustion_level(state, target, next, "adjusted by effect", log)
             }
         }
+        Effect::If(branch) => {
+            let facts = context
+                .attack
+                .as_ref()
+                .map(AttackProfile::facts)
+                .unwrap_or_default();
+            let predicate_context = predicate_from_effect(state, context, facts);
+            if eval_predicate(state, &branch.when, &predicate_context) {
+                apply_effects(state, context, &branch.then, rng, log)
+            } else {
+                apply_effects(state, context, &branch.otherwise, rng, log)
+            }
+        }
+        Effect::Kill(kill) => apply_kill_effect(state, context, kill, log),
     }
+}
+
+fn apply_kill_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::KillEffect,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = match effect.to {
+        TargetRef::SelfTarget => context.actor,
+        TargetRef::Target => context
+            .target
+            .ok_or_else(|| anyhow!("kill effect needs a target"))?,
+    };
+    if state.combatants[target].is_dead() {
+        return Ok(());
+    }
+    state.combatants[target].hp = 0;
+    state.combatants[target].dead = true;
+    if state.combatants[target].makes_death_saves() {
+        state.combatants[target].death_saves.dead = true;
+    }
+    let name = state.combatants[target].name.clone();
+    if let Some(reason) = effect.reason.as_deref() {
+        log.log(format_args!("{name} dies instantly ({reason})"));
+    } else if let Some(source) = &context.source {
+        log.log(format_args!("{name} dies instantly ({})", source.name));
+    } else {
+        log.log(format_args!("{name} dies instantly"));
+    }
+    on_death(state, target, log);
+    if !state.combatants[target].makes_death_saves() {
+        if let Some(condition_id) = state.content.rules.dead_monster_condition.clone() {
+            let mut rng = seeded_rng(0);
+            let _ = apply_condition_internal(
+                state,
+                target,
+                &condition_id,
+                Some(context.actor),
+                None,
+                Some(Duration {
+                    rounds: None,
+                    until: None,
+                    minutes: None,
+                    permanent: Some(true),
+                    ends_on: Vec::new(),
+                }),
+                None,
+                None,
+                Vec::new(),
+                None,
+                None,
+                false,
+                &mut rng,
+                log,
+            );
+        }
+    }
+    Ok(())
 }
 
 impl AttackProfile {
@@ -441,8 +514,10 @@ pub(super) fn apply_save_effect(
             let mut half_context = context.clone();
             half_context.damage_scale = 0.5;
             for effect in &effect.on_fail {
-                if matches!(effect, Effect::Damage(_)) {
-                    apply_effect(state, &half_context, effect, rng, log)?;
+                if let Effect::Damage(damage) = effect {
+                    let mut half_damage = damage.clone();
+                    half_damage.reduce_max_hp = false;
+                    apply_damage_effect(state, &half_context, &half_damage, rng, log)?;
                 }
             }
         }
@@ -621,7 +696,34 @@ pub(super) fn apply_damage_effect(
         .as_ref()
         .map(|source| source.tags.clone())
         .unwrap_or_default();
-    let dealt = apply_damage_rolls(state, target, context.actor, rolls, &tags, crit, rng, log)?;
+    let dealt = apply_damage_rolls_with_floor(
+        state,
+        target,
+        context.actor,
+        rolls,
+        &tags,
+        crit,
+        effect.min_hp,
+        rng,
+        log,
+    )?;
+    if effect.reduce_max_hp && dealt > 0 {
+        let current_max = effective_max_hp(state, target);
+        let reduction = dealt.min((current_max - 1).max(0));
+        if reduction > 0 {
+            state.combatants[target].max_hp_reduction = state.combatants[target]
+                .max_hp_reduction
+                .saturating_add(reduction);
+            let new_max = effective_max_hp(state, target);
+            if state.combatants[target].hp > new_max {
+                state.combatants[target].hp = new_max;
+            }
+            let name = state.combatants[target].name.clone();
+            log.log(format_args!(
+                "{name}'s HP maximum is reduced by {reduction} (now {new_max})"
+            ));
+        }
+    }
     if dealt > 0 {
         fire_ends_on(state, context.actor, EndsOn::DealsDamage, log);
     }

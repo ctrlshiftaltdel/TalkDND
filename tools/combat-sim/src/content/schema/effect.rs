@@ -24,6 +24,8 @@ pub enum Effect {
     InterruptSpell(InterruptSpellEffect),
     DispelMagic(DispelMagicEffect),
     AdjustExhaustion(AdjustExhaustionEffect),
+    If(IfEffect),
+    Kill(KillEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -44,6 +46,8 @@ const EFFECT_KEYS: &[&str] = &[
     "interrupt_spell",
     "dispel_magic",
     "adjust_exhaustion",
+    "if",
+    "kill",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -90,6 +94,8 @@ impl<'de> Deserialize<'de> for Effect {
                     "interrupt_spell" => Effect::InterruptSpell(map.next_value()?),
                     "dispel_magic" => Effect::DispelMagic(map.next_value()?),
                     "adjust_exhaustion" => Effect::AdjustExhaustion(map.next_value()?),
+                    "if" => Effect::If(map.next_value()?),
+                    "kill" => Effect::Kill(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -147,6 +153,12 @@ pub struct DamageEffect {
     pub repeat: u32,
     #[serde(default)]
     pub crit: CritMode,
+    /// Optional minimum HP floor this damage cannot reduce the target below (e.g. 2014 Harm: `min_hp: 1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_hp: Option<i32>,
+    /// When true, reduces the target's HP maximum by the damage dealt (minimum 1). Ignored on half-damage saves.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reduce_max_hp: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -252,6 +264,26 @@ pub struct AdjustExhaustionEffect {
     pub delta: i32,
     #[serde(default, skip_serializing_if = "is_default_target")]
     pub to: TargetRef,
+}
+
+/// Conditional effect branch evaluated against the current effect context.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IfEffect {
+    pub when: Predicate,
+    pub then: Vec<Effect>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub otherwise: Vec<Effect>,
+}
+
+/// Kills the target creature immediately without rolling damage or death saves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KillEffect {
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 fn is_default_target(target: &TargetRef) -> bool {
@@ -450,6 +482,8 @@ pub enum Predicate {
     AttackKind(AttackKind),
     SelfHpBelowPct(i32),
     TargetHpBelowPct(i32),
+    /// True when the target's current HP is at or below this threshold.
+    TargetHpAtMost(i32),
     /// HP at or below half of the effective maximum.
     Bloodied(Flag),
     TargetBloodied(Flag),
@@ -485,6 +519,7 @@ const PREDICATE_KEYS: &[&str] = &[
     "attack_kind",
     "self_hp_below_pct",
     "target_hp_below_pct",
+    "target_hp_at_most",
     "bloodied",
     "target_bloodied",
     "source_in_line_of_sight",
@@ -542,6 +577,7 @@ impl<'de> Deserialize<'de> for Predicate {
                     "attack_kind" => Predicate::AttackKind(map.next_value()?),
                     "self_hp_below_pct" => Predicate::SelfHpBelowPct(map.next_value()?),
                     "target_hp_below_pct" => Predicate::TargetHpBelowPct(map.next_value()?),
+                    "target_hp_at_most" => Predicate::TargetHpAtMost(map.next_value()?),
                     "bloodied" => Predicate::Bloodied(map.next_value()?),
                     "target_bloodied" => Predicate::TargetBloodied(map.next_value()?),
                     "source_in_line_of_sight" => Predicate::SourceInLineOfSight(map.next_value()?),

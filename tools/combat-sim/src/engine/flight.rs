@@ -1247,6 +1247,10 @@ pub fn rest_with_options(
                     let next = level.saturating_sub(reduction);
                     set_exhaustion_level(state, index, next, "long rest", log)?;
                 }
+                if state.combatants[index].max_hp_reduction > 0 {
+                    state.combatants[index].max_hp_reduction = 0;
+                    log.log(format_args!("{name}'s HP maximum is restored"));
+                }
                 let max_hp = effective_max_hp(state, index);
                 let combatant = &mut state.combatants[index];
                 for (id, resource) in combatant.resources.iter_mut() {

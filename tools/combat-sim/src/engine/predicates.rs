@@ -138,6 +138,9 @@ pub(super) fn eval_predicate(
         Predicate::TargetHpBelowPct(percent) => context
             .target
             .is_some_and(|target| hp_below_pct(state, target, *percent)),
+        Predicate::TargetHpAtMost(limit) => context
+            .target
+            .is_some_and(|target| state.combatants[target].hp <= *limit),
         Predicate::Bloodied(flag) => is_bloodied(state, context.self_idx) == flag.get(),
         Predicate::TargetBloodied(flag) => context
             .target

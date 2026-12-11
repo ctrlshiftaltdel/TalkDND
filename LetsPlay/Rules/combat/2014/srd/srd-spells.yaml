@@ -2100,39 +2100,6 @@ abilities:
   - divination
   target:
     type: self
-- activation: bonus
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-7
-  effects:
-  - note: 'Divine Word (SRD 5.1, manual): see `manual`.'
-  id: divine-word
-  manual: |-
-    1 bonus action; 30 feet ; V; Instantaneous.
-
-    You utter a divine word, imbued with the power that shaped the world at the dawn of creation. Choose any number of creatures you can see within range. Each creature that can hear you must make a Charisma saving throw. On a failed save, a creature suffers an effect based on its current hit points:
-
-    - 50 hit points or fewer: deafened for 1 minute
-
-    - 40 hit points or fewer: deafened and blinded for 10 minutes
-
-    - 30 hit points or fewer: blinded, deafened, and stunned for 1 hour
-
-    - 20 hit points or fewer: killed instantly
-
-    Regardless of its current hit points, a celestial, an elemental, a fey, or a fiend that fails its save is forced back to its plane of origin (if it isn't there already) and can't return to your current plane for 24 hours by any means short of a wish spell.
-  name: Divine Word
-  range: 30
-  slot_level: 7
-  source: SRD 5.1 Divine Word
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
 - activation: action
   ai:
     role: none
@@ -3533,29 +3500,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  cost:
-    amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Harm (SRD 5.1, manual): see `manual`.'
-  id: harm
-  manual: |-
-    1 action; 60 feet ; V, S; Instantaneous.
-
-    You unleash a virulent disease on a creature that you can see within range. The target must make a constitution saving throw. On a failed save, it takes 14d6 necrotic damage, or half as much damage on a successful save. The damage can't reduce the target's hit points below 1. If the target fails the saving throw, its hit point maximum is reduced for 1 hour by an amount equal to the necrotic damage it took. Any effect that removes a disease allows a creature's hit point maximum to return to normal before that time passes.
-  name: Harm
-  range: 60
-  slot_level: 6
-  source: SRD 5.1 Harm
-  tags:
-  - spell
-  - srd
-  - necromancy
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   concentration: true
   cost:
     amount: 1
@@ -4932,54 +4876,6 @@ abilities:
     type: self
 - activation: action
   ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-9
-  effects:
-  - note: 'Power Word Kill (SRD 5.1, manual): see `manual`.'
-  id: power-word-kill
-  manual: |-
-    1 action; 60 feet ; V; Instantaneous.
-
-    You utter a word of power that can compel one creature you can see within range to die instantly. If the creature you choose has 100 hit points or fewer, it dies. Otherwise, the spell has no effect.
-  name: Power Word Kill
-  range: 60
-  slot_level: 9
-  source: SRD 5.1 Power Word Kill
-  tags:
-  - spell
-  - srd
-  - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  cost:
-    amount: 1
-    resource: spell-slot-8
-  effects:
-  - note: 'Power Word Stun (SRD 5.1, manual): see `manual`.'
-  id: power-word-stun
-  manual: |-
-    1 action; 60 feet ; V; Instantaneous.
-
-    You speak a word of power that can overwhelm the mind of one creature you can see within range, leaving it dumbfounded. If the target has 150 hit points or fewer, it is stunned. Otherwise, the spell has no effect.
-
-    The stunned target must make a constitution saving throw at the end of each of its turns. On a successful save, this stunning effect ends.
-  name: Power Word Stun
-  range: 60
-  slot_level: 8
-  source: SRD 5.1 Power Word Stun
-  tags:
-  - spell
-  - srd
-  - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
     role: heal
   cost:
     amount: 1
@@ -5365,34 +5261,6 @@ abilities:
   - necromancy
   target:
     type: self
-- activation: action
-  ai:
-    role: heal
-  cost:
-    amount: 1
-    resource: spell-slot-7
-  effects:
-  - heal:
-      dice: 4d8+15
-  id: regenerate
-  manual: |-
-    1 minute; Touch ; V, S, M; 1 hour.
-
-    You touch a creature and stimulate its natural healing ability. The target regains 4d8 + 15 hit points. For the duration of the spell, the target regains 1 hit point at the start of each of its turns (10 hit points each minute).
-
-    The target's severed body members (fingers, legs, tails, and so on), if any, are restored after 2 minutes. If you have the severed part and hold it to the stump, the spell instantaneously causes the limb to knit to the stump.
-  name: Regenerate
-  range: 5
-  slot_level: 7
-  source: SRD 5.1 Regenerate
-  tags:
-  - spell
-  - srd
-  - transmutation
-  target:
-    count: 1
-    side: ally
-    type: creature
 - activation: action
   ai:
     role: none
