@@ -744,9 +744,13 @@ pub(super) fn apply_attack_damage_parts(
             if let Some((record, _)) = rolls.first_mut() {
                 record.total += attack.damage_modifier;
                 if log.enabled() {
+                    let label = attack
+                        .damage_modifier_label
+                        .as_deref()
+                        .unwrap_or("off-hand");
                     record
                         .text
-                        .push_str(&format!(" off-hand {:+}", attack.damage_modifier));
+                        .push_str(&format!(" {label} {:+}", attack.damage_modifier));
                 }
             }
         }

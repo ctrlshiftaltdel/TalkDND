@@ -1289,6 +1289,7 @@ fn run_service_command(
             nonlethal,
             unarmed,
             offhand,
+            adjacent,
             one,
             force,
         } => {
@@ -1303,6 +1304,7 @@ fn run_service_command(
                 nonlethal: *nonlethal,
                 unarmed: *unarmed,
                 offhand: *offhand,
+                adjacent: *adjacent,
                 one: *one,
                 force: *force,
             };

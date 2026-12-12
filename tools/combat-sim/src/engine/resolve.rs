@@ -479,6 +479,23 @@ pub(super) fn resolve_attack_inner(
         };
         attack_context.damage_dealt =
             apply_attack_damage_parts(state, &attack_context, &profile.damage, rng, log)?;
+        if is_melee_attack
+            && profile.mastery.as_deref().is_some_and(|id| {
+                state
+                    .content
+                    .masteries
+                    .get(id)
+                    .is_some_and(|def| def.extra_adjacent_attack)
+            })
+        {
+            state.combatants[attacker].once_used.insert(
+                format!(
+                    "turn:mastery:extra-adjacent-hit:{}:{target_name}",
+                    profile.id
+                ),
+                state.round,
+            );
+        }
         run_mastery_triggers(
             state,
             attacker,

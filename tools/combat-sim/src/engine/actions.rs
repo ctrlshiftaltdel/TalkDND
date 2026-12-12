@@ -739,6 +739,7 @@ pub(super) fn unarmed_profile(state: &EncounterState, attacker: usize) -> Result
         reroll_damage_below: None,
         damage_die_min: None,
         damage_modifier: 0,
+        damage_modifier_label: None,
         on_hit: Vec::new(),
         on_miss: Vec::new(),
         tags: Vec::new(),
@@ -955,6 +956,164 @@ pub fn attack_offhand_with_options(
     let modifier = profile.attack_modifier(&state.combatants[attacker]);
     if modifier > 0 && !rule.add_positive_ability_modifier.unwrap_or(false) {
         profile.damage_modifier = -modifier;
+    }
+    resolve_attack(
+        state, attacker, target, &profile, None, options, rng, log, true, false,
+    )?;
+    log_outcome(state, log);
+    Ok(())
+}
+
+/// Extra melee weapon attack granted by a mastery with `extra_adjacent_attack: true`.
+pub fn attack_adjacent(
+    state: &mut EncounterState,
+    attacker_name: &str,
+    target_name: &str,
+    attack_name: &str,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    attack_adjacent_with_options(
+        state,
+        attacker_name,
+        target_name,
+        attack_name,
+        &AttackOptions::default(),
+        rng,
+        log,
+    )
+}
+
+/// [`attack_adjacent`] with explicit attack options (advantage, non-lethal, no-reactions).
+pub fn attack_adjacent_with_options(
+    state: &mut EncounterState,
+    attacker_name: &str,
+    target_name: &str,
+    attack_name: &str,
+    options: &AttackOptions,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let attacker = state
+        .find_index(attacker_name)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    let target = state
+        .find_index(target_name)
+        .map_err(|error| anyhow!(error.to_string()))?;
+    ensure_can_act(state, attacker)?;
+    ensure_targetable(state, target)?;
+    ensure_not_charmed_target(state, attacker, target, true)?;
+    if attacker == target {
+        bail!("a creature cannot attack itself");
+    }
+    if !hostile_to(state, attacker, target) {
+        bail!(
+            "`{}` is not hostile to `{}`",
+            state.combatants[target].name,
+            state.combatants[attacker].name
+        );
+    }
+    let attack = state.combatants[attacker]
+        .find_attack(attack_name)
+        .with_context(|| {
+            format!(
+                "`{}` cannot attack with `{attack_name}`",
+                state.combatants[attacker].name
+            )
+        })?
+        .clone();
+    let mut profile = AttackProfile::from_attack(&attack);
+    if !matches!(profile.kind, AttackKind::Melee | AttackKind::MeleeOrRanged) {
+        bail!(
+            "extra adjacent attack `{}` must use a melee weapon",
+            profile.name
+        );
+    }
+    let Some(mastery_name) = profile.mastery.as_deref().and_then(|id| {
+        let def = state.content.masteries.get(id)?;
+        def.extra_adjacent_attack
+            .then(|| def.display_name().to_string())
+    }) else {
+        bail!(
+            "`{}` does not have a weapon mastery that grants an extra attack against an adjacent creature",
+            profile.name
+        );
+    };
+    let used_key = "turn:mastery:extra-adjacent-used";
+    if state.combatants[attacker].once_used.get(used_key) == Some(&state.round) {
+        bail!(
+            "`{}` has already used the {mastery_name} extra attack this turn",
+            state.combatants[attacker].name
+        );
+    }
+    let hit_prefix = format!("turn:mastery:extra-adjacent-hit:{}:", profile.id);
+    let hit_targets: Vec<usize> = state.combatants[attacker]
+        .once_used
+        .iter()
+        .filter(|(key, round)| key.starts_with(&hit_prefix) && **round == state.round)
+        .filter_map(|(key, _)| {
+            let name = &key[hit_prefix.len()..];
+            state
+                .combatants
+                .iter()
+                .position(|combatant| combatant.name == name)
+        })
+        .collect();
+    if hit_targets.is_empty() {
+        bail!(
+            "`{}` must first hit a creature with a melee attack using `{}` this turn before making a {mastery_name} extra attack",
+            state.combatants[attacker].name,
+            profile.name
+        );
+    }
+    let other_hit_targets: Vec<usize> = hit_targets
+        .into_iter()
+        .filter(|&first_idx| first_idx != target)
+        .collect();
+    if other_hit_targets.is_empty() {
+        bail!(
+            "{mastery_name} extra attack must target a second creature, not `{}`",
+            state.combatants[target].name
+        );
+    }
+    let first_adjacent = {
+        let space = state
+            .space()
+            .ok_or_else(|| anyhow!("this state has no scene"))?;
+        let target_pos = state.combatants[target].position_ref();
+        let target_pos_ref = target_pos.as_ref();
+        let spatial = spatial_query_enabled(state);
+        other_hit_targets.into_iter().find(|&first_idx| {
+            let first_pos = state.combatants[first_idx].position_ref();
+            let dist = if spatial {
+                spatial_body_distance(state, first_idx, target)
+                    .or_else(|| space.distance(first_pos.as_ref(), target_pos_ref))
+            } else {
+                space.distance(first_pos.as_ref(), target_pos_ref)
+            };
+            dist.is_some_and(|d| d <= 5)
+        })
+    };
+    let Some(first_idx) = first_adjacent else {
+        bail!(
+            "`{}` is not within 5 ft of a creature hit by `{}` this turn",
+            state.combatants[target].name,
+            profile.name
+        );
+    };
+    ensure_melee_reachable(state, attacker, target, profile.reach)?;
+    state.combatants[attacker]
+        .once_used
+        .insert(used_key.to_string(), state.round);
+    let first_name = state.combatants[first_idx].name.clone();
+    log.log(format_args!(
+        "{} makes a {mastery_name} extra attack with {} against {} (within 5 ft of {first_name})",
+        state.combatants[attacker].name, profile.name, state.combatants[target].name
+    ));
+    let modifier = profile.attack_modifier(&state.combatants[attacker]);
+    if modifier > 0 {
+        profile.damage_modifier = -modifier;
+        profile.damage_modifier_label = Some(mastery_name);
     }
     resolve_attack(
         state, attacker, target, &profile, None, options, rng, log, true, false,
