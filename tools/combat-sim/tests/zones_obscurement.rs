@@ -157,6 +157,7 @@ fn push_zone(
         immune: vec![],
         manual: None,
         damage_pool_remaining: None,
+        charge_stacks: 0,
     });
 }
 

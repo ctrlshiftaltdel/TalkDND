@@ -18,6 +18,14 @@ pub struct TargetSpec {
     /// A lone target receives all repeats.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_repeated_damage: bool,
+    /// Forbids repeating the same combatant in the target list.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique_targets: bool,
+    /// When set, `targets[0]` is range-checked from the actor against
+    /// `ability.range`, and `targets[1..]` are range-checked from `targets[0]`
+    /// against this distance in feet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_range_ft: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -166,6 +174,9 @@ pub struct UpcastSpec {
     /// `dispel_magic` auto-dispel threshold) without altering damage or heal dice.
     #[serde(default, skip_serializing_if = "is_false")]
     pub dice_unchanged: bool,
+    /// Additional creature targets granted per slot level above the spell's base level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_targets_per_level: Option<u32>,
 }
 
 /// Cantrip growth: display text plus a character-level to dice table for the
@@ -274,6 +285,10 @@ pub struct ZoneTriggers {
     /// `within_ft` of its selected side (DEC-B2-25).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_turn_end_side: Option<ZoneSideTrigger>,
+    /// Fired on current zone members when the zone ends (concentration broken,
+    /// duration expired, or `zone remove`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on_end: Vec<Effect>,
 }
 
 /// End-of-turn damage on a wall's selected side (`docs/SPELLCASTING.md`
@@ -351,6 +366,19 @@ pub struct ZoneSpec {
     /// How a creature inside the zone escapes `condition` (DEC-B2-16).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escape: Option<ZoneEscape>,
+    /// Dice expression added to `on_end`'s main damage dice each time the
+    /// caster's turn ends while the zone remains active.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charge_dice_per_turn: Option<String>,
+}
+
+/// Subsequent-turn reactivation of an ongoing concentration ability via `--sustain`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SustainedActionSpec {
+    pub activation: Activation,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub immune_on_save_success: bool,
 }
 
 /// A spell, feature, item action or trap effect.
@@ -375,6 +403,8 @@ pub struct Ability {
     pub area: Option<AreaSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<ZoneSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sustained_action: Option<SustainedActionSpec>,
     #[serde(default)]
     pub concentration: bool,
     #[serde(default)]

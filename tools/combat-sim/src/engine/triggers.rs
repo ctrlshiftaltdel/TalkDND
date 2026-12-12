@@ -834,6 +834,7 @@ pub(super) fn run_mastery_triggers(
             duration: None,
             range: None,
             modifiers: mastery.modifiers.clone(),
+            record_save_immunity: false,
         };
         let mut context = base_context.clone();
         context.source = Some(source);
@@ -1087,6 +1088,7 @@ pub(super) fn run_condition_triggers(
                 duration: None,
                 range: None,
                 modifiers: Vec::new(),
+                record_save_immunity: false,
             };
             let effect_context = EffectContext {
                 actor: owner,

@@ -493,6 +493,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             force,
             no_legendary_resist,
             use_legendary_resist,
+            sustain,
         } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
@@ -516,6 +517,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         zone: crate::engine::ZoneCastOptions::default(),
                         no_legendary_resist,
                         use_legendary_resist,
+                        sustain,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_entry_with_manual_confirmation(
@@ -589,6 +591,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         },
                         no_legendary_resist,
                         use_legendary_resist,
+                        sustain: false,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_legendary_action_with_manual_confirmation(
@@ -659,6 +662,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         },
                         no_legendary_resist,
                         use_legendary_resist,
+                        sustain: false,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_lair_action_with_manual_confirmation(
@@ -757,8 +761,9 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                     save.as_deref(),
                     seed,
                     &invocation,
-                    |state, _rng, lines| {
-                        if !crate::engine::remove_zone(state, &id, "removed", lines)? {
+                    |state, rng, lines| {
+                        if !crate::engine::remove_zone_with_rng(state, &id, "removed", rng, lines)?
+                        {
                             return Err(anyhow!("unknown zone `{id}`; run `zone list`"));
                         }
                         Ok(())
@@ -1333,6 +1338,7 @@ fn run_service_command(
             facing,
             no_legendary_resist,
             use_legendary_resist,
+            sustain,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1355,6 +1361,7 @@ fn run_service_command(
                 facing: facing.map(Into::into),
                 no_legendary_resist: *no_legendary_resist,
                 use_legendary_resist: *use_legendary_resist,
+                sustain: *sustain,
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

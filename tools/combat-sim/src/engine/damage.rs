@@ -132,7 +132,7 @@ pub(super) fn apply_damage_rolls_with_floor(
         if state.combatants[target].makes_death_saves() {
             state.combatants[target].death_saves.dead = true;
         }
-        on_death(state, target, log);
+        on_death_with_rng(state, target, rng, log);
     }
 
     if state.combatants[target].hp == 0 && !state.combatants[target].is_dead() {
@@ -149,7 +149,7 @@ pub(super) fn apply_damage_rolls_with_floor(
             }
         } else {
             state.combatants[target].dead = true;
-            on_death(state, target, log);
+            on_death_with_rng(state, target, rng, log);
             if let Some(condition_id) = state.content.rules.dead_monster_condition.clone() {
                 let mut rng = seeded_rng(0);
                 let _ = apply_condition_internal(

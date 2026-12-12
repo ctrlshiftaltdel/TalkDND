@@ -13,7 +13,7 @@ use super::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, AiAssignment,
     AiParams, Attack, AttackEffect, ConditionDef, Creature, Duration, Effect, ExprValue,
     LairActionsSpec, MasteryDef, Modifier, Predicate, Scene, SceneMode, SceneTrigger, SpellMeta,
-    Trigger, ZoneSpec, ZoneTag,
+    TargetType, Trigger, ZoneSpec, ZoneTag,
 };
 use crate::space::{AreaShape, SpatialProfile};
 
@@ -1605,6 +1605,59 @@ impl<'a> Walker<'a> {
         if let Err(error) = ability.split_damage() {
             self.error(error);
         }
+        if let Some(target) = &ability.target {
+            if let Some(leap_range) = target.secondary_range_ft {
+                if leap_range <= 0 {
+                    self.error(format!(
+                        "ability `{}` target.secondary_range_ft must be positive (got {leap_range})",
+                        ability.id
+                    ));
+                }
+                if target.target_type != TargetType::Creature {
+                    self.error(format!(
+                        "ability `{}` target.secondary_range_ft requires target.type = creature",
+                        ability.id
+                    ));
+                }
+                if target.count.unwrap_or(1) < 2 {
+                    self.error(format!(
+                        "ability `{}` target.secondary_range_ft requires target.count >= 2",
+                        ability.id
+                    ));
+                }
+            }
+            if target.unique_targets && target.target_type != TargetType::Creature {
+                self.error(format!(
+                    "ability `{}` target.unique_targets requires target.type = creature",
+                    ability.id
+                ));
+            }
+        }
+        if let Some(sustained) = &ability.sustained_action {
+            if !ability.concentration {
+                self.error(format!(
+                    "ability `{}` sustained_action requires `concentration: true`",
+                    ability.id
+                ));
+            }
+            if !matches!(sustained.activation, Activation::Action | Activation::Bonus) {
+                self.error(format!(
+                    "ability `{}` sustained_action.activation must be `action` or `bonus`",
+                    ability.id
+                ));
+            }
+            if sustained.immune_on_save_success
+                && !ability
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::Save(_)))
+            {
+                self.error(format!(
+                    "ability `{}` sustained_action.immune_on_save_success requires a Save effect",
+                    ability.id
+                ));
+            }
+        }
         let prev_ability = self.current_ability.replace(ability);
         self.effects(&ability.effects);
         if let Some(zone) = &ability.zone {
@@ -1796,6 +1849,23 @@ impl<'a> Walker<'a> {
         }
         self.effects(&zone.triggers.on_turn_start);
         self.effects(&zone.triggers.on_turn_end);
+        self.effects(&zone.triggers.on_end);
+        if let Some(charge_dice) = &zone.charge_dice_per_turn {
+            match charge_dice.parse::<crate::dice::DiceExpr>() {
+                Ok(parsed) if parsed.terms.iter().any(|term| term.0 > 0) => {}
+                Ok(_) => self.error(format!(
+                    "ability `{id}` zone `charge_dice_per_turn` `{charge_dice}` must contain at least one die"
+                )),
+                Err(error) => self.error(format!(
+                    "ability `{id}` zone `charge_dice_per_turn` `{charge_dice}` is invalid: {error}"
+                )),
+            }
+            if !has_main_dice_effect(&zone.triggers.on_end) {
+                self.error(format!(
+                    "ability `{id}` zone `charge_dice_per_turn` requires a scalable main dice effect in `triggers.on_end`"
+                ));
+            }
+        }
     }
 
     /// Checks the optional `spell` and `spell_catalog` metadata blocks against
@@ -1867,6 +1937,22 @@ impl<'a> Walker<'a> {
                 self.error(format!(
                     "ability `{id}` {field} upcast dice_by_level requires a main Attack, Save-Damage, or Heal effect"
                 ));
+            }
+            if let Some(per_level) = upcast.extra_targets_per_level {
+                if per_level == 0 {
+                    self.error(format!(
+                        "ability `{id}` {field} upcast extra_targets_per_level must be at least 1"
+                    ));
+                }
+                if field == "spell"
+                    && !ability.target.as_ref().is_some_and(|target| {
+                        target.target_type == TargetType::Creature && target.count.is_some()
+                    })
+                {
+                    self.error(format!(
+                        "ability `{id}` {field} upcast extra_targets_per_level requires target.type = creature with explicit count"
+                    ));
+                }
             }
             for key in upcast.dice_by_level.keys() {
                 if (*key as i32) < level || *key > 9 {
@@ -2330,6 +2416,7 @@ fn ability_has_main_dice_effect(ability: &Ability) -> bool {
             .is_some_and(|on_move| has_main_dice_effect(&on_move.effects))
         || has_main_dice_effect(&zone.triggers.on_turn_start)
         || has_main_dice_effect(&zone.triggers.on_turn_end)
+        || has_main_dice_effect(&zone.triggers.on_end)
 }
 
 fn has_main_dice_effect(effects: &[Effect]) -> bool {

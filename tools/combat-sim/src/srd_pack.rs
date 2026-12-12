@@ -1701,6 +1701,7 @@ fn catalog_dice_tables(
             text,
             dice_by_level: dice,
             dice_unchanged: false,
+            extra_targets_per_level: None,
         }),
         None,
         false,

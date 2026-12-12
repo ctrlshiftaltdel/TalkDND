@@ -197,7 +197,7 @@ pub(super) fn resolve_dispel_magic(
                 log.log(format_args!(
                     "DISPEL CONCENTRATION: {target_name}'s concentration on {spell_name} ends"
                 ));
-                super::concentration::break_concentration(state, target, log);
+                super::concentration::break_concentration_with_rng(state, target, rng, log);
             } else {
                 remove_group_conditions(state, target, item);
             }

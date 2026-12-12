@@ -206,7 +206,7 @@ pub(super) fn reset_round_state(
     for index in 0..state.combatants.len() {
         recharge_resources(state, index, RechargePhase::Round, rng, log);
     }
-    zones::expire_sourceless_zones(state, log);
+    zones::expire_sourceless_zones_with_rng(state, rng, log);
 }
 
 pub(super) fn start_turn(
@@ -261,7 +261,7 @@ pub(super) fn start_turn(
         return false;
     }
     run_owned_triggers(state, index, TriggerWhen::StartOfTurn, None, rng, log);
-    zones::expire_caster_zones(state, index, log);
+    zones::expire_caster_zones_with_rng(state, index, rng, log);
     if let Err(error) = zones::auto_move_caster_zones(state, index, rng, log) {
         log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
     }
@@ -286,8 +286,9 @@ pub(super) fn end_turn(
         })
     });
     if missed {
-        break_concentration(state, index, log);
+        break_concentration_with_rng(state, index, rng, log);
     }
+    zones_end::charge_caster_zones(state, index, log);
     run_owned_triggers(state, index, TriggerWhen::EndOfTurn, None, rng, log);
     run_condition_triggers(state, index, TriggerWhen::EndOfTurn, rng, log);
     zones::fire_turn_end(state, index, rng, log)?;

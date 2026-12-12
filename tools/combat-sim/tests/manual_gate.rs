@@ -417,6 +417,7 @@ fn cast_request(
         facing: None,
         no_legendary_resist: false,
         use_legendary_resist: false,
+        sustain: false,
     }
 }
 

@@ -602,6 +602,7 @@ fn d6_targets_own_concentration_ends_for_every_beneficiary() {
                 ability: Some("aura-field".to_string()),
                 round: 1,
                 cast_level: Some(3),
+                immune_targets: Vec::new(),
             },
         );
         add_condition(
@@ -652,6 +653,7 @@ fn d7_beneficiary_keeps_other_casters_concentration() {
                 ability: Some("ward-field".to_string()),
                 round: 1,
                 cast_level: Some(3),
+                immune_targets: Vec::new(),
             },
         );
         add_condition(
@@ -1034,6 +1036,7 @@ fn d22_long_casting_marker_is_not_dispellable() {
                 ability: Some("long-cast:alpha".to_string()),
                 round: 1,
                 cast_level: None,
+                immune_targets: Vec::new(),
             },
         );
         let logs = cast(
@@ -1111,6 +1114,7 @@ fn d24_concentration_without_focus_condition_is_still_dispellable() {
                 ability: Some("aura-field".to_string()),
                 round: 1,
                 cast_level: Some(3),
+                immune_targets: Vec::new(),
             },
         );
         add_condition(
@@ -1378,6 +1382,7 @@ fn later_item_removed_by_break_concentration_is_not_reported() {
                 ability: Some("aura-field".to_string()),
                 round: 1,
                 cast_level: Some(3),
+                immune_targets: Vec::new(),
             },
         );
         // A: the target's own concentration spell (sorts first: aura-field).

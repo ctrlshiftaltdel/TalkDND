@@ -827,33 +827,6 @@ abilities:
     role: none
   cost:
     amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Chain Lightning (SRD 5.1, manual): see `manual`.'
-  id: chain-lightning
-  manual: |-
-    1 action; 150 feet ; V, S, M; Instantaneous.
-
-    You create a bolt of lightning that arcs toward a target of your choice that you can see within range. Three bolts then leap from that target to as many as three other targets, each of which must be within 30 feet of the first target. A target can be a creature or an object and can be targeted by only one of the bolts.
-
-    A target must make a dexterity saving throw. The target takes 10d8 lightning damage on a failed save, or half as much damage on a successful one.
-
-    At higher levels: When you cast this spell using a spell slot of 7th level or higher, one additional bolt leaps from the first target to another target for each slot level above 6th.
-  name: Chain Lightning
-  range: 150
-  slot_level: 6
-  source: SRD 5.1 Chain Lightning
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  cost:
-    amount: 1
     resource: spell-slot-1
   effects:
   - note: 'Charm Person (SRD 5.1, manual): see `manual`.'
@@ -1840,41 +1813,6 @@ abilities:
 - activation: action
   ai:
     role: none
-  area:
-    radius: 20
-    shape: sphere
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-7
-  effects:
-  - note: 'Delayed Blast Fireball (SRD 5.1, manual): see `manual`.'
-  id: delayed-blast-fireball
-  manual: |-
-    1 action; 150 feet ; V, S, M; Up to 1 minute.
-
-    A beam of yellow light flashes from your pointing finger, then condenses to linger at a chosen point within range as a glowing bead for the duration. When the spell ends, either because your concentration is broken or because you decide to end it, the bead blossoms with a low roar into an explosion of flame that spreads around corners. Each creature in a 20-foot-radius sphere centered on that point must make a dexterity saving throw. A creature takes fire damage equal to the total accumulated damage on a failed save, or half as much damage on a successful one.
-
-    The spell's base damage is 12d6. If at the end of your turn the bead has not yet detonated, the damage increases by 1d6.
-
-    If the glowing bead is touched before the interval has expired, the creature touching it must make a dexterity saving throw. On a failed save, the spell ends immediately, causing the bead to erupt in flame. On a successful save, the creature can throw the bead up to 40 feet. When it strikes a creature or a solid object, the spell ends, and the bead explodes.
-
-    The fire damages objects in the area and ignites flammable objects that aren't being worn or carried.
-
-    At higher levels: When you cast this spell using a spell slot of 8th level or higher, the base damage increases by 1d6 for each slot level above 7th.
-  name: Delayed Blast Fireball
-  range: 150
-  slot_level: 7
-  source: SRD 5.1 Delayed Blast Fireball
-  tags:
-  - spell
-  - srd
-  - evocation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
   cost:
     amount: 1
     resource: spell-slot-8
@@ -2468,36 +2406,6 @@ abilities:
   - spell
   - srd
   - transmutation
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Eyebite (SRD 5.1, manual): see `manual`.'
-  id: eyebite
-  manual: |-
-    1 action; Self ; V, S; Up to 1 minute.
-
-    For the spell's duration, your eyes become an inky void imbued with dread power. One creature of your choice within 60 feet of you that you can see must succeed on a wisdom saving throw or be affected by one of the following effects of your choice for the duration. On each of your turns until the spell ends, you can use your action to target another creature but can't target a creature again if it has succeeded on a saving throw against this casting of eyebite.
-
-    ***Asleep.*** The target falls unconscious. It wakes up if it takes any damage or if another creature uses its action to shake the sleeper awake.
-
-    ***Panicked.*** The target is frightened of you. On each of its turns, the frightened creature must take the Dash action and move away from you by the safest and shortest available route, unless there is nowhere to move. If the target moves to a place at least 60 feet away from you where it can no longer see you, this effect ends.
-
-    ***Sickened.*** The target has disadvantage on attack rolls and ability checks. At the end of each of its turns, it can make another wisdom saving throw. If it succeeds, the effect ends.
-  name: Eyebite
-  range: 0
-  slot_level: 6
-  source: SRD 5.1 Eyebite
-  tags:
-  - spell
-  - srd
-  - necromancy
   target:
     type: self
 - activation: action
@@ -6025,38 +5933,6 @@ abilities:
   - spell
   - srd
   - enchantment
-  target:
-    type: self
-- activation: action
-  ai:
-    role: none
-  area:
-    radius: 60
-    shape: line
-    width_ft: 5
-  concentration: true
-  cost:
-    amount: 1
-    resource: spell-slot-6
-  effects:
-  - note: 'Sunbeam (SRD 5.1, manual): see `manual`.'
-  id: sunbeam
-  manual: |-
-    1 action; Self ; V, S, M; Up to 1 minute.
-
-    A beam of brilliant light flashes out from your hand in a 5-foot-wide, 60-foot-long line. Each creature in the line must make a constitution saving throw. On a failed save, a creature takes 6d8 radiant damage and is blinded until your next turn. On a successful save, it takes half as much damage and isn't blinded by this spell. Undead and oozes have disadvantage on this saving throw.
-
-    You can create a new line of radiance as your action on any turn until the spell ends.
-
-    For the duration, a mote of brilliant radiance shines in your hand. It sheds bright light in a 30-foot radius and dim light for an additional 30 feet. This light is sunlight.
-  name: Sunbeam
-  range: 0
-  slot_level: 6
-  source: SRD 5.1 Sunbeam
-  tags:
-  - spell
-  - srd
-  - evocation
   target:
     type: self
 - activation: action

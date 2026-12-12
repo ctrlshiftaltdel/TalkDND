@@ -113,6 +113,7 @@ pub(super) struct EffectSource {
     pub(super) duration: Option<Duration>,
     pub(super) range: Option<i32>,
     pub(super) modifiers: Vec<Modifier>,
+    pub(super) record_save_immunity: bool,
 }
 
 impl EffectSource {
@@ -130,6 +131,10 @@ impl EffectSource {
             duration: ability.duration.clone(),
             range: ability.range,
             modifiers: ability.modifiers.clone(),
+            record_save_immunity: ability
+                .sustained_action
+                .as_ref()
+                .is_some_and(|spec| spec.immune_on_save_success),
         }
     }
 }
@@ -724,6 +729,7 @@ pub fn forecast_attack_effect(
         duration: None,
         range,
         modifiers: Vec::new(),
+        record_save_immunity: false,
     };
     let profile = AttackProfile::from_effect(effect, &source, range);
     forecast_profile(state, attacker, target, &profile, Some(&source))
