@@ -1,6 +1,7 @@
-# TalkDND v1.12.0 之后续执行方案（Phase H0–H3）
+# TalkDND v1.12.0 之后续执行方案（已归档 · Phase H0–H3 已全部交付）
 
-> **文档定位**：本文档承接并替代已结项归档的 [POST-V1.9-ROADMAP.md](archive/POST-V1.9-ROADMAP.md)（Phase A–G），完整沉淀 `2026-12-09` 对 TalkDND `v1.12.0`（`0b16b10`）的全面项目审查、四维玩法体验评估结论，以及后续分阶段执行方案（Phase H0–H3）。产品边界与最高决策仍以 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 与 [PLAN.md](PLAN.md) 为准。
+> **归档说明**：本执行方案规划的 Phase H0–H3 已随 `v1.13.0`–`v1.14.0` 全部交付并结项；后续演进以 [PLAN.md](../PLAN.md) 与 [PROJECT-CHARTER.md](../PROJECT-CHARTER.md) 为准。
+> **文档定位**：本文档承接并替代已结项归档的 [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md)（Phase A–G），完整沉淀 `2026-12-09` 对 TalkDND `v1.12.0`（`0b16b10`）的全面项目审查、四维玩法体验评估结论，以及后续分阶段执行方案（Phase H0–H3）。产品边界与最高决策仍以 [PROJECT-CHARTER.md](../PROJECT-CHARTER.md) 与 [PLAN.md](../PLAN.md) 为准。
 
 - **审查基线**：`v1.12.0`（commit `0b16b10`，四 workspace crate 版本均为 `1.12.0`）
 - **审查日期**：`2026-12-09`
@@ -27,11 +28,11 @@
 | 设计目标域 | 达成度 | 核心证据 | 剩余差距 |
 | --- | --- | --- | --- |
 | **1. 独立 CLI 跑团体验与战役连续性** | ✅ 已达成 | 建卡、探索、旅行、社交、知识、防剧透、检查点/快照/恢复、日志对账全闭环；`v1.9.0` 53-EU 实测 `95.47%` | Phase E/G 新台账（`sandbox.yaml`、`clocks.yaml`、`supplies.yaml`）未全部接入 `checkpoint` 快照与 `integrity` |
-| **2. 统一骰子、战斗、空间与 Boss 战** | ✅ 已达成 | OS 熵真随机、`rolls.log` 全算式留痕、3D 空间/挤压/飞行/感官、擒抱/推撞/Ready/反应窗口、传奇抗性/传奇与巢穴动作、双版 `budget`、6 种高 CR SRD Boss（334/341 SRD 自动回填 CR/XP） | `LegacyHeuristic` 在 3D 飞行与 2014 对角网格上 16/16 报错；`search` 权重待调优以取代 `legacy`（见 [Phase D1 基准报告](decisions/2026-12-09-phase-d1-tactical-ai-benchmark.md)） |
+| **2. 统一骰子、战斗、空间与 Boss 战** | ✅ 已达成 | OS 熵真随机、`rolls.log` 全算式留痕、3D 空间/挤压/飞行/感官、擒抱/推撞/Ready/反应窗口、传奇抗性/传奇与巢穴动作、双版 `budget`、6 种高 CR SRD Boss（334/341 SRD 自动回填 CR/XP） | `LegacyHeuristic` 在 3D 飞行与 2014 对角网格上 16/16 报错；`search` 权重待调优以取代 `legacy`（见 [Phase D1 基准报告](../decisions/2026-12-09-phase-d1-tactical-ai-benchmark.md)） |
 | **3. 施法体系** | ✅ 达成阶段目标 | 两版 SRD 319/339 法术 `spell_catalog` 100% 覆盖；手写结构化法术达 **77（2014）/ 78（2024）个**，覆盖 `Counterspell`、`Dispel Magic`、持续区域/墙体与长施法交接 | 非主骰升环、召唤/变形/大型幻术、多职业施法按既定边界留给 DM；`content check` 暂未按版别静态校验 `zone.area.shape` |
 | **4. 四规则集、本地书籍与隐私版权** | ⚠️ 核心达标但有高危缺口 | `5e/5.5e × srd/full` 严格隔离、缺失/错版 FULL 包 fail-closed、`pdf2md` 101 测试通过 | `.gitignore` 与 `check-leaks` 均未防护 `LetsPlay/Rules/packs/full-*.pack.json`；`LetsPlay/Rules/packs/README.md` 存在指向外部路径的相对引用 |
 | **5. 原创沙盒、基调、时钟与偏离度 v2（Phase E）** | ✅ 基本达成 | `settings tone`、`sandbox.yaml`、`clocks.yaml`（已联动 `worldtime` 自动推进与 `start` 摘要）、`anchored/branching/detached` 三态偏离均已交付 | 未接入 `knowledge search`、`diff` 与 `checkpoint` 回滚 |
-| **6. 嵌入式 SQLite + FTS5（Phase F）** | 🟡 部分达成 | `rusqlite`（bundled）单文件 `save.db`、FTS5、YAML 双向导入导出、WAL checkpoint 与 `db verify` 已落地 | 仍为**手动维护的旁路影子库**：`knowledge.rs` 与 `guard` 未切换读 FTS5，日常写命令仍只写 YAML，尚未达 [SQLite RFC](decisions/2026-12-09-phase-f-sqlite-storage-rfc.md)“SQLite 做真相与索引”目标 |
+| **6. 嵌入式 SQLite + FTS5（Phase F）** | 🟡 部分达成 | `rusqlite`（bundled）单文件 `save.db`、FTS5、YAML 双向导入导出、WAL checkpoint 与 `db verify` 已落地 | 仍为**手动维护的旁路影子库**：`knowledge.rs` 与 `guard` 未切换读 FTS5，日常写命令仍只写 YAML，尚未达 [SQLite RFC](../decisions/2026-12-09-phase-f-sqlite-storage-rfc.md)“SQLite 做真相与索引”目标 |
 | **7. 单职业受控成长（schema 11 + D 协议）** | 🟡 按冻结边界达成 | Linux ext4 具备完整入籍、三态校验、只读派生、绑定摘要、`submit`/`recover` 与 ACL/xattr 保真 | Windows/macOS 按决策冻结（走 M3.5 审计）；确认后设置子职仍无 CLI 命令；`#264` 锁竞争根因仍 `UNKNOWN` |
 | **8. 工程质量、自包含与 AI DM 手册** | 🟡 总体良好但存在技术债 | `advancement-lock` 写者登记完整、`deny.toml` 许可洁净、除 `platform.rs` 外全仓禁止 `unsafe`、生产源码零 `todo!()` | 4 个核心源文件超 2,500 行、非 Linux Clippy 缺门禁、`LetsPlay/` 文档尚未索引 `v1.11`–`v1.12` 多项新命令 |
 
@@ -93,7 +94,7 @@
   2. **确认后设置子职 CLI**：
      - 实现 `talkdnd char <名字> set subclass <id>` 及 `level-up` 联动提示，消除 1 级开局升到 3 级选子职的手改摩擦。
   3. **战术 AI 调优与默认化再评估**：
-     - 按 [Phase D1 基准报告](decisions/2026-12-09-phase-d1-tactical-ai-benchmark.md) 调优 `Utility`/`Search` 评分权重（消除 `focus_fire` 与 `oa_avoidance` 对 `legacy` 的胜率差距），并修复 `LegacyHeuristic` 在 3D 飞行与 2014 对角网格上的 `out of reach` / 越界移动错误；通过质量门禁后再审议是否切换默认 AI。
+     - 按 [Phase D1 基准报告](../decisions/2026-12-09-phase-d1-tactical-ai-benchmark.md) 调优 `Utility`/`Search` 评分权重（消除 `focus_fire` 与 `oa_avoidance` 对 `legacy` 的胜率差距），并修复 `LegacyHeuristic` 在 3D 飞行与 2014 对角网格上的 `out of reach` / 越界移动错误；通过质量门禁后再审议是否切换默认 AI。
   4. **Phase D–G 引擎与查询主链路接线（每项先过轻量设计评审）**：
      - 将 `talkdnd knowledge search` 与 `guard` 接入 `save.db` FTS5 索引，并在写路径自动增量刷新或按指纹惰性重建，使 `save.db` 从“旁路影子库”升级为真实查询底座；
      - 将 `sandbox.yaml` 与 `clocks.yaml` 纳入 `knowledge search` 检索来源；
@@ -110,7 +111,7 @@
 
 ## 三、硬约束与交付验收标准（Definition of Done）
 
-所有后续 Phase 必须严格遵守 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md)：
+所有后续 Phase 必须严格遵守 [AGENTS.md](../../AGENTS.md) 与 [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)：
 
 1. **Play Root 自包含**：`LetsPlay/` 独立可用，不引用外部路径；`LetsPlay/AGENTS.md` 严守 ≤ 150 行。
 2. **隐私与版权零泄露**：禁止将完整规则书、冒险书、个人存档、`.local/`、`**/dm-secrets.md` 或 `full-*.pack.json` 提交到 Git、CI 日志或公开发布包。
