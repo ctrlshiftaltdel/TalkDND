@@ -1,6 +1,7 @@
 # PHB 2024 weapon mastery properties.
 masteries:
   - id: cleave
+    extra_adjacent_attack: true
     triggers: [{on: on_hit, when: {attack_kind: melee}, once_per: turn, effects: [{note: "Cleave: you may make one extra attack vs a second creature within 5 ft of the first and within reach (no ability modifier to damage unless negative)."}]}]
   - id: graze
     triggers: [{on: on_miss, effects: [{damage: {dice: "{attack_mod}", type: weapon, crit: never}}]}]

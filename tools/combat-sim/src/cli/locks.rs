@@ -247,6 +247,7 @@ mod tests {
             nonlethal: false,
             unarmed: false,
             offhand: false,
+            adjacent: false,
             one: false,
             force: false,
         };

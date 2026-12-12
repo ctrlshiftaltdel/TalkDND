@@ -102,6 +102,8 @@ pub struct AttackRequest {
     #[serde(default)]
     pub offhand: bool,
     #[serde(default)]
+    pub adjacent: bool,
+    #[serde(default)]
     pub one: bool,
     #[serde(default)]
     pub force: bool,
@@ -261,6 +263,7 @@ impl AttackRequest {
                 "nonlethal": self.nonlethal,
                 "unarmed": self.unarmed,
                 "offhand": self.offhand,
+                "adjacent": self.adjacent,
                 "one": self.one,
                 "force": self.force,
             }
@@ -441,6 +444,18 @@ fn run_attack(
                     nonlethal: request.nonlethal,
                 };
                 return engine::attack_offhand_with_options(
+                    state, &attacker, &target, attack, &options, rng, lines,
+                );
+            }
+            if request.adjacent {
+                let options = AttackOptions {
+                    advantage: request.adv,
+                    disadvantage: request.dis,
+                    multi: false,
+                    no_reactions: request.no_reactions,
+                    nonlethal: request.nonlethal,
+                };
+                return engine::attack_adjacent_with_options(
                     state, &attacker, &target, attack, &options, rng, lines,
                 );
             }

@@ -1788,16 +1788,19 @@ fn cli_lists_and_runs_the_new_combat_actions() {
     let text = cli_text(&attack_help);
     assert!(text.contains("--unarmed"), "{text}");
     assert!(text.contains("--offhand"), "{text}");
+    assert!(text.contains("--adjacent"), "{text}");
     assert!(text.contains("--one"), "{text}");
 
     for args in [
         ["attack", "A", "B", "x", "--one", "--offhand"],
         ["attack", "A", "B", "x", "--one", "--multi"],
+        ["attack", "A", "B", "x", "--adjacent", "--offhand"],
+        ["attack", "A", "B", "x", "--adjacent", "--multi"],
+        ["attack", "A", "B", "x", "--adjacent", "--one"],
+        ["attack", "A", "B", "x", "--adjacent", "--unarmed"],
     ] {
         let output = run(&args);
         assert!(!output.status.success(), "{}", cli_text(&output));
-        let text = cli_text(&output);
-        assert!(text.contains("--one"), "{text}");
     }
 
     let scratch = campaign("2014");
@@ -1983,11 +1986,367 @@ fn real_edition_features_and_masteries_pass_content_check() {
                 nick.offhand_in_attack_action,
                 "2024 nick mastery must set offhand_in_attack_action: true"
             );
+            let cleave = registry
+                .masteries
+                .get("cleave")
+                .expect("2024 should define cleave mastery");
+            assert!(
+                cleave.extra_adjacent_attack,
+                "2024 cleave mastery must set extra_adjacent_attack: true"
+            );
         } else {
             assert!(
                 registry.masteries.get("nick").is_none(),
                 "2014 must not define 2024 weapon masteries"
             );
+            assert!(
+                registry.masteries.get("cleave").is_none(),
+                "2014 must not define 2024 cleave mastery"
+            );
         }
     }
+}
+
+fn cleave_grid_state(attacker_str: i32, first_hp: i32) -> EncounterState {
+    let scratch = Scratch::new("cleave-mastery");
+    scratch.write(
+        "manifest.yaml",
+        "name: Cleave Mastery\nruleset: \"2024\"\nlibrary: [library]\n",
+    );
+    let dmg_expr = if attacker_str >= 10 {
+        format!("1d12+{}", (attacker_str - 10) / 2)
+    } else {
+        format!("1d12{}", (attacker_str - 11) / 2)
+    };
+    let yaml = format!(
+        r###"rules:
+  dying_conditions: [unconscious]
+
+conditions:
+  - id: incapacitated
+    flags: [incapacitated]
+  - id: unconscious
+    implies: [incapacitated]
+    flags: [speed_zero]
+
+masteries:
+  - id: wide-sweep
+    name: Wide Sweep
+    extra_adjacent_attack: true
+
+creatures:
+  - id: sweeper
+    name: Sweeper
+    kind: pc
+    side: party
+    ac: 15
+    hp: 30
+    speed: {{walk: 30}}
+    prof: 2
+    abilities: {{str: {attacker_str}, dex: 10, con: 12, int: 10, wis: 10, cha: 10}}
+    attacks:
+      - {{id: greataxe, name: Greataxe, kind: melee, ability: str, to_hit: 5, damage: [{{dice: "{dmg_expr}", type: slashing}}], reach: 5, mastery: wide-sweep}}
+      - {{id: club, name: Club, kind: melee, ability: str, to_hit: 5, damage: [{{dice: "1d8+3", type: bludgeoning}}], reach: 5}}
+  - id: foe-a
+    name: Foe A
+    kind: monster
+    side: enemy
+    ac: 12
+    hp: {first_hp}
+    speed: {{walk: 30}}
+    prof: 2
+    abilities: {{str: 10, dex: 10, con: 10, int: 8, wis: 10, cha: 8}}
+  - id: foe-b
+    name: Foe B
+    kind: monster
+    side: enemy
+    ac: 12
+    hp: 40
+    speed: {{walk: 30}}
+    prof: 2
+    abilities: {{str: 10, dex: 10, con: 10, int: 8, wis: 10, cha: 8}}
+  - id: foe-far
+    name: Foe Far
+    kind: monster
+    side: enemy
+    ac: 12
+    hp: 40
+    speed: {{walk: 30}}
+    prof: 2
+    abilities: {{str: 10, dex: 10, con: 10, int: 8, wis: 10, cha: 8}}
+
+scenes:
+  - id: arena
+    name: Arena
+    mode: grid
+    zones:
+      - {{id: floor}}
+    grid:
+      cell: 5
+      legend: {{".": {{}}, "W": {{wall: true}}}}
+      rows:
+        - "WWWWWWWW"
+        - "W......W"
+        - "W......W"
+        - "WWWWWWWW"
+      zones: {{floor: "."}}
+
+encounters:
+  - id: cleave-fight
+    scene: arena
+    party_zone: floor
+    members:
+      - {{creature: sweeper, zone: floor, pos: [2, 2]}}
+      - {{creature: foe-a, zone: floor, pos: [2, 1]}}
+      - {{creature: foe-b, zone: floor, pos: [3, 1]}}
+      - {{creature: foe-far, zone: floor, pos: [5, 1]}}
+"###
+    );
+    scratch.write("library/all.yaml", &yaml);
+    let registry = ContentSources {
+        campaign: Some(scratch.manifest()),
+        ..ContentSources::default()
+    }
+    .load()
+    .expect("cleave content loads");
+    let mut state = encounter(registry, "cleave-fight", &[]);
+    let sweeper = index(&state, "Sweeper");
+    let foe_a = index(&state, "Foe A");
+    state.initiative = vec![sweeper, foe_a];
+    state.round = 1;
+    state.turn = 0;
+    state
+}
+
+#[test]
+fn cleave_extra_attack_hits_adjacent_target_strips_positive_mod_and_resets_next_turn() {
+    let mut state = cleave_grid_state(16, 40);
+    let sweeper = index(&state, "Sweeper");
+    let before_a = hp(&state, "Foe A");
+    let before_b = hp(&state, "Foe B");
+
+    // Primary melee hit on Foe A deals 7 + 3 = 10 slashing.
+    engine::attack(
+        &mut state,
+        "Sweeper",
+        "Foe A",
+        "greataxe",
+        &AttackOptions::default(),
+        &mut ScriptedRng::new(&[15, 7]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(hp(&state, "Foe A"), before_a - 10);
+    assert!(state.combatants[sweeper].action_used);
+    assert!(!state.combatants[sweeper].bonus_action_used);
+    assert_eq!(attack_slot_count(&state, "Sweeper"), 1);
+
+    // Cleave extra attack on adjacent Foe B (within 5 ft of Foe A and Sweeper's reach):
+    // spends NO Bonus Action or Attack slot, and strips positive +3 STR mod (roll 7 -> 7 dmg).
+    let mut log = Vec::new();
+    engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[15, 7]),
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(hp(&state, "Foe B"), before_b - 7);
+    assert!(!state.combatants[sweeper].bonus_action_used);
+    assert_eq!(attack_slot_count(&state, "Sweeper"), 1);
+    assert!(
+        log.iter()
+            .any(|line| line.contains("Wide Sweep") && line.contains("within 5 ft of Foe A")),
+        "{log:?}"
+    );
+
+    // Once-per-turn guard: a second Cleave extra attack this turn fails closed.
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("second cleave in same turn must fail");
+    assert!(err.to_string().contains("already used"), "{err}");
+
+    // Advance to Sweeper's next turn (round 2): Cleave resets.
+    engine::next_turn(&mut state, &mut ScriptedRng::new(&[]), &mut Vec::new()).unwrap();
+    engine::next_turn(&mut state, &mut ScriptedRng::new(&[]), &mut Vec::new()).unwrap();
+    assert_eq!(state.round, 2);
+
+    engine::attack(
+        &mut state,
+        "Sweeper",
+        "Foe A",
+        "greataxe",
+        &AttackOptions::default(),
+        &mut ScriptedRng::new(&[15, 5]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let before_b_r2 = hp(&state, "Foe B");
+    engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[15, 6]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(hp(&state, "Foe B"), before_b_r2 - 6);
+}
+
+#[test]
+fn cleave_works_after_killing_first_target_and_preserves_negative_modifier() {
+    // STR 8 -> -1 ability modifier; Foe A has 1 HP so first hit kills it.
+    let mut state = cleave_grid_state(8, 1);
+    let before_b = hp(&state, "Foe B");
+
+    engine::attack(
+        &mut state,
+        "Sweeper",
+        "Foe A",
+        "greataxe",
+        &AttackOptions::default(),
+        &mut ScriptedRng::new(&[15, 6]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert!(state.combatants[index(&state, "Foe A")].is_dead());
+
+    // Cleave still triggers against adjacent Foe B and keeps the negative -1 mod (6 - 1 = 5).
+    engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[15, 6]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(hp(&state, "Foe B"), before_b - 5);
+}
+
+#[test]
+fn cleave_fails_closed_for_illegal_preconditions_without_consuming_use() {
+    let mut state = cleave_grid_state(16, 40);
+
+    // 1. Before any hit this turn.
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("cleave before hit");
+    assert!(err.to_string().contains("must first hit"), "{err}");
+
+    // 2. Miss with the Cleave weapon does not unlock Cleave.
+    engine::attack(
+        &mut state,
+        "Sweeper",
+        "Foe A",
+        "greataxe",
+        &AttackOptions::default(),
+        &mut ScriptedRng::new(&[1]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("cleave after miss");
+    assert!(err.to_string().contains("must first hit"), "{err}");
+
+    // 3. Weapon without cleave_extra_attack mastery.
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "club",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("club has no cleave mastery");
+    assert!(err.to_string().contains("weapon mastery"), "{err}");
+
+    // Now land a real hit on Foe A on round 2.
+    engine::next_turn(&mut state, &mut ScriptedRng::new(&[]), &mut Vec::new()).unwrap();
+    engine::next_turn(&mut state, &mut ScriptedRng::new(&[]), &mut Vec::new()).unwrap();
+    engine::attack(
+        &mut state,
+        "Sweeper",
+        "Foe A",
+        "greataxe",
+        &AttackOptions::default(),
+        &mut ScriptedRng::new(&[15, 4]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+
+    // 4. Same target as the first hit.
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe A",
+        "greataxe",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("cleave on same target");
+    assert!(err.to_string().contains("second creature"), "{err}");
+
+    // 5. Second creature > 5 ft from first hit creature.
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe Far",
+        "greataxe",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("cleave on distant target");
+    assert!(err.to_string().contains("within 5 ft"), "{err}");
+
+    // 6. Second creature within 5 ft of first hit creature, but outside attacker's reach:
+    // Move Sweeper to [1, 1] (5 ft from Foe A at [2, 1], 10 ft from Foe B at [3, 1]).
+    let sweeper = index(&state, "Sweeper");
+    state.combatants[sweeper].set_cell(1, 1, "floor");
+    let err = engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[]),
+        &mut Vec::new(),
+    )
+    .expect_err("cleave out of attacker reach");
+    assert!(err.to_string().contains("out of reach"), "{err}");
+
+    // 7. None of the failed attempts consumed the once-per-turn Cleave; move back and succeed.
+    state.combatants[sweeper].set_cell(2, 2, "floor");
+    let before_b = hp(&state, "Foe B");
+    engine::attack_adjacent(
+        &mut state,
+        "Sweeper",
+        "Foe B",
+        "greataxe",
+        &mut ScriptedRng::new(&[15, 5]),
+        &mut Vec::new(),
+    )
+    .unwrap();
+    assert_eq!(hp(&state, "Foe B"), before_b - 5);
 }

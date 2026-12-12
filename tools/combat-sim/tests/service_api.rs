@@ -127,6 +127,7 @@ fn attack_request() -> AttackRequest {
         nonlethal: false,
         unarmed: false,
         offhand: false,
+        adjacent: false,
         one: false,
         force: false,
     }
@@ -174,6 +175,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         nonlethal: request.nonlethal,
         unarmed: request.unarmed,
         offhand: request.offhand,
+        adjacent: request.adjacent,
         one: request.one,
         force: request.force,
     };
@@ -257,6 +259,29 @@ fn old_pending_cast_json_without_exempt_still_parses() {
         serde_json::from_value(json).expect("old pending cast JSON without `exempt` must parse");
     assert!(request.exempt.is_empty());
     assert!(!request.unanchored);
+}
+
+/// Pending attack files written before `--adjacent` existed must keep loading:
+/// the new `AttackRequest` field is `#[serde(default)]`.
+#[test]
+fn old_pending_attack_json_without_adjacent_still_parses() {
+    let json = serde_json::json!({
+        "attacker": "Brute A",
+        "target": "Warden B",
+        "attack": "club",
+        "adv": false,
+        "dis": false,
+        "multi": false,
+        "no_reactions": false,
+        "nonlethal": false,
+        "unarmed": false,
+        "offhand": false,
+        "one": false,
+        "force": false
+    });
+    let request: AttackRequest = serde_json::from_value(json)
+        .expect("old pending attack JSON without `adjacent` must parse");
+    assert!(!request.adjacent);
 }
 
 #[test]

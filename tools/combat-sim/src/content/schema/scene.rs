@@ -79,6 +79,11 @@ pub struct MasteryDef {
     /// the Attack action instead of spending a Bonus Action (once per turn).
     #[serde(default, skip_serializing_if = "is_false")]
     pub offhand_in_attack_action: bool,
+    /// When true, hitting a creature with a melee attack using this weapon
+    /// allows one extra melee attack per turn against a second creature within
+    /// 5 ft of the first and within reach (no positive ability modifier to damage).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub extra_adjacent_attack: bool,
     #[serde(default)]
     pub manual: Option<String>,
     #[serde(default)]

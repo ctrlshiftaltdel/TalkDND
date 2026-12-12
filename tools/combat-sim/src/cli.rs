@@ -212,8 +212,8 @@ pub enum Command {
     },
 
     /// Resolve one attack or multiattack. Extra Attack data resolves every
-    /// attack in the Attack action; use `--unarmed` or `--offhand` for the
-    /// special attack forms.
+    /// attack in the Attack action; use `--unarmed`, `--offhand` or `--adjacent`
+    /// for the special attack forms.
     ///
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Attack {
@@ -226,7 +226,7 @@ pub enum Command {
         adv: bool,
         #[arg(long)]
         dis: bool,
-        #[arg(long, conflicts_with_all = ["unarmed", "offhand"])]
+        #[arg(long, conflicts_with_all = ["unarmed", "offhand", "adjacent"])]
         multi: bool,
         #[arg(long)]
         no_reactions: bool,
@@ -235,15 +235,22 @@ pub enum Command {
         nonlethal: bool,
         /// Unarmed Strike: 1 + STR in both 2014 and 2024, bludgeoning,
         /// without weapon properties or masteries.
-        #[arg(long, conflicts_with = "offhand")]
+        #[arg(long, conflicts_with_all = ["offhand", "adjacent"])]
         unarmed: bool,
         /// Two-Weapon Fighting: attack with a different Light melee weapon
         /// using the bonus action after a Light main-hand Attack action.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "adjacent")]
         offhand: bool,
+        /// Extra melee attack against a second creature within 5 ft of a
+        /// creature hit this turn with a weapon whose mastery sets
+        /// `extra_adjacent_attack: true` (once per turn; no positive ability
+        /// modifier to damage).
+        #[arg(long, conflicts_with_all = ["multi", "unarmed", "offhand", "one"])]
+        #[serde(default)]
+        adjacent: bool,
         /// Resolve exactly one attack from the Attack action and leave the
         /// remaining Extra Attack slots open for a later attack/grapple/shove.
-        #[arg(long, conflicts_with_all = ["multi", "offhand"])]
+        #[arg(long, conflicts_with_all = ["multi", "offhand", "adjacent"])]
         one: bool,
         /// Attack outside your turn (readied attack, DM ruling).
         #[arg(long)]
