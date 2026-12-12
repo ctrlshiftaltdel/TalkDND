@@ -4,6 +4,34 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.16.0 — 2026-12-13
+
+### 新功能
+
+- **Batch 3 B5a：6–9 环阈值与持续恢复法术 5 个（两版，#562 第 1 项，PR #563）**：`harm`（6 环）、`divine-word`（7 环）、`regenerate`（7 环）、`power-word-stun`（8 环）与 `power-word-kill`（9 环）在两版 `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` 结构化落地，2014 的五个旧占位已从 `2014/srd/srd-spells.yaml` 移除；新增五项与版别无关的引擎原语（`Predicate::TargetHpAtMost`、`Effect::If`、`Effect::Kill`、`DamageEffect.{min_hp, reduce_max_hp}` 及长休清除的 `CombatantState.max_hp_reduction`、`ConditionDef.triggers` 在死亡豁免前运行 `start_of_turn`），两版差异（`harm` 2014 下限 1 HP vs 2024 归零、`power-word-stun` 2024 减速条件、`power-word-kill` 2024 `12d12` 心灵伤害）全部留在数据层。
+- **2024 `Cleave` 武器精通自动化（#562 第 2 项，PR #564）**：`MasteryDef` 新增数据驱动字段 `extra_adjacent_attack`（含 `max_targets`、`no_ability_mod_damage`、`once_per_turn`），`combat-sim attack` 新增 `--adjacent <目标>` 显式指定第二个相邻敌人；命中后校验触及与距离 ≤ 5 尺、扣除每回合一次精通预算并掷不加正属性调整值的附加伤害；2014 规则集严格拒绝（未配置精通数据），旧战斗状态 JSON 完全向后兼容。
+
+### 变更
+
+- 手写法术计数：2014 **89 → 94**、2024 **90 → 95**（Batch 3 B5a 共 5 个）；新增设计记录 `docs/decisions/2026-12-11-batch-3-b5-spells-design.md`，并同步更新 `docs/SPELLCASTING.md` 与 `LetsPlay/docs/{spellcasting,combat-actions}.md`。
+- 双版 `combat-sim content check` 均为 `0 error(s)`（2014 239 warning，2024 22 warning）；工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限。
+
+### 修复
+
+- 无（本版为 Batch 3 B5a 高环法术与 2024 `Cleave` 武器精通功能发布）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.16.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1（新增 `max_hp_reduction` 等可选字段均为加法且向后兼容），主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.15.0` 升至 `1.16.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 剩余需要小扩展的 6–9 环法术仍为手动结算：`chain-lightning`（多骰升环）、`delayed-blast-fireball`（延迟引爆与累积伤害）、`sunbeam`（可重新指向的线形区域）、`eyebite`（每回合切换目标），见 Batch 3 设计记录。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
+
 ## v1.15.0 — 2026-12-10
 
 ### 新功能
