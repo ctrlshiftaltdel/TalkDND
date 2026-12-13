@@ -4,6 +4,37 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.17.0 — 2026-12-13
+
+### 新功能
+
+- **Batch 3 B5b：6–9 环多目标、蓄能区域与持续重放法术 4 个（两版，PR #566）**：`chain-lightning`（6 环）、`delayed-blast-fireball`（7 环）、`sunbeam`（6 环）与 `eyebite`（6 环）在两版 `LetsPlay/Rules/combat/{2014,2024}/spells.yaml` 结构化落地，2014 的四个旧占位已从 `2014/srd/srd-spells.yaml` 移除；新增三项与版别无关的引擎原语（`TargetSpec.{unique_targets, secondary_range_ft}` + `UpcastSpec.extra_targets_per_level`、`ZoneTriggers.on_end` + `ZoneSpec.charge_dice_per_turn` + `ActiveZone.charge_stacks` 与 `engine/zones_end.rs`、`Ability.sustained_action` + `ConcentrationState.immune_targets` + `cast --sustain`）。
+- **Wave B5c：`call-lightning`、`--sustain` 升环缩放与多目标间距校验（PR #566、PR #567）**：
+  - 新增 `TargetSpec.max_target_spread_ft`（强制多目标两两间距上限，同时保留施法者射程与掩蔽校验），并在 `engine/abilities.rs` 的 `--sustain` 分支接入 `spell.upcast.dice_by_level` 按原施法环阶自动缩放骰值。
+  - 两版手写层新增结构化 `call-lightning`（3 环德鲁伊、`sustained_action`、4–9 环 `4d10`–`9d10`、`manual` 逐字取自各自 SRD pack，2014 旧占位已移除）。
+  - 为 `bless`、`bane`、`command`、`hold-person`、`hold-monster` 接入 `unique_targets: true` 与 `extra_targets_per_level: 1`（`hold-person` 补齐 `save_ends`；2014 `command`/`hold-person`/`hold-monster` 启用 `max_target_spread_ft: 30`，2024 依 SRD 5.2.1 不设 30 尺限制），并为 `vampiric-touch` 接入 `sustained_action`。
+
+### 变更
+
+- 手写法术计数：2014 **94 → 99**、2024 **95 → 100**；新增设计记录 `docs/decisions/2026-12-13-batch-3-b5b-spells-design.md`，并同步更新 `docs/SPELLCASTING.md` 与 `LetsPlay/docs/spellcasting.md`。
+- **工程整理与模块治理（PR #566、PR #567）**：`.gitignore` 补充忽略 `.DS_Store` 并清理过期本地索引，归档已结项的 `POST-V1.12-EXECUTION-PLAN.md` 至 `docs/archive/`；将 `tools/combat-sim/src/state.rs` 拆分为 `state.rs` + `state/placement.rs`，全工作区已无超过 2,500 行的 `.rs` 源文件。
+- 双版 `combat-sim content check` 均为 `0 error(s)`（2014 229 warning，2024 17 warning）；工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限。
+
+### 修复
+
+- 无（本版为 Batch 3 B5b/B5c 高环与多目标/持续施法自动化及模块治理发布）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.17.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1（`charge_stacks`、`immune_targets` 等新增可选字段均为加法且向后兼容），主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.16.0` 升至 `1.17.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
+
 ## v1.16.0 — 2026-12-13
 
 ### 新功能

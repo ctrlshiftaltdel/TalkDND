@@ -231,6 +231,10 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-13 — v1.17.0 Batch 3 B5b/B5c structured spells, sustain upcast scaling, and module-size hygiene release
+
+Bumped the Cargo workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.16.0` to `1.17.0` and added the matching `v1.17.0` section to `CHANGELOG.md` after merging PR #566 (Batch 3 B5b `chain-lightning`, `delayed-blast-fireball`, `sunbeam`, `eyebite`; Wave B5c `--sustain` upcast scaling, `max_target_spread_ft`, `call-lightning`, `bless`/`bane`/`hold-person`/`hold-monster`/`vampiric-touch` wiring; `.DS_Store`/`.codegraph/` cleanup and `POST-V1.12-EXECUTION-PLAN.md` archival) and PR #567 (`state/placement.rs` split keeping all `tools/*/src/**/*.rs` files <= 2,500 lines, plus dual-edition `command` upcast wiring). Hand-written spell counts are now 99 (2014) / 100 (2024); dual-edition `content check` passes with 0 errors (2014: 229 warnings; 2024: 17 warnings); `STATE_SCHEMA_VERSION` remains 1, save schema remains 10 (11 on admitted Linux ext4 saves), `CharFile.version` rules are unchanged, default combat AI remains `LegacyHeuristic`, `LetsPlay/AGENTS.md` stays at 150 lines, and zero crate dependencies were added.
+
 ### 2026-12-13 — Repo cleanup, `--sustain` upcast scaling, `max_target_spread_ft`, `call-lightning`, and multi-target upcast wiring
 
 - **Repository cleanup & archival**: ignored `.DS_Store` in `.gitignore` and removed stale `.DS_Store` files plus dead `tools/combat-sim/.codegraph/` index; archived completed `docs/POST-V1.12-EXECUTION-PLAN.md` to `docs/archive/POST-V1.12-EXECUTION-PLAN.md` and updated active pointers in `docs/PLAN.md` and `docs/archive/`.
