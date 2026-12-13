@@ -1,6 +1,6 @@
 # TalkDND v1.9.0 后续演进计划（已归档 · Phase A–G 已全部交付）
 
-> **归档说明**：本路线图规划的 Phase A–G 已随 `v1.9.1`–`v1.12.0` 全部交付并结项；`v1.12.0` 之后的后续执行方案见 [POST-V1.12-EXECUTION-PLAN.md](../POST-V1.12-EXECUTION-PLAN.md)。
+> **归档说明**：本路线图规划的 Phase A–G 已随 `v1.9.1`–`v1.12.0` 全部交付并结项；`v1.12.0` 之后的后续执行方案见 [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md)。
 > **文档定位**：本文档仅规划 **TalkDND CLI** 在 `v1.9.0` 达成 CLI Final 验收之后的后续演进与维护工作，不涉及其他项目。
 
 ## 1. 背景与当前基线（`v1.9.0`）

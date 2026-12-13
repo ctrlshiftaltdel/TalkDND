@@ -166,6 +166,7 @@ fn has_automated_effects(ability: &Ability) -> bool {
                 .is_some_and(|on_move| any_settling(&on_move.effects))
             || any_settling(&triggers.on_turn_start)
             || any_settling(&triggers.on_turn_end)
+            || any_settling(&triggers.on_end)
             || triggers
                 .on_turn_end_side
                 .as_ref()
@@ -835,6 +836,57 @@ pub(super) fn use_resolved_ability(
 ) -> Result<()> {
     let ability = &resolved.ability;
     ensure_can_act(state, actor)?;
+    let mut sustain_cast_level: Option<u32> = None;
+    let mut sustain_activation: Option<Activation> = None;
+    if cast.sustain {
+        if cast.slot_level.is_some()
+            || cast.material.is_some()
+            || cast.ignore_components
+            || !cast.zone.exempt.is_empty()
+            || cast.zone.unanchored
+            || cast.zone.ring
+            || cast.zone.side.is_some()
+            || cast.zone.facing.is_some()
+        {
+            bail!("--sustain cannot be combined with --slot, --material, --ignore-components, or zone creation flags");
+        }
+        let sustained = ability.sustained_action.as_ref().ok_or_else(|| {
+            anyhow!(
+                "`{}` has no sustained concentration action",
+                ability.display_name()
+            )
+        })?;
+        let actor_name = &state.combatants[actor].name;
+        let conc = state.concentration.get(actor_name).ok_or_else(|| {
+            anyhow!(
+                "{actor_name} is not concentrating on `{}`",
+                ability.display_name()
+            )
+        })?;
+        if conc.ability.as_deref() != Some(ability.id.as_str()) {
+            bail!(
+                "{actor_name} is not concentrating on `{}`",
+                ability.display_name()
+            );
+        }
+        if sustained.immune_on_save_success {
+            for &target in targets {
+                let target_name = &state.combatants[target].name;
+                if conc
+                    .immune_targets
+                    .iter()
+                    .any(|immune| immune.eq_ignore_ascii_case(target_name))
+                {
+                    bail!(
+                        "`{target_name}` already succeeded on a save against this casting of `{}` and cannot be targeted again",
+                        ability.display_name()
+                    );
+                }
+            }
+        }
+        sustain_cast_level = conc.cast_level;
+        sustain_activation = Some(sustained.activation);
+    }
     let target_spec = ability.target.clone().unwrap_or_default();
     let self_area = is_self_source_area(ability);
     let split_damage = ability.split_damage().map_err(anyhow::Error::msg)?;
@@ -916,12 +968,30 @@ pub(super) fn use_resolved_ability(
             if targets.is_empty() {
                 bail!("`{}` needs a target", ability.display_name());
             }
-            let max = target_spec.count.unwrap_or(1).max(1) as usize;
+            let base_max = target_spec.count.unwrap_or(1).max(1);
+            let extra_targets = if !cast.sustain {
+                extra_targets_for_cast(ability, cast.slot_level)
+            } else {
+                0
+            };
+            let max = (base_max + extra_targets) as usize;
             if targets.len() > max {
                 bail!(
                     "`{}` targets at most {max} creature(s)",
                     ability.display_name()
                 );
+            }
+            if target_spec.unique_targets {
+                let mut seen = BTreeSet::new();
+                for &target in targets {
+                    if !seen.insert(target) {
+                        bail!(
+                            "`{}` cannot target `{}` more than once",
+                            ability.display_name(),
+                            state.combatants[target].name
+                        );
+                    }
+                }
             }
             if let Some(damage) = split_damage {
                 if targets.len() > 1 && targets.len() != damage.repeat as usize {
@@ -932,13 +1002,43 @@ pub(super) fn use_resolved_ability(
                     );
                 }
             }
-            for target in targets {
+            let primary = targets[0];
+            for (pos, target) in targets.iter().enumerate() {
                 if !target_matches_side(state, actor, *target, target_spec.side) {
                     bail!(
                         "`{}` cannot target `{}` (target side restriction)",
                         ability.display_name(),
                         state.combatants[*target].name
                     );
+                }
+                if pos > 0 {
+                    if let Some(leap_range) = target_spec.secondary_range_ft {
+                        if let Some(space) = state.space() {
+                            let spatial_distance = if spatial_query_enabled(state) {
+                                spatial_body_distance(state, primary, *target)
+                            } else {
+                                None
+                            };
+                            let distance = spatial_distance.unwrap_or_else(|| {
+                                space
+                                    .distance(
+                                        &state.combatants[primary].position(),
+                                        &state.combatants[*target].position(),
+                                    )
+                                    .unwrap_or(i32::MAX)
+                            });
+                            if distance > leap_range {
+                                bail!(
+                                    "`{}` is out of secondary range from `{}` for {} ({distance} ft; range {leap_range})",
+                                    state.combatants[*target].name,
+                                    state.combatants[primary].name,
+                                    ability.display_name()
+                                );
+                            }
+                        }
+                        ensure_targetable(state, *target)?;
+                        continue;
+                    }
                 }
                 if *target != actor {
                     if let (Some(range), Some(space)) = (ability.range, state.space()) {
@@ -969,17 +1069,143 @@ pub(super) fn use_resolved_ability(
                 }
                 ensure_targetable(state, *target)?;
             }
-        }
-    }
-    // Validate a top-level `Choice` selection before any action or cost is
-    // spent, so a rejected `--option` has zero side effects. Empty branch
-    // lists stay a no-op and a single branch still auto-selects option 1.
-    for effect in &ability.effects {
-        if let Effect::Choice(options) = effect {
-            if !options.is_empty() {
-                super::effects::choice_index(options, option)?;
+            if let (Some(spread), Some(space)) = (target_spec.max_target_spread_ft, state.space()) {
+                for i in 0..targets.len() {
+                    for j in (i + 1)..targets.len() {
+                        let a = targets[i];
+                        let b = targets[j];
+                        let spatial_distance = if spatial_query_enabled(state) {
+                            spatial_body_distance(state, a, b)
+                        } else {
+                            None
+                        };
+                        let distance = spatial_distance.unwrap_or_else(|| {
+                            space
+                                .distance(
+                                    &state.combatants[a].position(),
+                                    &state.combatants[b].position(),
+                                )
+                                .unwrap_or(i32::MAX)
+                        });
+                        if distance > spread {
+                            bail!(
+                                "`{}` and `{}` are too far apart for {} ({distance} ft; targets must be within {spread} ft of each other)",
+                                state.combatants[a].name,
+                                state.combatants[b].name,
+                                ability.display_name()
+                            );
+                        }
+                    }
+                }
             }
         }
+    }
+    // Validate `Choice` selections (including nested choices such as `save.on_fail`)
+    // before any action or cost is spent, so a rejected `--option` has zero side effects.
+    validate_choice_options(&ability.effects, option)?;
+
+    if let Some(activation) = sustain_activation {
+        if !settlement.action_spent {
+            spend_action(state, actor, activation, log)?;
+        }
+        let slot_level = sustain_cast_level.map(|level| level as i32);
+        if let Some(manual) = &ability.manual {
+            log.log(format_args!("MANUAL: {manual}"));
+        }
+        let mut effect_source = source.clone();
+        effect_source.slot_level = slot_level;
+        effect_source.concentration = true;
+        let context_base = EffectContext {
+            actor,
+            target: None,
+            source: Some(effect_source),
+            attack: None,
+            option,
+            crit: false,
+            damage_dealt: 0,
+            damage_scale: 1.0,
+            has_advantage: options.advantage,
+            has_disadvantage: options.disadvantage,
+            dc_override: None,
+        };
+        log.log(format_args!(
+            "{} sustains {}",
+            state.combatants[actor].name,
+            ability.display_name()
+        ));
+        if self_area {
+            let area_spec = ability
+                .area
+                .as_ref()
+                .expect("self-source area always has an area spec");
+            let shape = area_spec.shape.unwrap_or(AreaShape::Sphere);
+            let direction = self_area_facing
+                .map(|facing| format!(" facing {}", facing_label(facing)))
+                .unwrap_or_default();
+            if effective_targets.is_empty() {
+                log.log(format_args!(
+                    "`{}` — {} {} ft{}: no other creature in the area (the caster is excluded)",
+                    ability.display_name(),
+                    area_shape_label(shape),
+                    area_spec.radius,
+                    direction
+                ));
+            } else {
+                let names = effective_targets
+                    .iter()
+                    .map(|index| state.combatants[*index].name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                log.log(format_args!(
+                    "`{}` — {} {} ft{} hits {names} (the caster is excluded)",
+                    ability.display_name(),
+                    area_shape_label(shape),
+                    area_spec.radius,
+                    direction
+                ));
+            }
+        }
+        let sustain_scaled = sustain_cast_level.and_then(|level| {
+            let spell = ability.spell.as_ref()?;
+            let slot_i32 = i32::try_from(level).ok()?;
+            if slot_i32 <= i32::from(spell.level) {
+                return None;
+            }
+            let dice = u8::try_from(level)
+                .ok()
+                .and_then(|key| spell.upcast.as_ref()?.dice_by_level.get(&key))?;
+            replace_main_dice(&ability.effects, dice)
+        });
+        let sustain_effects: &[Effect] = sustain_scaled.as_deref().unwrap_or(&ability.effects);
+        match target_spec.target_type {
+            TargetType::SelfTarget if self_area => {
+                for target in &effective_targets {
+                    let context = EffectContext {
+                        target: Some(*target),
+                        ..context_base.clone()
+                    };
+                    apply_effects(state, &context, sustain_effects, rng, log)?;
+                }
+            }
+            TargetType::SelfTarget => {
+                let context = EffectContext {
+                    target: Some(actor),
+                    ..context_base
+                };
+                apply_effects(state, &context, sustain_effects, rng, log)?;
+            }
+            TargetType::Creature | TargetType::Zone => {
+                for target in &effective_targets {
+                    let context = EffectContext {
+                        target: Some(*target),
+                        ..context_base.clone()
+                    };
+                    apply_effects(state, &context, sustain_effects, rng, log)?;
+                }
+            }
+        }
+        run_ready_triggers(state, ReadyTrigger::Ability, actor, rng, log);
+        return Ok(());
     }
     // Spell settlement (v1.6 T4): validate slot/material/casting-time rules
     // for abilities that carry spell metadata and compute the effective cost
@@ -1083,7 +1309,7 @@ pub(super) fn use_resolved_ability(
         )?
     {
         if settlement.concentration_started {
-            break_concentration(state, actor, log);
+            break_concentration_with_rng(state, actor, rng, log);
         }
         return Ok(());
     }
@@ -1091,7 +1317,7 @@ pub(super) fn use_resolved_ability(
         log.log(format_args!("MANUAL CONFIRMED: {}", ability.display_name()));
     }
     if ability.concentration && !settlement.concentration_started {
-        begin_concentration(state, actor, ability, cast_level, log);
+        begin_concentration_with_rng(state, actor, ability, cast_level, rng, log);
     }
     if let Some(manual) = &ability.manual {
         log.log(format_args!("MANUAL: {manual}"));
@@ -1408,6 +1634,7 @@ pub(crate) fn use_ability_with_manual_confirmation(
             ignore_components: options.ignore_components,
             manual_confirmation,
             zone: prepared.zone,
+            sustain: options.sustain,
         },
         AbilitySettlement {
             action_spent: false,
@@ -1621,6 +1848,7 @@ pub(crate) fn use_legendary_action_with_manual_confirmation(
             ignore_components: options.ignore_components,
             manual_confirmation,
             zone: prepared.zone,
+            sustain: false,
         },
         AbilitySettlement {
             action_spent: true,
@@ -1774,6 +2002,7 @@ pub(crate) fn use_lair_action_with_manual_confirmation(
             ignore_components: options.ignore_components,
             manual_confirmation,
             zone: prepared.zone,
+            sustain: false,
         },
         AbilitySettlement {
             action_spent: true,
@@ -1795,6 +2024,58 @@ pub(crate) fn use_lair_action_with_manual_confirmation(
     lair.pending_round = None;
     lair.noticed_round = Some(effective_round);
     log_outcome(state, log);
+    Ok(())
+}
+
+fn extra_targets_for_cast(ability: &Ability, requested_slot: Option<i32>) -> u32 {
+    let Some(spell) = &ability.spell else {
+        return 0;
+    };
+    let Some(per_level) = spell
+        .upcast
+        .as_ref()
+        .and_then(|upcast| upcast.extra_targets_per_level)
+    else {
+        return 0;
+    };
+    let base_level = i32::from(spell.level);
+    let effective_slot = requested_slot.or(ability.slot_level).unwrap_or(base_level);
+    if effective_slot <= base_level || effective_slot > 9 {
+        return 0;
+    }
+    per_level.saturating_mul((effective_slot - base_level) as u32)
+}
+
+fn validate_choice_options(effects: &[Effect], option: Option<usize>) -> Result<()> {
+    for effect in effects {
+        match effect {
+            Effect::Choice(options) => {
+                if !options.is_empty() {
+                    super::effects::choice_index(options, option)?;
+                    for branch in options {
+                        validate_choice_options(branch, option)?;
+                    }
+                }
+            }
+            Effect::Save(save) => {
+                validate_choice_options(&save.on_fail, option)?;
+                validate_choice_options(&save.on_success, option)?;
+            }
+            Effect::Attack(attack) => {
+                validate_choice_options(&attack.on_hit, option)?;
+                validate_choice_options(&attack.on_miss, option)?;
+            }
+            Effect::Check(check) => {
+                validate_choice_options(&check.on_success, option)?;
+                validate_choice_options(&check.on_fail, option)?;
+            }
+            Effect::If(branch) => {
+                validate_choice_options(&branch.then, option)?;
+                validate_choice_options(&branch.otherwise, option)?;
+            }
+            _ => {}
+        }
+    }
     Ok(())
 }
 

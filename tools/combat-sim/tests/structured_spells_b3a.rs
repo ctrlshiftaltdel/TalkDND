@@ -481,14 +481,20 @@ fn b3a_data_matches_the_packs() {
             vec!["cleric", "druid", "ranger", "sorcerer", "wizard"]
         );
 
-        // hold-monster: single enemy, WIS save, paralyzed until the end of
-        // each of its turns; the 2014-only clauses live in `notes`.
+        // hold-monster: single enemy (upcast +1/slot), WIS save, paralyzed
+        // until the end of each of its turns; 2014 enforces 30-ft target spread.
         let hold = ability(&registry, "hold-monster");
         assert_eq!(hold.range, Some(90), "{ruleset} hold: range");
         let target = hold.target.as_ref().expect("hold target");
         assert_eq!(target.target_type, TargetType::Creature);
         assert_eq!(target.side, Some(TargetSide::Enemy));
         assert_eq!(target.count, Some(1));
+        assert!(target.unique_targets, "{ruleset} hold: unique_targets");
+        assert_eq!(
+            target.max_target_spread_ft,
+            if ruleset == "2014" { Some(30) } else { None },
+            "{ruleset} hold: max_target_spread_ft"
+        );
         assert!(hold.concentration, "{ruleset} hold: concentration");
         assert_eq!(
             hold.duration.as_ref().and_then(|duration| duration.minutes),
@@ -521,7 +527,13 @@ fn b3a_data_matches_the_packs() {
         let spell = hold.spell.as_ref().unwrap();
         assert_eq!(spell.level, 5, "{ruleset} hold: level");
         assert_eq!(spell.school, Some(SpellSchool::Enchantment));
-        assert!(spell.upcast.is_none(), "{ruleset} hold: no upcast table");
+        let hold_upcast = spell.upcast.as_ref().expect("hold-monster upcast");
+        assert!(hold_upcast.dice_unchanged, "{ruleset} hold: dice_unchanged");
+        assert_eq!(
+            hold_upcast.extra_targets_per_level,
+            Some(1),
+            "{ruleset} hold: extra_targets_per_level"
+        );
         assert_eq!(
             spell.components.material.as_ref().map(|m| m.text.as_str()),
             Some(match ruleset {
@@ -532,7 +544,6 @@ fn b3a_data_matches_the_packs() {
         if ruleset == "2014" {
             let notes = hold.notes.as_deref().unwrap_or_default();
             assert!(notes.contains("undead"), "2014 hold notes: {notes}");
-            assert!(notes.contains("30 feet"), "2014 hold notes: {notes}");
         } else {
             assert!(hold.notes.is_none(), "2024 hold has no notes");
         }
@@ -948,6 +959,7 @@ fn cast_request(
         facing: None,
         no_legendary_resist: false,
         use_legendary_resist: false,
+        sustain: false,
     }
 }
 
@@ -956,12 +968,12 @@ fn load_state(path: &Path) -> EncounterState {
 }
 
 #[test]
-fn hold_monster_upcast_needs_manual_confirmation() {
+fn unmodelled_upcast_needs_manual_confirmation() {
     for ruleset in EDITIONS {
         let (scratch, path, ctx) = service_context(ruleset, "upcast-denied");
         let error = service::cast(
             &ctx,
-            cast_request("hold-monster", &[FOE_FAR], Some(6), Some(false)),
+            cast_request("greater-invisibility", &[ALLY], Some(5), Some(false)),
         )
         .expect_err("unconfirmed unmodelled upcast is rejected");
         assert!(
@@ -970,7 +982,7 @@ fn hold_monster_upcast_needs_manual_confirmation() {
         );
         let state = load_state(&path);
         assert_eq!(
-            slots(&state, "spell-slot-6"),
+            slots(&state, "spell-slot-5"),
             2,
             "{ruleset}: slot untouched"
         );
@@ -978,13 +990,13 @@ fn hold_monster_upcast_needs_manual_confirmation() {
             !state.combatants[index(&state, CASTER)].action_used,
             "{ruleset}: action untouched"
         );
-        assert!(!has_condition(&state, FOE_FAR, "paralyzed"), "{ruleset}");
+        assert!(!has_condition(&state, ALLY, "invisible"), "{ruleset}");
         drop(scratch);
 
         let (scratch, path, ctx) = service_context(ruleset, "upcast-confirmed");
         let response = service::cast(
             &ctx,
-            cast_request("hold-monster", &[FOE_FAR], Some(6), Some(true)),
+            cast_request("greater-invisibility", &[ALLY], Some(5), Some(true)),
         )
         .expect("confirmed unmodelled upcast resolves");
         assert!(
@@ -1002,7 +1014,76 @@ fn hold_monster_upcast_needs_manual_confirmation() {
             "{ruleset}: {response:?}"
         );
         let state = load_state(&path);
-        assert_eq!(slots(&state, "spell-slot-6"), 1, "{ruleset}: slot spent");
+        assert_eq!(slots(&state, "spell-slot-5"), 1, "{ruleset}: slot spent");
+        drop(scratch);
+    }
+}
+
+#[test]
+fn hold_monster_upcast_targets_extra_creatures_and_respects_edition_spread() {
+    for ruleset in EDITIONS {
+        // FOE_IN at [4,1] and FOE_FAR at [7,1] are 15 ft apart (<= 30 ft).
+        let (scratch, path, ctx) = service_context(ruleset, "hold-upcast-near");
+        service::cast(
+            &ctx,
+            cast_request("hold-monster", &[FOE_IN, FOE_FAR], Some(6), Some(false)),
+        )
+        .expect("slot-6 hold-monster resolves 2 targets within 30 ft without manual gate");
+        let loaded = load_state(&path);
+        assert_eq!(slots(&loaded, "spell-slot-6"), 1, "{ruleset}: slot spent");
+        drop(scratch);
+
+        // Slot 6 allows at most 2 targets (1 base + 1 upcast).
+        let (scratch, _path, ctx) = service_context(ruleset, "hold-upcast-too-many");
+        let err = service::cast(
+            &ctx,
+            cast_request(
+                "hold-monster",
+                &[FOE_IN, FOE_OUT, FOE_FAR],
+                Some(6),
+                Some(false),
+            ),
+        )
+        .expect_err("slot-6 hold-monster rejects 3 targets");
+        assert!(
+            format!("{err}").contains("at most 2 creature"),
+            "{ruleset}: {err}"
+        );
+        drop(scratch);
+
+        // Move FOE_FAR to [12, 1]: 40 ft from FOE_IN [4, 1], still 55 ft from CASTER [1, 1] (<= 90 ft).
+        let scratch = Scratch::new("hold-upcast-spread");
+        let mut s = state(ruleset);
+        let far_idx = index(&s, FOE_FAR);
+        s.combatants[far_idx].set_cell(12, 1, "floor");
+        s.combatants[far_idx].pose = Some(SpatialPose {
+            cell: CellPos { x: 12, y: 1, z: 0 },
+            footprint: Footprint::ONE,
+            facing: None,
+        });
+        s.rebuild_caches();
+        let path = scratch.dir.join("b3a-spread.state.json");
+        s.save(&path).expect("save spread state");
+        let ctx = Context {
+            sources: ContentSources {
+                campaign: Some(manifest(ruleset).into()),
+                ..ContentSources::default()
+            },
+            state: Some(path),
+            save: Some(scratch.dir.clone()),
+            seed: Some(7),
+            player: false,
+        };
+        let res = service::cast(
+            &ctx,
+            cast_request("hold-monster", &[FOE_IN, FOE_FAR], Some(6), Some(false)),
+        );
+        if ruleset == "2014" {
+            let err = res.expect_err("2014 hold-monster rejects targets >30 ft apart");
+            assert!(format!("{err}").contains("too far apart"), "2014: {err}");
+        } else {
+            res.expect("2024 hold-monster allows targets >30 ft apart within 90-ft range");
+        }
         drop(scratch);
     }
 }

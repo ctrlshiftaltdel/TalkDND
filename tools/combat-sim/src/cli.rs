@@ -433,6 +433,10 @@ pub enum Command {
         #[arg(long, conflicts_with = "no_legendary_resist")]
         #[serde(default)]
         use_legendary_resist: bool,
+        /// Reactivate an ongoing concentration ability (`sustained_action`) without spending a slot.
+        #[arg(long)]
+        #[serde(default)]
+        sustain: bool,
     },
 
     /// Use an owned ability or a creature attack.
@@ -477,6 +481,10 @@ pub enum Command {
         #[arg(long, conflicts_with = "no_legendary_resist")]
         #[serde(default)]
         use_legendary_resist: bool,
+        /// Reactivate an ongoing concentration ability (`sustained_action`) without spending a slot.
+        #[arg(long)]
+        #[serde(default)]
+        sustain: bool,
     },
 
     /// Execute an off-turn Legendary Action for a boss creature.

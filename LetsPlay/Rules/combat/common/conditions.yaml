@@ -208,3 +208,19 @@ conditions:
               dice: "1"
               to: self
     manual: "Regenerate: target regains 1 Hit Point at the start of each of its turns (10 HP per minute) for 1 hour; severed body parts regrow after 2 minutes."
+  # --- Batch 3 B5b L6-9 spell helper conditions ---
+  - id: eyebite-asleep
+    name: Eyebite (Asleep)
+    implies: [unconscious]
+    ends_on: [damage_taken]
+    manual: "Eyebite (Asleep): unconscious; wakes if it takes any damage or if another creature uses its action to shake the sleeper awake."
+  - id: eyebite-panicked
+    name: Eyebite (Panicked)
+    implies: [frightened]
+    manual: "Eyebite (Panicked): frightened of the caster; must Dash away on each of its turns, ending if it moves at least 60 ft away where it cannot see the caster (DM tracks Dash/route)."
+  - id: eyebite-sickened
+    name: Eyebite (Sickened)
+    modifiers:
+      - {applies: attack_roll, effect: disadvantage}
+      - {applies: check, effect: disadvantage}
+    manual: "Eyebite (2014, Sickened): disadvantage on attack rolls and ability checks; WIS save at the end of each of its turns to end."

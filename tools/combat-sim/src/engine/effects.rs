@@ -96,6 +96,7 @@ pub(super) fn apply_effect(
                 duration: None,
                 range: None,
                 modifiers: Vec::new(),
+                record_save_immunity: false,
             });
             let profile = AttackProfile::from_effect(effect, &source, source.range);
             let options = AttackOptions {
@@ -424,6 +425,7 @@ impl AttackProfile {
             spell: None,
             spell_catalog: None,
             zone: None,
+            sustained_action: None,
         }
     }
 }
@@ -510,6 +512,29 @@ pub(super) fn apply_save_effect(
         success = true;
     }
     if success {
+        if context
+            .source
+            .as_ref()
+            .is_some_and(|source| source.record_save_immunity)
+        {
+            let actor_name = state.combatants[context.actor].name.clone();
+            let target_name = state.combatants[target].name.clone();
+            if let Some(conc) = state.concentration.get_mut(&actor_name) {
+                if !conc
+                    .immune_targets
+                    .iter()
+                    .any(|existing| existing.eq_ignore_ascii_case(&target_name))
+                {
+                    conc.immune_targets.push(target_name.clone());
+                }
+            }
+            if let Some(source) = &context.source {
+                log.log(format_args!(
+                    "{target_name} is now immune to further effects of this casting of {}",
+                    source.name
+                ));
+            }
+        }
         if effect.half {
             let mut half_context = context.clone();
             half_context.damage_scale = 0.5;

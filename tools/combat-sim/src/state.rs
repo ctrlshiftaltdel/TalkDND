@@ -378,6 +378,9 @@ pub struct ActiveZone {
     /// Remaining cumulative damage before the zone vanishes (e.g. Guardian of Faith).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub damage_pool_remaining: Option<i32>,
+    /// Accumulated end-of-turn charge stacks for `charge_dice_per_turn` zones.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub charge_stacks: u32,
 }
 
 /// Cached lowercase combatant names, parallel to `combatants`.
@@ -543,6 +546,10 @@ pub struct ConcentrationState {
     /// absent for legacy states and for non-spell ability use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cast_level: Option<u32>,
+    /// Combatant names that succeeded on a saving throw against this casting
+    /// when `sustained_action.immune_on_save_success` is enabled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immune_targets: Vec<String>,
 }
 
 /// Runtime state for a scene trigger.

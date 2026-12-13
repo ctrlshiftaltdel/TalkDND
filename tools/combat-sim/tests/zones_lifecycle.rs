@@ -443,6 +443,7 @@ fn z39_non_concentration_expiry_keeps_concentration_and_sourceless_expiry_is_saf
         immune: vec![],
         manual: None,
         damage_pool_remaining: None,
+        charge_stacks: 0,
     });
     log.clear();
     for _ in 0..3 {
@@ -750,6 +751,7 @@ fn z42_turn_start_trigger_error_is_logged_and_later_zones_stop() {
             immune: vec![],
             manual: None,
             damage_pool_remaining: None,
+            charge_stacks: 0,
         });
     }
 
@@ -801,6 +803,7 @@ fn z42_bad_geometry_expiry_logs_error_and_still_removes() {
         immune: vec![],
         manual: None,
         damage_pool_remaining: None,
+        charge_stacks: 0,
     });
 
     let mut rng = seeded_rng(53);
@@ -897,6 +900,7 @@ fn z42_concentration_break_with_bad_geometry_still_removes_zone() {
         immune: vec![],
         manual: None,
         damage_pool_remaining: None,
+        charge_stacks: 0,
     });
     state.concentration.insert(
         "Caster".into(),
@@ -904,6 +908,7 @@ fn z42_concentration_break_with_bad_geometry_still_removes_zone() {
             ability: Some("test-leave-field".into()),
             round: 1,
             cast_level: None,
+            immune_targets: Vec::new(),
         },
     );
 

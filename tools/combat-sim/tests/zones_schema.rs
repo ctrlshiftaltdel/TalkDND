@@ -159,6 +159,7 @@ fn populated_zones_round_trip_and_participate_in_partial_eq() {
         immune: vec!["Ally".into()],
         manual: None,
         damage_pool_remaining: None,
+        charge_stacks: 0,
     });
     assert_ne!(a, b, "EncounterState PartialEq must compare zones");
 
@@ -194,6 +195,7 @@ fn populated_zones_round_trip_and_participate_in_partial_eq() {
         immune: vec![],
         manual: Some("Manual burn".into()),
         damage_pool_remaining: None,
+        charge_stacks: 0,
     });
     assert_ne!(a, reloaded);
 }

@@ -20,6 +20,12 @@ pub struct ZoneStatus {
     pub tags: Vec<ZoneTag>,
     pub concentration: bool,
     pub manual: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub charge_stacks: u32,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 /// Projects every active zone by `id` (ascending), the shared order of every
@@ -65,6 +71,7 @@ fn project_zone(zone: &ActiveZone) -> ZoneStatus {
         tags: zone.tags.clone(),
         concentration: zone.concentration,
         manual: zone.manual.clone(),
+        charge_stacks: zone.charge_stacks,
     }
 }
 
@@ -91,6 +98,9 @@ pub fn zone_status_line(status: &ZoneStatus) -> String {
     }
     if let Some(side) = status.side {
         line.push_str(&format!(" side: {}", zone_side_label(side)));
+    }
+    if status.charge_stacks > 0 {
+        line.push_str(&format!(" (+{} charges)", status.charge_stacks));
     }
     if let Some(manual) = &status.manual {
         // The text views are line-oriented (per-line masking and DC hiding),
@@ -259,6 +269,7 @@ pub(super) fn create_zone(
         immune: zone_options.exempt.clone(),
         manual: ability.manual.clone(),
         damage_pool_remaining: zone_spec.damage_pool,
+        charge_stacks: 0,
     };
 
     state.zones.push(zone);
@@ -332,7 +343,12 @@ pub(super) fn fire_turn_end(
 }
 
 /// Decrements `remaining_rounds` for zones owned by `actor` at the start of their turn.
-pub(super) fn expire_caster_zones(state: &mut EncounterState, actor: usize, log: &mut dyn LogSink) {
+pub(super) fn expire_caster_zones_with_rng(
+    state: &mut EncounterState,
+    actor: usize,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
     let caster_name = state.combatants[actor].name.clone();
     let mut expired: Vec<(String, String)> = Vec::new();
     for zone in state.zones.iter_mut() {
@@ -346,10 +362,10 @@ pub(super) fn expire_caster_zones(state: &mut EncounterState, actor: usize, log:
             }
         }
     }
-    // DEC-B2-18: collect first, then remove. `remove_zone` may change
-    // `state.zones` through `break_concentration`.
+    // DEC-B2-18: collect first, then remove. `remove_zone_with_rng` may change
+    // `state.zones` through `break_concentration_with_rng`.
     for (id, reason) in expired {
-        if let Err(error) = remove_zone(state, &id, &reason, log) {
+        if let Err(error) = remove_zone_with_rng(state, &id, &reason, rng, log) {
             log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
         }
     }
@@ -466,7 +482,11 @@ pub(super) fn auto_move_caster_zones(
 
 /// Decrements `remaining_rounds` for sourceless zones (or zones whose caster is
 /// absent/dead/dormant) when the round advances.
-pub(super) fn expire_sourceless_zones(state: &mut EncounterState, log: &mut dyn LogSink) {
+pub(super) fn expire_sourceless_zones_with_rng(
+    state: &mut EncounterState,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
     // Resolve source presence with `find_index` (exact or unique-prefix name)
     // before the mutable pass, so the matching semantics stay unchanged.
     let inactive: Vec<bool> = state
@@ -495,18 +515,19 @@ pub(super) fn expire_sourceless_zones(state: &mut EncounterState, log: &mut dyn 
             }
         }
     }
-    // DEC-B2-18: collect first, then remove (see `expire_caster_zones`).
+    // DEC-B2-18: collect first, then remove (see `expire_caster_zones_with_rng`).
     for (id, reason) in expired {
-        if let Err(error) = remove_zone(state, &id, &reason, log) {
+        if let Err(error) = remove_zone_with_rng(state, &id, &reason, rng, log) {
             log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
         }
     }
 }
 
 /// Removes all concentration zones belonging to `caster_name`.
-pub(super) fn end_concentration_zones(
+pub(super) fn end_concentration_zones_with_rng(
     state: &mut EncounterState,
     caster_name: &str,
+    rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) {
     // DEC-B2-15: fire `on_leave` for current members before each removal. This
@@ -519,66 +540,35 @@ pub(super) fn end_concentration_zones(
         .map(|zone| zone.id.clone())
         .collect();
     for id in ids {
-        let Some(zone) = state.zones.iter().find(|zone| zone.id == id).cloned() else {
-            continue;
-        };
-        if zone_has_on_leave(state, &zone) {
-            match zone_members_by_id(state, &id, log) {
-                Ok(members) => {
-                    for member in members {
-                        if let Err(error) = fire_on_leave(state, &zone, member, log) {
-                            log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
-                        }
-                    }
-                }
-                Err(error) => log.log(format_args!("ZONE TRIGGER ERROR: {error}")),
-            }
-        }
-        let Some(index) = state.zones.iter().position(|zone| zone.id == id) else {
-            continue;
-        };
-        let removed = state.zones.remove(index);
-        log.log(format_args!(
-            "ZONE EXPIRED: {} ({}) (concentration ended)",
-            removed.id, removed.ability
-        ));
+        let _ = teardown_zone(state, &id, "concentration ended", rng, log);
     }
 }
 
 /// DEC-B2-18: unified removal entry. Fires `on_leave` for current members,
-/// removes the zone, writes `ZONE EXPIRED: {id} ({ability}) ({reason})`, and
-/// ends the source's concentration when this zone backed it.
+/// removes the zone, writes `ZONE EXPIRED: {id} ({ability}) ({reason})`,
+/// fires `on_end` (if any), and ends the source's concentration when this zone
+/// backed it.
 pub fn remove_zone(
     state: &mut EncounterState,
     id: &str,
     reason: &str,
     log: &mut dyn LogSink,
 ) -> Result<bool> {
-    let Some(zone) = state.zones.iter().find(|zone| zone.id == id).cloned() else {
+    let mut rng = seeded_rng(0);
+    remove_zone_with_rng(state, id, reason, &mut rng, log)
+}
+
+/// Same as [`remove_zone`], using the caller's RNG for `on_end` effects.
+pub fn remove_zone_with_rng(
+    state: &mut EncounterState,
+    id: &str,
+    reason: &str,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<bool> {
+    let Some(removed) = teardown_zone(state, id, reason, rng, log) else {
         return Ok(false);
     };
-    // Membership judgement or a member's `on_leave` can fail; a trigger error is
-    // logged and never blocks the removal (matching `end_concentration_zones`).
-    if zone_has_on_leave(state, &zone) {
-        match zone_members_by_id(state, id, log) {
-            Ok(members) => {
-                for member in members {
-                    if let Err(error) = fire_on_leave(state, &zone, member, log) {
-                        log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
-                    }
-                }
-            }
-            Err(error) => log.log(format_args!("ZONE TRIGGER ERROR: {error}")),
-        }
-    }
-    let Some(index) = state.zones.iter().position(|zone| zone.id == id) else {
-        return Ok(false);
-    };
-    let removed = state.zones.remove(index);
-    log.log(format_args!(
-        "ZONE EXPIRED: {} ({}) ({reason})",
-        removed.id, removed.ability
-    ));
     if removed.concentration {
         if let Some(source_name) = removed.source.clone() {
             if let Ok(source_idx) = state.find_index(&source_name) {
@@ -588,12 +578,58 @@ pub fn remove_zone(
                     .get(&caster_name)
                     .and_then(|focus| focus.ability.as_deref());
                 if focus == Some(removed.ability.as_str()) {
-                    concentration::break_concentration(state, source_idx, log);
+                    concentration::break_concentration_with_rng(state, source_idx, rng, log);
                 }
             }
         }
     }
     Ok(true)
+}
+
+fn teardown_zone(
+    state: &mut EncounterState,
+    id: &str,
+    reason: &str,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Option<ActiveZone> {
+    let zone = state.zones.iter().find(|zone| zone.id == id)?.clone();
+    let need_members = zone_has_on_leave(state, &zone) || zone_has_on_end(state, &zone);
+    let members = if need_members {
+        match zone_members_by_id(state, id, log) {
+            Ok(members) => members,
+            Err(error) => {
+                log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    if zone_has_on_leave(state, &zone) {
+        for &member in &members {
+            if let Err(error) = fire_on_leave(state, &zone, member, log) {
+                log.log(format_args!("ZONE TRIGGER ERROR: {error}"));
+            }
+        }
+    }
+    let index = state.zones.iter().position(|zone| zone.id == id)?;
+    let removed = state.zones.remove(index);
+    log.log(format_args!(
+        "ZONE EXPIRED: {} ({}) ({reason})",
+        removed.id, removed.ability
+    ));
+    super::zones_end::fire_zone_on_end(state, &removed, &members, rng, log);
+    Some(removed)
+}
+
+fn zone_has_on_end(state: &EncounterState, zone: &ActiveZone) -> bool {
+    state
+        .content
+        .abilities
+        .get(&zone.ability)
+        .and_then(|ability| ability.zone.as_ref())
+        .is_some_and(|spec| !spec.triggers.on_end.is_empty())
 }
 
 /// A validated `zone move` request: every turn-independent check passed,
@@ -965,6 +1001,7 @@ pub(super) fn zone_has_scalable_main_dice(zone: &ZoneSpec) -> bool {
             .on_turn_end_side
             .as_ref()
             .is_some_and(|side| has_scalable_main_dice(&side.effects))
+        || has_scalable_main_dice(&triggers.on_end)
 }
 
 /// Replaces all main damage/heal dice instances in `effects` with `dice`.
@@ -1214,7 +1251,7 @@ fn has_scalable_main_dice(effects: &[Effect]) -> bool {
     })
 }
 
-fn scale_zone_effects(
+pub(super) fn scale_zone_effects(
     ability: &Ability,
     cast_level: Option<u32>,
     effects: &[Effect],

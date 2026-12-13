@@ -946,6 +946,7 @@ fn exhaustion_death_runs_the_normal_death_cleanup_once() {
                 ability: Some("test-spell".to_string()),
                 round: 1,
                 cast_level: None,
+                immune_targets: Vec::new(),
             },
         );
 

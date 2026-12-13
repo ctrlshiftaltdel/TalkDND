@@ -6,7 +6,8 @@
 
 | 归档文档 | 原路径 | 定位与结项原因 | 现行替代 / 权威文档 |
 | --- | --- | --- | --- |
-| [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) | `docs/POST-V1.9-ROADMAP.md` | `v1.9.0` 之后的 Phase A–G 演进路线图；已随 `v1.9.1`–`v1.12.0` 全部交付结项 | [POST-V1.12-EXECUTION-PLAN.md](../POST-V1.12-EXECUTION-PLAN.md) |
+| [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) | `docs/POST-V1.12-EXECUTION-PLAN.md` | `v1.12.0` 之后的 Phase H0–H3 执行方案；已随 `v1.13.0`–`v1.14.0` 全部交付结项 | [PLAN.md](../PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
+| [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) | `docs/POST-V1.9-ROADMAP.md` | `v1.9.0` 之后的 Phase A–G 演进路线图；已随 `v1.9.1`–`v1.12.0` 全部交付结项 | [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) |
 | [MONSTER-BOSS-DESIGN.md](MONSTER-BOSS-DESIGN.md) | `docs/MONSTER-BOSS-DESIGN.md` | Phase C（C0–C4：传奇抗性、传奇/巢穴动作、高 CR SRD 怪物、遭遇预算）设计文档；已随 `v1.11.0` 全部交付 | [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[LetsPlay/docs/combat.md](../../LetsPlay/docs/combat.md) |
 | [ADVANCEMENT-PHASE-1-PLAN.md](ADVANCEMENT-PHASE-1-PLAN.md) | `docs/ADVANCEMENT-PHASE-1-PLAN.md` | 单职业成长首阶段（schema 11 + D 协议）实施计划；Linux ext4 路径已交付，Windows/macOS 按决定冻结 | [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[ADVANCEMENT-LOCK-DESIGN.md](../ADVANCEMENT-LOCK-DESIGN.md) |
 | [ADVANCEMENT-RECOVERY-OPTIONS.md](ADVANCEMENT-RECOVERY-OPTIONS.md) | `docs/ADVANCEMENT-RECOVERY-OPTIONS.md` | 单职业成长迁移与显式恢复 A/B/C/D 备选方案分析；B/D 方案已获批准并实现 | [ADVANCEMENT-LOCK-DESIGN.md](../ADVANCEMENT-LOCK-DESIGN.md)、[ADVANCEMENT-IDENTITY-CONTRACT.md](../ADVANCEMENT-IDENTITY-CONTRACT.md) |

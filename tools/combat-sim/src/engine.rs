@@ -222,6 +222,8 @@ pub struct UseOptions {
     pub no_legendary_resist: bool,
     /// Explicitly spend Legendary Resistance on failed saves triggered by this command.
     pub use_legendary_resist: bool,
+    /// Reactivate an ongoing concentration ability (`sustained_action`) without spending a slot.
+    pub sustain: bool,
 }
 
 /// Saving throw command options.
@@ -248,6 +250,8 @@ pub struct CastParams {
     pub manual_confirmation: Option<bool>,
     /// Persistent-zone options resolved for this cast.
     pub zone: ZoneCastOptions,
+    /// Reactivate an ongoing concentration ability without spending a slot.
+    pub sustain: bool,
 }
 
 /// A character's condition-duration override supplied by the CLI.
@@ -302,6 +306,7 @@ mod status;
 mod triggers;
 mod turns;
 mod zones;
+mod zones_end;
 
 pub use abilities::*;
 // Shared with `crate::ai`: the planner must classify self-origin areas the
@@ -337,6 +342,6 @@ pub use turns::*;
 /// the same membership rule as the engine (DEC-B2-19).
 pub(crate) use zones::zone_threat_at;
 pub use zones::{
-    apply_escape_zone, apply_move_zone, plan_escape_zone, plan_move_zone, remove_zone, zone_status,
-    zone_status_line, EscapePlan, MovePlan, ZoneStatus,
+    apply_escape_zone, apply_move_zone, plan_escape_zone, plan_move_zone, remove_zone,
+    remove_zone_with_rng, zone_status, zone_status_line, EscapePlan, MovePlan, ZoneStatus,
 };

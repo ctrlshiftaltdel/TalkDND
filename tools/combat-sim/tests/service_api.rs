@@ -206,6 +206,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         facing: None,
         no_legendary_resist: false,
         use_legendary_resist: false,
+        sustain: false,
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -228,6 +229,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         facing: None,
         no_legendary_resist: cast.no_legendary_resist,
         use_legendary_resist: cast.use_legendary_resist,
+        sustain: cast.sustain,
     };
     assert_eq!(
         cast.to_command_json(),
@@ -259,6 +261,7 @@ fn old_pending_cast_json_without_exempt_still_parses() {
         serde_json::from_value(json).expect("old pending cast JSON without `exempt` must parse");
     assert!(request.exempt.is_empty());
     assert!(!request.unanchored);
+    assert!(!request.sustain);
 }
 
 /// Pending attack files written before `--adjacent` existed must keep loading:
@@ -483,6 +486,7 @@ fn cast_goes_through_the_service_layer() {
             facing: None,
             no_legendary_resist: false,
             use_legendary_resist: false,
+            sustain: false,
         },
     )
     .expect("cast resolves");

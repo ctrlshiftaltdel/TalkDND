@@ -2364,6 +2364,7 @@ fn long_rest_ends_concentration() {
             ability: None,
             round: 1,
             cast_level: None,
+            immune_targets: Vec::new(),
         },
     );
     let mut rng = ScriptedRng::new(&[]);

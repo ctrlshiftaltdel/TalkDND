@@ -153,6 +153,7 @@ const BARD_CLERIC_DRUID_SORCERER_WIZARD: &[&str] =
 const CLERIC_DRUID_RANGER_SORCERER_WIZARD: &[&str] =
     &["cleric", "druid", "ranger", "sorcerer", "wizard"];
 const DRUID_SORCERER_WIZARD: &[&str] = &["druid", "sorcerer", "wizard"];
+const CLERIC_DRUID_SORCERER_WIZARD: &[&str] = &["cleric", "druid", "sorcerer", "wizard"];
 const BARD_DRUID_SORCERER_WIZARD: &[&str] = &["bard", "druid", "sorcerer", "wizard"];
 const DRUID_ONLY: &[&str] = &["druid"];
 
@@ -1441,6 +1442,75 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "60 feet",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "chain-lightning",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "A bit of fur; a piece of amber, glass, or a crystal rod; and three silver pins.",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "delayed-blast-fireball",
+        level: 7,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A tiny ball of bat guano and sulfur.", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "150 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "sunbeam",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A magnifying glass.", None, false)),
+        ritual: false,
+        classes: DRUID_SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "eyebite",
+        level: 6,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "Self",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "call-lightning",
+        level: 3,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "120 feet",
+        duration_text: "Up to 10 minutes",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -2699,6 +2769,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "60 feet",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "chain-lightning",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("three silver pins", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "150 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "delayed-blast-fireball",
+        level: 7,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a ball of bat guano and sulfur", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "150 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "sunbeam",
+        level: 6,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a magnifying glass", None, false)),
+        ritual: false,
+        classes: CLERIC_DRUID_SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "eyebite",
+        level: 6,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "Self",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "call-lightning",
+        level: 3,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "120 feet",
+        duration_text: "up to 10 minutes",
+    },
 ];
 
 #[test]
@@ -3124,24 +3259,75 @@ fn upcast_tables_cover_every_slot_level() {
             "regenerate",
             "power-word-stun",
             "power-word-kill",
+            "sunbeam",
+            "eyebite",
         ] {
             assert!(
                 spell(registry, id).upcast.is_none(),
                 "{label} `{id}` must not carry an upcast table"
             );
         }
+        assert_eq!(
+            spell(registry, "delayed-blast-fireball")
+                .upcast
+                .as_ref()
+                .expect("delayed-blast-fireball upcast")
+                .dice_by_level,
+            [(8, "13d6".to_string()), (9, "14d6".to_string())]
+                .into_iter()
+                .collect(),
+            "{label} delayed-blast-fireball upcast"
+        );
+        let chain_upcast = spell(registry, "chain-lightning")
+            .upcast
+            .as_ref()
+            .expect("chain-lightning upcast");
+        assert!(chain_upcast.dice_unchanged);
+        assert_eq!(chain_upcast.extra_targets_per_level, Some(1));
+
+        assert_table(
+            &spell(registry, "call-lightning")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[
+                (4, "4d10"),
+                (5, "5d10"),
+                (6, "6d10"),
+                (7, "7d10"),
+                (8, "8d10"),
+                (9, "9d10"),
+            ],
+            &format!("{label} call-lightning"),
+        );
+
+        for id in ["bless", "bane", "hold-person", "hold-monster"] {
+            let upcast = spell(registry, id)
+                .upcast
+                .as_ref()
+                .unwrap_or_else(|| panic!("{label} `{id}` upcast"));
+            assert!(
+                upcast.dice_unchanged,
+                "{label} `{id}` must set dice_unchanged"
+            );
+            assert_eq!(
+                upcast.extra_targets_per_level,
+                Some(1),
+                "{label} `{id}` must set extra_targets_per_level = 1"
+            );
+        }
     }
 
-    // Upcast that is not a main-damage/heal dice table stays unmodelled: an
-    // upcast block without the slot's key fails closed in cast --slot, so
-    // extra darts/targets/pools and persistent areas keep manual handling.
+    // Upcast that is not a main-damage/heal dice table or extra_targets_per_level
+    // stays unmodelled: an upcast block without the slot's key fails closed in
+    // cast --slot, so extra darts/pools and persistent areas keep manual handling.
     for (registry, ids) in [
         (
             &y2014,
             &[
                 "magic-missile",
                 "sleep",
-                "bless",
                 "command",
                 "mage-armor",
                 "shield",
@@ -3150,7 +3336,7 @@ fn upcast_tables_cover_every_slot_level() {
         ),
         (
             &y2024,
-            &["magic-missile", "sleep", "bless", "sanctuary", "shield"][..],
+            &["magic-missile", "sleep", "sanctuary", "shield"][..],
         ),
     ] {
         for id in ids {
