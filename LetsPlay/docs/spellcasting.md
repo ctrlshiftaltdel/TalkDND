@@ -114,6 +114,7 @@ Protection from Energy 施放时必须带 `--option 1..5` 选择抗性类型，�
 - **Delayed Blast Fireball**（两版）：150 尺内 20 尺球专注延迟珠，施法者每回合结束自动蓄能 `+1d6`（`zone list` 可查看层数）；通过 `$CS zone remove <id>`、专注打断或 1 分钟到期引爆，范围内生物作忽略掩护的 DEX 豁免受 `12d6 + 蓄能` 火焰半伤（8/9 环基础 13d6 / 14d6）。触碰/投掷光珠与点燃易燃物由 DM 处理。
 - **Sunbeam**（两版）：自源 60 尺长、5 尺宽线形区域，CON 豁免 6d8 光耀半伤 + 目盲至施法者下回合开始，维持专注；后续回合用 `$CS cast <谁> sunbeam <瞄准目标> --sustain` 仅消耗动作重放新射线（不耗法术位、不触发反制）。光照范围与 2014 不死/软泥豁免劣势由 DM 处理。
 - **Eyebite**（两版）：60 尺单体 WIS 豁免，需 `--option 1`（Asleep：昏迷，受伤醒来）、`2`（Panicked：恐慌）或 `3`（Sickened：2014 施加带回合末复豁免的 `eyebite-sickened`；2024 施加 `poisoned`）；后续回合用 `$CS cast <谁> eyebite <新目标> --sustain --option 1|2|3` 切换目标。本次施法中已豁免成功的目标会被记录并拒绝再次选中。摇醒与恐慌奔逃移动由 DM 处理。
+- **Call Lightning / Vampiric Touch 与多目标升环**：`call-lightning`（3 环德鲁伊，120 尺 5 尺球 DEX 豁免 `3d10` 闪电半伤，4–9 环每环 `+1d10`）与 `vampiric-touch` 均支持后续回合通过 `--sustain` 按原施法环阶自动缩放骰值重放；`bless`、`bane`、`hold-person` 与 `hold-monster` 支持 `--slot` 升环每环 `+1` 不重复目标（2014 `hold-person`/`hold-monster` 同时自动校验多目标相互距离 ≤ 30 尺）。
 
 ## 同回合施法限制
 

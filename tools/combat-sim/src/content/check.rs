@@ -1626,6 +1626,33 @@ impl<'a> Walker<'a> {
                     ));
                 }
             }
+            if let Some(spread) = target.max_target_spread_ft {
+                if spread <= 0 {
+                    self.error(format!(
+                        "ability `{}` target.max_target_spread_ft must be positive (got {spread})",
+                        ability.id
+                    ));
+                }
+                if target.target_type != TargetType::Creature {
+                    self.error(format!(
+                        "ability `{}` target.max_target_spread_ft requires target.type = creature",
+                        ability.id
+                    ));
+                }
+                let can_multi_target = target.count.unwrap_or(1) >= 2
+                    || ability
+                        .spell
+                        .as_ref()
+                        .and_then(|spell| spell.upcast.as_ref())
+                        .and_then(|upcast| upcast.extra_targets_per_level)
+                        .is_some();
+                if !can_multi_target {
+                    self.error(format!(
+                        "ability `{}` target.max_target_spread_ft requires target.count >= 2 or spell.upcast.extra_targets_per_level",
+                        ability.id
+                    ));
+                }
+            }
             if target.unique_targets && target.target_type != TargetType::Creature {
                 self.error(format!(
                     "ability `{}` target.unique_targets requires target.type = creature",

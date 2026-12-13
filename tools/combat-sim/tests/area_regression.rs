@@ -295,6 +295,7 @@ fn real_point_centred_areas_target_a_point() {
                 "sunburst",
                 "meteor-swarm",
                 "delayed-blast-fireball",
+                "call-lightning",
             ],
         ),
         (
@@ -326,6 +327,7 @@ fn real_point_centred_areas_target_a_point() {
                 "sunburst",
                 "meteor-swarm",
                 "delayed-blast-fireball",
+                "call-lightning",
             ],
         ),
     ];

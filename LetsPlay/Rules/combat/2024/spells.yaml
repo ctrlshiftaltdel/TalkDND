@@ -191,13 +191,12 @@ abilities:
     cost: {resource: spell-slot-1, amount: 1}
     slot_level: 1
     range: 30
-    target: {type: creature, side: ally, count: 3}
+    target: {type: creature, side: ally, count: 3, unique_targets: true}
     concentration: true
     effects:
       - apply_condition: {condition: blessed, to: target, duration: {minutes: 1}}
     ai: {role: buff}
     source: "PHB 2024: up to three creatures add 1d4 to attack rolls and saves; concentration 1 minute"
-    todo: ["Upcast targets one additional creature per slot level above 1; not a dice table, higher slots keep three targets"]
     spell:
       level: 1
       school: enchantment
@@ -210,6 +209,10 @@ abilities:
       classes: [cleric, paladin]
       range_text: "30 feet"
       duration_text: "Up to 1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 1."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: sanctuary
     name: Sanctuary
     tags: [spell]
@@ -804,7 +807,7 @@ abilities:
     cost: {resource: "spell-slot-5", amount: 1}
     slot_level: 5
     range: 90
-    target: {type: "creature", side: "enemy", count: 1}
+    target: {type: "creature", side: "enemy", count: 1, unique_targets: true}
     concentration: true
     duration: {minutes: 1}
     effects:
@@ -830,6 +833,10 @@ abilities:
       classes: [bard, sorcerer, warlock, wizard]
       range_text: "90 feet"
       duration_text: "up to 1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 5."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: "thunderwave"
     activation: "action"
     ai:
@@ -1265,7 +1272,7 @@ abilities:
     cost: {resource: spell-slot-1, amount: 1}
     slot_level: 1
     range: 30
-    target: {type: creature, side: enemy, count: 3}
+    target: {type: creature, side: enemy, count: 3, unique_targets: true}
     concentration: true
     effects:
       - save:
@@ -1274,7 +1281,6 @@ abilities:
           on_fail: [{apply_condition: {condition: baned, to: target, duration: {minutes: 1}}}]
     ai: {role: control}
     source: "SRD 5.2.1 Bane"
-    todo: ["Upcast targets one additional creature per slot level above 1; not a dice table, higher slots keep three targets"]
     spell:
       level: 1
       school: enchantment
@@ -1287,6 +1293,10 @@ abilities:
       classes: [bard, cleric, warlock]
       range_text: "30 feet"
       duration_text: "Up to 1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 1."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: faerie-fire
     name: Faerie Fire
     tags: [spell, evocation]
@@ -1544,16 +1554,18 @@ abilities:
     cost: {resource: spell-slot-2, amount: 1}
     slot_level: 2
     range: 60
-    target: {type: creature, side: enemy, count: 1}
+    target: {type: creature, side: enemy, count: 1, unique_targets: true}
     concentration: true
+    duration: {minutes: 1}
     effects:
       - save:
           ability: wis
           dc: "{spell_dc}"
-          on_fail: [{apply_condition: {condition: paralyzed, to: target, duration: {minutes: 1}}}]
+          on_fail:
+            - apply_condition: {condition: paralyzed, to: target, duration: {minutes: 1}, save_ends: {ability: wis, dc: "{spell_dc}", at: end_of_turn}}
     ai: {role: control}
     source: "SRD 5.2.1 Hold Person"
-    todo: ["Humanoid only; target repeats WIS save at the end of each of its turns. Upcast targets +1 humanoid per slot above 2."]
+    notes: "Humanoid only (target creature type check is settled by the DM)."
     spell:
       level: 2
       school: enchantment
@@ -1566,6 +1578,10 @@ abilities:
       classes: [bard, cleric, druid, sorcerer, warlock, wizard]
       range_text: "60 feet"
       duration_text: "Up to 1 minute"
+      upcast:
+        text: "You can target one additional Humanoid for each spell slot level above 2."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   # B2b-3 as-built approximations: `remove_condition` is not filtered by its
   # source, so a creature leaving this web also loses any same-named condition
   # applied by another source; and the Cube area extends forward from the target
@@ -1999,6 +2015,7 @@ abilities:
     slot_level: 3
     range: 5
     target: {type: creature, side: enemy, count: 1}
+    sustained_action: {activation: action}
     concentration: true
     duration: {minutes: 1}
     effects:
@@ -2017,7 +2034,7 @@ abilities:
         Until the spell ends, you can make the attack again on each of your turns as a Magic action, targeting the same creature or a different one.
 
       At higher levels: The damage increases by 1d6 for each spell slot level above 3.
-    notes: "On subsequent turns while concentrating, use a Magic action to repeat the melee spell attack against the same or a different creature (settled by the DM)."
+    notes: "On subsequent turns while concentrating, repeat the melee spell attack as a Magic action via cast --sustain (uses the cast slot's scaled dice)."
     spell:
       level: 3
       school: necromancy
@@ -3459,3 +3476,37 @@ abilities:
       range_text: "Self"
       duration_text: "up to 1 minute"
       classes: [bard, sorcerer, warlock, wizard]
+  - id: call-lightning
+    name: Call Lightning
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 120
+    target: {type: zone}
+    area: {shape: sphere, radius: 5}
+    sustained_action: {activation: action}
+    concentration: true
+    duration: {minutes: 10}
+    effects:
+      - save:
+          ability: dex
+          dc: "{spell_dc}"
+          half: true
+          on_fail: [{damage: {dice: "3d10", type: lightning}}]
+    ai: {role: damage}
+    source: "SRD 5.2.1 Call Lightning"
+    notes: "Storm cloud placement (60-ft radius cylinder above caster within range; target point must be under the cloud) and outdoor storm (+1d10 damage) are settled by the DM; repeat lightning bolts as a Magic action via cast --sustain."
+    manual: "action; 120 feet ; V, S; up to 10 minutes.\n\nA storm cloud appears at a point within range that you can see above yourself. It takes the shape of a Cylinder that is 10 feet tall with a 60-foot radius.\n  When you cast the spell, choose a point you can see under the cloud. A lightning bolt shoots from the cloud to that point. Each creature within 5 feet of that point makes a Dexterity saving throw, taking 3d10 Lightning damage on a failed save or half as much damage on a successful one.\n   Until the spell ends, you can take a Magic action to call down lightning in that way again, targeting the same point or a different one.\n  If you're outdoors in a storm when you cast this spell, the spell gives you control over that storm instead of creating a new one. Under such conditions, the spell's damage increases by 1d10.\n\nAt higher levels: The damage increases by 1d10 for each spell slot level above 3."
+    spell:
+      level: 3
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [druid]
+      range_text: "120 feet"
+      duration_text: "up to 10 minutes"
+      upcast:
+        text: "The damage increases by 1d10 for each spell slot level above 3."
+        dice_by_level: {4: "4d10", 5: "5d10", 6: "6d10", 7: "7d10", 8: "8d10", 9: "9d10"}

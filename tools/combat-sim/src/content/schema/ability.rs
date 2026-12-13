@@ -26,6 +26,11 @@ pub struct TargetSpec {
     /// against this distance in feet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secondary_range_ft: Option<i32>,
+    /// When set on a multi-creature ability, every pair of chosen targets must
+    /// be within this distance in feet of each other (while still checking each
+    /// target against the actor's own range and cover).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_target_spread_ft: Option<i32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

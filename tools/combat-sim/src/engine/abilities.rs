@@ -1069,6 +1069,35 @@ pub(super) fn use_resolved_ability(
                 }
                 ensure_targetable(state, *target)?;
             }
+            if let (Some(spread), Some(space)) = (target_spec.max_target_spread_ft, state.space()) {
+                for i in 0..targets.len() {
+                    for j in (i + 1)..targets.len() {
+                        let a = targets[i];
+                        let b = targets[j];
+                        let spatial_distance = if spatial_query_enabled(state) {
+                            spatial_body_distance(state, a, b)
+                        } else {
+                            None
+                        };
+                        let distance = spatial_distance.unwrap_or_else(|| {
+                            space
+                                .distance(
+                                    &state.combatants[a].position(),
+                                    &state.combatants[b].position(),
+                                )
+                                .unwrap_or(i32::MAX)
+                        });
+                        if distance > spread {
+                            bail!(
+                                "`{}` and `{}` are too far apart for {} ({distance} ft; targets must be within {spread} ft of each other)",
+                                state.combatants[a].name,
+                                state.combatants[b].name,
+                                ability.display_name()
+                            );
+                        }
+                    }
+                }
+            }
         }
     }
     // Validate `Choice` selections (including nested choices such as `save.on_fail`)
@@ -1136,6 +1165,18 @@ pub(super) fn use_resolved_ability(
                 ));
             }
         }
+        let sustain_scaled = sustain_cast_level.and_then(|level| {
+            let spell = ability.spell.as_ref()?;
+            let slot_i32 = i32::try_from(level).ok()?;
+            if slot_i32 <= i32::from(spell.level) {
+                return None;
+            }
+            let dice = u8::try_from(level)
+                .ok()
+                .and_then(|key| spell.upcast.as_ref()?.dice_by_level.get(&key))?;
+            replace_main_dice(&ability.effects, dice)
+        });
+        let sustain_effects: &[Effect] = sustain_scaled.as_deref().unwrap_or(&ability.effects);
         match target_spec.target_type {
             TargetType::SelfTarget if self_area => {
                 for target in &effective_targets {
@@ -1143,7 +1184,7 @@ pub(super) fn use_resolved_ability(
                         target: Some(*target),
                         ..context_base.clone()
                     };
-                    apply_effects(state, &context, &ability.effects, rng, log)?;
+                    apply_effects(state, &context, sustain_effects, rng, log)?;
                 }
             }
             TargetType::SelfTarget => {
@@ -1151,7 +1192,7 @@ pub(super) fn use_resolved_ability(
                     target: Some(actor),
                     ..context_base
                 };
-                apply_effects(state, &context, &ability.effects, rng, log)?;
+                apply_effects(state, &context, sustain_effects, rng, log)?;
             }
             TargetType::Creature | TargetType::Zone => {
                 for target in &effective_targets {
@@ -1159,7 +1200,7 @@ pub(super) fn use_resolved_ability(
                         target: Some(*target),
                         ..context_base.clone()
                     };
-                    apply_effects(state, &context, &ability.effects, rng, log)?;
+                    apply_effects(state, &context, sustain_effects, rng, log)?;
                 }
             }
         }
