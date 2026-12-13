@@ -375,7 +375,7 @@ abilities:
     cost: {resource: spell-slot-1, amount: 1}
     slot_level: 1
     range: 60
-    target: {type: creature, side: enemy, count: 1}
+    target: {type: creature, side: enemy, count: 1, unique_targets: true, max_target_spread_ft: 30}
     effects:
       - save:
           ability: wis
@@ -384,7 +384,7 @@ abilities:
             - note: "Command (SRD 5.1): on its next turn the target follows a one-word command (Approach, Drop, Flee, Grovel, Halt, or another the GM allows). No effect on undead, if it doesn't understand you, or if the command is directly harmful. Apply the matching condition/move manually."
     ai: {role: control}
     source: "SRD 5.1 Command: WIS save, 1 round."
-    todo: ["Specific command behaviors are manual", "Upcast affects one additional creature per slot level above 1st (within 30 ft of each other); not a dice table"]
+    notes: "Specific one-word command behaviors (Approach, Drop, Flee, Grovel, Halt) and undead/language/harmful-command checks are settled by the DM."
     spell:
       level: 1
       school: enchantment
@@ -394,6 +394,10 @@ abilities:
       classes: [cleric, paladin]
       range_text: "60 feet"
       duration_text: "1 round"
+      upcast:
+        text: "When you cast this spell using a spell slot of 2nd level or higher, you can affect one additional creature for each slot level above 1st. The creatures must be within 30 feet of each other when you target them."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: mage-armor
     name: Mage Armor
     tags: [spell]

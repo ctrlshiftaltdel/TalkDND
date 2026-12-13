@@ -3302,7 +3302,7 @@ fn upcast_tables_cover_every_slot_level() {
             &format!("{label} call-lightning"),
         );
 
-        for id in ["bless", "bane", "hold-person", "hold-monster"] {
+        for id in ["bless", "bane", "command", "hold-person", "hold-monster"] {
             let upcast = spell(registry, id)
                 .upcast
                 .as_ref()
@@ -3328,7 +3328,6 @@ fn upcast_tables_cover_every_slot_level() {
             &[
                 "magic-missile",
                 "sleep",
-                "command",
                 "mage-armor",
                 "shield",
                 "sanctuary",
