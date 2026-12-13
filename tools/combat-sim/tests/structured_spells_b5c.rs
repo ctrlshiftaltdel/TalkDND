@@ -156,6 +156,7 @@ fn build_state(ruleset: &str) -> EncounterState {
         "actions": [
             {"ref": "bless"},
             {"ref": "bane"},
+            {"ref": "command"},
             {"ref": "hold-person"},
             {"ref": "vampiric-touch"},
             {"ref": "call-lightning"}
@@ -692,4 +693,98 @@ fn b5c_05_max_target_spread_ft_content_check_validation() {
             .any(|m| m.contains("test-spread-single") && m.contains("extra_targets_per_level")),
         "{messages:?}"
     );
+}
+
+#[test]
+fn b5c_06_command_upcast_extra_targets_and_edition_spread() {
+    for ruleset in EDITIONS {
+        // Slot 1 allows 1 foe, rejects 2.
+        let mut s = build_state(ruleset);
+        let mut logs = Vec::new();
+        let err = engine::use_ability(
+            &mut s,
+            "Caster",
+            "command",
+            &UseOptions {
+                targets: vec!["Foe1".into(), "Foe2".into()],
+                ..Default::default()
+            },
+            &mut FixedRng(5),
+            &mut logs,
+        )
+        .expect_err("slot-1 command rejects 2 targets");
+        assert!(err.to_string().contains("at most 1 creature"), "{err}");
+
+        // Slot 2 rejects duplicate target and rejects 3 targets, succeeds on 2 within 30 ft.
+        let err = engine::use_ability(
+            &mut s,
+            "Caster",
+            "command",
+            &UseOptions {
+                targets: vec!["Foe1".into(), "Foe1".into()],
+                slot_level: Some(2),
+                ..Default::default()
+            },
+            &mut FixedRng(5),
+            &mut logs,
+        )
+        .expect_err("command rejects duplicate target");
+        assert!(err.to_string().contains("more than once"), "{err}");
+
+        let err = engine::use_ability(
+            &mut s,
+            "Caster",
+            "command",
+            &UseOptions {
+                targets: vec!["Foe1".into(), "Foe2".into(), "Foe3".into()],
+                slot_level: Some(2),
+                ..Default::default()
+            },
+            &mut FixedRng(5),
+            &mut logs,
+        )
+        .expect_err("slot-2 command rejects 3 targets");
+        assert!(err.to_string().contains("at most 2 creature"), "{err}");
+
+        engine::use_ability(
+            &mut s,
+            "Caster",
+            "command",
+            &UseOptions {
+                targets: vec!["Foe1".into(), "Foe2".into()],
+                slot_level: Some(2),
+                ..Default::default()
+            },
+            &mut FixedRng(5),
+            &mut logs,
+        )
+        .expect("slot-2 command succeeds on 2 nearby targets");
+
+        // Foe1 at [5, 10] (25 ft west of Caster [10, 10]) and Foe2 at [15, 10] (25 ft east):
+        // both <= 60 ft from Caster, 50 ft apart (> 30 ft).
+        let mut s2 = build_state(ruleset);
+        let f1 = idx(&s2, "Foe1");
+        let f2 = idx(&s2, "Foe2");
+        s2.combatants[f1].set_cell(5, 10, "floor");
+        s2.combatants[f2].set_cell(15, 10, "floor");
+        s2.rebuild_caches();
+        let res = engine::use_ability(
+            &mut s2,
+            "Caster",
+            "command",
+            &UseOptions {
+                targets: vec!["Foe1".into(), "Foe2".into()],
+                slot_level: Some(2),
+                ..Default::default()
+            },
+            &mut FixedRng(5),
+            &mut logs,
+        );
+        if ruleset == "2014" {
+            let err = res.expect_err("2014 command rejects >30 ft spread");
+            assert!(err.to_string().contains("too far apart"), "{err}");
+        } else {
+            res.expect("2024 command allows >30 ft spread within 60-ft range");
+        }
+    }
 }

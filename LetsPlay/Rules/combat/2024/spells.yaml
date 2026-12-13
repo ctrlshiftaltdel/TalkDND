@@ -988,7 +988,7 @@ abilities:
     cost: {resource: spell-slot-1, amount: 1}
     slot_level: 1
     range: 60
-    target: {type: creature, side: enemy, count: 1}
+    target: {type: creature, side: enemy, count: 1, unique_targets: true}
     effects:
       - save:
           ability: wis
@@ -997,7 +997,7 @@ abilities:
             - note: "Command (2024): on its next turn the target follows a one-word command (Approach, Drop, Flee, Grovel, or Halt). Apply the matching condition/move manually."
     ai: {role: control}
     source: "SRD 5.2.1 Command: WIS save, Instantaneous"
-    todo: ["Specific command behaviors are manual", "Upcast affects one additional creature per slot level above 1 (within 30 ft of each other); not a dice table"]
+    notes: "Specific one-word command behaviors (Approach, Drop, Flee, Grovel, Halt) are settled by the DM."
     spell:
       level: 1
       school: enchantment
@@ -1007,6 +1007,10 @@ abilities:
       classes: [bard, cleric, paladin]
       range_text: "60 feet"
       duration_text: Instantaneous
+      upcast:
+        text: "You can affect one additional creature for each spell slot level above 1."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: mage-armor
     name: Mage Armor
     tags: [spell, abjuration]
