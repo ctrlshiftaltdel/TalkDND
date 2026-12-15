@@ -18,6 +18,10 @@ pub struct TargetSpec {
     /// A lone target receives all repeats.
     #[serde(default, skip_serializing_if = "is_false")]
     pub split_repeated_damage: bool,
+    /// Each listed creature receives one attack roll of the single attack effect.
+    /// A lone target receives all attacks.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub split_repeated_attack: bool,
     /// Forbids repeating the same combatant in the target list.
     #[serde(default, skip_serializing_if = "is_false")]
     pub unique_targets: bool,
@@ -184,8 +188,8 @@ pub struct UpcastSpec {
     pub extra_targets_per_level: Option<u32>,
 }
 
-/// Cantrip growth: display text plus a character-level to dice table for the
-/// main damage roll. Keys are character levels (5/11/17 in the SRD).
+/// Cantrip growth: display text plus a character-level to dice or attack-count
+/// table. Keys are character levels (5/11/17 in the SRD).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CantripScaling {
@@ -193,6 +197,8 @@ pub struct CantripScaling {
     pub text: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dice_by_character_level: BTreeMap<u8, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attacks_by_character_level: BTreeMap<u8, u32>,
 }
 
 /// Structured spell metadata attached to an [`Ability`] that is a spell.
@@ -476,6 +482,32 @@ impl Ability {
             self.id
         ))
     }
+
+    pub(crate) fn split_attack(&self) -> Result<Option<&AttackEffect>, String> {
+        let Some(target) = &self.target else {
+            return Ok(None);
+        };
+        if !target.split_repeated_attack {
+            return Ok(None);
+        }
+        if target.split_repeated_damage {
+            return Err(format!(
+                "ability `{}` cannot set both split_repeated_attack and split_repeated_damage",
+                self.id
+            ));
+        }
+        if let [Effect::Attack(attack)] = self.effects.as_slice() {
+            if target.target_type == TargetType::Creature
+                && target.count.is_some_and(|count| count >= 1)
+            {
+                return Ok(Some(attack));
+            }
+        }
+        Err(format!(
+            "ability `{}` split_repeated_attack requires target.type = creature, target.count >= 1, and a single attack effect",
+            self.id
+        ))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -650,6 +682,7 @@ impl<'de> Deserialize<'de> for Duration {
 pub enum DurationUntil {
     EndOfSourceNextTurn,
     StartOfSourceNextTurn,
+    StartOfTargetNextTurn,
     EndOfTargetNextTurn,
 }
 

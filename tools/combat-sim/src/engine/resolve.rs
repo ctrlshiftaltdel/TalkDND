@@ -518,7 +518,7 @@ pub(super) fn resolve_attack_inner(
             log,
         )?;
     } else {
-        let attack_context = EffectContext {
+        let mut attack_context = EffectContext {
             actor: attacker,
             target: Some(target),
             source: source.cloned(),
@@ -531,6 +531,15 @@ pub(super) fn resolve_attack_inner(
             has_disadvantage: result.mode == RollMode::Disadvantage,
             dc_override: None,
         };
+        if profile.half_on_miss {
+            let half_context = EffectContext {
+                damage_scale: 0.5,
+                crit: false,
+                ..attack_context.clone()
+            };
+            attack_context.damage_dealt =
+                apply_attack_damage_parts(state, &half_context, &profile.damage, rng, log)?;
+        }
         run_mastery_triggers(
             state,
             attacker,

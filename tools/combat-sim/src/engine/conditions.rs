@@ -35,7 +35,9 @@ pub(super) fn apply_condition_internal(
     let active_duration = duration.as_ref().map(|duration| {
         if let Some(until) = duration.until {
             let subject = until_subject.clone().unwrap_or_else(|| match until {
-                DurationUntil::EndOfTargetNextTurn => target_name.clone(),
+                DurationUntil::StartOfTargetNextTurn | DurationUntil::EndOfTargetNextTurn => {
+                    target_name.clone()
+                }
                 DurationUntil::EndOfSourceNextTurn | DurationUntil::StartOfSourceNextTurn => {
                     source_name.clone().unwrap_or_else(|| target_name.clone())
                 }

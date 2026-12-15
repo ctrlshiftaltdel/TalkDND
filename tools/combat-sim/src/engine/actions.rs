@@ -740,6 +740,7 @@ pub(super) fn unarmed_profile(state: &EncounterState, attacker: usize) -> Result
         damage_die_min: None,
         damage_modifier: 0,
         damage_modifier_label: None,
+        half_on_miss: false,
         on_hit: Vec::new(),
         on_miss: Vec::new(),
         tags: Vec::new(),

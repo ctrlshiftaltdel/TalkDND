@@ -3302,7 +3302,33 @@ fn upcast_tables_cover_every_slot_level() {
             &format!("{label} call-lightning"),
         );
 
-        for id in ["bless", "bane", "command", "hold-person", "hold-monster"] {
+        assert_table(
+            &spell(registry, "acid-arrow")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .dice_by_level,
+            &[
+                (3, "5d4"),
+                (4, "6d4"),
+                (5, "7d4"),
+                (6, "8d4"),
+                (7, "9d4"),
+                (8, "10d4"),
+                (9, "11d4"),
+            ],
+            &format!("{label} acid-arrow"),
+        );
+
+        for id in [
+            "bless",
+            "bane",
+            "command",
+            "hold-person",
+            "hold-monster",
+            "magic-missile",
+            "scorching-ray",
+        ] {
             let upcast = spell(registry, id)
                 .upcast
                 .as_ref()
@@ -3321,22 +3347,10 @@ fn upcast_tables_cover_every_slot_level() {
 
     // Upcast that is not a main-damage/heal dice table or extra_targets_per_level
     // stays unmodelled: an upcast block without the slot's key fails closed in
-    // cast --slot, so extra darts/pools and persistent areas keep manual handling.
+    // cast --slot, so pools and persistent areas keep manual handling.
     for (registry, ids) in [
-        (
-            &y2014,
-            &[
-                "magic-missile",
-                "sleep",
-                "mage-armor",
-                "shield",
-                "sanctuary",
-            ][..],
-        ),
-        (
-            &y2024,
-            &["magic-missile", "sleep", "sanctuary", "shield"][..],
-        ),
+        (&y2014, &["sleep", "mage-armor", "shield", "sanctuary"][..]),
+        (&y2024, &["sleep", "sanctuary", "shield"][..]),
     ] {
         for id in ids {
             assert!(
@@ -3378,6 +3392,26 @@ fn cantrip_scaling_covers_levels_5_11_17() {
                 .dice_by_character_level,
             &[(5, "2d8"), (11, "3d8"), (17, "4d8")],
             "{prefix} sacred-flame",
+        );
+        let eb_attacks = &spell(registry, "eldritch-blast")
+            .cantrip_scaling
+            .as_ref()
+            .expect("eldritch-blast cantrip_scaling")
+            .attacks_by_character_level;
+        assert_eq!(
+            eb_attacks.get(&5),
+            Some(&2),
+            "{prefix} eldritch-blast level 5"
+        );
+        assert_eq!(
+            eb_attacks.get(&11),
+            Some(&3),
+            "{prefix} eldritch-blast level 11"
+        );
+        assert_eq!(
+            eb_attacks.get(&17),
+            Some(&4),
+            "{prefix} eldritch-blast level 17"
         );
         for id in ["mage-hand", "minor-illusion", "guidance", "mending"] {
             // The tracked pack also supplies these ids (e.g. 2024 guidance)

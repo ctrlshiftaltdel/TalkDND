@@ -514,7 +514,7 @@ pub(super) fn expire_start_phases(state: &mut EncounterState, index: usize, log:
     for instance in state.combatants[index].conditions.clone() {
         let expired = match &instance.duration {
             Some(ActiveDuration::Until {
-                until: DurationUntil::StartOfSourceNextTurn,
+                until: DurationUntil::StartOfSourceNextTurn | DurationUntil::StartOfTargetNextTurn,
                 subject,
                 end_round,
             }) => subject.eq_ignore_ascii_case(&name) && state.round >= *end_round,
@@ -567,7 +567,11 @@ pub(super) fn expire_subject_conditions(
                     end_round,
                 }) => {
                     let matches_phase = match phase {
-                        UntilPhase::Start => *until == DurationUntil::StartOfSourceNextTurn,
+                        UntilPhase::Start => matches!(
+                            until,
+                            DurationUntil::StartOfSourceNextTurn
+                                | DurationUntil::StartOfTargetNextTurn
+                        ),
                         UntilPhase::End => matches!(
                             until,
                             DurationUntil::EndOfSourceNextTurn | DurationUntil::EndOfTargetNextTurn

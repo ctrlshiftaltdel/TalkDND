@@ -773,6 +773,14 @@ pub(super) fn apply_attack_damage_parts(
             }
         }
     }
+    if (context.damage_scale - 1.0).abs() > f64::EPSILON {
+        for (record, _) in &mut rolls {
+            record.total = ((record.total as f64) * context.damage_scale).floor() as i32;
+            if log.enabled() {
+                record.text = format!("{} x{}", record.text, context.damage_scale);
+            }
+        }
+    }
     let tags = context
         .source
         .as_ref()
@@ -1028,15 +1036,16 @@ pub(super) fn run_condition_triggers(
     if state.combatants[owner].is_dead() || state.combatants[owner].conditions.is_empty() {
         return;
     }
-    let condition_ids: Vec<String> = state.combatants[owner]
+    let active_conditions: Vec<(String, Option<u32>)> = state.combatants[owner]
         .conditions
         .iter()
-        .map(|active| active.condition.clone())
+        .map(|active| (active.condition.clone(), active.cast_level))
         .collect();
-    for condition_id in condition_ids {
+    for (condition_id, cast_level) in active_conditions {
         let Some(def) = state.content.conditions.get(&condition_id).cloned() else {
             continue;
         };
+        let slot_level = cast_level.map(|level| level as i32);
         for (index, trigger) in def.triggers.iter().enumerate() {
             if trigger.on != when {
                 continue;
@@ -1059,7 +1068,7 @@ pub(super) fn run_condition_triggers(
                 has_advantage: false,
                 has_disadvantage: false,
                 damage_dealt: 0,
-                slot_level: None,
+                slot_level,
                 current_attack_total: None,
                 current_ac: None,
                 ability: None,
@@ -1082,7 +1091,7 @@ pub(super) fn run_condition_triggers(
                 id: def.id.clone(),
                 name: def.display_name().to_string(),
                 tags: Vec::new(),
-                slot_level: None,
+                slot_level,
                 concentration: false,
                 params: BTreeMap::new(),
                 duration: None,

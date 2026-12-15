@@ -23,6 +23,7 @@ pub(super) struct AttackProfile {
     pub(super) damage_modifier: i32,
     /// Optional label printed next to `damage_modifier` in damage roll logs.
     pub(super) damage_modifier_label: Option<String>,
+    pub(super) half_on_miss: bool,
     pub(super) on_hit: Vec<Effect>,
     pub(super) on_miss: Vec<Effect>,
     pub(super) tags: Vec<String>,
@@ -45,6 +46,7 @@ impl AttackProfile {
             damage_die_min: attack.damage_die_min,
             damage_modifier: 0,
             damage_modifier_label: None,
+            half_on_miss: false,
             on_hit: attack.on_hit.clone(),
             on_miss: Vec::new(),
             tags: Vec::new(),
@@ -76,6 +78,7 @@ impl AttackProfile {
             damage_die_min: None,
             damage_modifier: 0,
             damage_modifier_label: None,
+            half_on_miss: effect.half_on_miss,
             on_hit: effect.on_hit.clone(),
             on_miss: effect.on_miss.clone(),
             tags: source.tags.clone(),

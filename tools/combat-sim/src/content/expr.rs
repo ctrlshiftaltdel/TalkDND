@@ -171,11 +171,14 @@ pub fn evaluate(template: &str, context: &ExprContext) -> Result<(String, DiceEx
     context.evaluate(template)
 }
 
-/// Statically validates an expression template by substituting `0` for every
-/// allowed variable and parsing the result.
+/// Statically validates an expression template by substituting dummy values
+/// (`1` for `slot_level`, `0` for all other allowed variables) and parsing the
+/// result.
 pub fn validate_template(template: &str) -> Result<()> {
     let substituted = substitute(template, |name| {
-        if VARIABLES.contains(&name) {
+        if name == "slot_level" {
+            Ok("1".to_string())
+        } else if VARIABLES.contains(&name) {
             Ok("0".to_string())
         } else if let Some(param) = name.strip_prefix("param.") {
             if param.is_empty() {

@@ -29,3 +29,8 @@ conditions:
   - id: carrying
     flags: [speed_halved]
     manual: "Carrying/dragging a creature: Speed halved. Remove when the load is put down."
+  - id: acid-arrow-burning
+    triggers:
+      - on: end_of_turn
+        effects:
+          - damage: {dice: "{slot_level}d4", type: acid}

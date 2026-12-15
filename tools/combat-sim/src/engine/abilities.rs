@@ -890,6 +890,7 @@ pub(super) fn use_resolved_ability(
     let target_spec = ability.target.clone().unwrap_or_default();
     let self_area = is_self_source_area(ability);
     let split_damage = ability.split_damage().map_err(anyhow::Error::msg)?;
+    let split_attack = ability.split_attack().map_err(anyhow::Error::msg)?;
     let mut effective_targets: Vec<usize> = targets.to_vec();
     let mut self_area_facing = None;
     match target_spec.target_type {
@@ -974,7 +975,18 @@ pub(super) fn use_resolved_ability(
             } else {
                 0
             };
-            let max = (base_max + extra_targets) as usize;
+            let split_attack_count = if split_attack.is_some() {
+                Some(effective_attack_count(
+                    state,
+                    actor,
+                    ability,
+                    base_max,
+                    if cast.sustain { None } else { cast.slot_level },
+                ))
+            } else {
+                None
+            };
+            let max = split_attack_count.unwrap_or(base_max + extra_targets) as usize;
             if targets.len() > max {
                 bail!(
                     "`{}` targets at most {max} creature(s)",
@@ -994,11 +1006,19 @@ pub(super) fn use_resolved_ability(
                 }
             }
             if let Some(damage) = split_damage {
-                if targets.len() > 1 && targets.len() != damage.repeat as usize {
+                let effective_repeat = damage.repeat + extra_targets;
+                if targets.len() > 1 && targets.len() != effective_repeat as usize {
                     bail!(
-                        "`{}` needs one target or one target entry per damage repeat ({} entries)",
+                        "`{}` needs one target or one target entry per damage repeat ({effective_repeat} entries)",
                         ability.display_name(),
-                        damage.repeat
+                    );
+                }
+            }
+            if let Some(attack_count) = split_attack_count {
+                if targets.len() > 1 && targets.len() != attack_count as usize {
+                    bail!(
+                        "`{}` needs one target or one target entry per attack ({attack_count} entries)",
+                        ability.display_name(),
                     );
                 }
             }
@@ -1443,22 +1463,64 @@ pub(super) fn use_resolved_ability(
             };
             apply_effects(state, &context, &effects, rng, log)?;
         }
-        TargetType::Creature if split_damage.is_some() && effective_targets.len() > 1 => {
+        TargetType::Creature if split_damage.is_some() => {
             let [Effect::Damage(damage)] = effects.as_ref() else {
                 unreachable!("split damage validated before spell settlement");
             };
-            let mut resolved_targets = BTreeSet::new();
-            for &target in &effective_targets {
-                if !resolved_targets.insert(target) {
+            let effective_repeat = damage.repeat + extra_targets_for_cast(ability, slot_level);
+            if effective_targets.len() == 1 {
+                let mut damage = damage.clone();
+                damage.repeat = effective_repeat;
+                let context = EffectContext {
+                    target: Some(effective_targets[0]),
+                    ..context_base.clone()
+                };
+                apply_damage_effect(state, &context, &damage, rng, log)?;
+            } else {
+                let mut resolved_targets = BTreeSet::new();
+                for &target in &effective_targets {
+                    if !resolved_targets.insert(target) {
+                        continue;
+                    }
+                    let mut damage = damage.clone();
+                    damage.repeat =
+                        effective_targets.iter().filter(|&&id| id == target).count() as u32;
+                    let context = EffectContext {
+                        target: Some(target),
+                        ..context_base.clone()
+                    };
+                    apply_damage_effect(state, &context, &damage, rng, log)?;
+                }
+            }
+        }
+        TargetType::Creature if split_attack.is_some() => {
+            let base_count = target_spec.count.unwrap_or(1).max(1);
+            let effective_count =
+                effective_attack_count(state, actor, ability, base_count, slot_level);
+            let attack_targets: Vec<usize> = if effective_targets.len() == 1 {
+                vec![effective_targets[0]; effective_count as usize]
+            } else {
+                effective_targets.clone()
+            };
+            let mut logged_dead = BTreeSet::new();
+            for target in attack_targets {
+                if state.combatants[actor].is_dead() {
+                    break;
+                }
+                if state.combatants[target].is_dead() {
+                    if logged_dead.insert(target) {
+                        let name = &state.combatants[target].name;
+                        log.log(format_args!(
+                            "{name} is already down; remaining attack(s) have no effect"
+                        ));
+                    }
                     continue;
                 }
-                let mut damage = damage.clone();
-                damage.repeat = effective_targets.iter().filter(|&&id| id == target).count() as u32;
                 let context = EffectContext {
                     target: Some(target),
                     ..context_base.clone()
                 };
-                apply_damage_effect(state, &context, &damage, rng, log)?;
+                apply_effects(state, &context, &effects, rng, log)?;
             }
         }
         TargetType::Creature | TargetType::Zone => {
@@ -2027,6 +2089,36 @@ pub(crate) fn use_lair_action_with_manual_confirmation(
     Ok(())
 }
 
+fn effective_attack_count(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+    base_count: u32,
+    requested_slot: Option<i32>,
+) -> u32 {
+    if let Some(spell) = &ability.spell {
+        if spell.level == 0 {
+            if let Some(scaling) = &spell.cantrip_scaling {
+                if !scaling.attacks_by_character_level.is_empty() {
+                    let level = state.combatants[actor].creature.level;
+                    if let Some(count) = level.and_then(|level| {
+                        scaling
+                            .attacks_by_character_level
+                            .iter()
+                            .rev()
+                            .find(|(key, _)| i32::from(**key) <= level)
+                            .map(|(_, count)| *count)
+                    }) {
+                        return count.max(1);
+                    }
+                }
+            }
+            return base_count;
+        }
+    }
+    base_count + extra_targets_for_cast(ability, requested_slot)
+}
+
 fn extra_targets_for_cast(ability: &Ability, requested_slot: Option<i32>) -> u32 {
     let Some(spell) = &ability.spell else {
         return 0;
@@ -2039,7 +2131,14 @@ fn extra_targets_for_cast(ability: &Ability, requested_slot: Option<i32>) -> u32
         return 0;
     };
     let base_level = i32::from(spell.level);
-    let effective_slot = requested_slot.or(ability.slot_level).unwrap_or(base_level);
+    let cost_slot = ability
+        .cost
+        .as_ref()
+        .and_then(|cost| cost_slot_level(&cost.resource));
+    let effective_slot = requested_slot
+        .or(cost_slot)
+        .or(ability.slot_level)
+        .unwrap_or(base_level);
     if effective_slot <= base_level || effective_slot > 9 {
         return 0;
     }

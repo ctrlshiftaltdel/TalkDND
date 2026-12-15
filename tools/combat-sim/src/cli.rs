@@ -1093,6 +1093,7 @@ impl From<LiquidAbilityArg> for FallAbility {
 pub enum UntilArg {
     StartOfSourceNextTurn,
     EndOfSourceNextTurn,
+    StartOfTargetNextTurn,
     EndOfTargetNextTurn,
 }
 
@@ -1101,6 +1102,7 @@ impl From<UntilArg> for crate::content::schema::DurationUntil {
         match value {
             UntilArg::StartOfSourceNextTurn => Self::StartOfSourceNextTurn,
             UntilArg::EndOfSourceNextTurn => Self::EndOfSourceNextTurn,
+            UntilArg::StartOfTargetNextTurn => Self::StartOfTargetNextTurn,
             UntilArg::EndOfTargetNextTurn => Self::EndOfTargetNextTurn,
         }
     }
