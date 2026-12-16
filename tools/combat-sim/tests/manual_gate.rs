@@ -917,11 +917,11 @@ fn z50_real_long_casting_spells_still_carry_automation_and_manual_text() {
 }
 
 #[test]
-fn z50_real_false_life_is_still_refused_without_confirmation() {
-    for (label, ruleset) in [("false-life-2014", "2014"), ("false-life-2024", "2024")] {
+fn z50_real_detect_magic_is_still_refused_without_confirmation() {
+    for (label, ruleset) in [("detect-magic-2014", "2014"), ("detect-magic-2024", "2024")] {
         let scratch = Scratch::new(label);
         let path = scratch.dir.join("gate.state.json");
-        real_state(ruleset, "false-life")
+        real_state(ruleset, "detect-magic")
             .save(&path)
             .expect("save real caster state");
         let ctx = Context {
@@ -932,8 +932,8 @@ fn z50_real_false_life_is_still_refused_without_confirmation() {
             player: false,
         };
         let before = fs::read(&path).expect("read state bytes");
-        let error = service::cast(&ctx, cast_request("false-life", &[], None, Some(false)))
-            .expect_err("false-life settles nothing in the engine");
+        let error = service::cast(&ctx, cast_request("detect-magic", &[], None, Some(false)))
+            .expect_err("detect-magic settles nothing in the engine");
         assert!(
             error.to_string().contains("needs manual settlement"),
             "{ruleset}: {error}"
@@ -941,7 +941,7 @@ fn z50_real_false_life_is_still_refused_without_confirmation() {
         assert_eq!(
             fs::read(&path).expect("read state bytes"),
             before,
-            "{ruleset} false-life rejection writes nothing"
+            "{ruleset} detect-magic rejection writes nothing"
         );
         drop(scratch);
     }

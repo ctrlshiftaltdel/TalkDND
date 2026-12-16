@@ -1029,6 +1029,11 @@ pub(super) fn replace_all_main_dice(effects: &[Effect], dice: &str) -> Vec<Effec
                 heal.dice = Some(ExprValue::Text(dice.to_string()));
                 Effect::Heal(heal)
             }
+            Effect::TempHp(temp_hp) => {
+                let mut temp_hp = temp_hp.clone();
+                temp_hp.dice = ExprValue::Text(dice.to_string());
+                Effect::TempHp(temp_hp)
+            }
             Effect::Damage(damage) => {
                 let mut damage = damage.clone();
                 damage.dice = ExprValue::Text(dice.to_string());
@@ -1244,6 +1249,7 @@ fn has_scalable_main_dice(effects: &[Effect]) -> bool {
             .iter()
             .any(|inner| matches!(inner, Effect::Damage(_))),
         Effect::Heal(heal) => heal.dice.is_some(),
+        Effect::TempHp(_) => true,
         // A bare top-level damage (e.g. Wall of Fire's chosen-side tick) is a
         // main instance too (Z-23).
         Effect::Damage(_) => true,

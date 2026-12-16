@@ -314,8 +314,10 @@ pub(super) fn resolve_attack_inner(
             &attacker_context,
             source,
         ) {
-            if collected.modifier.effect == ModifierEffect::Bonus
-                && modifier_available(state, &state.combatants[attacker], &collected, None)
+            if matches!(
+                collected.modifier.effect,
+                ModifierEffect::Bonus | ModifierEffect::Penalty
+            ) && modifier_available(state, &state.combatants[attacker], &collected, None)
             {
                 bonuses.extend(roll_bonus_terms(
                     state,
@@ -338,7 +340,10 @@ pub(super) fn resolve_attack_inner(
             &target_context,
             None,
         ) {
-            if collected.modifier.effect == ModifierEffect::Bonus {
+            if matches!(
+                collected.modifier.effect,
+                ModifierEffect::Bonus | ModifierEffect::Penalty
+            ) {
                 bonuses.extend(roll_bonus_terms(
                     state,
                     target,
@@ -517,6 +522,16 @@ pub(super) fn resolve_attack_inner(
             rng,
             log,
         )?;
+        run_condition_triggers_for(
+            state,
+            attacker,
+            TriggerWhen::OnHit,
+            Some(target),
+            profile,
+            &attack_context,
+            rng,
+            log,
+        )?;
     } else {
         let mut attack_context = EffectContext {
             actor: attacker,
@@ -552,6 +567,16 @@ pub(super) fn resolve_attack_inner(
         )?;
         apply_effects(state, &attack_context, &profile.on_miss, rng, log)?;
         run_owned_triggers_for(
+            state,
+            attacker,
+            TriggerWhen::OnMiss,
+            Some(target),
+            profile,
+            &attack_context,
+            rng,
+            log,
+        )?;
+        run_condition_triggers_for(
             state,
             attacker,
             TriggerWhen::OnMiss,

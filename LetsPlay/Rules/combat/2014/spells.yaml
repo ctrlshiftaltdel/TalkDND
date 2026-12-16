@@ -628,7 +628,8 @@ abilities:
           to_hit: "{spell_attack}"
           kind: ranged
           damage: [{dice: "1d8", type: cold}]
-          on_hit: [{note: "Ray of Frost: target's speed is reduced by 10 feet until the start of your next turn."}]
+          on_hit:
+            - apply_condition: {condition: ray-of-frost-slowed, to: target, duration: {until: start_of_source_next_turn}}
     ai: {role: damage}
     source: "SRD 5.1 Ray of Frost"
     spell:
@@ -654,8 +655,10 @@ abilities:
           to_hit: "{spell_attack}"
           kind: ranged
           damage: [{dice: "1d8", type: necrotic}]
-          on_hit: [{note: "Chill Touch (2014): target can't regain HP until the start of your next turn; if undead, it also has disadvantage on attack rolls against you."}]
+          on_hit:
+            - apply_condition: {condition: chill-touch-no-heal, to: target, duration: {until: start_of_source_next_turn}}
     ai: {role: damage}
+    notes: "If the target is undead, it also has disadvantage on attack rolls against you until the end of your next turn."
     source: "SRD 5.1 Chill Touch"
     spell:
       level: 0
@@ -954,7 +957,7 @@ abilities:
     range: 0
     target: {type: self}
     effects:
-      - note: "False Life (2014): gain 1d4+4 temporary HP (+5 per slot level above 1st) for 1 hour. Apply with `temp <amount>`."
+      - temp_hp: {dice: "1d4+4", to: self}
     ai: {role: defense}
     source: "SRD 5.1 False Life: 1d4+4 temporary HP for 1 hour"
     spell:
@@ -969,6 +972,17 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: Self
       duration_text: "1 hour"
+      upcast:
+        text: "At Higher Levels: When you cast this spell using a spell slot of 2nd level or higher, you gain 5 additional temporary hit points for each slot level above 1st."
+        dice_by_level:
+          2: "1d4+9"
+          3: "1d4+14"
+          4: "1d4+19"
+          5: "1d4+24"
+          6: "1d4+29"
+          7: "1d4+34"
+          8: "1d4+39"
+          9: "1d4+44"
   - id: divine-favor
     name: Divine Favor
     tags: [spell, evocation]
@@ -978,8 +992,9 @@ abilities:
     range: 0
     target: {type: self}
     concentration: true
+    duration: {minutes: 1}
     effects:
-      - note: "Divine Favor (2014): concentration up to 1 minute; your weapon attacks deal an extra 1d4 radiant damage on a hit."
+      - apply_condition: {condition: divine-favor, to: self, duration: {minutes: 1}}
     ai: {role: buff}
     source: "SRD 5.1 Divine Favor: concentration, +1d4 radiant on weapon hits"
     spell:

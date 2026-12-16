@@ -1070,7 +1070,8 @@ abilities:
           to_hit: "{spell_attack}"
           kind: ranged
           damage: [{dice: "1d8", type: cold}]
-          on_hit: [{note: "Ray of Frost: target's Speed is reduced by 10 feet until the start of your next turn."}]
+          on_hit:
+            - apply_condition: {condition: ray-of-frost-slowed, to: target, duration: {until: start_of_source_next_turn}}
     ai: {role: damage}
     source: "SRD 5.2.1 Ray of Frost"
     spell:
@@ -1096,7 +1097,8 @@ abilities:
           to_hit: "{spell_attack}"
           kind: melee
           damage: [{dice: "1d10", type: necrotic}]
-          on_hit: [{note: "Chill Touch (2024): target can't regain Hit Points until the end of your next turn."}]
+          on_hit:
+            - apply_condition: {condition: chill-touch-no-heal, to: target, duration: {until: end_of_source_next_turn}}
     ai: {role: damage}
     source: "SRD 5.2.1 Chill Touch: melee spell attack, 1d10 necrotic"
     spell:
@@ -1433,7 +1435,7 @@ abilities:
     range: 0
     target: {type: self}
     effects:
-      - note: "False Life (2024): gain 2d4+4 temporary HP (+5 per slot level above 1). Apply with `temp <amount>`."
+      - temp_hp: {dice: "2d4+4", to: self}
     ai: {role: defense}
     source: "SRD 5.2.1 False Life: 2d4+4 temporary HP"
     spell:
@@ -1448,6 +1450,17 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: Self
       duration_text: Instantaneous
+      upcast:
+        text: "Using a Higher-Level Spell Slot: You gain 5 additional Temporary Hit Points for each spell slot level above 1."
+        dice_by_level:
+          2: "2d4+9"
+          3: "2d4+14"
+          4: "2d4+19"
+          5: "2d4+24"
+          6: "2d4+29"
+          7: "2d4+34"
+          8: "2d4+39"
+          9: "2d4+44"
   - id: divine-favor
     name: Divine Favor
     tags: [spell, transmutation]
@@ -1456,8 +1469,10 @@ abilities:
     slot_level: 1
     range: 0
     target: {type: self}
+    concentration: false
+    duration: {minutes: 1}
     effects:
-      - note: "Divine Favor (2024, no concentration, 1 minute): your attacks with weapons deal an extra 1d4 radiant damage on a hit."
+      - apply_condition: {condition: divine-favor, to: self, duration: {minutes: 1}}
     ai: {role: buff}
     source: "SRD 5.2.1 Divine Favor: no concentration, +1d4 radiant on weapon hits"
     spell:

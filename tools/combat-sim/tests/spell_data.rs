@@ -3345,6 +3345,44 @@ fn upcast_tables_cover_every_slot_level() {
         }
     }
 
+    // Wave B7: False Life upcasts +5 temporary HP per slot level above 1 in both editions.
+    assert_table(
+        &spell(&y2014, "false-life")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .dice_by_level,
+        &[
+            (2, "1d4+9"),
+            (3, "1d4+14"),
+            (4, "1d4+19"),
+            (5, "1d4+24"),
+            (6, "1d4+29"),
+            (7, "1d4+34"),
+            (8, "1d4+39"),
+            (9, "1d4+44"),
+        ],
+        "2014 false-life",
+    );
+    assert_table(
+        &spell(&y2024, "false-life")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .dice_by_level,
+        &[
+            (2, "2d4+9"),
+            (3, "2d4+14"),
+            (4, "2d4+19"),
+            (5, "2d4+24"),
+            (6, "2d4+29"),
+            (7, "2d4+34"),
+            (8, "2d4+39"),
+            (9, "2d4+44"),
+        ],
+        "2024 false-life",
+    );
+
     // Upcast that is not a main-damage/heal dice table or extra_targets_per_level
     // stays unmodelled: an upcast block without the slot's key fails closed in
     // cast --slot, so pools and persistent areas keep manual handling.

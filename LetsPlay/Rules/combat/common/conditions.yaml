@@ -94,7 +94,9 @@ conditions:
     implies: [restrained]
     manual: "Weighted net: action + DC 10 STR check frees self or a creature within reach; net AC 10, 12 HP."
   - id: baned
-    manual: "Subtract 1d4 from attack rolls and saving throws while under Bane (apply with `roll 1d4`)."
+    modifiers:
+      - {applies: attack_roll, effect: penalty, value: "1d4"}
+      - {applies: save, effect: penalty, value: "1d4"}
   - id: faerie-fire
     modifiers:
       - {applies: incoming_attack, effect: advantage}
@@ -224,3 +226,18 @@ conditions:
       - {applies: attack_roll, effect: disadvantage}
       - {applies: check, effect: disadvantage}
     manual: "Eyebite (2014, Sickened): disadvantage on attack rolls and ability checks; WIS save at the end of each of its turns to end."
+  # --- Wave B7 everyday combat buff/debuff helper conditions ---
+  - id: ray-of-frost-slowed
+    name: Ray of Frost (Slowed)
+    modifiers:
+      - {applies: speed, effect: bonus, value: -10}
+  - id: chill-touch-no-heal
+    name: Chill Touch (No Healing)
+    modifiers:
+      - {applies: healing_received, effect: immunity}
+  - id: divine-favor
+    name: Divine Favor
+    triggers:
+      - on: on_hit
+        when: {not: {is_spell: true}}
+        effects: [{damage: {dice: "1d4", type: radiant}}]

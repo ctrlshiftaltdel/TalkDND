@@ -2029,6 +2029,9 @@ impl<'a> Walker<'a> {
                     self.error("`heal` must specify either `dice` or `half_damage_dealt: true`");
                 }
             },
+            Effect::TempHp(temp_hp) => {
+                self.expression(&temp_hp.dice, "temp_hp dice");
+            }
             Effect::ApplyCondition(apply) => {
                 self.condition_ref(&apply.condition);
                 self.duration(apply.duration.as_ref());
@@ -2314,6 +2317,7 @@ fn has_main_dice_effect(effects: &[Effect]) -> bool {
             .iter()
             .any(|nested| matches!(nested, Effect::Damage(_))),
         Effect::Heal(heal) => heal.dice.is_some(),
+        Effect::TempHp(_) => true,
         _ => false,
     })
 }

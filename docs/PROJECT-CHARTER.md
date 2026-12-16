@@ -231,6 +231,12 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-16 — Wave B7: everyday combat buffs, debuffs & temporary HP spells
+
+- **Edition-agnostic primitives**: added `Effect::TempHp(TempHpEffect)` (with D&D non-stacking `max(current, rolled)` semantics, upcast `replace_main_dice` scaling, and `content::check` validation) for `false-life`; wired `ModifierEffect::Immunity` on `ModifierApplies::HealingReceived` across both spell healing (`apply_heal_effect`) and direct healing (`engine::heal`) to block healing and prevent 0-HP revival for `chill-touch`; added `ModifierEffect::Penalty` across attack rolls, saves, save-fail forecasts, damage rolls, healing, AC, speed, and AI scoring for `bane`; added `run_condition_triggers_for` so `ConditionDef.triggers` (`on_hit`/`on_miss`) fire with `crit`, `is_spell`, `attack` facts, condition immunity, and `once_per` for `divine-favor`.
+- **Dual-edition spell & condition data**: added helper conditions `ray-of-frost-slowed`, `chill-touch-no-heal`, and `divine-favor` plus automated `baned` modifiers in `LetsPlay/Rules/combat/common/conditions.yaml`, and structured `false-life` (2014 `1d4+4` vs 2024 `2d4+4`, +5/slot upcast 2..=9), `ray-of-frost` (-10 ft speed until start of source's next turn), `chill-touch` (2014 `start_of_source_next_turn` vs 2024 `end_of_source_next_turn`), `bane`, and `divine-favor` (2014 concentration vs 2024 non-concentration) across both `2014/spells.yaml` and `2024/spells.yaml`.
+- **Verification & invariants**: added `tools/combat-sim/tests/structured_spells_b7.rs` and `docs/decisions/2026-12-16-wave-b7-combat-buffs-debuffs-design.md`, and updated `spell_data.rs` and `manual_gate.rs`. `STATE_SCHEMA_VERSION` stays `1`, save schema stays `10`, no `.pack.json` or `LetsPlay/AGENTS.md` edits, and zero new crate dependencies.
+
 ### 2026-12-15 — Wave B6: multi-projectile/ray/beam scaling, Acid Arrow, Shocking Grasp duration, and `spells.yaml` deduplication
 
 - **Data hygiene**: removed the duplicate 4-spell block (`chain-lightning`, `delayed-blast-fireball`, `sunbeam`, `eyebite`) from both `LetsPlay/Rules/combat/2014/spells.yaml` and `2024/spells.yaml`, and extracted `tools/combat-sim/src/content/check/spells.rs` from `content/check.rs` so every `tools/*/src/**/*.rs` file stays `<= 2,500` lines.

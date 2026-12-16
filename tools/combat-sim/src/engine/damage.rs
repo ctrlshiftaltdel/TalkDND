@@ -500,13 +500,19 @@ pub fn heal(
         for collected in
             collect_modifiers(state, source, ModifierApplies::HealingDone, &context, None)
         {
-            if collected.modifier.effect == ModifierEffect::Bonus {
+            if matches!(
+                collected.modifier.effect,
+                ModifierEffect::Bonus | ModifierEffect::Penalty
+            ) {
                 if let Some(value) = &collected.modifier.value {
                     let context = score_context(&state.combatants[source]).with_slot_level(1);
                     let (_, expression) = evaluate_value(&context, value)?;
-                    let extra = expression.roll(rng).total;
-                    amount += extra;
-                    terms.push(format!("+{extra}[{}]", collected.label));
+                    let mut delta = expression.roll(rng).total;
+                    if collected.modifier.effect == ModifierEffect::Penalty {
+                        delta = -delta;
+                    }
+                    amount += delta;
+                    terms.push(format!("{delta:+}[{}]", collected.label));
                 }
             }
         }
@@ -533,22 +539,38 @@ pub fn heal(
         source_has_any_component: false,
     };
     let received_value_context = score_context(&state.combatants[from_index.unwrap_or(target)]);
-    for collected in collect_modifiers(
+    let received_modifiers = collect_modifiers(
         state,
         target,
         ModifierApplies::HealingReceived,
         &received_context,
         None,
-    ) {
-        if collected.modifier.effect == ModifierEffect::Bonus {
+    );
+    if let Some(blocked) = received_modifiers
+        .iter()
+        .find(|collected| collected.modifier.effect == ModifierEffect::Immunity)
+    {
+        let name = state.combatants[target].name.clone();
+        log.log(format_args!("{name} cannot regain HP ({})", blocked.label));
+        return Ok(());
+    }
+    for collected in &received_modifiers {
+        if matches!(
+            collected.modifier.effect,
+            ModifierEffect::Bonus | ModifierEffect::Penalty
+        ) {
             if let Some(value) = &collected.modifier.value {
                 let (_, expression) = evaluate_value(&received_value_context, value)?;
-                let extra = expression.roll(rng).total;
-                amount += extra;
-                terms.push(format!("{extra:+}[{}]", collected.label));
+                let mut delta = expression.roll(rng).total;
+                if collected.modifier.effect == ModifierEffect::Penalty {
+                    delta = -delta;
+                }
+                amount += delta;
+                terms.push(format!("{delta:+}[{}]", collected.label));
             }
         }
     }
+    amount = amount.max(0);
     let name = state.combatants[target].name.clone();
     let before = state.combatants[target].hp;
     let max_hp = effective_max_hp(state, target);

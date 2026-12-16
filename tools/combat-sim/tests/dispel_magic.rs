@@ -1631,7 +1631,7 @@ fn content_check_rejects_upcast_dice_without_main_dice_effect() {
     let (errors, text) = check_errors(ability);
     assert!(errors > 0);
     assert!(
-        text.contains("requires a main Attack, Save-Damage, or Heal effect"),
+        text.contains("requires a main Attack, Save-Damage, Heal, or TempHp effect"),
         "{text}"
     );
 }
