@@ -85,5 +85,6 @@ LetsPlay/tools/pdf2md/.venv/
 .venv/
 .pytest_cache/
 
-# --- OS clutter ---
+# --- OS clutter & local temp workspace ---
 .DS_Store
+temp/
