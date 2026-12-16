@@ -11,6 +11,7 @@ pub enum Effect {
     Save(SaveEffect),
     Damage(DamageEffect),
     Heal(HealEffect),
+    TempHp(TempHpEffect),
     ApplyCondition(ApplyConditionEffect),
     RemoveCondition(RemoveConditionEffect),
     ForcedMove(ForcedMoveEffect),
@@ -33,6 +34,7 @@ const EFFECT_KEYS: &[&str] = &[
     "save",
     "damage",
     "heal",
+    "temp_hp",
     "apply_condition",
     "remove_condition",
     "forced_move",
@@ -81,6 +83,7 @@ impl<'de> Deserialize<'de> for Effect {
                     "save" => Effect::Save(map.next_value()?),
                     "damage" => Effect::Damage(map.next_value()?),
                     "heal" => Effect::Heal(map.next_value()?),
+                    "temp_hp" => Effect::TempHp(map.next_value()?),
                     "apply_condition" => Effect::ApplyCondition(map.next_value()?),
                     "remove_condition" => Effect::RemoveCondition(map.next_value()?),
                     "forced_move" => Effect::ForcedMove(map.next_value()?),
@@ -255,6 +258,14 @@ pub struct HealEffect {
     pub dice: Option<ExprValue>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub half_damage_dealt: bool,
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TempHpEffect {
+    pub dice: ExprValue,
     #[serde(default, skip_serializing_if = "is_default_target")]
     pub to: TargetRef,
 }
@@ -652,6 +663,7 @@ pub enum ModifierEffect {
     Advantage,
     Disadvantage,
     Bonus,
+    Penalty,
     AutoFail,
     AutoCrit,
     Resistance,

@@ -319,6 +319,17 @@ pub(super) fn flat_bonus_term(value: i32, label: impl Into<String>) -> BonusTerm
     }
 }
 
+pub(super) fn negate_roll_record(mut record: RollRecord) -> RollRecord {
+    record.total = -record.total;
+    record.modifier = -record.modifier;
+    if let Some((lhs, _)) = record.text.split_once('=') {
+        record.text = format!("-{lhs}={}", record.total);
+    } else {
+        record.text = record.total.to_string();
+    }
+    record
+}
+
 pub(super) fn roll_bonus_terms(
     state: &EncounterState,
     owner: usize,
@@ -334,7 +345,10 @@ pub(super) fn roll_bonus_terms(
             .as_ref()
             .ok_or_else(|| anyhow!("modifier from `{}` has no value", collected.label))?;
         let (_, expression) = evaluate_value(&context, value)?;
-        let record = expression.roll(rng);
+        let mut record = expression.roll(rng);
+        if modifier.effect == ModifierEffect::Penalty {
+            record = negate_roll_record(record);
+        }
         terms.push(BonusTerm {
             label: collected.label.clone(),
             record,
@@ -374,14 +388,17 @@ pub(super) fn damage_roll_bonus(
     let mut total = 0;
     let mut labels = Vec::new();
     for collected in &modifiers {
-        if collected.modifier.effect != ModifierEffect::Bonus {
-            continue;
-        }
+        let sign = match collected.modifier.effect {
+            ModifierEffect::Bonus => 1,
+            ModifierEffect::Penalty => -1,
+            _ => continue,
+        };
         if let Some(value) = &collected.modifier.value {
             let (_, expression) = evaluate_value(&context_expr, value)?;
             let record = expression.roll(rng);
-            total += record.total;
-            labels.push(format!("{}[{}]", record.total, collected.label));
+            let delta = sign * record.total;
+            total += delta;
+            labels.push(format!("{delta:+}[{}]", collected.label));
         }
     }
     if total == 0 {
@@ -394,7 +411,7 @@ pub(super) fn damage_roll_bonus(
                 dice: Vec::new(),
                 modifier: total,
                 total,
-                text: format!("+{total}"),
+                text: format!("{total:+}"),
             },
         }))
     }

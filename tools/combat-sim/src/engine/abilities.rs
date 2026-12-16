@@ -580,6 +580,13 @@ pub(super) fn replace_main_dice(effects: &[Effect], dice: &str) -> Option<Vec<Ef
                 patched[index] = Effect::Heal(heal);
                 return Some(patched);
             }
+            Effect::TempHp(temp_hp) => {
+                let mut patched = effects.to_vec();
+                let mut temp_hp = temp_hp.clone();
+                temp_hp.dice = ExprValue::Text(dice.to_string());
+                patched[index] = Effect::TempHp(temp_hp);
+                return Some(patched);
+            }
             _ => {}
         }
     }

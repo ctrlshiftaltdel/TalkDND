@@ -422,11 +422,18 @@ fn effective_speed_with_halving(
             None,
         );
         for modifier in modifiers {
-            if modifier.modifier.effect == ModifierEffect::Bonus {
+            if matches!(
+                modifier.modifier.effect,
+                ModifierEffect::Bonus | ModifierEffect::Penalty
+            ) {
                 let context = score_context(&state.combatants[index]);
                 if let Some(value) = &modifier.modifier.value {
                     if let Ok((_, expression)) = evaluate_value(&context, value) {
-                        speed += expression.modifier;
+                        if modifier.modifier.effect == ModifierEffect::Penalty {
+                            speed -= expression.modifier;
+                        } else {
+                            speed += expression.modifier;
+                        }
                     }
                 }
             }

@@ -122,6 +122,7 @@ pub(super) fn apply_effect(
         Effect::Save(effect) => apply_save_effect(state, context, effect, rng, log),
         Effect::Damage(effect) => apply_damage_effect(state, context, effect, rng, log),
         Effect::Heal(effect) => apply_heal_effect(state, context, effect, rng, log),
+        Effect::TempHp(effect) => apply_temp_hp_effect(state, context, effect, rng, log),
         Effect::ApplyCondition(effect) => {
             let target = match effect.to {
                 TargetRef::SelfTarget => context.actor,
@@ -600,17 +601,21 @@ pub(super) fn save_modifiers(
                 has_disadvantage = true;
             }
             ModifierEffect::AutoFail => auto_fail = true,
-            ModifierEffect::Bonus => {
+            ModifierEffect::Bonus | ModifierEffect::Penalty => {
                 let expr_context = score_context(combatant);
                 let value = collected
                     .modifier
                     .value
                     .as_ref()
-                    .ok_or_else(|| anyhow!("save bonus has no value"))?;
+                    .ok_or_else(|| anyhow!("save modifier has no value"))?;
                 let (_, expression) = evaluate_value(&expr_context, value)?;
+                let mut record = expression.roll(rng);
+                if collected.modifier.effect == ModifierEffect::Penalty {
+                    record = negate_roll_record(record);
+                }
                 bonuses.push(BonusTerm {
                     label: collected.label.clone(),
-                    record: expression.roll(rng),
+                    record,
                 });
             }
             _ => {}
@@ -712,7 +717,7 @@ pub(super) fn apply_damage_effect(
             if let Some((record, _)) = rolls.first_mut() {
                 record.total += bonus.record.total;
                 if log.enabled() {
-                    record.text.push_str(&format!(" +{}", bonus.record.total));
+                    record.text.push_str(&format!(" {:+}", bonus.record.total));
                 }
             }
         }
@@ -816,12 +821,18 @@ pub(super) fn apply_heal_effect(
         &healing_context,
         context.source.as_ref(),
     ) {
-        if collected.modifier.effect == ModifierEffect::Bonus {
+        if matches!(
+            collected.modifier.effect,
+            ModifierEffect::Bonus | ModifierEffect::Penalty
+        ) {
             if let Some(value) = &collected.modifier.value {
                 let (_, expression) = evaluate_value(&expr_context, value)?;
-                let extra = expression.roll(rng).total;
-                amount += extra;
-                terms.push(format!("+{extra}[{}]", collected.label));
+                let mut delta = expression.roll(rng).total;
+                if collected.modifier.effect == ModifierEffect::Penalty {
+                    delta = -delta;
+                }
+                amount += delta;
+                terms.push(format!("{delta:+}[{}]", collected.label));
             }
         }
     }
@@ -829,22 +840,38 @@ pub(super) fn apply_heal_effect(
         self_idx: target,
         ..healing_context.clone()
     };
-    for collected in collect_modifiers(
+    let received_modifiers = collect_modifiers(
         state,
         target,
         ModifierApplies::HealingReceived,
         &received_context,
         None,
-    ) {
-        if collected.modifier.effect == ModifierEffect::Bonus {
+    );
+    if let Some(blocked) = received_modifiers
+        .iter()
+        .find(|collected| collected.modifier.effect == ModifierEffect::Immunity)
+    {
+        let name = state.combatants[target].name.clone();
+        log.log(format_args!("{name} cannot regain HP ({})", blocked.label));
+        return Ok(());
+    }
+    for collected in &received_modifiers {
+        if matches!(
+            collected.modifier.effect,
+            ModifierEffect::Bonus | ModifierEffect::Penalty
+        ) {
             if let Some(value) = &collected.modifier.value {
                 let (_, expression) = evaluate_value(&expr_context, value)?;
-                let extra = expression.roll(rng).total;
-                amount += extra;
-                terms.push(format!("+{extra}[{}]", collected.label));
+                let mut delta = expression.roll(rng).total;
+                if collected.modifier.effect == ModifierEffect::Penalty {
+                    delta = -delta;
+                }
+                amount += delta;
+                terms.push(format!("{delta:+}[{}]", collected.label));
             }
         }
     }
+    amount = amount.max(0);
     let name = state.combatants[target].name.clone();
     let before = state.combatants[target].hp;
     let max_hp = effective_max_hp(state, target);
@@ -856,6 +883,53 @@ pub(super) fn apply_heal_effect(
     ));
     if before == 0 && state.combatants[target].hp > 0 && !state.combatants[target].is_dead() {
         revive_from_zero(state, target, log);
+    }
+    Ok(())
+}
+
+pub(super) fn apply_temp_hp_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::TempHpEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = match effect.to {
+        TargetRef::SelfTarget => context.actor,
+        TargetRef::Target => context
+            .target
+            .ok_or_else(|| anyhow!("temp_hp effect needs a target"))?,
+    };
+    let expr_context = source_context(
+        state,
+        context.actor,
+        context.source.as_ref(),
+        None,
+        context.source.as_ref().and_then(|source| source.slot_level),
+    );
+    let (_, record) = roll_value(&expr_context, &effect.dice, false, rng)?;
+    let rolled = record.total.max(0);
+    let current = state.combatants[target].temp_hp;
+    let new_temp = current.max(rolled);
+    let name = state.combatants[target].name.clone();
+    if new_temp > current {
+        state.combatants[target].temp_hp = new_temp;
+        if current > 0 {
+            log.log(format_args!(
+                "{name} gains {new_temp} temporary HP (replaced {current}; {})",
+                record.text
+            ));
+        } else {
+            log.log(format_args!(
+                "{name} gains {new_temp} temporary HP ({})",
+                record.text
+            ));
+        }
+    } else {
+        log.log(format_args!(
+            "{name} keeps {current} temporary HP (rolled {rolled}; {})",
+            record.text
+        ));
     }
     Ok(())
 }

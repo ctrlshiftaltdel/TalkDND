@@ -209,6 +209,8 @@ pub(super) fn bonus_text(terms: &[BonusTerm]) -> String {
             .unwrap_or(&term.record.text);
         if base.parse::<i32>().is_ok() {
             text.push_str(&format!("{}[{}]", signed(term.record.total), term.label));
+        } else if let Some(neg) = base.strip_prefix('-') {
+            text.push_str(&format!("-{neg}[{}]", term.label));
         } else {
             text.push_str(&format!("+{base}[{}]", term.label));
         }
@@ -391,13 +393,20 @@ pub(super) fn effective_ac(
         source_has_any_component: false,
     };
     for collected in collect_modifiers(state, target, ModifierApplies::Ac, &context, None) {
-        if collected.modifier.effect == ModifierEffect::Bonus {
+        if matches!(
+            collected.modifier.effect,
+            ModifierEffect::Bonus | ModifierEffect::Penalty
+        ) {
             if let Some(value) = &collected.modifier.value {
                 let expr_context = score_context(combatant);
                 let (_, expression) = evaluate_value(&expr_context, value)?;
-                let bonus = expression.modifier;
-                ac += bonus;
-                terms.push((bonus, collected.label));
+                let delta = if collected.modifier.effect == ModifierEffect::Penalty {
+                    -expression.modifier
+                } else {
+                    expression.modifier
+                };
+                ac += delta;
+                terms.push((delta, collected.label));
             }
         }
     }
@@ -817,12 +826,16 @@ pub fn save_fail_chance(
                 ModifierEffect::Advantage => has_advantage = true,
                 ModifierEffect::Disadvantage => has_disadvantage = true,
                 ModifierEffect::AutoFail => auto_fail = true,
-                ModifierEffect::Bonus => {
+                ModifierEffect::Bonus | ModifierEffect::Penalty => {
                     if let Some(value) = &collected.modifier.value {
                         if let Ok(average) =
                             average_expression(state, target, value, &BTreeMap::new(), None, None)
                         {
-                            bonus += average;
+                            if collected.modifier.effect == ModifierEffect::Penalty {
+                                bonus -= average;
+                            } else {
+                                bonus += average;
+                            }
                         }
                     }
                 }

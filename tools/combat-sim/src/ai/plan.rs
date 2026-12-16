@@ -525,15 +525,19 @@ pub(super) fn condition_def_value(definition: &ConditionDef) -> f64 {
     for modifier in &definition.modifiers {
         match (modifier.applies, modifier.effect) {
             (ModifierApplies::AttackRoll, ModifierEffect::Disadvantage) => value += 0.35,
+            (ModifierApplies::AttackRoll, ModifierEffect::Penalty) => value += 0.25,
             (ModifierApplies::IncomingAttack, ModifierEffect::Advantage) => value += 0.3,
             (ModifierApplies::IncomingAttack, ModifierEffect::Disadvantage) => value += 0.3,
             (ModifierApplies::IncomingAttack, ModifierEffect::AutoCrit) => value += 0.3,
             (ModifierApplies::Save, ModifierEffect::AutoFail) => value += 0.45,
             (ModifierApplies::Save, ModifierEffect::Disadvantage) => value += 0.2,
-            (ModifierApplies::Ac, ModifierEffect::Bonus) => value += 0.12,
+            (ModifierApplies::Save, ModifierEffect::Penalty) => value += 0.2,
+            (ModifierApplies::Ac, ModifierEffect::Bonus | ModifierEffect::Penalty) => value += 0.12,
             (ModifierApplies::DamageTaken, ModifierEffect::Resistance) => value += 0.2,
             (ModifierApplies::DamageTaken, ModifierEffect::Vulnerability) => value += 0.2,
-            (ModifierApplies::Speed, ModifierEffect::Bonus) => value += 0.2,
+            (ModifierApplies::Speed, ModifierEffect::Bonus | ModifierEffect::Penalty) => {
+                value += 0.2
+            }
             _ => {}
         }
     }

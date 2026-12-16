@@ -767,7 +767,7 @@ pub(super) fn apply_attack_damage_parts(
                 if let Some((record, _)) = rolls.first_mut() {
                     record.total += bonus.record.total;
                     if log.enabled() {
-                        record.text.push_str(&format!(" +{}", bonus.record.total));
+                        record.text.push_str(&format!(" {:+}", bonus.record.total));
                     }
                 }
             }
@@ -1023,6 +1023,114 @@ pub(super) fn run_owned_triggers(
             let _ = apply_effects(state, &effect_context, &trigger.effects, rng, log);
         }
     }
+}
+
+/// Runs `triggers` declared on active [`ConditionDef`] instances held by `owner`
+/// in response to an attack event (`OnHit` / `OnMiss`), propagating attack facts,
+/// `is_spell`, `crit`, and `target`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_condition_triggers_for(
+    state: &mut EncounterState,
+    owner: usize,
+    when: TriggerWhen,
+    target: Option<usize>,
+    profile: &AttackProfile,
+    base_context: &EffectContext,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if state.combatants[owner].is_dead() || state.combatants[owner].conditions.is_empty() {
+        return Ok(());
+    }
+    let active_conditions: Vec<(String, Option<u32>, Option<String>, Option<String>)> = state
+        .combatants[owner]
+        .conditions
+        .iter()
+        .map(|active| {
+            (
+                active.condition.clone(),
+                active.cast_level,
+                active.linked.clone(),
+                active.source.clone(),
+            )
+        })
+        .collect();
+    for (condition_id, cast_level, linked, cond_source) in active_conditions {
+        let mut chain = Vec::new();
+        collect_condition_chain(&state.content, &condition_id, &mut chain);
+        for chain_id in chain {
+            if state.combatants[owner].is_immune_to_condition(&chain_id) {
+                continue;
+            }
+            let Some(def) = state.content.conditions.get(&chain_id).cloned() else {
+                continue;
+            };
+            if def.triggers.is_empty() {
+                continue;
+            }
+            let slot_level = cast_level.map(|level| level as i32);
+            for (index, trigger) in def.triggers.iter().enumerate() {
+                if trigger.on != when || trigger.reaction {
+                    continue;
+                }
+                let key = format!("cond-trigger:{owner}:{}:{index}", def.id);
+                if !trigger_available(state, owner, trigger, &key) {
+                    continue;
+                }
+                if !trigger_affordable(state, owner, trigger) {
+                    continue;
+                }
+                let mut predicate_context =
+                    predicate_from_effect(state, base_context, profile.facts());
+                predicate_context.self_idx = owner;
+                predicate_context.actor = owner;
+                predicate_context.target = target;
+                predicate_context.linked = linked.clone();
+                predicate_context.source = cond_source.clone();
+                if slot_level.is_some() {
+                    predicate_context.slot_level = slot_level;
+                }
+                for tag in &profile.tags {
+                    if !predicate_context
+                        .source_tags
+                        .iter()
+                        .any(|existing| existing.eq_ignore_ascii_case(tag))
+                    {
+                        predicate_context.source_tags.push(tag.clone());
+                    }
+                }
+                if let Some(predicate) = &trigger.when {
+                    if !eval_predicate(state, predicate, &predicate_context) {
+                        continue;
+                    }
+                }
+                if let Some(cost) = &trigger.cost {
+                    if !spend_cost(state, owner, cost, log).unwrap_or(false) {
+                        continue;
+                    }
+                }
+                mark_trigger_used(state, owner, trigger, &key);
+                let effect_source = EffectSource {
+                    id: def.id.clone(),
+                    name: def.display_name().to_string(),
+                    tags: Vec::new(),
+                    slot_level,
+                    concentration: false,
+                    params: BTreeMap::new(),
+                    duration: None,
+                    range: None,
+                    modifiers: Vec::new(),
+                    record_save_immunity: false,
+                };
+                let mut context = base_context.clone();
+                context.actor = owner;
+                context.target = target;
+                context.source = Some(effect_source);
+                apply_effects(state, &context, &trigger.effects, rng, log)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Runs `triggers` declared on active [`ConditionDef`] instances held by `owner`.

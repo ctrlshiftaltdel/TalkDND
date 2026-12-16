@@ -123,6 +123,7 @@ fn first_main_dice(effects: &[Effect]) -> Option<String> {
             Effect::Heal(heal) if heal.dice.is_some() => {
                 return heal.dice.as_ref().map(ExprValue::as_text);
             }
+            Effect::TempHp(temp_hp) => return Some(temp_hp.dice.as_text()),
             Effect::Damage(damage) => return Some(damage.dice.as_text()),
             _ => {}
         }

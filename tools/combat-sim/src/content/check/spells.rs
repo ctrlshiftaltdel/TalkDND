@@ -71,7 +71,7 @@ impl<'a> Walker<'a> {
                 && !ability_has_main_dice_effect(ability)
             {
                 self.error(format!(
-                    "ability `{id}` {field} upcast dice_by_level requires a main Attack, Save-Damage, or Heal effect"
+                    "ability `{id}` {field} upcast dice_by_level requires a main Attack, Save-Damage, Heal, or TempHp effect"
                 ));
             }
             if let Some(per_level) = upcast.extra_targets_per_level {
