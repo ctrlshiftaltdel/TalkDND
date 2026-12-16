@@ -40,10 +40,9 @@ abilities:
           to_hit: "{spell_attack}"
           kind: melee
           damage: [{dice: "1d8", type: lightning}]
-          on_hit: [{apply_condition: {condition: no-opportunity-attacks, to: target, duration: {until: end_of_target_next_turn}}}]
+          on_hit: [{apply_condition: {condition: no-opportunity-attacks, to: target, duration: {until: start_of_target_next_turn}}}]
     ai: {role: damage}
     source: "SRD 5.1: target can't take reactions until the start of its next turn"
-    todo: ["Duration approximated as end of target's next turn (rule: start of its next turn)"]
     spell:
       level: 0
       school: evocation
@@ -90,7 +89,6 @@ abilities:
       - damage: {dice: "1d4+1", type: force, repeat: 3}
     ai: {role: damage}
     source: "SRD 5.1: three darts, 1d4+1 force each, automatically hit"
-    todo: ["Upcast adds one dart per slot level above 1st; dart count is not a dice table, so higher slots keep base effects (UPCAST NOT MODELED)"]
     spell:
       level: 1
       school: evocation
@@ -100,6 +98,10 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: "120 feet"
       duration_text: Instantaneous
+      upcast:
+        text: "At Higher Levels: When you cast this spell using a spell slot of 2nd level or higher, the spell creates one more dart for each slot level above 1st."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: shield
     name: Shield
     tags: [spell]
@@ -598,12 +600,11 @@ abilities:
     tags: [spell, cantrip]
     activation: action
     range: 120
-    target: {type: creature, side: enemy, count: 1}
+    target: {type: creature, side: enemy, count: 1, split_repeated_attack: true}
     effects:
       - attack: {to_hit: "{spell_attack}", kind: ranged, damage: [{dice: "1d10", type: force}]}
     ai: {role: damage}
     source: "SRD 5.1 Eldritch Blast"
-    todo: ["Creates 2 beams at 5th level, 3 beams at 11th level, and 4 beams at 17th level (separate attack rolls); multi-beam count is not a dice table, so higher levels resolve additional beams manually."]
     spell:
       level: 0
       school: evocation
@@ -613,6 +614,9 @@ abilities:
       classes: [warlock]
       range_text: "120 feet"
       duration_text: Instantaneous
+      cantrip_scaling:
+        text: "The spell creates more than one beam when you reach higher levels: two beams at 5th level, three beams at 11th level, and four beams at 17th level."
+        attacks_by_character_level: {5: 2, 11: 3, 17: 4}
   - id: ray-of-frost
     name: Ray of Frost
     tags: [spell, cantrip]
@@ -1029,12 +1033,11 @@ abilities:
     cost: {resource: spell-slot-2, amount: 1}
     slot_level: 2
     range: 120
-    target: {type: creature, side: enemy, count: 1}
+    target: {type: creature, side: enemy, count: 3, split_repeated_attack: true}
     effects:
       - attack: {to_hit: "{spell_attack}", kind: ranged, damage: [{dice: "2d6", type: fire}]}
     ai: {role: damage}
     source: "SRD 5.1 Scorching Ray"
-    todo: ["Creates 3 rays (+1 ray per slot above 2nd), each making a separate ranged spell attack for 2d6 fire; resolve additional rays manually."]
     spell:
       level: 2
       school: evocation
@@ -1044,6 +1047,10 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: "120 feet"
       duration_text: Instantaneous
+      upcast:
+        text: "At Higher Levels: When you cast this spell using a spell slot of 3rd level or higher, you create one additional ray for each slot level above 2nd."
+        dice_unchanged: true
+        extra_targets_per_level: 1
   - id: acid-arrow
     name: Acid Arrow
     tags: [spell, evocation]
@@ -1057,10 +1064,10 @@ abilities:
           to_hit: "{spell_attack}"
           kind: ranged
           damage: [{dice: "4d4", type: acid}]
-          on_hit: [{note: "Acid Arrow: target also takes 2d4 acid damage at the end of its next turn (on miss: half initial damage, no later damage)."}]
+          half_on_miss: true
+          on_hit: [{apply_condition: {condition: acid-arrow-burning, to: target, duration: {until: end_of_target_next_turn}}}]
     ai: {role: damage}
     source: "SRD 5.1 Acid Arrow"
-    todo: ["Upcast increases initial and delayed damage by 1d4 per slot above 2nd; resolve miss-half and delayed tick manually."]
     spell:
       level: 2
       school: evocation
@@ -1073,6 +1080,16 @@ abilities:
       classes: [wizard]
       range_text: "90 feet"
       duration_text: Instantaneous
+      upcast:
+        text: "At Higher Levels: When you cast this spell using a spell slot of 3rd level or higher, the damage (both initial and later) increases by 1d4 for each slot level above 2nd."
+        dice_by_level:
+          3: "5d4"
+          4: "6d4"
+          5: "7d4"
+          6: "8d4"
+          7: "9d4"
+          8: "10d4"
+          9: "11d4"
   - id: hold-person
     name: Hold Person
     tags: [spell, enchantment]
@@ -3091,160 +3108,6 @@ abilities:
       ritual: false
       range_text: "60 feet"
       duration_text: "Instantaneous"
-      classes: [bard, sorcerer, warlock, wizard]
-
-  - id: chain-lightning
-    name: "Chain Lightning"
-    tags: [spell, evocation]
-    activation: action
-    cost: {resource: spell-slot-6, amount: 1}
-    slot_level: 6
-    range: 150
-    target: {type: creature, side: enemy, count: 4, unique_targets: true, secondary_range_ft: 30}
-    effects:
-      - save:
-          ability: dex
-          dc: "{spell_dc}"
-          half: true
-          on_fail:
-            - damage: {dice: "10d8", type: lightning}
-    ai: {role: damage}
-    source: "SRD 5.1 Chain Lightning"
-    notes: "Primary target within 150 ft and up to 3 secondary targets within 30 ft of the primary (+1 per slot above 6th); targeting unattended objects is DM-adjudicated."
-    manual: "1 action; 150 feet ; V, S, M; Instantaneous.\n\nYou create a bolt of lightning that arcs toward a target of your choice that you can see within range. Three bolts then leap from that target to as many as three other targets, each of which must be within 30 feet of the first target. A target can be a creature or an object and can be targeted by only one of the bolts.\n\nA target must make a dexterity saving throw. The target takes 10d8 lightning damage on a failed save, or half as much damage on a successful one.\n\nAt higher levels: When you cast this spell using a spell slot of 7th level or higher, one additional bolt leaps from the first target to another target for each slot level above 6th."
-    spell:
-      level: 6
-      school: evocation
-      casting_time: {amount: 1, unit: action}
-      components:
-        verbal: true
-        somatic: true
-        material: {text: "A bit of fur; a piece of amber, glass, or a crystal rod; and three silver pins."}
-      ritual: false
-      range_text: "150 feet"
-      duration_text: "Instantaneous"
-      upcast:
-        text: "At higher levels: When you cast this spell using a spell slot of 7th level or higher, one additional bolt leaps from the first target to another target for each slot level above 6th."
-        dice_unchanged: true
-        extra_targets_per_level: 1
-      classes: [sorcerer, wizard]
-
-  - id: delayed-blast-fireball
-    name: "Delayed Blast Fireball"
-    tags: [spell, evocation]
-    activation: action
-    cost: {resource: spell-slot-7, amount: 1}
-    slot_level: 7
-    range: 150
-    target: {type: zone}
-    area: {shape: sphere, radius: 20}
-    concentration: true
-    duration: {minutes: 1}
-    effects: []
-    zone:
-      area: {shape: sphere, radius: 20}
-      charge_dice_per_turn: "1d6"
-      triggers:
-        on_end:
-          - save:
-              ability: dex
-              dc: "{spell_dc}"
-              half: true
-              ignore_cover: true
-              on_fail:
-                - damage: {dice: "12d6", type: fire}
-    ai: {role: none}
-    source: "SRD 5.1 Delayed Blast Fireball"
-    notes: "Accumulates +1d6 fire damage at the end of each of the caster's turns; detonates via `zone remove <id>` or when concentration/duration ends. Touching/throwing the bead (DEX save, throw 40 ft) and igniting unattended flammable objects are DM-adjudicated."
-    manual: "1 action; 150 feet ; V, S, M; Up to 1 minute.\n\nA beam of yellow light flashes from your pointing finger, then condenses to linger at a chosen point within range as a glowing bead for the duration. When the spell ends, either because your concentration is broken or because you decide to end it, the bead blossoms with a low roar into an explosion of flame that spreads around corners. Each creature in a 20-foot-radius sphere centered on that point must make a dexterity saving throw. A creature takes fire damage equal to the total accumulated damage on a failed save, or half as much damage on a successful one.\n\nThe spell's base damage is 12d6. If at the end of your turn the bead has not yet detonated, the damage increases by 1d6.\n\nIf the glowing bead is touched before the interval has expired, the creature touching it must make a dexterity saving throw. On a failed save, the spell ends immediately, causing the bead to erupt in flame. On a successful save, the creature can throw the bead up to 40 feet. When it strikes a creature or a solid object, the spell ends, and the bead explodes.\n\nThe fire damages objects in the area and ignites flammable objects that aren't being worn or carried.\n\nAt higher levels: When you cast this spell using a spell slot of 8th level or higher, the base damage increases by 1d6 for each slot level above 7th."
-    spell:
-      level: 7
-      school: evocation
-      casting_time: {amount: 1, unit: action}
-      components:
-        verbal: true
-        somatic: true
-        material: {text: "A tiny ball of bat guano and sulfur."}
-      ritual: false
-      range_text: "150 feet"
-      duration_text: "Up to 1 minute"
-      upcast:
-        text: "At higher levels: When you cast this spell using a spell slot of 8th level or higher, the base damage increases by 1d6 for each slot level above 7th."
-        dice_by_level:
-          8: "13d6"
-          9: "14d6"
-      classes: [sorcerer, wizard]
-
-  - id: sunbeam
-    name: "Sunbeam"
-    tags: [spell, evocation]
-    activation: action
-    cost: {resource: spell-slot-6, amount: 1}
-    slot_level: 6
-    range: 0
-    target: {type: self}
-    area: {shape: line, radius: 60, width_ft: 5}
-    sustained_action: {activation: action}
-    concentration: true
-    duration: {minutes: 1}
-    effects:
-      - save:
-          ability: con
-          dc: "{spell_dc}"
-          half: true
-          on_fail:
-            - damage: {dice: "6d8", type: radiant}
-            - apply_condition: {condition: blinded, to: target, duration: {until: start_of_source_next_turn}}
-    ai: {role: damage}
-    source: "SRD 5.1 Sunbeam"
-    notes: "On subsequent turns while concentrating, fire a new 60-ft line with `cast <who> sunbeam <aim-target> --sustain`. Sunlight mote (30-ft bright / 30-ft dim) and undead/ooze save disadvantage (2014) are DM-adjudicated."
-    manual: "1 action; Self ; V, S, M; Up to 1 minute.\n\nA beam of brilliant light flashes out from your hand in a 5-foot-wide, 60-foot-long line. Each creature in the line must make a constitution saving throw. On a failed save, a creature takes 6d8 radiant damage and is blinded until your next turn. On a successful save, it takes half as much damage and isn't blinded by this spell. Undead and oozes have disadvantage on this saving throw.\n\nYou can create a new line of radiance as your action on any turn until the spell ends.\n\nFor the duration, a mote of brilliant radiance shines in your hand. It sheds bright light in a 30-foot radius and dim light for an additional 30 feet. This light is sunlight."
-    spell:
-      level: 6
-      school: evocation
-      casting_time: {amount: 1, unit: action}
-      components:
-        verbal: true
-        somatic: true
-        material: {text: "A magnifying glass."}
-      ritual: false
-      range_text: "Self"
-      duration_text: "Up to 1 minute"
-      classes: [druid, sorcerer, wizard]
-
-  - id: eyebite
-    name: "Eyebite"
-    tags: [spell, necromancy]
-    activation: action
-    cost: {resource: spell-slot-6, amount: 1}
-    slot_level: 6
-    range: 60
-    target: {type: creature, side: enemy, count: 1}
-    sustained_action: {activation: action, immune_on_save_success: true}
-    concentration: true
-    duration: {minutes: 1}
-    effects:
-      - save:
-          ability: wis
-          dc: "{spell_dc}"
-          half: false
-          on_fail:
-            - choice:
-                - [{note: "Asleep"}, {apply_condition: {condition: eyebite-asleep, to: target, duration: {minutes: 1}}}]
-                - [{note: "Panicked"}, {apply_condition: {condition: eyebite-panicked, to: target, duration: {minutes: 1}}}]
-                - [{note: "Sickened"}, {apply_condition: {condition: eyebite-sickened, to: target, duration: {minutes: 1}, save_ends: {ability: wis, dc: "{spell_dc}", at: end_of_turn}}}]
-    ai: {role: control}
-    source: "SRD 5.1 Eyebite"
-    notes: "Choose --option 1 (Asleep), 2 (Panicked), or 3 (Sickened). On subsequent turns, target another creature with `cast <who> eyebite <target> --sustain --option 1|2|3`. Shaking awake and Panicked Dash/60-ft sight-break movement are DM-adjudicated."
-    manual: "1 action; Self ; V, S; Up to 1 minute.\n\nFor the spell's duration, your eyes become an inky void imbued with dread power. One creature of your choice within 60 feet of you that you can see must succeed on a wisdom saving throw or be affected by one of the following effects of your choice for the duration. On each of your turns until the spell ends, you can use your action to target another creature but can't target a creature again if it has succeeded on a saving throw against this casting of eyebite.\n\n***Asleep.*** The target falls unconscious. It wakes up if it takes any damage or if another creature uses its action to shake the sleeper awake.\n\n***Panicked.*** The target is frightened of you. On each of its turns, the frightened creature must take the Dash action and move away from you by the safest and shortest available route, unless there is nowhere to move. If the target moves to a place at least 60 feet away from you where it can no longer see you, this effect ends.\n\n***Sickened.*** The target has disadvantage on attack rolls and ability checks. At the end of each of its turns, it can make another wisdom saving throw. If it succeeds, the effect ends."
-    spell:
-      level: 6
-      school: necromancy
-      casting_time: {amount: 1, unit: action}
-      components: {verbal: true, somatic: true}
-      ritual: false
-      range_text: "Self"
-      duration_text: "Up to 1 minute"
       classes: [bard, sorcerer, warlock, wizard]
   - id: call-lightning
     name: Call Lightning

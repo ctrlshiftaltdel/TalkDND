@@ -408,6 +408,7 @@ impl AttackProfile {
                 to_hit: self.to_hit,
                 kind: self.kind,
                 damage: self.damage,
+                half_on_miss: self.half_on_miss,
                 on_hit: self.on_hit,
                 on_miss: self.on_miss,
                 properties: self.properties,

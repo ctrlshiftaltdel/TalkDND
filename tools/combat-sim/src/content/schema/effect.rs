@@ -118,6 +118,8 @@ pub struct AttackEffect {
     pub kind: AttackKind,
     #[serde(default)]
     pub damage: Vec<DamagePart>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub half_on_miss: bool,
     #[serde(default)]
     pub on_hit: Vec<Effect>,
     #[serde(default)]

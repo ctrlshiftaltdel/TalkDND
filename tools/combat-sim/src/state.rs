@@ -1216,13 +1216,10 @@ impl ActiveDuration {
             Self::Minutes { remaining } => format!("{}m", remaining.div_ceil(10)),
             Self::Permanent => "permanent".to_string(),
             Self::Until { until, subject, .. } => match until {
-                DurationUntil::StartOfSourceNextTurn => {
+                DurationUntil::StartOfSourceNextTurn | DurationUntil::StartOfTargetNextTurn => {
                     format!("until {subject} starts next turn")
                 }
-                DurationUntil::EndOfSourceNextTurn => {
-                    format!("until {subject} ends next turn")
-                }
-                DurationUntil::EndOfTargetNextTurn => {
+                DurationUntil::EndOfSourceNextTurn | DurationUntil::EndOfTargetNextTurn => {
                     format!("until {subject} ends next turn")
                 }
             },
