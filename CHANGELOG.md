@@ -4,6 +4,42 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.18.0 — 2026-12-16
+
+### 新功能
+
+- **Wave B6：多投射物/多射线/多光束法术与持续时间精确化（两版，PR #569）**：
+  - `magic-missile` 接入 `split_repeated_damage` + `upcast.extra_targets_per_level: 1`（兼容契约魔法与法术点数），支持单目标承受全部 `3 + (slot - 1)` 发飞弹或多目标分配并保留护盾术反应。
+  - `scorching-ray` 与 `eldritch-blast` 新增 `TargetSpec.split_repeated_attack` 与 `CantripScaling.attacks_by_character_level`（`{5: 2, 11: 3, 17: 4}`），逐束独立掷命中并在目标中途死亡时安全跳过剩余射线。
+  - `acid-arrow` 新增 `AttackEffect.half_on_miss`、条件 `cast_level` → `slot_level` 透传与 `acid-arrow-burning`（目标下回合结束造成 `{slot_level}d4` 强酸伤害）及 3–9 环升环表。
+  - `shocking-grasp` 新增 `DurationUntil::StartOfTargetNextTurn`（`start_of_target_next_turn`），精确在目标下回合开始解除 `no-opportunity-attacks`。
+- **Wave B7：高频攻防增减益与临时生命法术 5 个（两版，PR #570）**：
+  - `false-life` 新增 `Effect::TempHp`（非叠加 `max(current, rolled)`），接入升环 `dice_by_level` 与 `content/check`（2014 `1d4+4`、2024 `2d4+4`，2–9 环每环 +5）。
+  - `ray-of-frost` 复用 `ModifierApplies::Speed`，新增 `ray-of-frost-slowed`（移动速度 `-10` 尺，持续至施法者下回合开始）。
+  - `chill-touch` 在 `apply_heal_effect` 与 `damage::heal` 接入 `ModifierApplies::HealingReceived` 的 `Immunity`（`chill-touch-no-heal`；2014 至施法者下回合开始，2024 至施法者下回合结束），阻断治疗与 0 HP 复苏。
+  - `bane` 新增 `ModifierEffect::Penalty` 并贯通攻击、豁免、伤害、治疗、AC、速度与 AI 评分，`baned` 接入攻击与豁免 `-1d4` 减值。
+  - `divine-favor` 在攻击命中路径接入 `ConditionDef.triggers`（`on_hit`），新增 `divine-favor`（非魔法攻击命中附加 `1d4` 光耀伤害；2014 专注 vs 2024 非专注）。
+
+### 变更
+
+- **数据去重与模块治理（PR #569）**：移除两版 `spells.yaml` 中潜伏的 4 条重复高环法术定义（`chain-lightning`、`delayed-blast-fireball`、`sunbeam`、`eyebite`），从 `tools/combat-sim/src/content/check.rs` 拆分 `content/check/spells.rs` 保持全仓所有 `.rs` 源文件 ≤ 2,500 行（当前最大 2,396 行）；新增设计记录 `docs/decisions/2026-12-15-wave-b6-multi-projectile-spells-design.md` 与 `docs/decisions/2026-12-16-wave-b7-combat-buffs-debuffs-design.md`。
+- 双版 `combat-sim content check` 均为 `0 error(s)`（2014 224 warning，2024 12 warning，较 v1.17.0 下降 5 条）；工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限；`.gitignore` 新增忽略本地 `temp/` 临时目录。
+
+### 修复
+
+- 无（本版为 Wave B6 / B7 战斗法术自动化及数据去重发布）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.18.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.17.0` 升至 `1.18.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
+
 ## v1.17.0 — 2026-12-13
 
 ### 新功能
