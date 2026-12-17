@@ -4,6 +4,44 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.19.0 — 2026-12-17
+
+### 新功能
+
+- **Wave B8：双版战斗增减益与控制法术 5 个（两版，PR #573）**：
+  - `blur` 新增 `Predicate::AttackerHasBlindsightOrTruesight`（复用 `engine::senses` 距离与感官解析）与辅助条件 `blurred`，对缺乏范围内盲视/真实视觉的攻击者施加攻击劣势。
+  - `invisibility` 双版结构化落地（2014 `ends_on: [own_attack, own_spell]` vs 2024 `[own_attack, own_spell, deals_damage]`），并接入升环每环 `+1` 目标。
+  - `longstrider` 新增辅助条件 `longstrider`（移动速度 `+10` 尺，非专注，1 小时），支持升环每环 `+1` 目标。
+  - `blindness-deafness` 双版接入顶层 `Choice`（目盲 / 耳聋）与 `save_ends`（回合结束体质豁免），严格区分 2014（30 尺）与 2024（120 尺）射程并支持升环每环 `+1` 目标。
+  - `heroism` 新增 `ConditionDef.immune_conditions`（免疫恐慌并抑制对应修正/触发）与 `EffectSource.condition_source`（在回合开始条件触发中透传施法者 `{spell_mod}` 赋予临时生命），支持升环每环 `+1` 目标。
+- **Wave B9：双版控场与防护法术 5 个（两版，PR #575）**：
+  - `entangle` 新增 `ZoneSpec.exclude_caster`（2014 包含施法者 vs 2024 排除施法者），接入困难地形、力量豁免束缚与动作脱困检定。
+  - `grease` 双版落地非专注困难地形区域，支持出现/进入/回合结束敏捷豁免倒地。
+  - `barkskin` 新增 `ModifierEffect::Minimum`（`ModifierApplies::Ac` 护甲等级下限及 `content/check` 校验）与 `barkskin-16` / `barkskin-17` 辅助条件，严格区分 2014（动作 + 专注 + AC 下限 16）与 2024（附赠动作 + 非专注 + AC 下限 17）。
+  - `beacon-of-hope` 新增 `ModifierApplies::DeathSave`（接入 `engine/flight.rs::death_save_at`）与 `ModifierEffect::Maximize`（`DiceExpr::roll_max` 贯通法术与直接治疗），提供感知豁免优势、死亡豁免优势与受治疗骰值最大化。
+  - `death-ward` 新增 `ConditionDef.prevent_drop_to_zero`，将首次由 `> 0` HP 降至 0 HP 的致命伤害钳位为 `1` HP 并消耗状态，同时可抵消即死效果（`KillEffect`）并消耗状态。
+
+### 变更
+
+- **PR CI 去重提速（PR #572）**：将 `.github/workflows/ci.yml` 的 `on.push` 限定为 `branches: [main]`，消除 PR 推送触发的双重工作流运行（单次 PR 检查由 26 项收敛为 13 项）。
+- **模块体积治理（PR #574）**：零行为改动拆分 `tools/talkdnd/src/chargen.rs`（2,396 行 → `chargen.rs` + `validate.rs` + `sheet.rs` + `tests.rs`，单文件最大 689 行）与 `tools/combat-sim/src/engine/zones.rs`（2,391 行 → `zones.rs` + `triggers.rs` + `geometry.rs`，单文件最大 1,044 行），全工作区 `.rs` 源文件均保持 ≤ 2,500 行。
+- 手写法术计数提升至 **2014 共 109 个、2024 共 110 个**；双版 `combat-sim content check` 均为 `0 error(s)`（2014 214 warning，较 v1.18.0 下降 10 条；2024 12 warning）；新增设计记录 `docs/decisions/2026-12-17-wave-b8-combat-buffs-control-design.md` 与 `docs/decisions/2026-12-17-wave-b9-control-protection-design.md`；工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限。
+
+### 修复
+
+- **自施放 `EndsOn::OwnSpell` 误清除修复（PR #573）**：将 `engine/abilities.rs` 中 `EndsOn::OwnSpell` 的触发顺序前移至非攻击法术效果结算之前，修复对自身施放 `invisibility` 或 `sanctuary` 时新施加状态被本次施法立即移除的问题。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.19.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.18.0` 升至 `1.19.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
+
 ## v1.18.0 — 2026-12-16
 
 ### 新功能
