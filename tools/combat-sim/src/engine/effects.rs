@@ -366,6 +366,7 @@ fn apply_teleport_effect(
             effect.range
         );
     }
+    let mut blocked_reason: Option<String> = None;
     let to_label = match &destination {
         Position::Cell { x, y } => {
             if let crate::space::SpaceView::Grid(grid) = &space {
@@ -373,18 +374,20 @@ fn apply_teleport_effect(
                     bail!("teleport destination ({x},{y}) is outside the grid");
                 };
                 if cell.wall || cell.height_ft.is_some_and(|h| h > 0) {
-                    bail!("teleport destination ({x},{y}) is blocked");
+                    blocked_reason = Some(format!("({x},{y}) is blocked"));
                 }
             }
-            let occupied = state.combatants.iter().enumerate().any(|(other, c)| {
-                other != target
-                    && !c.dormant
-                    && !c.is_dead()
-                    && c.hp > 0
-                    && c.cell() == Some([*x, *y])
-            });
-            if occupied {
-                bail!("teleport destination ({x},{y}) is occupied");
+            if blocked_reason.is_none() {
+                let occupied = state.combatants.iter().enumerate().any(|(other, c)| {
+                    other != target
+                        && !c.dormant
+                        && !c.is_dead()
+                        && c.hp > 0
+                        && c.cell() == Some([*x, *y])
+                });
+                if occupied {
+                    blocked_reason = Some(format!("({x},{y}) is occupied"));
+                }
             }
             space
                 .zone_of(&destination)
@@ -392,7 +395,29 @@ fn apply_teleport_effect(
         }
         Position::Zone { zone } => zone.clone(),
     };
+    if blocked_reason.is_none()
+        && effect.require_sight
+        && space.cover(&from_pos, &destination) == Cover::Total
+    {
+        bail!("teleport destination is not in line of sight (blocked by total cover)");
+    }
     drop(space);
+    if let Some(reason) = blocked_reason {
+        if let Some(mishap) = &effect.mishap_damage {
+            let name = state.combatants[target].name.clone();
+            log.log(format_args!(
+                "{name}'s teleport fails because destination {reason}; suffering mishap damage"
+            ));
+            let mishap_ctx = EffectContext {
+                actor: context.actor,
+                target: Some(target),
+                ..context.clone()
+            };
+            apply_damage_effect(state, &mishap_ctx, mishap, rng, log)?;
+            return Ok(());
+        }
+        bail!("teleport destination {reason}");
+    }
     let name = state.combatants[target].name.clone();
     let from_label = match &from_pos {
         Position::Cell { x, y } => format!("({x},{y})"),

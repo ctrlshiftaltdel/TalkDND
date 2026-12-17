@@ -256,12 +256,13 @@ pub(super) fn handle_condition_removed(
     if state.combatants[target].is_dead() || state.combatants[target].hp <= 0 {
         return;
     }
-    let Some(follow_id) = state
-        .content
-        .conditions
-        .get(removed_id)
-        .and_then(|def| def.on_remove_condition.clone())
-    else {
+    let removed_def = state.content.conditions.get(removed_id);
+    let lost_flight = removed_def.is_some_and(|def| def.fly_speed_ft.is_some() || def.hover);
+    let follow_id = removed_def.and_then(|def| def.on_remove_condition.clone());
+    if lost_flight {
+        let _ = maybe_fall_after_condition(state, target, rng, log);
+    }
+    let Some(follow_id) = follow_id else {
         return;
     };
     let _ = apply_condition_internal(

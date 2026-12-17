@@ -802,6 +802,18 @@ fn any_speed_halved_at(
     Ok(false)
 }
 
+pub(crate) fn combatant_in_silenced_zone(state: &EncounterState, subject: usize) -> bool {
+    let pos = state.combatants[subject].position();
+    let z_ft = combatant_z_ft(state, subject);
+    let subject_name = &state.combatants[subject].name;
+    state.zones.iter().any(|zone| {
+        if !zone.tags.contains(&ZoneTag::Silenced) || is_immune(zone, subject_name) {
+            return false;
+        }
+        position_in_zone_with_origin(state, zone, &pos, z_ft, Some(subject), None).unwrap_or(false)
+    })
+}
+
 pub(super) fn combatant_z_ft(state: &EncounterState, index: usize) -> i32 {
     state.combatants[index]
         .pose

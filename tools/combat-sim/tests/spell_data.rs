@@ -1770,6 +1770,71 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Self",
         duration_text: "Up to 1 hour",
     },
+    Expectation {
+        id: "lesser-restoration",
+        level: 2,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_2014,
+        range_text: "Touch",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "darkness",
+        level: 2,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: Some(("Bat fur and a drop of pitch or piece of coal.", None, false)),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "silence",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: true,
+        classes: &["bard", "cleric", "ranger"],
+        range_text: "120 feet",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "fly",
+        level: 3,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A wing feather from any bird.", None, false)),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Touch",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "dimension-door",
+        level: 4,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "500 feet",
+        duration_text: "Instantaneous",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -3344,6 +3409,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Self",
         duration_text: "up to 1 hour",
     },
+    Expectation {
+        id: "lesser-restoration",
+        level: 2,
+        school: ABJURATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_2014,
+        range_text: "Touch",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "darkness",
+        level: 2,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: Some(("bat fur and a piece of coal", None, false)),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "silence",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: true,
+        classes: &["bard", "cleric", "ranger"],
+        range_text: "120 feet",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "fly",
+        level: 3,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a feather", None, false)),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Touch",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "dimension-door",
+        level: 4,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "500 feet",
+        duration_text: "Instantaneous",
+    },
 ];
 
 #[test]
@@ -4446,8 +4576,8 @@ fn wave_b11_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 118);
-    assert_eq!(EXPECTED_2024.len(), 119);
+    assert_eq!(EXPECTED_2014.len(), 123);
+    assert_eq!(EXPECTED_2024.len(), 124);
 
     // Misty Step uses Effect::Teleport in both editions.
     for reg in [&y2014, &y2024] {
@@ -4486,5 +4616,70 @@ fn wave_b11_structured_spells_and_edition_differences() {
                 .ally_only
         );
         assert!(reg.conditions.get("pass-without-trace").is_some());
+    }
+}
+
+#[test]
+fn wave_b12_structured_spells_and_edition_differences() {
+    use combat_sim::content::schema::{Activation, ZoneTag};
+
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    assert_eq!(EXPECTED_2014.len(), 123);
+    assert_eq!(EXPECTED_2024.len(), 124);
+
+    // Lesser Restoration: 2014 Action (5 options) vs 2024 Bonus Action (4 options).
+    assert_eq!(
+        ability(&y2014, "lesser-restoration").activation,
+        Activation::Action
+    );
+    assert_eq!(
+        ability(&y2024, "lesser-restoration").activation,
+        Activation::Bonus
+    );
+    let Effect::Choice(lr14) = &ability(&y2014, "lesser-restoration").effects[0] else {
+        panic!("2014 lesser-restoration must be Choice");
+    };
+    let Effect::Choice(lr24) = &ability(&y2024, "lesser-restoration").effects[0] else {
+        panic!("2024 lesser-restoration must be Choice");
+    };
+    assert_eq!(lr14.len(), 5);
+    assert_eq!(lr24.len(), 4);
+
+    // Darkness & Silence zone tags + Silence ritual flag.
+    for reg in [&y2014, &y2024] {
+        assert!(ability(reg, "darkness")
+            .zone
+            .as_ref()
+            .unwrap()
+            .tags
+            .contains(&ZoneTag::MagicalDarkness));
+        assert!(ability(reg, "silence")
+            .zone
+            .as_ref()
+            .unwrap()
+            .tags
+            .contains(&ZoneTag::Silenced));
+        assert!(spell(reg, "silence").ritual);
+        assert!(reg.conditions.get("silenced").unwrap().blocks_verbal_spells);
+    }
+
+    // Fly: 2014 flying-spell (no hover) vs 2024 flying-spell-hover (hover).
+    let f14 = y2014.conditions.get("flying-spell").unwrap();
+    let f24 = y2024.conditions.get("flying-spell-hover").unwrap();
+    assert_eq!(f14.fly_speed_ft, Some(60));
+    assert!(!f14.hover);
+    assert_eq!(f24.fly_speed_ft, Some(60));
+    assert!(f24.hover);
+
+    // Dimension Door: blind teleport with 4d6 force mishap damage in both editions.
+    for reg in [&y2014, &y2024] {
+        let Effect::Teleport(tp) = &ability(reg, "dimension-door").effects[0] else {
+            panic!("dimension-door must be Effect::Teleport");
+        };
+        assert_eq!(tp.range, 500);
+        assert!(!tp.require_sight);
+        assert!(tp.mishap_damage.is_some());
     }
 }

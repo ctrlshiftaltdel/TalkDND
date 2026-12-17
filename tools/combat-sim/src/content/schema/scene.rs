@@ -60,6 +60,15 @@ pub struct ConditionDef {
     /// condition ends (unless the holder is dead or at 0 HP; e.g. Haste -> `haste-lethargic`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_remove_condition: Option<String>,
+    /// When true, the holder cannot cast spells that include a verbal component (e.g. Silence).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blocks_verbal_spells: bool,
+    /// Optional minimum flying speed (in feet) granted while this condition is active (e.g. Fly).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fly_speed_ft: Option<u32>,
+    /// When true, the holder can hover while flying (e.g. 2024 Fly).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hover: bool,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

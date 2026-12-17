@@ -306,12 +306,21 @@ pub struct KillEffect {
 }
 
 /// Teleports the target creature up to `range` feet to an unoccupied destination without provoking OAs.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TeleportEffect {
     pub range: i32,
     #[serde(default, skip_serializing_if = "is_default_target")]
     pub to: TargetRef,
+    /// Whether the destination must be visible to the caster (default `true`,
+    /// e.g. Misty Step; set `false` for blind teleports like Dimension Door).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub require_sight: bool,
+    /// Optional mishap damage dealt to the teleporting creature if the chosen
+    /// destination is occupied or blocked, aborting the teleport without error
+    /// (e.g. Dimension Door's 4d6 Force damage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mishap_damage: Option<Box<DamageEffect>>,
 }
 
 fn is_default_target(target: &TargetRef) -> bool {

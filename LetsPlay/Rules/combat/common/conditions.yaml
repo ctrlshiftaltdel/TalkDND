@@ -411,3 +411,20 @@ conditions:
     modifiers:
       - {applies: check, effect: bonus, value: 10, filter: {skill: [stealth]}}
     manual: "+10 bonus to Dexterity (Stealth) checks while within the 30-foot concealing aura; leaves no tracks."
+  - id: silenced
+    name: Silenced
+    implies: [deafened]
+    blocks_verbal_spells: true
+    modifiers:
+      - {applies: damage_taken, effect: immunity, filter: {damage_type: [thunder]}}
+    manual: "Inside a Silence sphere: deafened, immune to thunder damage, and cannot cast spells with a verbal component."
+  - id: flying-spell
+    name: Fly (60 ft)
+    fly_speed_ft: 60
+    hover: false
+    manual: "Gains a 60-foot flying speed; falls if still aloft when the spell ends unless able to stop the fall."
+  - id: flying-spell-hover
+    name: Fly (60 ft, Hover)
+    fly_speed_ft: 60
+    hover: true
+    manual: "Gains a 60-foot Fly Speed and can hover; falls if still aloft when the spell ends unless able to stop the fall."

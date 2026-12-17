@@ -817,7 +817,15 @@ impl<'a> Walker<'a> {
                 self.effects(&branch.then);
                 self.effects(&branch.otherwise);
             }
-            Effect::Kill(_) | Effect::Teleport(_) => {}
+            Effect::Kill(_) => {}
+            Effect::Teleport(tp) => {
+                if tp.range <= 0 {
+                    self.error("`teleport.range` must be greater than 0");
+                }
+                if let Some(mishap) = &tp.mishap_damage {
+                    self.expression(&mishap.dice, "teleport mishap_damage dice");
+                }
+            }
         }
     }
 

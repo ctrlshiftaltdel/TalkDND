@@ -76,7 +76,7 @@ pub fn flight_check(state: &EncounterState, who: &str) -> Result<FlightCheck> {
             )],
         });
     }
-    let capability = FlightCapability::from_speed(&combatant.creature.speed());
+    let capability = effective_flight_capability(state, index);
     let fly_speed_ft = effective_fly_speed(state, index);
     let conditions = FlightConditions {
         knocked_down: has_flag(state, index, ConditionFlag::StandUpHalfSpeed),
@@ -440,7 +440,7 @@ pub fn fly(
         .floor_at(pose.cell.x, pose.cell.y)
         .ok_or_else(|| anyhow!("`{}` is not on a fall column", state.combatants[index].name))?;
     let current = state.combatants[index].vertical_state();
-    let capability = FlightCapability::from_speed(&state.combatants[index].creature.speed());
+    let capability = effective_flight_capability(state, index);
     let name = state.combatants[index].name.clone();
     let height = HeightProfile::default()
         .resolve(state.combatants[index].creature.size(), None)

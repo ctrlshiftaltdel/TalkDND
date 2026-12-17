@@ -27,11 +27,11 @@ use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{seeded_rng, D20Roll, DiceExpr, DiceRng, RollMode, RollRecord};
 use crate::space::{
     AreaShape, AreaSpecV1, BlockerKind, CellPos, CoverResult, Explain, Facing, FallAbility,
-    FallCause, FallMap, FallResolution, FallResolver, FallRuleKind, FlightCapability, FlightCheck,
-    FlightConditions, FlightRules, FlightState, FlightSubject, Footprint, GridMap, HeightProfile,
-    LandingCondition, LandingOutcome, LineOfSight, MovementCell, MovementMap, MovementPlanner,
-    PlanOutcome, Position, Space, SpaceView, SpatialBlocker, SpatialBody, SpatialPose,
-    SpatialProfile, TraversalCreature, OPEN_ZONE,
+    FallCause, FallMap, FallResolution, FallResolver, FallRuleKind, FlightCheck, FlightConditions,
+    FlightRules, FlightState, FlightSubject, Footprint, GridMap, HeightProfile, LandingCondition,
+    LandingOutcome, LineOfSight, MovementCell, MovementMap, MovementPlanner, PlanOutcome, Position,
+    Space, SpaceView, SpatialBlocker, SpatialBody, SpatialPose, SpatialProfile, TraversalCreature,
+    OPEN_ZONE,
 };
 use crate::state::{
     ability_from_text, active_duration, ActiveCondition, ActiveDuration, ActiveSaveEnds,

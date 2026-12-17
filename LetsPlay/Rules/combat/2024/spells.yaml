@@ -3982,3 +3982,157 @@ abilities:
       classes: [druid, ranger]
       range_text: "Self"
       duration_text: "up to 1 hour"
+  - id: lesser-restoration
+    name: "Lesser Restoration"
+    tags: [spell, abjuration]
+    activation: bonus
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - choice:
+          - [{note: "End Blinded"}, {remove_condition: {condition: blinded, from: target}}]
+          - [{note: "End Deafened"}, {remove_condition: {condition: deafened, from: target}}]
+          - [{note: "End Paralyzed"}, {remove_condition: {condition: paralyzed, from: target}}]
+          - [{note: "End Poisoned"}, {remove_condition: {condition: poisoned, from: target}}]
+    ai: {role: heal}
+    source: "SRD 5.2.1 Lesser Restoration"
+    notes: "Bonus action; choose --option 1 (blinded), 2 (deafened), 3 (paralyzed), or 4 (poisoned)."
+    manual: "bonus action; Touch ; V, S; Instantaneous.\n\nYou touch a creature and end one condition on it: Blinded, Deafened, Paralyzed, or Poisoned."
+    spell:
+      level: 2
+      school: abjuration
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, cleric, druid, paladin, ranger]
+      range_text: "Touch"
+      duration_text: "Instantaneous"
+  - id: darkness
+    name: "Darkness"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: zone}
+    area: {shape: sphere, radius: 15}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 15}
+      tags: [magical_darkness]
+    ai: {role: control}
+    source: "SRD 5.2.1 Darkness"
+    notes: "15-ft-radius Sphere of magical Darkness (heavily obscured; blocks Darkvision; Blindsight/Truesight see through). Anchoring on an object, covering with an opaque object, and dispelling <= L2 light spells are DM-adjudicated."
+    manual: "action; 60 feet ; V, M; up to 10 minutes.\n\nFor the duration, magical Darkness spreads from a point within range and fills a 15-foot-radius Sphere. Darkvision can't see through it, and nonmagical light can't illuminate it.\n  Alternatively, you cast the spell on an object that isn't being worn or carried, causing the Darkness to fill a 15-foot Emanation originating from that object. Covering that object with something opaque, such as a bowl or helm, blocks the Darkness.\n  If any of this spell's area overlaps with an area of Bright Light or Dim Light created by a spell of level 2 or lower, that other spell is dispelled."
+    spell:
+      level: 2
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: false
+        material: {text: "bat fur and a piece of coal"}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "60 feet"
+      duration_text: "up to 10 minutes"
+  - id: silence
+    name: "Silence"
+    tags: [spell, illusion, ritual]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 120
+    target: {type: zone}
+    area: {shape: sphere, radius: 20}
+    concentration: true
+    duration: {minutes: 10}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 20}
+      tags: [silenced]
+      triggers:
+        on_appear:
+          - apply_condition: {condition: silenced, to: target, duration: {minutes: 10}}
+        on_enter:
+          - apply_condition: {condition: silenced, to: target, duration: {minutes: 10}}
+        on_leave:
+          - remove_condition: {condition: silenced, from: target}
+        on_end:
+          - remove_condition: {condition: silenced, from: target}
+    ai: {role: control}
+    source: "SRD 5.2.1 Silence"
+    notes: "20-ft-radius Sphere: creatures inside have the Deafened condition, Immunity to Thunder damage, and cannot cast spells with a Verbal component."
+    manual: "action; 120 feet ; V, S; up to 10 minutes.\n\nFor the duration, no sound can be created within or pass through a 20-foot-radius Sphere centered on a point you choose within range. Any creature or object entirely inside the Sphere has Immunity to Thunder damage, and creatures have the Deafened condition while entirely inside it. Casting a spell that includes a Verbal component is impossible there."
+    spell:
+      level: 2
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: true
+      classes: [bard, cleric, ranger]
+      range_text: "120 feet"
+      duration_text: "up to 10 minutes"
+  - id: fly
+    name: "Fly"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 10}
+    effects:
+      - apply_condition: {condition: flying-spell-hover, to: target, duration: {minutes: 10}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Fly"
+    notes: "Grants 60-ft Fly Speed and hover (2024). Ending the spell while aloft triggers a fall check."
+    manual: "action; Touch ; V, S, M; up to 10 minutes.\n\n You touch a willing creature. For the duration, the target gains a Fly Speed of 60 feet and can hover. When the spell ends, the target falls if it is still aloft unless it can stop the fall.\n\nAt higher levels: You can target one additional creature for each spell slot level above 3."
+    spell:
+      level: 3
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a feather"}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "Touch"
+      duration_text: "up to 10 minutes"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 3."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: dimension-door
+    name: "Dimension Door"
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 500
+    target: {type: self}
+    effects:
+      - teleport:
+          range: 500
+          to: self
+          require_sight: false
+          mishap_damage: {dice: "4d6", type: force}
+    ai: {role: none}
+    source: "SRD 5.2.1 Dimension Door"
+    notes: "Blind teleport up to 500 ft; arriving in an occupied or blocked space deals 4d6 Force damage and aborts the teleport. Bringing one willing passenger within 5 ft is DM-adjudicated."
+    manual: "action; 500 feet ; V; Instantaneous.\n\nYou teleport to a location within range. You arrive at exactly the spot desired. It can be a place you can see, one you can visualize, or one you can describe by stating distance and direction, such as \"200 feet straight downward\" or \"300 feet upward to the northwest at a 45-degree angle.\"\n  You can also teleport one willing creature. The creature must be within 5 feet of you when you teleport, and it teleports to a space within 5 feet of your destination space.\n  If you, the other creature, or both would arrive in a space occupied by a creature or completely filled by one or more objects, you and any creature traveling with you each take 4d6 Force damage, and the teleportation fails."
+    spell:
+      level: 4
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: false}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "500 feet"
+      duration_text: "Instantaneous"

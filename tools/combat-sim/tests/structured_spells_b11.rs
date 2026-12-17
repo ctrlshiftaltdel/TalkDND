@@ -335,25 +335,25 @@ fn b11_misty_step_teleports_within_30_ft_and_rejects_invalid_cells() {
         let rowan = idx(&state, "Rowan");
         state.combatants[rowan].speed_left = 30;
 
-        // Teleport 30 ft East from (2,2) -> (8,2): succeeds, spends bonus action, 0 movement spent.
+        // Teleport 30 ft from (2,2) -> (8,3) (clear line of sight): succeeds, spends bonus action, 0 movement spent.
         let log = cast(
             &mut state,
             "Rowan",
             "misty-step",
-            &["8,2"],
+            &["8,3"],
             None,
             None,
             false,
             &mut rng,
         )
         .expect("misty-step succeeds");
-        assert_eq!(state.combatants[rowan].cell(), Some([8, 2]));
+        assert_eq!(state.combatants[rowan].cell(), Some([8, 3]));
         assert_eq!(
             state.combatants[rowan].speed_left, 30,
             "{ruleset}: teleport spends no movement"
         );
         assert!(state.combatants[rowan].bonus_action_used);
-        assert!(log.join("\n").contains("teleports (2,2) -> (8,2) (30 ft)"));
+        assert!(log.join("\n").contains("teleports (2,2) -> (8,3) (30 ft)"));
 
         // Rejects out of range (>30 ft).
         let mut state = build_state(ruleset);
