@@ -820,7 +820,7 @@ fn t6b_inner_lock_contention_stops_at_integrity_and_is_in_doubt() {
 
 #[test]
 fn run_to_complete_uses_bounded_inner_lock_only() {
-    let src = include_str!("../src/advancement_commit.rs").replace("\r\n", "\n");
+    let src = include_str!("../src/advancement_commit/publish.rs").replace("\r\n", "\n");
     assert!(src.contains("acquire_inner_integrity_lock"));
     // The new publish path must not call the old unbounded lock() API.
     // Comments mentioning the old API are fine; a call is not.
