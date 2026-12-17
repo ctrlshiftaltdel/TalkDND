@@ -97,6 +97,7 @@ pub(super) fn apply_effect(
                 range: None,
                 modifiers: Vec::new(),
                 record_save_immunity: false,
+                condition_source: None,
             });
             let profile = AttackProfile::from_effect(effect, &source, source.range);
             let options = AttackOptions {

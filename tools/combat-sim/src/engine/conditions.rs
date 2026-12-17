@@ -4,6 +4,31 @@ use super::*;
 // Conditions
 // ---------------------------------------------------------------------------
 
+/// Returns the active condition id granting immunity to `condition_id` on `target`, if any.
+pub(super) fn condition_granted_immunity(
+    state: &EncounterState,
+    target: usize,
+    condition_id: &str,
+) -> Option<String> {
+    let mut chain = Vec::new();
+    for active in &state.combatants[target].conditions {
+        chain.clear();
+        collect_condition_chain(&state.content, &active.condition, &mut chain);
+        for id in &chain {
+            if let Some(def) = state.content.conditions.get(id) {
+                if def
+                    .immune_conditions
+                    .iter()
+                    .any(|immune| immune.eq_ignore_ascii_case(condition_id))
+                {
+                    return Some(active.condition.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_condition_internal(
     state: &mut EncounterState,
@@ -27,6 +52,12 @@ pub(super) fn apply_condition_internal(
     let target_name = state.combatants[target].name.clone();
     if state.combatants[target].is_immune_to_condition(condition_id) {
         log.log(format_args!("{target_name} is immune to {condition_id}"));
+        return Ok(());
+    }
+    if let Some(granting) = condition_granted_immunity(state, target, condition_id) {
+        log.log(format_args!(
+            "{target_name} is immune to {condition_id} ({granting})"
+        ));
         return Ok(());
     }
     let def = def.clone();

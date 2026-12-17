@@ -513,6 +513,8 @@ pub enum Predicate {
     TargetSizeMax(Size),
     SourceHasAnyComponent(Flag),
     DamageType(Vec<DamageType>),
+    /// True when the attacker has Blindsight or Truesight reaching the target.
+    AttackerHasBlindsightOrTruesight(Flag),
 }
 
 const PREDICATE_KEYS: &[&str] = &[
@@ -545,6 +547,7 @@ const PREDICATE_KEYS: &[&str] = &[
     "target_size_max",
     "source_has_any_component",
     "damage_type",
+    "attacker_has_blindsight_or_truesight",
 ];
 
 impl<'de> Deserialize<'de> for Predicate {
@@ -607,6 +610,9 @@ impl<'de> Deserialize<'de> for Predicate {
                         Predicate::SourceHasAnyComponent(map.next_value()?)
                     }
                     "damage_type" => Predicate::DamageType(map.next_value()?),
+                    "attacker_has_blindsight_or_truesight" => {
+                        Predicate::AttackerHasBlindsightOrTruesight(map.next_value()?)
+                    }
                     _ => return Err(de::Error::unknown_variant(&key, PREDICATE_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {

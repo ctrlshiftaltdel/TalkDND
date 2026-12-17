@@ -185,6 +185,20 @@ pub(super) fn eval_predicate(
                     .any(|expected| expected.as_str().eq_ignore_ascii_case(dealt.trim()))
             })
         }),
+        Predicate::AttackerHasBlindsightOrTruesight(flag) => {
+            let bypasses = match (context.attacker, context.target) {
+                (Some(attacker), Some(target)) => {
+                    let senses =
+                        senses::parse_senses(state.combatants[attacker].creature.senses.as_deref());
+                    senses::sense_distance(state, attacker, target).is_some_and(|distance| {
+                        senses::senses_in_range(senses.blindsight, distance)
+                            || senses::senses_in_range(senses.truesight, distance)
+                    })
+                }
+                _ => false,
+            };
+            bypasses == flag.get()
+        }
     }
 }
 

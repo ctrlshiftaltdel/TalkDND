@@ -1453,6 +1453,10 @@ pub(super) fn use_resolved_ability(
             }
         }
     }
+    let deferred_own_spell_end = source_is_spell && effects_have_attack(&effects);
+    if source_is_spell && !deferred_own_spell_end {
+        fire_ends_on(state, actor, EndsOn::OwnSpell, log);
+    }
     match target_spec.target_type {
         TargetType::SelfTarget if self_area => {
             for target in &effective_targets {
@@ -1555,7 +1559,7 @@ pub(super) fn use_resolved_ability(
             log,
         )?;
     }
-    if source_is_spell {
+    if deferred_own_spell_end {
         fire_ends_on(state, actor, EndsOn::OwnSpell, log);
     }
     run_ready_triggers(state, ReadyTrigger::Ability, actor, rng, log);

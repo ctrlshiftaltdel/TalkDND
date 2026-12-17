@@ -117,6 +117,7 @@ pub(super) struct EffectSource {
     pub(super) range: Option<i32>,
     pub(super) modifiers: Vec<Modifier>,
     pub(super) record_save_immunity: bool,
+    pub(super) condition_source: Option<usize>,
 }
 
 impl EffectSource {
@@ -138,6 +139,7 @@ impl EffectSource {
                 .sustained_action
                 .as_ref()
                 .is_some_and(|spec| spec.immune_on_save_success),
+            condition_source: None,
         }
     }
 }
@@ -742,6 +744,7 @@ pub fn forecast_attack_effect(
         range,
         modifiers: Vec::new(),
         record_save_immunity: false,
+        condition_source: None,
     };
     let profile = AttackProfile::from_effect(effect, &source, range);
     forecast_profile(state, attacker, target, &profile, Some(&source))
