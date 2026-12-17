@@ -418,6 +418,7 @@ impl Member {
                         cast_level: None,
                         concentration: false,
                         applied_round: 0,
+                        charges: None,
                         notes: None,
                     });
                 }
@@ -528,6 +529,7 @@ mod tests {
             cast_level: None,
             concentration: false,
             applied_round: 0,
+            charges: None,
             notes: None,
         }
     }

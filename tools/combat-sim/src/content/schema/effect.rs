@@ -28,6 +28,7 @@ pub enum Effect {
     If(IfEffect),
     Kill(KillEffect),
     Teleport(TeleportEffect),
+    Stabilize(StabilizeEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -52,6 +53,7 @@ const EFFECT_KEYS: &[&str] = &[
     "if",
     "kill",
     "teleport",
+    "stabilize",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -102,6 +104,7 @@ impl<'de> Deserialize<'de> for Effect {
                     "if" => Effect::If(map.next_value()?),
                     "kill" => Effect::Kill(map.next_value()?),
                     "teleport" => Effect::Teleport(map.next_value()?),
+                    "stabilize" => Effect::Stabilize(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -321,6 +324,17 @@ pub struct TeleportEffect {
     /// (e.g. Dimension Door's 4d6 Force damage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mishap_damage: Option<Box<DamageEffect>>,
+}
+
+/// Stabilizes a living creature at 0 HP (e.g. Spare the Dying).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StabilizeEffect {
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
+    /// Optional creature types unaffected by this stabilization (e.g. `[undead, construct]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_creature_types: Vec<String>,
 }
 
 fn is_default_target(target: &TargetRef) -> bool {
@@ -667,6 +681,9 @@ pub struct Modifier {
     pub effect: ModifierEffect,
     #[serde(default)]
     pub value: Option<ExprValue>,
+    /// Optional lower bound on the modified roll total (e.g. `min_total: 1` for Reduce's `-1d4` damage).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_total: Option<i32>,
     #[serde(default)]
     pub filter: Option<ModifierFilter>,
     #[serde(default)]

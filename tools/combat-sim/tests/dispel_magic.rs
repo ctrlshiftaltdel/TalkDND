@@ -376,6 +376,7 @@ fn add_condition(
         cast_level,
         concentration,
         applied_round: 0,
+        charges: None,
         notes: None,
     });
 }

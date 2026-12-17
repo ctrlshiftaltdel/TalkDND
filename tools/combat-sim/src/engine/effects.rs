@@ -336,7 +336,44 @@ pub(super) fn apply_effect(
         }
         Effect::Kill(kill) => apply_kill_effect(state, context, kill, log),
         Effect::Teleport(tp) => apply_teleport_effect(state, context, tp, rng, log),
+        Effect::Stabilize(stab) => apply_stabilize_effect(state, context, stab, log),
     }
+}
+
+fn apply_stabilize_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::StabilizeEffect,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = match effect.to {
+        TargetRef::SelfTarget => context.actor,
+        TargetRef::Target => context.target.unwrap_or(context.actor),
+    };
+    let name = state.combatants[target].name.clone();
+    if !effect.exclude_creature_types.is_empty() {
+        if let Some(ctype) = state.combatants[target].creature.creature_type.as_deref() {
+            if creature_type_matches(Some(ctype), &effect.exclude_creature_types) {
+                log.log(format_args!("stabilize has no effect on {name} ({ctype})"));
+                return Ok(());
+            }
+        }
+    }
+    if state.combatants[target].is_dead() {
+        log.log(format_args!("cannot stabilize {name} (already dead)"));
+        return Ok(());
+    }
+    if state.combatants[target].hp > 0 {
+        log.log(format_args!(
+            "{name} is not at 0 HP; no stabilization needed"
+        ));
+        return Ok(());
+    }
+    state.combatants[target].death_saves.stable = true;
+    state.combatants[target].death_saves.successes = 0;
+    state.combatants[target].death_saves.failures = 0;
+    log.log(format_args!("{name} becomes stable"));
+    Ok(())
 }
 
 fn apply_teleport_effect(
@@ -835,7 +872,7 @@ pub(super) fn apply_damage_effect(
         }
     }
     if context.source.is_some() || has_modifier_sources(state, context.actor) {
-        let (bonus, halved_by) = damage_roll_modifiers(
+        let (bonus, halved_by, min_total) = damage_roll_modifiers(
             state,
             context.actor,
             context.source.as_ref(),
@@ -845,7 +882,12 @@ pub(super) fn apply_damage_effect(
         )?;
         if let Some(bonus) = bonus {
             if let Some((record, _)) = rolls.first_mut() {
-                record.total = (record.total + bonus.record.total).max(0);
+                let floor = if record.total > 0 {
+                    min_total.unwrap_or(0)
+                } else {
+                    0
+                };
+                record.total = (record.total + bonus.record.total).max(floor);
                 if log.enabled() {
                     record.text.push_str(&format!(" {}", bonus.label));
                 }

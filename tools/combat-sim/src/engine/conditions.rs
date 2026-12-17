@@ -186,6 +186,12 @@ pub(super) fn apply_condition_internal(
             detail.push_str("; hidden from sight");
         }
     }
+    let initial_charges = state
+        .content
+        .conditions
+        .get(condition_id)
+        .and_then(|def| def.mirror_duplicates.as_ref())
+        .map(|spec| spec.count);
     let active = ActiveCondition {
         condition: condition_id.to_string(),
         source: source_name,
@@ -197,6 +203,7 @@ pub(super) fn apply_condition_internal(
         cast_level,
         concentration,
         applied_round: state.round,
+        charges: initial_charges,
         notes: None,
     };
     if let Some(existing) = state.combatants[target]

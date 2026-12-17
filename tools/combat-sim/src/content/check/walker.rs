@@ -521,6 +521,25 @@ impl<'a> Walker<'a> {
             self.trigger(trigger, &format!("trigger #{}", index + 1));
         }
         self.duration(condition.duration_default.as_ref());
+        if let Some(mirror) = &condition.mirror_duplicates {
+            if mirror.count == 0 {
+                self.error("`mirror_duplicates.count` must be at least 1");
+            }
+            match &mirror.mode {
+                super::schema::MirrorDuplicatesMode::PreRollD20 { thresholds, .. } => {
+                    if thresholds.len() < mirror.count as usize {
+                        self.error(
+                            "`mirror_duplicates.mode.thresholds` must cover every duplicate count 1..=count",
+                        );
+                    }
+                }
+                super::schema::MirrorDuplicatesMode::OnHitD6 { min_die } => {
+                    if *min_die == 0 || *min_die > 6 {
+                        self.error("`mirror_duplicates.mode.min_die` must be in 1..=6");
+                    }
+                }
+            }
+        }
     }
 
     pub(super) fn mastery(&mut self, mastery: &MasteryDef) {
@@ -817,7 +836,7 @@ impl<'a> Walker<'a> {
                 self.effects(&branch.then);
                 self.effects(&branch.otherwise);
             }
-            Effect::Kill(_) => {}
+            Effect::Kill(_) | Effect::Stabilize(_) => {}
             Effect::Teleport(tp) => {
                 if tp.range <= 0 {
                     self.error("`teleport.range` must be greater than 0");

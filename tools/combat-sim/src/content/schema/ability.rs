@@ -199,6 +199,9 @@ pub struct CantripScaling {
     pub dice_by_character_level: BTreeMap<u8, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attacks_by_character_level: BTreeMap<u8, u32>,
+    /// Optional cantrip range overrides (in feet) by character level (e.g. 2024 Spare the Dying: 5->30, 11->60, 17->120).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub range_by_character_level: BTreeMap<u8, i32>,
 }
 
 /// Structured spell metadata attached to an [`Ability`] that is a spell.

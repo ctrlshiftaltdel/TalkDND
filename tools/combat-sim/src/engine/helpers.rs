@@ -470,3 +470,29 @@ pub(super) fn ensure_targetable(state: &EncounterState, index: usize) -> Result<
 pub(super) fn hostile_to(state: &EncounterState, a: usize, b: usize) -> bool {
     state.combatants[a].side != state.combatants[b].side
 }
+
+/// Effective ability range in feet, applying `spell.cantrip_scaling.range_by_character_level`
+/// when present for the actor's level (e.g. 2024 Spare the Dying: 15/30/60/120 ft).
+pub(super) fn effective_ability_range(
+    state: &EncounterState,
+    actor: usize,
+    ability: &Ability,
+) -> Option<i32> {
+    if let Some(table) = ability
+        .spell
+        .as_ref()
+        .and_then(|s| s.cantrip_scaling.as_ref())
+        .map(|c| &c.range_by_character_level)
+        .filter(|t| !t.is_empty())
+    {
+        let level = state.combatants[actor]
+            .creature
+            .level
+            .unwrap_or(1)
+            .clamp(1, i32::from(u8::MAX)) as u8;
+        if let Some((_, &scaled)) = table.iter().rev().find(|(&tier, _)| level >= tier) {
+            return Some(scaled);
+        }
+    }
+    ability.range
+}

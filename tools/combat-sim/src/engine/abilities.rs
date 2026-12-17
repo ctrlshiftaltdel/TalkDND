@@ -934,7 +934,10 @@ pub(super) fn use_resolved_ability(
                 }
             });
             let center_position = center.position.clone();
-            if let (Some(range), Some(space)) = (ability.range, state.space()) {
+            if let (Some(range), Some(space)) = (
+                effective_ability_range(state, actor, ability),
+                state.space(),
+            ) {
                 if range > 0 {
                     let spatial_distance = if spatial_query_enabled(state) {
                         match center.creature {
@@ -1086,7 +1089,10 @@ pub(super) fn use_resolved_ability(
                     }
                 }
                 if *target != actor {
-                    if let (Some(range), Some(space)) = (ability.range, state.space()) {
+                    if let (Some(range), Some(space)) = (
+                        effective_ability_range(state, actor, ability),
+                        state.space(),
+                    ) {
                         let spatial_distance = if spatial_query_enabled(state) {
                             spatial_body_distance(state, actor, *target)
                         } else {

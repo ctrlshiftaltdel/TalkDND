@@ -376,7 +376,7 @@ pub(super) fn damage_roll_modifiers(
     damage_type: Option<&str>,
     ability: Option<AbilityName>,
     rng: &mut dyn DiceRng,
-) -> Result<(Option<BonusTerm>, Option<String>)> {
+) -> Result<(Option<BonusTerm>, Option<String>, Option<i32>)> {
     let context = PredicateContext {
         self_idx: owner,
         actor: owner,
@@ -402,6 +402,7 @@ pub(super) fn damage_roll_modifiers(
     let mut total = 0;
     let mut labels = Vec::new();
     let mut halved_by = None;
+    let mut min_total: Option<i32> = None;
     for collected in &modifiers {
         match collected.modifier.effect {
             ModifierEffect::Half => {
@@ -422,6 +423,9 @@ pub(super) fn damage_roll_modifiers(
                     total += delta;
                     labels.push(format!("{delta:+}[{}]", collected.label));
                 }
+                if let Some(floor) = collected.modifier.min_total {
+                    min_total = Some(min_total.map_or(floor, |current| current.max(floor)));
+                }
             }
             _ => continue,
         }
@@ -440,5 +444,5 @@ pub(super) fn damage_roll_modifiers(
             },
         })
     };
-    Ok((bonus, halved_by))
+    Ok((bonus, halved_by, min_total))
 }

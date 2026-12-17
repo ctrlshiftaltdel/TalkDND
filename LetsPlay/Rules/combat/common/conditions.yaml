@@ -428,3 +428,40 @@ conditions:
     fly_speed_ft: 60
     hover: true
     manual: "Gains a 60-foot Fly Speed and can hover; falls if still aloft when the spell ends unless able to stop the fall."
+  - id: expeditious-retreat
+    name: Expeditious Retreat
+    manual: "Can take the Dash action as a Bonus Action on each turn via `--sustain` while concentrating."
+  - id: jump-2014
+    name: Jump (x3)
+    manual: "Jump distance is tripled for the duration."
+  - id: jump-2024
+    name: Jump (30 ft)
+    manual: "Once on each turn, can spend 10 feet of movement to jump up to 30 feet."
+  - id: enlarged
+    name: Enlarged
+    size_delta: 1
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [str]}}
+      - {applies: save, effect: advantage, filter: {ability: [str]}}
+      - {applies: damage_roll, effect: bonus, value: "1d4", when: {not: {is_spell: true}}}
+    manual: "Size increases by one category; Advantage on STR checks and STR saves; +1d4 damage on weapon/unarmed hits."
+  - id: reduced
+    name: Reduced
+    size_delta: -1
+    modifiers:
+      - {applies: check, effect: disadvantage, filter: {ability: [str]}}
+      - {applies: save, effect: disadvantage, filter: {ability: [str]}}
+      - {applies: damage_roll, effect: penalty, value: "1d4", min_total: 1, when: {not: {is_spell: true}}}
+    manual: "Size decreases by one category; Disadvantage on STR checks and STR saves; -1d4 damage (min 1) on weapon/unarmed hits."
+  - id: mirror-image-2014
+    name: Mirror Image (2014)
+    mirror_duplicates:
+      count: 3
+      mode: {kind: pre_roll_d20, thresholds: [11, 8, 6], ac_base: 10}
+    manual: "3 illusory duplicates; d20 >= 6/8/11 redirects attacks to a duplicate (AC 10 + DEX mod), destroyed on hit; blindsight/truesight/blinded attackers unaffected."
+  - id: mirror-image-2024
+    name: Mirror Image (2024)
+    mirror_duplicates:
+      count: 3
+      mode: {kind: on_hit_d6, min_die: 3}
+    manual: "3 illusory duplicates; on a hit, roll 1d6 per remaining duplicate and redirect/destroy one on any 3+; blindsight/truesight/blinded attackers unaffected."
