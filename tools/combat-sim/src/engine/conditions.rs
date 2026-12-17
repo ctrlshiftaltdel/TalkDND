@@ -4,6 +4,40 @@ use super::*;
 // Conditions
 // ---------------------------------------------------------------------------
 
+/// Removes and returns `(condition_id, display_name)` for the first active
+/// condition on `target` whose definition (or implied chain) sets
+/// `prevent_drop_to_zero: true`.
+pub(super) fn consume_prevent_drop_to_zero(
+    state: &mut EncounterState,
+    target: usize,
+) -> Option<(String, String)> {
+    let mut chain = Vec::new();
+    let mut matched = None;
+    for (idx, active) in state.combatants[target].conditions.iter().enumerate() {
+        chain.clear();
+        collect_condition_chain(&state.content, &active.condition, &mut chain);
+        if chain.iter().any(|id| {
+            state
+                .content
+                .conditions
+                .get(id)
+                .is_some_and(|def| def.prevent_drop_to_zero)
+        }) {
+            let label = state
+                .content
+                .conditions
+                .get(&active.condition)
+                .map(|def| def.display_name().to_string())
+                .unwrap_or_else(|| active.condition.clone());
+            matched = Some((idx, active.condition.clone(), label));
+            break;
+        }
+    }
+    let (idx, cond_id, label) = matched?;
+    state.combatants[target].conditions.remove(idx);
+    Some((cond_id, label))
+}
+
 /// Returns the active condition id granting immunity to `condition_id` on `target`, if any.
 pub(super) fn condition_granted_immunity(
     state: &EncounterState,

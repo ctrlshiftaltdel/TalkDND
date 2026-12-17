@@ -261,3 +261,25 @@ conditions:
               dice: "{spell_mod}"
               to: self
     manual: "Immune to Frightened and gains temporary HP equal to the caster's spellcasting ability modifier at the start of each of its turns."
+  # --- Wave B9 battlefield control & protection helper conditions ---
+  - id: barkskin-16
+    name: Barkskin (AC 16)
+    modifiers:
+      - {applies: ac, effect: minimum, value: 16}
+    manual: "Target's AC can't be less than 16 (2014 Barkskin)."
+  - id: barkskin-17
+    name: Barkskin (AC 17)
+    modifiers:
+      - {applies: ac, effect: minimum, value: 17}
+    manual: "Target's AC can't be less than 17 (2024 Barkskin)."
+  - id: beacon-of-hope
+    name: Beacon of Hope
+    modifiers:
+      - {applies: save, effect: advantage, filter: {ability: [wis]}}
+      - {applies: death_save, effect: advantage}
+      - {applies: healing_received, effect: maximize}
+    manual: "Advantage on WIS saves and death saves, and regains the maximum HP possible from any healing."
+  - id: death-ward
+    name: Death Ward
+    prevent_drop_to_zero: true
+    manual: "First time the target would drop from >0 HP to 0 HP from damage, it drops to 1 HP instead and Death Ward ends; negates one instant-death effect and ends."

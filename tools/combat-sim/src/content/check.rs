@@ -1986,6 +1986,14 @@ impl<'a> Walker<'a> {
 
     fn modifiers(&mut self, modifiers: &[Modifier]) {
         for modifier in modifiers {
+            if modifier.effect == super::schema::ModifierEffect::Minimum {
+                if modifier.applies != super::schema::ModifierApplies::Ac {
+                    self.error("modifier effect `minimum` is only supported with `applies: ac`");
+                }
+                if modifier.value.is_none() {
+                    self.error("modifier effect `minimum` requires a numeric `value`");
+                }
+            }
             if let Some(value) = &modifier.value {
                 self.expression(value, "modifier value");
             }

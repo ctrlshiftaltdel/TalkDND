@@ -1576,6 +1576,71 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "Up to 1 minute",
     },
+    Expectation {
+        id: "entangle",
+        level: 1,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "90 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "grease",
+        level: 1,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A bit of pork rind or butter.", None, false)),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "60 feet",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "barkskin",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A handful of oak bark.", None, false)),
+        ritual: false,
+        classes: &["druid", "ranger"],
+        range_text: "Touch",
+        duration_text: "Up to 1 hour",
+    },
+    Expectation {
+        id: "beacon-of-hope",
+        level: 3,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "30 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "death-ward",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_PALADIN,
+        range_text: "Touch",
+        duration_text: "8 hours",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -2964,6 +3029,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "up to 1 minute",
     },
+    Expectation {
+        id: "entangle",
+        level: 1,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["druid", "ranger"],
+        range_text: "90 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "grease",
+        level: 1,
+        school: CONJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a bit of pork rind or butter", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "60 feet",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "barkskin",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a handful of bark", None, false)),
+        ritual: false,
+        classes: &["druid", "ranger"],
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "beacon-of-hope",
+        level: 3,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "30 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "death-ward",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_PALADIN,
+        range_text: "Touch",
+        duration_text: "8 hours",
+    },
 ];
 
 #[test]
@@ -3946,5 +4076,51 @@ fn wave_b8_structured_spells_and_edition_differences() {
         assert!(blur.concentration);
         assert_eq!(blur.range, Some(0));
         assert!(reg.conditions.get("blurred").is_some());
+    }
+}
+
+#[test]
+fn wave_b9_structured_spells_and_edition_differences() {
+    use combat_sim::content::schema::Activation;
+
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    // Entangle: 2014 includes caster (exclude_caster=false) vs 2024 exclude_caster=true.
+    let e14 = ability(&y2014, "entangle");
+    let e24 = ability(&y2024, "entangle");
+    assert!(e14.concentration && e24.concentration);
+    assert!(!e14.zone.as_ref().unwrap().exclude_caster);
+    assert!(e24.zone.as_ref().unwrap().exclude_caster);
+
+    // Grease: non-concentration 10-ft cube difficult terrain in both editions.
+    for reg in [&y2014, &y2024] {
+        let g = ability(reg, "grease");
+        assert!(!g.concentration);
+        let z = g.zone.as_ref().unwrap();
+        assert!(!z.triggers.on_appear.is_empty());
+        assert!(!z.triggers.on_enter.is_empty());
+        assert!(!z.triggers.on_turn_end.is_empty());
+    }
+
+    // Barkskin: 2014 action+concentration+barkskin-16 vs 2024 bonus+non-concentration+barkskin-17.
+    let b14 = ability(&y2014, "barkskin");
+    let b24 = ability(&y2024, "barkskin");
+    assert_eq!(b14.activation, Activation::Action);
+    assert!(b14.concentration);
+    assert_eq!(b24.activation, Activation::Bonus);
+    assert!(!b24.concentration);
+
+    // Beacon of Hope & Death Ward helper conditions exist.
+    for reg in [&y2014, &y2024] {
+        assert!(ability(reg, "beacon-of-hope").concentration);
+        assert!(!ability(reg, "death-ward").concentration);
+        assert!(reg.conditions.get("beacon-of-hope").is_some());
+        assert!(
+            reg.conditions
+                .get("death-ward")
+                .unwrap()
+                .prevent_drop_to_zero
+        );
     }
 }

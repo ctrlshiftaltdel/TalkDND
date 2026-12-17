@@ -815,11 +815,10 @@ pub(super) fn zone_area_facing(
     if !matches!(shape, AreaShape::Cone | AreaShape::Line | AreaShape::Cube) {
         return None;
     }
-    let has_facing = spatial_pose_for_position(state, center, creature)
-        .and_then(|pose| pose.facing)
-        .is_some();
-    if has_facing {
-        return None;
+    if let Some(facing) =
+        spatial_pose_for_position(state, center, creature).and_then(|pose| pose.facing)
+    {
+        return Some(facing);
     }
     match creature {
         Some(creature) => resolve_area_facing(state, actor, Some(creature)),

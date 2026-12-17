@@ -576,20 +576,23 @@ pub(super) fn apply_zone_effects_and_drain_pool(
     Ok(false)
 }
 
-/// Whether `target_idx` is excluded because `zone` is `hostile_only` and
+/// Whether `target_idx` is excluded because `zone` is `exclude_caster` and
+/// `target_idx` is the caster, or because `zone` is `hostile_only` and
 /// `target_idx` shares the same side as the zone's caster.
 pub(super) fn is_hostile_excluded(
     state: &EncounterState,
     zone: &ActiveZone,
     target_idx: usize,
 ) -> bool {
-    let hostile_only = state
+    let Some(spec) = state
         .content
         .abilities
         .get(&zone.ability)
         .and_then(|ability| ability.zone.as_ref())
-        .is_some_and(|spec| spec.hostile_only);
-    if !hostile_only {
+    else {
+        return false;
+    };
+    if !spec.hostile_only && !spec.exclude_caster {
         return false;
     }
     let Some(source_name) = zone.source.as_deref() else {
@@ -598,7 +601,10 @@ pub(super) fn is_hostile_excluded(
     let Ok(source_idx) = state.find_index(source_name) else {
         return false;
     };
-    state.combatants[source_idx].side == state.combatants[target_idx].side
+    if spec.exclude_caster && source_idx == target_idx {
+        return true;
+    }
+    spec.hostile_only && state.combatants[source_idx].side == state.combatants[target_idx].side
 }
 
 pub(super) fn next_zone_id(state: &EncounterState, ability_id: &str) -> String {

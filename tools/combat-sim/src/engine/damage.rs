@@ -108,6 +108,16 @@ pub(super) fn apply_damage_rolls_with_floor(
             }
         ));
     }
+    if !was_at_zero && state.combatants[target].hp <= 0 {
+        if let Some((cond_id, label)) = consume_prevent_drop_to_zero(state, target) {
+            state.combatants[target].hp = 1;
+            if log.enabled() {
+                log.log(format_args!(
+                    "{name} drops to 1 HP instead of 0 HP ({label}); {name} is no longer {cond_id}"
+                ));
+            }
+        }
+    }
     if state.combatants[target].hp <= 0 {
         clear_ready_if_any(state, target, "0 HP", log);
         break_concentration(state, target, log);
@@ -474,9 +484,54 @@ pub fn heal(
     let parsed = expression
         .parse::<DiceExpr>()
         .with_context(|| format!("invalid healing expression `{expression}`"))?;
-    let record = parsed.roll(rng);
+    let received_context = PredicateContext {
+        self_idx: target,
+        actor: target,
+        target: Some(target),
+        attacker: None,
+        linked: None,
+        source: None,
+        attack: AttackFacts::default(),
+        has_advantage: false,
+        has_disadvantage: false,
+        damage_dealt: 0,
+        slot_level: None,
+        current_attack_total: None,
+        current_ac: None,
+        ability: None,
+        damage_type: None,
+        source_tags: Vec::new(),
+        source_has_any_component: false,
+    };
+    let received_modifiers = collect_modifiers(
+        state,
+        target,
+        ModifierApplies::HealingReceived,
+        &received_context,
+        None,
+    );
+    if let Some(blocked) = received_modifiers
+        .iter()
+        .find(|collected| collected.modifier.effect == ModifierEffect::Immunity)
+    {
+        let name = state.combatants[target].name.clone();
+        log.log(format_args!("{name} cannot regain HP ({})", blocked.label));
+        return Ok(());
+    }
+    let maximized_by = received_modifiers
+        .iter()
+        .find(|collected| collected.modifier.effect == ModifierEffect::Maximize)
+        .map(|collected| collected.label.clone());
+    let record = if maximized_by.is_some() {
+        parsed.roll_max()
+    } else {
+        parsed.roll(rng)
+    };
     let mut amount = record.total;
     let mut terms = Vec::new();
+    if let Some(label) = &maximized_by {
+        terms.push(format!("maximized[{label}]"));
+    }
     if let Some(source) = from_index {
         let context = PredicateContext {
             self_idx: source,
@@ -507,7 +562,13 @@ pub fn heal(
                 if let Some(value) = &collected.modifier.value {
                     let context = score_context(&state.combatants[source]).with_slot_level(1);
                     let (_, expression) = evaluate_value(&context, value)?;
-                    let mut delta = expression.roll(rng).total;
+                    let mut delta = if maximized_by.is_some()
+                        && collected.modifier.effect == ModifierEffect::Bonus
+                    {
+                        expression.roll_max().total
+                    } else {
+                        expression.roll(rng).total
+                    };
                     if collected.modifier.effect == ModifierEffect::Penalty {
                         delta = -delta;
                     }
@@ -517,43 +578,7 @@ pub fn heal(
             }
         }
     }
-    // Healing received works the same as the spell `heal` effect path:
-    // bonuses and penalties from the target's conditions and features.
-    let received_context = PredicateContext {
-        self_idx: target,
-        actor: target,
-        target: Some(target),
-        attacker: None,
-        linked: None,
-        source: None,
-        attack: AttackFacts::default(),
-        has_advantage: false,
-        has_disadvantage: false,
-        damage_dealt: 0,
-        slot_level: None,
-        current_attack_total: None,
-        current_ac: None,
-        ability: None,
-        damage_type: None,
-        source_tags: Vec::new(),
-        source_has_any_component: false,
-    };
     let received_value_context = score_context(&state.combatants[from_index.unwrap_or(target)]);
-    let received_modifiers = collect_modifiers(
-        state,
-        target,
-        ModifierApplies::HealingReceived,
-        &received_context,
-        None,
-    );
-    if let Some(blocked) = received_modifiers
-        .iter()
-        .find(|collected| collected.modifier.effect == ModifierEffect::Immunity)
-    {
-        let name = state.combatants[target].name.clone();
-        log.log(format_args!("{name} cannot regain HP ({})", blocked.label));
-        return Ok(());
-    }
     for collected in &received_modifiers {
         if matches!(
             collected.modifier.effect,
@@ -561,7 +586,13 @@ pub fn heal(
         ) {
             if let Some(value) = &collected.modifier.value {
                 let (_, expression) = evaluate_value(&received_value_context, value)?;
-                let mut delta = expression.roll(rng).total;
+                let mut delta = if maximized_by.is_some()
+                    && collected.modifier.effect == ModifierEffect::Bonus
+                {
+                    expression.roll_max().total
+                } else {
+                    expression.roll(rng).total
+                };
                 if collected.modifier.effect == ModifierEffect::Penalty {
                     delta = -delta;
                 }

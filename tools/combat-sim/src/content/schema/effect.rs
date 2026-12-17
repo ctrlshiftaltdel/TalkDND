@@ -654,6 +654,7 @@ pub enum ModifierApplies {
     AttackRoll,
     IncomingAttack,
     Save,
+    DeathSave,
     Check,
     Ac,
     DamageRoll,
@@ -675,6 +676,8 @@ pub enum ModifierEffect {
     Resistance,
     Immunity,
     Vulnerability,
+    Minimum,
+    Maximize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
