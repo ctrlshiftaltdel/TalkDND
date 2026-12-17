@@ -129,6 +129,14 @@ pub(super) fn parse_leading_range(text: &str) -> Option<i32> {
 /// zones tagged `LightlyObscured` / `HeavilyObscured` that cover the position
 /// are layered on top with the heavier value winning (B2a-5, DEC-B2-12).
 pub fn obscurement_at(state: &EncounterState, at: &Position) -> Obscurement {
+    obscurement_at_inner(state, at, true)
+}
+
+fn obscurement_at_inner(
+    state: &EncounterState,
+    at: &Position,
+    include_magical_darkness: bool,
+) -> Obscurement {
     let Some(scene) = state.scene.as_deref() else {
         return Obscurement::None;
     };
@@ -144,7 +152,9 @@ pub fn obscurement_at(state: &EncounterState, at: &Position) -> Obscurement {
             .unwrap_or_default()
     };
     state.zones.iter().fold(base, |current, zone| {
-        let tagged = if zone.tags.contains(&ZoneTag::HeavilyObscured) {
+        let tagged = if zone.tags.contains(&ZoneTag::HeavilyObscured)
+            || (include_magical_darkness && zone.tags.contains(&ZoneTag::MagicalDarkness))
+        {
             Some(Obscurement::Heavy)
         } else if zone.tags.contains(&ZoneTag::LightlyObscured) {
             Some(Obscurement::Light)
@@ -199,8 +209,8 @@ pub fn vision_profile(state: &EncounterState, index: usize) -> VisionProfile {
         .space()
         .map(|space| space.light_at(&position))
         .unwrap_or(Light::Bright);
-    let obscurement = obscurement_at(state, &position);
     let senses = parse_senses(combatant.creature.senses.as_deref());
+    let obscurement = obscurement_at_inner(state, &position, senses.truesight.is_none());
     let effective_light = if senses.truesight.is_some() {
         Light::Bright
     } else if senses.darkvision.is_some() {
@@ -312,13 +322,17 @@ pub fn can_see(state: &EncounterState, observer: usize, target: usize) -> CanSee
                 distance,
             );
         }
-        let visibility = combine_visibility(Light::Bright, obscurement);
+        let truesight_obscurement = heavier_obscurement(
+            observer_heavy_obscurement_only(obscurement_at_inner(state, observer_position, false)),
+            obscurement_at_inner(state, target_position, false),
+        );
+        let visibility = combine_visibility(Light::Bright, truesight_obscurement);
         return CanSee {
             visibility,
-            reason: visibility_reason(Light::Bright, obscurement, true),
+            reason: visibility_reason(Light::Bright, truesight_obscurement, true),
             source: format!("truesight {} ft.", senses.truesight.unwrap_or(0)),
             light,
-            obscurement,
+            obscurement: truesight_obscurement,
             distance_ft: Some(distance),
         };
     }

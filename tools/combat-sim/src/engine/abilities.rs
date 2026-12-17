@@ -461,6 +461,25 @@ pub(super) fn plan_spell_cast(
         }
     }
 
+    // Silence / verbal-component suppression (Wave B12): fail closed before
+    // spending action or spell slot unless the DM passes --ignore-components.
+    if spell.components.verbal && !cast.ignore_components {
+        let silenced_by_condition = state.combatants[actor].conditions.iter().any(|active| {
+            state
+                .content
+                .conditions
+                .get(&active.condition)
+                .is_some_and(|def| def.blocks_verbal_spells)
+        });
+        if silenced_by_condition || zones::combatant_in_silenced_zone(state, actor) {
+            bail!(
+                "`{}` cannot cast `{}` because it requires a verbal component and the caster is silenced",
+                state.combatants[actor].name,
+                ability.display_name()
+            );
+        }
+    }
+
     // Component declarations (D-3/D-4): only costly or consumed materials
     // demand a non-empty declaration; ignore-components is the DM override.
     let declared = cast

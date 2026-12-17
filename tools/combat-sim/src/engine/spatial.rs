@@ -370,10 +370,46 @@ pub(super) fn effective_speed(state: &EncounterState, index: usize) -> i32 {
     effective_speed_from(state, index, base)
 }
 
+/// Highest flying speed (in feet) and hover flag granted by active conditions.
+pub(super) fn condition_fly_speed(state: &EncounterState, index: usize) -> (i32, bool) {
+    let mut best_fly = 0i32;
+    let mut hover = false;
+    for active in &state.combatants[index].conditions {
+        if let Some(def) = state.content.conditions.get(&active.condition) {
+            if let Some(fly) = def.fly_speed_ft {
+                best_fly = best_fly.max(fly as i32);
+            }
+            if def.hover {
+                hover = true;
+            }
+        }
+    }
+    (best_fly, hover)
+}
+
+/// Effective flight capability combining innate creature speed and active
+/// flight-granting conditions (e.g. `fly`).
+pub(super) fn effective_flight_capability(
+    state: &EncounterState,
+    index: usize,
+) -> crate::space::FlightCapability {
+    let mut speed = state.combatants[index].creature.speed();
+    let (cond_fly, cond_hover) = condition_fly_speed(state, index);
+    speed.fly = speed.fly.max(cond_fly);
+    speed.hover = speed.hover || cond_hover;
+    crate::space::FlightCapability::from_speed(&speed)
+}
+
 /// Effective Fly Speed after `Speed` condition flags and modifiers. A Speed 0
 /// or halved Speed applies to special speeds as well.
 pub(super) fn effective_fly_speed(state: &EncounterState, index: usize) -> i32 {
-    let base = state.combatants[index].creature.speed().fly.max(0);
+    let (cond_fly, _) = condition_fly_speed(state, index);
+    let base = state.combatants[index]
+        .creature
+        .speed()
+        .fly
+        .max(cond_fly)
+        .max(0);
     effective_speed_from(state, index, base)
 }
 

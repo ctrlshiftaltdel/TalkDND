@@ -249,6 +249,13 @@ pub enum ZoneTag {
     /// Impassable barrier that blocks creature movement through its cells
     /// (e.g. Wall of Force, Wall of Stone, Antilife Shell).
     BlocksMovement,
+    /// Magical darkness: heavily obscures the area and blocks ordinary
+    /// darkvision, while blindsight and truesight within range see through it.
+    MagicalDarkness,
+    /// Silenced area: creatures inside cannot cast spells with a verbal
+    /// component (and pair with a `silenced` aura condition for deafened +
+    /// thunder immunity).
+    Silenced,
 }
 
 /// Selected side for a wall-shaped persistent zone.
