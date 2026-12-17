@@ -167,6 +167,9 @@ pub(super) fn eval_predicate(
             .iter()
             .any(|source| source.eq_ignore_ascii_case(tag)),
         Predicate::SlotLevelMin(minimum) => context.slot_level.unwrap_or(0) >= *minimum,
+        Predicate::CastLevelAtLeast(minimum) => {
+            context.slot_level.unwrap_or(0) >= i32::from(*minimum)
+        }
         Predicate::DamageDealt(flag) => (context.damage_dealt > 0) == flag.get(),
         Predicate::WouldMissWithAcBonus(bonus) => {
             match (context.current_attack_total, context.current_ac) {

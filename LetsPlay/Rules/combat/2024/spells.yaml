@@ -3679,3 +3679,161 @@ abilities:
       classes: [cleric, paladin]
       range_text: "Touch"
       duration_text: "8 hours"
+  - id: fire-shield
+    name: "Fire Shield"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 0
+    target: {type: self}
+    concentration: false
+    duration: {minutes: 10}
+    effects:
+      - choice:
+          - [{note: "Warm Shield"}, {apply_condition: {condition: fire-shield-warm, to: self, duration: {minutes: 10}}}]
+          - [{note: "Chill Shield"}, {apply_condition: {condition: fire-shield-chill, to: self, duration: {minutes: 10}}}]
+    ai: {role: defense}
+    source: "SRD 5.2.1 Fire Shield"
+    notes: "Choose --option 1 (Warm Shield: cold resistance + 2d8 fire retaliation) or --option 2 (Chill Shield: fire resistance + 2d8 cold retaliation). Light radius is DM-adjudicated."
+    manual: "action; Self ; V, S, M; 10 minutes.\n\nWispy flames wreathe your body for the duration, shedding Bright Light in a 10-foot radius and Dim Light for an additional 10 feet.\n  The flames provide you with a warm shield or a chill shield, as you choose. The warm shield grants you Resistance to Cold damage, and the chill shield grants you Resistance to Fire damage.\n  In addition, whenever a creature within 5 feet of you hits you with a melee attack roll, the shield erupts with flame. The attacker takes 2d8 Fire damage from a warm shield or 2d8 Cold damage from a chill shield."
+    spell:
+      level: 4
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a bit of phosphorus or a firefly"}
+      ritual: false
+      classes: [druid, sorcerer, wizard]
+      range_text: "Self"
+      duration_text: "10 minutes"
+  - id: freedom-of-movement
+    name: "Freedom of Movement"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: false
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: freedom-of-movement, to: target, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Freedom of Movement"
+    notes: "Difficult-terrain immunity and Paralyzed/Restrained immunity are automated. Nonmagical restraint escape (5 ft movement), magical speed-reduction immunity, and Swim Speed equal to Speed are DM-adjudicated."
+    manual: "action; Touch ; V, S, M; 1 hour.\n\nYou touch a willing creature. For the duration, the target's movement is unaffected by Difficult Terrain, and spells and other magical effects can neither reduce the target's Speed nor cause the target to have the Paralyzed or Restrained conditions. The target also has a Swim Speed equal to its Speed. In addition, the target can spend 5 feet of movement to automatically escape from nonmagical restraints, such as manacles or a creature imposing the Grappled condition on it.\n\nAt higher levels: You can target one additional creature for each spell slot level above 4."
+    spell:
+      level: 4
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a leather strap"}
+      ritual: false
+      classes: [bard, cleric, druid, ranger]
+      range_text: "Touch"
+      duration_text: "1 hour"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 4."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: magic-weapon
+    name: "Magic Weapon"
+    tags: [spell, transmutation]
+    activation: bonus
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: false
+    duration: {minutes: 60}
+    effects:
+      - if:
+          when: {cast_level_at_least: 6}
+          then:
+            - apply_condition: {condition: magic-weapon-3, to: target, duration: {minutes: 60}}
+          otherwise:
+            - if:
+                when: {cast_level_at_least: 3}
+                then:
+                  - apply_condition: {condition: magic-weapon-2, to: target, duration: {minutes: 60}}
+                otherwise:
+                  - apply_condition: {condition: magic-weapon-1, to: target, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Magic Weapon"
+    notes: "Applies +1 (slot 2), +2 (slot 3-5), or +3 (slot 6+) to non-spell weapon attack and damage rolls on the target creature. Nonmagical weapon restriction and recasting replacement are DM-adjudicated."
+    manual: "bonus action; Touch ; V, S; 1 hour.\n\nYou touch a nonmagical weapon. Until the spell ends, that weapon becomes a magic weapon with a +1 bonus to attack rolls and damage rolls. The spell ends early if you cast it again.\n\nAt higher levels: The bonus increases to +2 with a level 3-5 spell slot. The bonus increases to +3 with a level 6+ spell slot."
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [paladin, ranger, sorcerer, wizard]
+      range_text: "Touch"
+      duration_text: "1 hour"
+      upcast:
+        text: "The bonus increases to +2 with a level 3-5 spell slot. The bonus increases to +3 with a level 6+ spell slot."
+        dice_unchanged: true
+  - id: ray-of-enfeeblement
+    name: "Ray of Enfeeblement"
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: con
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: enfeebled-2024, to: target, duration: {minutes: 1}, save_ends: {ability: con, dc: "{spell_dc}", at: end_of_turn}}
+          on_success:
+            - apply_condition: {condition: enfeebled-2024-pass, to: target, duration: {until: start_of_source_next_turn}}
+    ai: {role: control}
+    source: "SRD 5.2.1 Ray of Enfeeblement"
+    manual: "action; 60 feet ; V, S; up to 1 minute.\n\nA beam of enervating energy shoots from you toward a creature within range. The target must make a Constitution saving throw. On a successful save, the target has Disadvantage on the next attack roll it makes until the start of your next turn.\n  On a failed save, the target has Disadvantage on Strength-based D20 Tests for the duration. During that time, it also subtracts 1d8 from all its damage rolls. The target repeats the save at the end of each of its turns, ending the spell on a success."
+    spell:
+      level: 2
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [warlock, wizard]
+      range_text: "60 feet"
+      duration_text: "up to 1 minute"
+  - id: haste
+    name: Haste
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 30
+    target: {type: creature, side: ally, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: hasted, to: target, duration: {minutes: 1}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Haste"
+    notes: "Doubled speed, +2 AC, DEX save advantage, and end-of-spell Haste Lethargy are automated. The extra Haste action (1 weapon attack / Dash / Disengage / Hide / Utilize) is DM-tracked."
+    manual: "action; 30 feet ; V, S, M; up to 1 minute.\n\nChoose a willing creature that you can see within range. Until the spell ends, the target's Speed is doubled, it gains a +2 bonus to Armor Class, it has Advantage on Dexterity saving throws, and it gains an additional action on each of its turns. That action can be used to take only the Attack (one attack only), Dash, Disengage, Hide, or Utilize action.\n  When the spell ends, the target is Incapacitated and has a Speed of 0 until the end of its next turn, as a wave of lethargy washes over it."
+    spell:
+      level: 3
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a shaving of licorice root"}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "30 feet"
+      duration_text: "up to 1 minute"

@@ -242,7 +242,13 @@ pub fn move_to_at(
                 }
             ));
         }
-        state.combatants[index].speed_left -= step.cost + climb_extra;
+        let ignore_dt = ignores_difficult_terrain(state, index);
+        let step_cost = if ignore_dt {
+            step.edge_distance
+        } else {
+            step.cost
+        };
+        state.combatants[index].speed_left -= step_cost + climb_extra;
         let flying = matches!(
             state.combatants[index].vertical_state().flight,
             FlightState::Flying | FlightState::Hovering
@@ -250,9 +256,9 @@ pub fn move_to_at(
         let step_displacement_ft = if matches!(step.position, Position::Cell { .. }) {
             5
         } else {
-            step.cost
+            step_cost
         };
-        if !flying && zones::position_is_zone_difficult(state, &step.position) {
+        if !flying && !ignore_dt && zones::position_is_zone_difficult(state, &step.position) {
             let already_difficult = matches!(
                 step.position,
                 Position::Cell { x, y }
@@ -287,8 +293,7 @@ pub fn move_to_at(
             Position::Zone { zone } => state.combatants[index].set_zone(zone.clone()),
         }
         log.log(format_args!(
-            "{name} moves {from_label} -> {to_label} ({} ft)",
-            step.cost
+            "{name} moves {from_label} -> {to_label} ({step_cost} ft)",
         ));
         fire_enter_triggers(state, index, &step.position, rng, log)?;
         zones::fire_move(
@@ -344,6 +349,7 @@ pub(super) fn spatial_movement_map(
         .max(1);
     let difficult_zones = zones::difficult_zone_cells(state, grid);
     let blocked_zones = zones::blocking_zone_cells(state, grid, mover, plane_z);
+    let ignore_dt = ignores_difficult_terrain(state, mover);
     let mut cells = Vec::with_capacity((grid.width * grid.height) as usize);
     for y in 0..grid.height {
         for x in 0..grid.width {
@@ -353,7 +359,8 @@ pub(super) fn spatial_movement_map(
             let floor = cell.elevation.unwrap_or(0);
             let mut movement = MovementCell::open();
             movement.elevation_ft = if flying { plane_z } else { floor };
-            movement.difficult = (cell.difficult || difficult_zones.contains(&(x, y))) && !flying;
+            movement.difficult =
+                (cell.difficult || difficult_zones.contains(&(x, y))) && !flying && !ignore_dt;
             if flying && floor > plane_z {
                 // A flyer cannot pass through a floor above its feet.
                 movement.blocked = true;

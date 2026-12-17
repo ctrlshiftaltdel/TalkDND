@@ -434,7 +434,8 @@ pub(super) fn break_concentration_with_rng(
         }
     }
     log.log(format_args!("{name}'s concentration ends"));
-    for combatant in &mut state.combatants {
+    let mut removed_conditions: Vec<(usize, String)> = Vec::new();
+    for (idx, combatant) in state.combatants.iter_mut().enumerate() {
         let mut kept = Vec::new();
         for condition in combatant.conditions.drain(..) {
             if condition.concentration && condition.source.as_deref() == Some(name.as_str()) {
@@ -442,6 +443,7 @@ pub(super) fn break_concentration_with_rng(
                     "{} is no longer {}",
                     combatant.name, condition.condition
                 ));
+                removed_conditions.push((idx, condition.condition));
             } else {
                 kept.push(condition);
             }
@@ -452,6 +454,9 @@ pub(super) fn break_concentration_with_rng(
         state.combatants[actor]
             .conditions
             .retain(|condition| !condition.condition.eq_ignore_ascii_case(&condition_id));
+    }
+    for (idx, cond_id) in removed_conditions {
+        handle_condition_removed(state, idx, &cond_id, rng, log);
     }
     zones::end_concentration_zones_with_rng(state, &name, rng, log);
 }

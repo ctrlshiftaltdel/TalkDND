@@ -359,13 +359,14 @@ pub(super) fn roll_bonus_terms(
     Ok(terms)
 }
 
-pub(super) fn damage_roll_bonus(
+pub(super) fn damage_roll_modifiers(
     state: &EncounterState,
     owner: usize,
     source: Option<&EffectSource>,
     damage_type: Option<&str>,
+    ability: Option<AbilityName>,
     rng: &mut dyn DiceRng,
-) -> Result<Option<BonusTerm>> {
+) -> Result<(Option<BonusTerm>, Option<String>)> {
     let context = PredicateContext {
         self_idx: owner,
         actor: owner,
@@ -380,7 +381,7 @@ pub(super) fn damage_roll_bonus(
         slot_level: source.and_then(|source| source.slot_level),
         current_attack_total: None,
         current_ac: None,
-        ability: None,
+        ability,
         damage_type: damage_type.map(ToString::to_string),
         source_tags: source.map(|source| source.tags.clone()).unwrap_or_default(),
         source_has_any_component: false,
@@ -389,24 +390,35 @@ pub(super) fn damage_roll_bonus(
     let context_expr = score_context(&state.combatants[owner]);
     let mut total = 0;
     let mut labels = Vec::new();
+    let mut halved_by = None;
     for collected in &modifiers {
-        let sign = match collected.modifier.effect {
-            ModifierEffect::Bonus => 1,
-            ModifierEffect::Penalty => -1,
+        match collected.modifier.effect {
+            ModifierEffect::Half => {
+                if halved_by.is_none() {
+                    halved_by = Some(collected.label.clone());
+                }
+            }
+            ModifierEffect::Bonus | ModifierEffect::Penalty => {
+                let sign = if collected.modifier.effect == ModifierEffect::Penalty {
+                    -1
+                } else {
+                    1
+                };
+                if let Some(value) = &collected.modifier.value {
+                    let (_, expression) = evaluate_value(&context_expr, value)?;
+                    let record = expression.roll(rng);
+                    let delta = sign * record.total;
+                    total += delta;
+                    labels.push(format!("{delta:+}[{}]", collected.label));
+                }
+            }
             _ => continue,
-        };
-        if let Some(value) = &collected.modifier.value {
-            let (_, expression) = evaluate_value(&context_expr, value)?;
-            let record = expression.roll(rng);
-            let delta = sign * record.total;
-            total += delta;
-            labels.push(format!("{delta:+}[{}]", collected.label));
         }
     }
-    if total == 0 {
-        Ok(None)
+    let bonus = if total == 0 {
+        None
     } else {
-        Ok(Some(BonusTerm {
+        Some(BonusTerm {
             label: labels.join(","),
             record: RollRecord {
                 formula: "bonus".to_string(),
@@ -415,6 +427,7 @@ pub(super) fn damage_roll_bonus(
                 total,
                 text: format!("{total:+}"),
             },
-        }))
-    }
+        })
+    };
+    Ok((bonus, halved_by))
 }

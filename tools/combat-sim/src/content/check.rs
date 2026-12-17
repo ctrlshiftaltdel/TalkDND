@@ -426,6 +426,14 @@ fn check_condition_implies(registry: &ContentRegistry, report: &mut CheckReport)
                 );
             }
         }
+        if let Some(follow) = &sourced.item.on_remove_condition {
+            if registry.conditions.get(follow).is_none() {
+                report.error(
+                    Some(&sourced.source),
+                    format!("condition `{id}` has unknown `on_remove_condition` `{follow}`"),
+                );
+            }
+        }
     }
 }
 

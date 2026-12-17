@@ -1641,6 +1641,75 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "8 hours",
     },
+    Expectation {
+        id: "fire-shield",
+        level: 4,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A little phosphorus or a firefly.", None, false)),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "Self",
+        duration_text: "10 minutes",
+    },
+    Expectation {
+        id: "freedom-of-movement",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "A leather strap, bound around the arm or a similar appendage.",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: &["bard", "cleric", "druid", "ranger"],
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "magic-weapon",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["paladin", "wizard"],
+        range_text: "Touch",
+        duration_text: "Up to 1 hour",
+    },
+    Expectation {
+        id: "ray-of-enfeeblement",
+        level: 2,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "haste",
+        level: 3,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A shaving of licorice root.", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "30 feet",
+        duration_text: "Up to 1 minute",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -3094,6 +3163,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Touch",
         duration_text: "8 hours",
     },
+    Expectation {
+        id: "fire-shield",
+        level: 4,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a bit of phosphorus or a firefly", None, false)),
+        ritual: false,
+        classes: DRUID_SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "10 minutes",
+    },
+    Expectation {
+        id: "freedom-of-movement",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a leather strap", None, false)),
+        ritual: false,
+        classes: &["bard", "cleric", "druid", "ranger"],
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "magic-weapon",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["paladin", "ranger", "sorcerer", "wizard"],
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "ray-of-enfeeblement",
+        level: 2,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "haste",
+        level: 3,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a shaving of licorice root", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "30 feet",
+        duration_text: "up to 1 minute",
+    },
 ];
 
 #[test]
@@ -4123,4 +4257,70 @@ fn wave_b9_structured_spells_and_edition_differences() {
                 .prevent_drop_to_zero
         );
     }
+}
+
+#[test]
+fn wave_b10_structured_spells_and_edition_differences() {
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    assert_eq!(EXPECTED_2014.len(), 114);
+    assert_eq!(EXPECTED_2024.len(), 115);
+
+    for reg in [&y2014, &y2024] {
+        let fs = ability(reg, "fire-shield");
+        assert!(!fs.concentration);
+        assert!(matches!(fs.effects[0], Effect::Choice(_)));
+        assert!(reg.conditions.get("fire-shield-warm").is_some());
+        assert!(reg.conditions.get("fire-shield-chill").is_some());
+    }
+
+    assert!(spell(&y2014, "freedom-of-movement").upcast.is_none());
+    assert_eq!(
+        spell(&y2024, "freedom-of-movement")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .extra_targets_per_level,
+        Some(1)
+    );
+    let fom_cond = y2024.conditions.get("freedom-of-movement").unwrap();
+    assert!(fom_cond.ignore_difficult_terrain);
+    assert_eq!(
+        fom_cond.immune_conditions,
+        vec!["paralyzed".to_string(), "restrained".to_string()]
+    );
+
+    assert!(ability(&y2014, "magic-weapon").concentration);
+    assert!(!ability(&y2024, "magic-weapon").concentration);
+    assert!(
+        spell(&y2014, "magic-weapon")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .dice_unchanged
+    );
+    assert!(
+        spell(&y2024, "magic-weapon")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .dice_unchanged
+    );
+
+    assert!(matches!(
+        ability(&y2014, "ray-of-enfeeblement").effects[0],
+        Effect::Attack(_)
+    ));
+    assert!(matches!(
+        ability(&y2024, "ray-of-enfeeblement").effects[0],
+        Effect::Save(_)
+    ));
+
+    let hasted = y2024.conditions.get("hasted").unwrap();
+    assert!(hasted.speed_doubled);
+    assert_eq!(
+        hasted.on_remove_condition.as_deref(),
+        Some("haste-lethargic")
+    );
 }

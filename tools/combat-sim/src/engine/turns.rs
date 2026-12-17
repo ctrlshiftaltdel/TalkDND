@@ -422,6 +422,7 @@ pub(super) fn expire_conditions(
     let exhaustion_id = exhaustion_condition_id(state).to_string();
     let mut remove = Vec::new();
     let mut still_active = Vec::new();
+    let mut expired_ids = Vec::new();
     let mut concentration_broken = false;
     let conditions = state.combatants[index].conditions.clone();
     for (position, mut instance) in conditions.into_iter().enumerate() {
@@ -489,6 +490,7 @@ pub(super) fn expire_conditions(
             if instance.concentration {
                 concentration_broken = true;
             }
+            expired_ids.push(instance.condition);
         } else {
             instance.applied_round = instance.applied_round.min(state.round);
             still_active.push(instance);
@@ -499,6 +501,9 @@ pub(super) fn expire_conditions(
         still_active.retain(|condition| !condition.concentration);
     }
     state.combatants[index].conditions = still_active;
+    for cond_id in expired_ids {
+        handle_condition_removed(state, index, &cond_id, rng, log);
+    }
     if concentration_broken {
         break_concentration(state, index, log);
     }
@@ -511,6 +516,7 @@ pub(super) fn expire_start_phases(state: &mut EncounterState, index: usize, log:
     }
     let name = state.combatants[index].name.clone();
     let mut keep = Vec::new();
+    let mut expired_ids = Vec::new();
     for instance in state.combatants[index].conditions.clone() {
         let expired = match &instance.duration {
             Some(ActiveDuration::Until {
@@ -522,11 +528,18 @@ pub(super) fn expire_start_phases(state: &mut EncounterState, index: usize, log:
         };
         if expired {
             log.log(format_args!("{name} is no longer {}", instance.condition));
+            expired_ids.push(instance.condition);
         } else {
             keep.push(instance);
         }
     }
     state.combatants[index].conditions = keep;
+    if !expired_ids.is_empty() {
+        let mut rng = seeded_rng(0);
+        for cond_id in expired_ids {
+            handle_condition_removed(state, index, &cond_id, &mut rng, log);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -559,6 +572,7 @@ pub(super) fn expire_subject_conditions(
         let holder_name = state.combatants[holder].name.clone();
         let mut concentration_broken = false;
         let mut keep = Vec::new();
+        let mut expired_ids = Vec::new();
         for instance in state.combatants[holder].conditions.clone() {
             let expired = match &instance.duration {
                 Some(ActiveDuration::Until {
@@ -591,11 +605,18 @@ pub(super) fn expire_subject_conditions(
                 if instance.concentration {
                     concentration_broken = true;
                 }
+                expired_ids.push(instance.condition);
             } else {
                 keep.push(instance);
             }
         }
         state.combatants[holder].conditions = keep;
+        if !expired_ids.is_empty() {
+            let mut rng = seeded_rng(0);
+            for cond_id in expired_ids {
+                handle_condition_removed(state, holder, &cond_id, &mut rng, log);
+            }
+        }
         if concentration_broken {
             break_concentration(state, holder, log);
         }
