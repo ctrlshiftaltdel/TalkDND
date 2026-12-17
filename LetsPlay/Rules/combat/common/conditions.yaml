@@ -241,3 +241,23 @@ conditions:
       - on: on_hit
         when: {not: {is_spell: true}}
         effects: [{damage: {dice: "1d4", type: radiant}}]
+  # --- Wave B8 combat buffs & control helper conditions ---
+  - id: blurred
+    name: Blurred
+    modifiers:
+      - {applies: incoming_attack, effect: disadvantage, when: {not: {attacker_has_blindsight_or_truesight: true}}}
+    manual: "Attack rolls against this creature have disadvantage unless the attacker doesn't rely on sight (Blindsight) or can see through illusions (Truesight)."
+  - id: longstrider
+    name: Longstrider
+    modifiers:
+      - {applies: speed, effect: bonus, value: 10}
+  - id: heroism
+    name: Heroism
+    immune_conditions: [frightened]
+    triggers:
+      - on: start_of_turn
+        effects:
+          - temp_hp:
+              dice: "{spell_mod}"
+              to: self
+    manual: "Immune to Frightened and gains temporary HP equal to the caster's spellcasting ability modifier at the start of each of its turns."

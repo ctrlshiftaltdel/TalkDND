@@ -3392,3 +3392,148 @@ abilities:
       upcast:
         text: "The damage increases by 1d10 for each spell slot level above 3."
         dice_by_level: {4: "4d10", 5: "5d10", 6: "6d10", 7: "7d10", 8: "8d10", 9: "9d10"}
+  - id: blur
+    name: Blur
+    tags: [spell, illusion]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 0
+    target: {type: self}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: blurred, to: self, duration: {minutes: 1}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Blur"
+    manual: "Attack rolls against you have disadvantage unless the attacker doesn't rely on sight (Blindsight) or can see through illusions (Truesight); both disadvantage and Blindsight/Truesight bypass are automated."
+    spell:
+      level: 2
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "Self"
+      duration_text: "up to 1 minute"
+  - id: invisibility
+    name: Invisibility
+    tags: [spell, illusion]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: invisible, to: target, duration: {minutes: 60}, ends_on: [own_attack, own_spell, deals_damage]}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Invisibility"
+    spell:
+      level: 2
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "An eyelash encased in gum arabic."}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "Touch"
+      duration_text: "up to 1 hour"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 2."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: longstrider
+    name: Longstrider
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: false
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: longstrider, to: target, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Longstrider"
+    spell:
+      level: 1
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A pinch of dirt."}
+      ritual: false
+      classes: [bard, druid, ranger, wizard]
+      range_text: "Touch"
+      duration_text: "1 hour"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 1."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: blindness-deafness
+    name: "Blindness/Deafness"
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 120
+    target: {type: creature, side: enemy, count: 1, unique_targets: true}
+    concentration: false
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: con
+          dc: "{spell_dc}"
+          on_fail:
+            - choice:
+                - [{note: "Blinded"}, {apply_condition: {condition: blinded, to: target, duration: {minutes: 1}, save_ends: {ability: con, dc: "{spell_dc}", at: end_of_turn}}}]
+                - [{note: "Deafened"}, {apply_condition: {condition: deafened, to: target, duration: {minutes: 1}, save_ends: {ability: con, dc: "{spell_dc}", at: end_of_turn}}}]
+    ai: {role: control}
+    source: "SRD 5.2.1 Blindness/Deafness"
+    notes: "Choose --option 1 (Blinded) or --option 2 (Deafened)."
+    spell:
+      level: 2
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true}
+      ritual: false
+      classes: [bard, cleric, sorcerer, wizard]
+      range_text: "120 feet"
+      duration_text: "1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 2."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: heroism
+    name: Heroism
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: heroism, to: target, duration: {minutes: 1}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Heroism"
+    spell:
+      level: 1
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, paladin]
+      range_text: "Touch"
+      duration_text: "up to 1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 1."
+        dice_unchanged: true
+        extra_targets_per_level: 1

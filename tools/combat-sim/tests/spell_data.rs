@@ -1511,6 +1511,71 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "120 feet",
         duration_text: "Up to 10 minutes",
     },
+    Expectation {
+        id: "blur",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "invisibility",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("An eyelash encased in gum arabic.", None, false)),
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "Touch",
+        duration_text: "Up to 1 hour",
+    },
+    Expectation {
+        id: "longstrider",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A pinch of dirt.", None, false)),
+        ritual: false,
+        classes: &["bard", "druid", "ranger", "wizard"],
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "blindness-deafness",
+        level: 2,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: &["bard", "cleric", "sorcerer", "wizard"],
+        range_text: "30 feet",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "heroism",
+        level: 1,
+        school: ENCHANTMENT,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["bard", "paladin"],
+        range_text: "Touch",
+        duration_text: "Up to 1 minute",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -2834,6 +2899,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "120 feet",
         duration_text: "up to 10 minutes",
     },
+    Expectation {
+        id: "blur",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "invisibility",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("An eyelash encased in gum arabic.", None, false)),
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "Touch",
+        duration_text: "up to 1 hour",
+    },
+    Expectation {
+        id: "longstrider",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A pinch of dirt.", None, false)),
+        ritual: false,
+        classes: &["bard", "druid", "ranger", "wizard"],
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "blindness-deafness",
+        level: 2,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: &["bard", "cleric", "sorcerer", "wizard"],
+        range_text: "120 feet",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "heroism",
+        level: 1,
+        school: ENCHANTMENT,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["bard", "paladin"],
+        range_text: "Touch",
+        duration_text: "up to 1 minute",
+    },
 ];
 
 #[test]
@@ -3715,4 +3845,106 @@ fn dispel_magic_resolves_identically_across_editions() {
             .unwrap()
             .dice_unchanged
     );
+}
+
+#[test]
+fn wave_b8_structured_spells_and_edition_differences() {
+    use combat_sim::content::schema::EndsOn;
+
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    // Blindness/Deafness: 30 ft in 2014 vs 120 ft in 2024; non-concentration.
+    let bd14 = ability(&y2014, "blindness-deafness");
+    let bd24 = ability(&y2024, "blindness-deafness");
+    assert_eq!(bd14.range, Some(30));
+    assert_eq!(bd24.range, Some(120));
+    assert!(!bd14.concentration);
+    assert!(!bd24.concentration);
+    assert_eq!(
+        spell(&y2014, "blindness-deafness")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .extra_targets_per_level,
+        Some(1)
+    );
+    assert_eq!(
+        spell(&y2024, "blindness-deafness")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .extra_targets_per_level,
+        Some(1)
+    );
+
+    // Invisibility: 2014 ends_on [own_attack, own_spell] vs 2024 [own_attack, own_spell, deals_damage].
+    let Effect::ApplyCondition(inv14) = &ability(&y2014, "invisibility").effects[0] else {
+        panic!("2014 invisibility must apply invisible");
+    };
+    let Effect::ApplyCondition(inv24) = &ability(&y2024, "invisibility").effects[0] else {
+        panic!("2024 invisibility must apply invisible");
+    };
+    assert_eq!(inv14.ends_on, vec![EndsOn::OwnAttack, EndsOn::OwnSpell]);
+    assert_eq!(
+        inv24.ends_on,
+        vec![EndsOn::OwnAttack, EndsOn::OwnSpell, EndsOn::DealsDamage]
+    );
+    assert_eq!(
+        spell(&y2014, "invisibility")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .extra_targets_per_level,
+        Some(1)
+    );
+    assert_eq!(
+        spell(&y2024, "invisibility")
+            .upcast
+            .as_ref()
+            .unwrap()
+            .extra_targets_per_level,
+        Some(1)
+    );
+
+    // Longstrider: non-concentration, +1 target/slot.
+    for reg in [&y2014, &y2024] {
+        let ls = ability(reg, "longstrider");
+        assert!(!ls.concentration);
+        assert_eq!(
+            spell(reg, "longstrider")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .extra_targets_per_level,
+            Some(1)
+        );
+    }
+
+    // Heroism: concentration, +1 target/slot; helper condition grants frightened immunity.
+    for reg in [&y2014, &y2024] {
+        let hero = ability(reg, "heroism");
+        assert!(hero.concentration);
+        assert_eq!(
+            spell(reg, "heroism")
+                .upcast
+                .as_ref()
+                .unwrap()
+                .extra_targets_per_level,
+            Some(1)
+        );
+        let cond = reg
+            .conditions
+            .get("heroism")
+            .expect("heroism condition must exist");
+        assert_eq!(cond.immune_conditions, vec!["frightened".to_string()]);
+    }
+
+    // Blur: concentration, Self, applies blurred.
+    for reg in [&y2014, &y2024] {
+        let blur = ability(reg, "blur");
+        assert!(blur.concentration);
+        assert_eq!(blur.range, Some(0));
+        assert!(reg.conditions.get("blurred").is_some());
+    }
 }

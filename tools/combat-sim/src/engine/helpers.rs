@@ -33,6 +33,20 @@ pub(super) fn source_context(
 ) -> ExprContext {
     let mut context = score_context(&state.combatants[actor]);
     if let Some(source) = source {
+        if let Some(source_idx) = source.condition_source {
+            if let Some(spellcasting) = &state.combatants[source_idx].creature.spellcasting {
+                let modifier = state.combatants[source_idx]
+                    .creature
+                    .ability_modifier(spellcasting.ability);
+                let attack = spellcasting.attack.unwrap_or(
+                    state.combatants[source_idx].creature.proficiency_bonus() + modifier,
+                );
+                let dc = spellcasting.dc.unwrap_or(
+                    8 + state.combatants[source_idx].creature.proficiency_bonus() + modifier,
+                );
+                context = context.with_spellcasting(Some(modifier), Some(attack), Some(dc));
+            }
+        }
         context = context.with_params(source.params.clone());
         if let Some(slot) = slot_level.or(source.slot_level) {
             context = context.with_slot_level(slot);
@@ -333,6 +347,20 @@ pub(super) fn ensure_not_charmed_target(
         );
     }
     Ok(())
+}
+
+pub(super) fn effects_have_attack(effects: &[Effect]) -> bool {
+    effects.iter().any(|effect| match effect {
+        Effect::Attack(_) => true,
+        Effect::Save(save) => {
+            effects_have_attack(&save.on_fail) || effects_have_attack(&save.on_success)
+        }
+        Effect::Choice(branches) => branches.iter().any(|branch| effects_have_attack(branch)),
+        Effect::If(branch) => {
+            effects_have_attack(&branch.then) || effects_have_attack(&branch.otherwise)
+        }
+        _ => false,
+    })
 }
 
 pub(super) fn effects_have_damage(effects: &[Effect]) -> bool {

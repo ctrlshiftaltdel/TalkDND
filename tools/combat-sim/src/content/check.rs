@@ -418,6 +418,14 @@ fn check_condition_implies(registry: &ContentRegistry, report: &mut CheckReport)
                 );
             }
         }
+        for immune in &sourced.item.immune_conditions {
+            if registry.conditions.get(immune).is_none() {
+                report.error(
+                    Some(&sourced.source),
+                    format!("condition `{id}` grants immunity to unknown condition `{immune}`"),
+                );
+            }
+        }
     }
 }
 

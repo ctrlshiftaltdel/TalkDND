@@ -85,7 +85,9 @@ pub(super) fn collect_modifiers(
         let mut condition_ids = Vec::new();
         collect_condition_chain(&state.content, &instance.condition, &mut condition_ids);
         for condition_id in condition_ids {
-            if state.combatants[owner].is_immune_to_condition(&condition_id) {
+            if state.combatants[owner].is_immune_to_condition(&condition_id)
+                || condition_granted_immunity(state, owner, &condition_id).is_some()
+            {
                 continue;
             }
             let Some(def) = state.content.conditions.get(&condition_id) else {

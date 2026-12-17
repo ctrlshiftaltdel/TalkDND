@@ -33,6 +33,8 @@ pub struct ConditionDef {
     pub flags: Vec<ConditionFlag>,
     #[serde(default)]
     pub implies: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immune_conditions: Vec<String>,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

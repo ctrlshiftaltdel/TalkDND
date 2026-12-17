@@ -843,6 +843,7 @@ pub(super) fn run_mastery_triggers(
             range: None,
             modifiers: mastery.modifiers.clone(),
             record_save_immunity: false,
+            condition_source: None,
         };
         let mut context = base_context.clone();
         context.source = Some(source);
@@ -1059,7 +1060,9 @@ pub(super) fn run_condition_triggers_for(
         let mut chain = Vec::new();
         collect_condition_chain(&state.content, &condition_id, &mut chain);
         for chain_id in chain {
-            if state.combatants[owner].is_immune_to_condition(&chain_id) {
+            if state.combatants[owner].is_immune_to_condition(&chain_id)
+                || condition_granted_immunity(state, owner, &chain_id).is_some()
+            {
                 continue;
             }
             let Some(def) = state.content.conditions.get(&chain_id).cloned() else {
@@ -1110,6 +1113,9 @@ pub(super) fn run_condition_triggers_for(
                     }
                 }
                 mark_trigger_used(state, owner, trigger, &key);
+                let source_idx = cond_source
+                    .as_deref()
+                    .and_then(|name| exact_index(state, name));
                 let effect_source = EffectSource {
                     id: def.id.clone(),
                     name: def.display_name().to_string(),
@@ -1121,6 +1127,7 @@ pub(super) fn run_condition_triggers_for(
                     range: None,
                     modifiers: Vec::new(),
                     record_save_immunity: false,
+                    condition_source: source_idx,
                 };
                 let mut context = base_context.clone();
                 context.actor = owner;
@@ -1144,16 +1151,27 @@ pub(super) fn run_condition_triggers(
     if state.combatants[owner].is_dead() || state.combatants[owner].conditions.is_empty() {
         return;
     }
-    let active_conditions: Vec<(String, Option<u32>)> = state.combatants[owner]
+    let active_conditions: Vec<(String, Option<u32>, Option<String>, Option<String>)> = state
+        .combatants[owner]
         .conditions
         .iter()
-        .map(|active| (active.condition.clone(), active.cast_level))
+        .map(|active| {
+            (
+                active.condition.clone(),
+                active.cast_level,
+                active.linked.clone(),
+                active.source.clone(),
+            )
+        })
         .collect();
-    for (condition_id, cast_level) in active_conditions {
+    for (condition_id, cast_level, linked, cond_source) in active_conditions {
         let Some(def) = state.content.conditions.get(&condition_id).cloned() else {
             continue;
         };
         let slot_level = cast_level.map(|level| level as i32);
+        let source_idx = cond_source
+            .as_deref()
+            .and_then(|name| exact_index(state, name));
         for (index, trigger) in def.triggers.iter().enumerate() {
             if trigger.on != when {
                 continue;
@@ -1170,8 +1188,8 @@ pub(super) fn run_condition_triggers(
                 actor: owner,
                 target: Some(owner),
                 attacker: None,
-                linked: None,
-                source: None,
+                linked: linked.clone(),
+                source: cond_source.clone(),
                 attack: AttackFacts::default(),
                 has_advantage: false,
                 has_disadvantage: false,
@@ -1206,6 +1224,7 @@ pub(super) fn run_condition_triggers(
                 range: None,
                 modifiers: Vec::new(),
                 record_save_immunity: false,
+                condition_source: source_idx,
             };
             let effect_context = EffectContext {
                 actor: owner,
