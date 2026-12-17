@@ -270,25 +270,27 @@ pub(super) fn resolve_action_contest(
     log: &mut dyn LogSink,
 ) -> Result<bool> {
     let attacker_base = state.combatants[attacker].skill_bonus(attacker_skill);
-    let (mode, advantages, disadvantages) = check_modifiers(state, attacker, None, attacker_skill);
+    let (mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, attacker, None, attacker_skill, rng);
     let attacker_roll = roll_d20(
         state,
         attacker,
         attacker_base,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,
     );
     let target_base = state.combatants[target].skill_bonus(defense);
-    let (mode, advantages, disadvantages) = check_modifiers(state, target, None, defense);
+    let (mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, target, None, defense, rng);
     let target_roll = roll_d20(
         state,
         target,
         target_base,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,

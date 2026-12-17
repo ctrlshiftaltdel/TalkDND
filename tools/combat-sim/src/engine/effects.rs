@@ -132,7 +132,12 @@ pub(super) fn apply_effect(
                     .ok_or_else(|| anyhow!("apply_condition needs a target"))?,
             };
             let linked = if effect.link {
-                Some(state.combatants[context.actor].name.clone())
+                let other = if effect.to == TargetRef::SelfTarget {
+                    context.target.unwrap_or(context.actor)
+                } else {
+                    context.actor
+                };
+                Some(state.combatants[other].name.clone())
             } else {
                 None
             };
@@ -330,7 +335,96 @@ pub(super) fn apply_effect(
             }
         }
         Effect::Kill(kill) => apply_kill_effect(state, context, kill, log),
+        Effect::Teleport(tp) => apply_teleport_effect(state, context, tp, rng, log),
     }
+}
+
+fn apply_teleport_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::TeleportEffect,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = match effect.to {
+        TargetRef::SelfTarget => context.actor,
+        TargetRef::Target => context.target.unwrap_or(context.actor),
+    };
+    let Some(destination) = state.teleport_destination.clone() else {
+        bail!("teleport requires a destination (cell `x,y` or zone name)");
+    };
+    let from_pos = state.combatants[target].position();
+    let Some(space) = state.space() else {
+        bail!("this state has no scene");
+    };
+    let distance = space
+        .distance(&from_pos, &destination)
+        .ok_or_else(|| anyhow!("teleport destination is unreachable"))?;
+    if distance > effect.range {
+        bail!(
+            "teleport destination is out of range ({distance} ft; max {} ft)",
+            effect.range
+        );
+    }
+    let to_label = match &destination {
+        Position::Cell { x, y } => {
+            if let crate::space::SpaceView::Grid(grid) = &space {
+                let Some(cell) = grid.map().cell_at(*x, *y) else {
+                    bail!("teleport destination ({x},{y}) is outside the grid");
+                };
+                if cell.wall || cell.height_ft.is_some_and(|h| h > 0) {
+                    bail!("teleport destination ({x},{y}) is blocked");
+                }
+            }
+            let occupied = state.combatants.iter().enumerate().any(|(other, c)| {
+                other != target
+                    && !c.dormant
+                    && !c.is_dead()
+                    && c.hp > 0
+                    && c.cell() == Some([*x, *y])
+            });
+            if occupied {
+                bail!("teleport destination ({x},{y}) is occupied");
+            }
+            space
+                .zone_of(&destination)
+                .unwrap_or_else(|| format!("({x},{y})"))
+        }
+        Position::Zone { zone } => zone.clone(),
+    };
+    drop(space);
+    let name = state.combatants[target].name.clone();
+    let from_label = match &from_pos {
+        Position::Cell { x, y } => format!("({x},{y})"),
+        Position::Zone { zone } => zone.clone(),
+    };
+    let dest_display = match &destination {
+        Position::Cell { x, y } => {
+            state.combatants[target].set_cell(*x, *y, to_label);
+            format!("({x},{y})")
+        }
+        Position::Zone { zone } => {
+            state.combatants[target].set_zone(zone.clone());
+            zone.clone()
+        }
+    };
+    log.log(format_args!(
+        "{name} teleports {from_label} -> {dest_display} ({distance} ft)"
+    ));
+    let mut zone_move_accum = BTreeMap::new();
+    zones::fire_move(
+        state,
+        target,
+        &from_pos,
+        0,
+        &destination,
+        0,
+        distance,
+        Some(&mut zone_move_accum),
+        rng,
+        log,
+    )?;
+    Ok(())
 }
 
 fn apply_kill_effect(
@@ -586,6 +680,7 @@ pub(super) fn save_modifiers(
         current_attack_total: None,
         current_ac: None,
         ability: Some(ability),
+        skill: None,
         damage_type: None,
         source_tags: Vec::new(),
         source_has_any_component: false,
@@ -663,7 +758,7 @@ pub(super) fn apply_damage_effect(
     );
     let crit = context.crit && effect.crit != CritMode::Never;
     let mut damage_type = effect.damage_type.as_str().to_string();
-    if damage_type.eq_ignore_ascii_case("weapon") {
+    if effect.inherit_attack_type || damage_type.eq_ignore_ascii_case("weapon") {
         damage_type = context
             .attack
             .as_ref()
@@ -814,6 +909,7 @@ pub(super) fn apply_heal_effect(
         current_attack_total: None,
         current_ac: None,
         ability: None,
+        skill: None,
         damage_type: None,
         source_tags: context
             .source
@@ -1162,13 +1258,14 @@ pub(super) fn apply_check_effect(
             dc.modifier
         }
     };
-    let (mode, advantages, disadvantages) = check_modifiers(state, who, effect.ability, &label);
+    let (mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, who, effect.ability, &label, rng);
     let result = roll_d20(
         state,
         who,
         base,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,
@@ -1192,7 +1289,8 @@ pub(super) fn check_modifiers(
     who: usize,
     ability: Option<AbilityName>,
     skill: &str,
-) -> (RollMode, Vec<String>, Vec<String>) {
+    rng: &mut dyn DiceRng,
+) -> (RollMode, Vec<BonusTerm>, Vec<String>, Vec<String>) {
     let context = PredicateContext {
         self_idx: who,
         actor: who,
@@ -1208,6 +1306,7 @@ pub(super) fn check_modifiers(
         current_attack_total: None,
         current_ac: None,
         ability: ability.or_else(|| ability_from_text(skill)),
+        skill: (!skill.is_empty()).then(|| skill.to_string()),
         damage_type: None,
         source_tags: Vec::new(),
         source_has_any_component: false,
@@ -1216,6 +1315,7 @@ pub(super) fn check_modifiers(
     let mut has_disadvantage = false;
     let mut advantages = Vec::new();
     let mut disadvantages = Vec::new();
+    let mut bonuses = Vec::new();
     for collected in collect_modifiers(state, who, ModifierApplies::Check, &context, None) {
         match collected.modifier.effect {
             ModifierEffect::Advantage => {
@@ -1225,6 +1325,21 @@ pub(super) fn check_modifiers(
             ModifierEffect::Disadvantage => {
                 disadvantages.push(collected.label.clone());
                 has_disadvantage = true;
+            }
+            ModifierEffect::Bonus | ModifierEffect::Penalty => {
+                if let Some(value) = &collected.modifier.value {
+                    let expr_context = score_context(&state.combatants[who]);
+                    if let Ok((_, expression)) = evaluate_value(&expr_context, value) {
+                        let mut record = expression.roll(rng);
+                        if collected.modifier.effect == ModifierEffect::Penalty {
+                            record = negate_roll_record(record);
+                        }
+                        bonuses.push(BonusTerm {
+                            label: collected.label.clone(),
+                            record,
+                        });
+                    }
+                }
             }
             _ => {}
         }
@@ -1239,6 +1354,7 @@ pub(super) fn check_modifiers(
     );
     (
         RollMode::from_flags(has_advantage, has_disadvantage),
+        bonuses,
         advantages,
         disadvantages,
     )

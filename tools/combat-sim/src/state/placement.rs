@@ -422,7 +422,7 @@ pub fn resolve_state_path(requested: Option<&Path>, state_dir: Option<&Path>) ->
 
 /// Governing ability of a standard 5e skill (core rules), used when a creature
 /// has no explicit bonus for that skill.
-pub(super) fn skill_ability(skill: &str) -> Option<AbilityName> {
+pub(crate) fn skill_ability(skill: &str) -> Option<AbilityName> {
     let key = skill.to_ascii_lowercase().replace([' ', '-'], "_");
     let text = match key.as_str() {
         "athletics" => "str",

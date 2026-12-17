@@ -1456,93 +1456,100 @@ pub(super) fn use_resolved_ability(
     if source_is_spell && !deferred_own_spell_end {
         fire_ends_on(state, actor, EndsOn::OwnSpell, log);
     }
-    match target_spec.target_type {
-        TargetType::SelfTarget if self_area => {
-            for target in &effective_targets {
+    let prev_tp = state.teleport_destination.take();
+    state.teleport_destination = zone_center.map(|center| center.position.clone());
+    let run_result = (|| -> Result<()> {
+        match target_spec.target_type {
+            TargetType::SelfTarget if self_area => {
+                for target in &effective_targets {
+                    let context = EffectContext {
+                        target: Some(*target),
+                        ..context_base.clone()
+                    };
+                    apply_effects(state, &context, &effects, rng, log)?;
+                }
+            }
+            TargetType::SelfTarget => {
                 let context = EffectContext {
-                    target: Some(*target),
-                    ..context_base.clone()
+                    target: Some(actor),
+                    ..context_base
                 };
                 apply_effects(state, &context, &effects, rng, log)?;
             }
-        }
-        TargetType::SelfTarget => {
-            let context = EffectContext {
-                target: Some(actor),
-                ..context_base
-            };
-            apply_effects(state, &context, &effects, rng, log)?;
-        }
-        TargetType::Creature if split_damage.is_some() => {
-            let [Effect::Damage(damage)] = effects.as_ref() else {
-                unreachable!("split damage validated before spell settlement");
-            };
-            let effective_repeat = damage.repeat + extra_targets_for_cast(ability, slot_level);
-            if effective_targets.len() == 1 {
-                let mut damage = damage.clone();
-                damage.repeat = effective_repeat;
-                let context = EffectContext {
-                    target: Some(effective_targets[0]),
-                    ..context_base.clone()
+            TargetType::Creature if split_damage.is_some() => {
+                let [Effect::Damage(damage)] = effects.as_ref() else {
+                    unreachable!("split damage validated before spell settlement");
                 };
-                apply_damage_effect(state, &context, &damage, rng, log)?;
-            } else {
-                let mut resolved_targets = BTreeSet::new();
-                for &target in &effective_targets {
-                    if !resolved_targets.insert(target) {
+                let effective_repeat = damage.repeat + extra_targets_for_cast(ability, slot_level);
+                if effective_targets.len() == 1 {
+                    let mut damage = damage.clone();
+                    damage.repeat = effective_repeat;
+                    let context = EffectContext {
+                        target: Some(effective_targets[0]),
+                        ..context_base.clone()
+                    };
+                    apply_damage_effect(state, &context, &damage, rng, log)?;
+                } else {
+                    let mut resolved_targets = BTreeSet::new();
+                    for &target in &effective_targets {
+                        if !resolved_targets.insert(target) {
+                            continue;
+                        }
+                        let mut damage = damage.clone();
+                        damage.repeat =
+                            effective_targets.iter().filter(|&&id| id == target).count() as u32;
+                        let context = EffectContext {
+                            target: Some(target),
+                            ..context_base.clone()
+                        };
+                        apply_damage_effect(state, &context, &damage, rng, log)?;
+                    }
+                }
+            }
+            TargetType::Creature if split_attack.is_some() => {
+                let base_count = target_spec.count.unwrap_or(1).max(1);
+                let effective_count =
+                    effective_attack_count(state, actor, ability, base_count, slot_level);
+                let attack_targets: Vec<usize> = if effective_targets.len() == 1 {
+                    vec![effective_targets[0]; effective_count as usize]
+                } else {
+                    effective_targets.clone()
+                };
+                let mut logged_dead = BTreeSet::new();
+                for target in attack_targets {
+                    if state.combatants[actor].is_dead() {
+                        break;
+                    }
+                    if state.combatants[target].is_dead() {
+                        if logged_dead.insert(target) {
+                            let name = &state.combatants[target].name;
+                            log.log(format_args!(
+                                "{name} is already down; remaining attack(s) have no effect"
+                            ));
+                        }
                         continue;
                     }
-                    let mut damage = damage.clone();
-                    damage.repeat =
-                        effective_targets.iter().filter(|&&id| id == target).count() as u32;
                     let context = EffectContext {
                         target: Some(target),
                         ..context_base.clone()
                     };
-                    apply_damage_effect(state, &context, &damage, rng, log)?;
+                    apply_effects(state, &context, &effects, rng, log)?;
+                }
+            }
+            TargetType::Creature | TargetType::Zone => {
+                for target in &effective_targets {
+                    let context = EffectContext {
+                        target: Some(*target),
+                        ..context_base.clone()
+                    };
+                    apply_effects(state, &context, &effects, rng, log)?;
                 }
             }
         }
-        TargetType::Creature if split_attack.is_some() => {
-            let base_count = target_spec.count.unwrap_or(1).max(1);
-            let effective_count =
-                effective_attack_count(state, actor, ability, base_count, slot_level);
-            let attack_targets: Vec<usize> = if effective_targets.len() == 1 {
-                vec![effective_targets[0]; effective_count as usize]
-            } else {
-                effective_targets.clone()
-            };
-            let mut logged_dead = BTreeSet::new();
-            for target in attack_targets {
-                if state.combatants[actor].is_dead() {
-                    break;
-                }
-                if state.combatants[target].is_dead() {
-                    if logged_dead.insert(target) {
-                        let name = &state.combatants[target].name;
-                        log.log(format_args!(
-                            "{name} is already down; remaining attack(s) have no effect"
-                        ));
-                    }
-                    continue;
-                }
-                let context = EffectContext {
-                    target: Some(target),
-                    ..context_base.clone()
-                };
-                apply_effects(state, &context, &effects, rng, log)?;
-            }
-        }
-        TargetType::Creature | TargetType::Zone => {
-            for target in &effective_targets {
-                let context = EffectContext {
-                    target: Some(*target),
-                    ..context_base.clone()
-                };
-                apply_effects(state, &context, &effects, rng, log)?;
-            }
-        }
-    }
+        Ok(())
+    })();
+    state.teleport_destination = prev_tp;
+    run_result?;
     if let Some(zone_spec) = &ability.zone {
         zones::create_zone(
             state,
@@ -1762,7 +1769,7 @@ fn prepare_ability_use(
         .target_type;
     let mut targets = Vec::new();
     let mut zone_center: Option<AreaCenter> = None;
-    if target_type == TargetType::Zone {
+    if target_type == TargetType::Zone || effects_have_teleport(&resolved.ability.effects) {
         zone_center = options
             .targets
             .first()

@@ -21,6 +21,16 @@ pub(super) fn modifier_filter_matches(filter: &ModifierFilter, context: &Predica
             return false;
         }
     }
+    if let Some(skills) = &filter.skill {
+        let matches = context.skill.as_deref().is_some_and(|skill| {
+            skills
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(skill))
+        });
+        if !matches {
+            return false;
+        }
+    }
     if let Some(types) = &filter.damage_type {
         let matches = context.damage_type.as_ref().is_some_and(|damage_type| {
             types
@@ -382,6 +392,7 @@ pub(super) fn damage_roll_modifiers(
         current_attack_total: None,
         current_ac: None,
         ability,
+        skill: None,
         damage_type: damage_type.map(ToString::to_string),
         source_tags: source.map(|source| source.tags.clone()).unwrap_or_default(),
         source_has_any_component: false,

@@ -38,6 +38,40 @@ pub(super) fn consume_prevent_drop_to_zero(
     Some((cond_id, label))
 }
 
+/// Returns the active condition id granting typed immunity to `condition_id`
+/// against `source_idx`'s creature type, if any.
+pub(super) fn condition_granted_typed_immunity(
+    state: &EncounterState,
+    target: usize,
+    condition_id: &str,
+    source_idx: usize,
+) -> Option<String> {
+    let source_type = state.combatants[source_idx]
+        .creature
+        .creature_type
+        .as_deref()?;
+    let mut chain = Vec::new();
+    for active in &state.combatants[target].conditions {
+        chain.clear();
+        collect_condition_chain(&state.content, &active.condition, &mut chain);
+        for id in &chain {
+            if let Some(def) = state.content.conditions.get(id) {
+                for typed in &def.immune_conditions_from_types {
+                    if typed
+                        .conditions
+                        .iter()
+                        .any(|immune| immune.eq_ignore_ascii_case(condition_id))
+                        && creature_type_matches(Some(source_type), &typed.creature_types)
+                    {
+                        return Some(active.condition.clone());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Returns the active condition id granting immunity to `condition_id` on `target`, if any.
 pub(super) fn condition_granted_immunity(
     state: &EncounterState,
@@ -93,6 +127,16 @@ pub(super) fn apply_condition_internal(
             "{target_name} is immune to {condition_id} ({granting})"
         ));
         return Ok(());
+    }
+    if let Some(src_idx) = source {
+        if let Some(granting) =
+            condition_granted_typed_immunity(state, target, condition_id, src_idx)
+        {
+            log.log(format_args!(
+                "{target_name} is immune to {condition_id} ({granting})"
+            ));
+            return Ok(());
+        }
     }
     let def = def.clone();
     let source_name = source.map(|index| state.combatants[index].name.clone());

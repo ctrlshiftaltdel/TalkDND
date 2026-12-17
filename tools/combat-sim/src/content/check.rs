@@ -426,6 +426,16 @@ fn check_condition_implies(registry: &ContentRegistry, report: &mut CheckReport)
                 );
             }
         }
+        for typed in &sourced.item.immune_conditions_from_types {
+            for immune in &typed.conditions {
+                if registry.conditions.get(immune).is_none() {
+                    report.error(
+                        Some(&sourced.source),
+                        format!("condition `{id}` grants typed immunity to unknown condition `{immune}`"),
+                    );
+                }
+            }
+        }
         if let Some(follow) = &sourced.item.on_remove_condition {
             if registry.conditions.get(follow).is_none() {
                 report.error(
@@ -2218,7 +2228,7 @@ impl<'a> Walker<'a> {
                 self.effects(&branch.then);
                 self.effects(&branch.otherwise);
             }
-            Effect::Kill(_) => {}
+            Effect::Kill(_) | Effect::Teleport(_) => {}
         }
     }
 

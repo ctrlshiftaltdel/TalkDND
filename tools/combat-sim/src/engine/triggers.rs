@@ -893,6 +893,7 @@ pub(super) fn predicate_from_effect(
         current_attack_total: None,
         current_ac: None,
         ability: context.attack.as_ref().and_then(|attack| attack.ability),
+        skill: None,
         damage_type: None,
         source_tags: context
             .source
@@ -1003,6 +1004,7 @@ pub(super) fn run_owned_triggers(
                 current_attack_total: None,
                 current_ac: None,
                 ability: None,
+                skill: None,
                 damage_type: None,
                 source_tags: resolved.ability.tags.clone(),
                 source_has_any_component: false,
@@ -1218,6 +1220,7 @@ pub(super) fn run_condition_triggers(
                 current_attack_total: None,
                 current_ac: None,
                 ability: None,
+                skill: None,
                 damage_type: None,
                 source_tags: Vec::new(),
                 source_has_any_component: false,
