@@ -1835,6 +1835,71 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "500 feet",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "expeditious-retreat",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Self",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "jump",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A grasshopper's hind leg.", None, false)),
+        ritual: false,
+        classes: &["druid", "ranger", "sorcerer", "wizard"],
+        range_text: "Touch",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "spare-the-dying",
+        level: 0,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "Touch",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "enlarge-reduce",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A pinch iron powder.", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "30 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "mirror-image",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Self",
+        duration_text: "1 minute",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -3474,6 +3539,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "500 feet",
         duration_text: "Instantaneous",
     },
+    Expectation {
+        id: "expeditious-retreat",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Self",
+        duration_text: "up to 10 minutes",
+    },
+    Expectation {
+        id: "jump",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a grasshopper's hind leg", None, false)),
+        ritual: false,
+        classes: &["druid", "ranger", "sorcerer", "wizard"],
+        range_text: "Touch",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "spare-the-dying",
+        level: 0,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: CLERIC_DRUID,
+        range_text: "15 feet",
+        duration_text: "Instantaneous",
+    },
+    Expectation {
+        id: "enlarge-reduce",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a pinch of powdered iron", None, false)),
+        ritual: false,
+        classes: BARD_DRUID_SORCERER_WIZARD,
+        range_text: "30 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "mirror-image",
+        level: 2,
+        school: ILLUSION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: BARD_SORCERER_WARLOCK_WIZARD,
+        range_text: "Self",
+        duration_text: "1 minute",
+    },
 ];
 
 #[test]
@@ -4576,8 +4706,8 @@ fn wave_b11_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 123);
-    assert_eq!(EXPECTED_2024.len(), 124);
+    assert_eq!(EXPECTED_2014.len(), 128);
+    assert_eq!(EXPECTED_2024.len(), 129);
 
     // Misty Step uses Effect::Teleport in both editions.
     for reg in [&y2014, &y2024] {
@@ -4626,8 +4756,8 @@ fn wave_b12_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 123);
-    assert_eq!(EXPECTED_2024.len(), 124);
+    assert_eq!(EXPECTED_2014.len(), 128);
+    assert_eq!(EXPECTED_2024.len(), 129);
 
     // Lesser Restoration: 2014 Action (5 options) vs 2024 Bonus Action (4 options).
     assert_eq!(
@@ -4682,4 +4812,76 @@ fn wave_b12_structured_spells_and_edition_differences() {
         assert!(!tp.require_sight);
         assert!(tp.mishap_damage.is_some());
     }
+}
+
+#[test]
+fn wave_b13_structured_spells_and_edition_differences() {
+    use combat_sim::content::schema::{Activation, MirrorDuplicatesMode};
+
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    assert_eq!(EXPECTED_2014.len(), 128);
+    assert_eq!(EXPECTED_2024.len(), 129);
+
+    // Jump: 2014 Action (no upcast) vs 2024 Bonus Action (+1 target/level upcast).
+    assert_eq!(ability(&y2014, "jump").activation, Activation::Action);
+    assert_eq!(ability(&y2024, "jump").activation, Activation::Bonus);
+    assert!(spell(&y2014, "jump").upcast.is_none());
+    assert_eq!(
+        spell(&y2024, "jump")
+            .upcast
+            .as_ref()
+            .and_then(|u| u.extra_targets_per_level),
+        Some(1)
+    );
+
+    // Spare the Dying: 2014 Touch + undead/construct exclusion vs 2024 15-ft + range scaling.
+    assert_eq!(ability(&y2014, "spare-the-dying").range, Some(5));
+    assert_eq!(ability(&y2024, "spare-the-dying").range, Some(15));
+    let Effect::Stabilize(s14) = &ability(&y2014, "spare-the-dying").effects[0] else {
+        panic!("2014 spare-the-dying must be Stabilize");
+    };
+    let Effect::Stabilize(s24) = &ability(&y2024, "spare-the-dying").effects[0] else {
+        panic!("2024 spare-the-dying must be Stabilize");
+    };
+    assert_eq!(s14.exclude_creature_types, vec!["undead", "construct"]);
+    assert!(s24.exclude_creature_types.is_empty());
+    assert_eq!(
+        spell(&y2024, "spare-the-dying")
+            .cantrip_scaling
+            .as_ref()
+            .unwrap()
+            .range_by_character_level
+            .get(&17),
+        Some(&120)
+    );
+
+    // Enlarge/Reduce conditions: size_delta +1 / -1.
+    assert_eq!(y2014.conditions.get("enlarged").unwrap().size_delta, 1);
+    assert_eq!(y2014.conditions.get("reduced").unwrap().size_delta, -1);
+
+    // Mirror Image: 2014 PreRollD20 vs 2024 OnHitD6.
+    assert!(matches!(
+        y2014
+            .conditions
+            .get("mirror-image-2014")
+            .unwrap()
+            .mirror_duplicates
+            .as_ref()
+            .unwrap()
+            .mode,
+        MirrorDuplicatesMode::PreRollD20 { .. }
+    ));
+    assert!(matches!(
+        y2024
+            .conditions
+            .get("mirror-image-2024")
+            .unwrap()
+            .mirror_duplicates
+            .as_ref()
+            .unwrap()
+            .mode,
+        MirrorDuplicatesMode::OnHitD6 { min_die: 3 }
+    ));
 }

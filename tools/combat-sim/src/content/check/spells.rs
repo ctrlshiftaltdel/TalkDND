@@ -108,10 +108,23 @@ impl<'a> Walker<'a> {
         if let Some(scaling) = &spell.cantrip_scaling {
             let has_dice = !scaling.dice_by_character_level.is_empty();
             let has_attacks = !scaling.attacks_by_character_level.is_empty();
+            let has_range = !scaling.range_by_character_level.is_empty();
             if has_dice && has_attacks {
                 self.error(format!(
                     "ability `{id}` cantrip_scaling cannot set both dice_by_character_level and attacks_by_character_level"
                 ));
+            }
+            for (key, range_ft) in &scaling.range_by_character_level {
+                if *key == 0 {
+                    self.error(format!(
+                        "ability `{id}` cantrip_scaling range_by_character_level key 0 is invalid; keys must be character levels of at least 1"
+                    ));
+                }
+                if *range_ft <= 0 {
+                    self.error(format!(
+                        "ability `{id}` cantrip_scaling range_by_character_level value for level {key} must be positive"
+                    ));
+                }
             }
             for key in scaling.dice_by_character_level.keys() {
                 if *key == 0 {
@@ -148,6 +161,11 @@ impl<'a> Walker<'a> {
                 [5, 11, 17]
                     .into_iter()
                     .filter(|level| !scaling.attacks_by_character_level.contains_key(level))
+                    .collect()
+            } else if has_range && !has_dice {
+                [5, 11, 17]
+                    .into_iter()
+                    .filter(|level| !scaling.range_by_character_level.contains_key(level))
                     .collect()
             } else {
                 [5, 11, 17]

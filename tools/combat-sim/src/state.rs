@@ -863,6 +863,32 @@ impl CombatantState {
         self.makes_death_saves() && self.hp <= 0 && !self.is_dead() && !self.death_saves.stable
     }
 
+    /// Effective size category after applying active `ConditionDef.size_delta`
+    /// modifiers (e.g. Enlarge/Reduce), clamped to `Tiny..=Gargantuan`.
+    pub fn effective_size(&self, content: &ContentRegistry) -> crate::content::schema::Size {
+        use crate::content::schema::Size;
+        const ORDER: [Size; 6] = [
+            Size::Tiny,
+            Size::Small,
+            Size::Medium,
+            Size::Large,
+            Size::Huge,
+            Size::Gargantuan,
+        ];
+        let base_idx = ORDER
+            .iter()
+            .position(|&s| s == self.creature.size())
+            .unwrap_or(2) as i32;
+        let delta: i32 = self
+            .conditions
+            .iter()
+            .filter_map(|active| content.conditions.get(&active.condition))
+            .map(|def| i32::from(def.size_delta))
+            .sum();
+        let idx = (base_idx + delta).clamp(0, (ORDER.len() - 1) as i32) as usize;
+        ORDER[idx]
+    }
+
     pub fn has_condition(&self, content: &ContentRegistry, condition: &str) -> bool {
         // Exhaustion is stored as an additive level field so old states load
         // without a schema bump; the level is the source of truth even if the
@@ -1187,6 +1213,9 @@ pub struct ActiveCondition {
     pub concentration: bool,
     #[serde(default)]
     pub applied_round: u32,
+    /// Optional remaining charges/duplicates on this condition instance (e.g. Mirror Image).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<u32>,
     #[serde(default)]
     pub notes: Option<String>,
 }
@@ -1615,6 +1644,7 @@ impl EncounterState {
                 cast_level: None,
                 concentration: false,
                 applied_round: round,
+                charges: None,
                 notes: None,
             });
         }

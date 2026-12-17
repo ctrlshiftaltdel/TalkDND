@@ -361,6 +361,7 @@ fn active_condition(condition: &str) -> ActiveCondition {
         cast_level: None,
         concentration: false,
         applied_round: 0,
+        charges: None,
         notes: None,
     }
 }

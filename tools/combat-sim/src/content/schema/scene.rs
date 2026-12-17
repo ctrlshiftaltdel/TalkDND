@@ -31,6 +31,32 @@ pub struct TypedConditionImmunity {
     pub creature_types: Vec<String>,
 }
 
+/// Data-driven illusory duplicate interception (e.g. 2014 & 2024 Mirror Image).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MirrorDuplicatesSpec {
+    /// Starting number of illusory duplicates (e.g. 3).
+    pub count: u32,
+    /// Interception rules (edition-agnostic).
+    pub mode: MirrorDuplicatesMode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MirrorDuplicatesMode {
+    /// Before resolving target AC: roll 1d20; if `>= thresholds[remaining - 1]`,
+    /// redirect the attack to a duplicate with AC `ac_base + defender DEX mod`.
+    /// A hit destroys one duplicate; a miss leaves it intact.
+    PreRollD20 { thresholds: Vec<u32>, ac_base: i32 },
+    /// After an attack hits the defender: roll `remaining` d6s; if any die is
+    /// `>= min_die`, redirect the hit to a duplicate and destroy it.
+    OnHitD6 { min_die: u32 },
+}
+
+fn is_zero_i8(value: &i8) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConditionDef {
@@ -69,6 +95,12 @@ pub struct ConditionDef {
     /// When true, the holder can hover while flying (e.g. 2024 Fly).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hover: bool,
+    /// Relative size category shift while active (`+1` Enlarge, `-1` Reduce).
+    #[serde(default, skip_serializing_if = "is_zero_i8")]
+    pub size_delta: i8,
+    /// Optional illusory duplicate pool intercepting incoming attacks (e.g. Mirror Image).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror_duplicates: Option<MirrorDuplicatesSpec>,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

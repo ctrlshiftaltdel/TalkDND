@@ -762,7 +762,7 @@ pub(super) fn apply_attack_damage_parts(
                     ability_name_from_attack_kind(attack.kind, &state.combatants[context.actor])
                 })
             });
-            let (bonus, halved_by) = damage_roll_modifiers(
+            let (bonus, halved_by, min_total) = damage_roll_modifiers(
                 state,
                 context.actor,
                 context.source.as_ref(),
@@ -772,7 +772,12 @@ pub(super) fn apply_attack_damage_parts(
             )?;
             if let Some(bonus) = bonus {
                 if let Some((record, _)) = rolls.first_mut() {
-                    record.total = (record.total + bonus.record.total).max(0);
+                    let floor = if record.total > 0 {
+                        min_total.unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    record.total = (record.total + bonus.record.total).max(floor);
                     if log.enabled() {
                         record.text.push_str(&format!(" {}", bonus.label));
                     }

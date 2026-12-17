@@ -1665,6 +1665,7 @@ fn catalog_dice_tables(
                 text,
                 dice_by_character_level: dice,
                 attacks_by_character_level: BTreeMap::new(),
+                range_by_character_level: BTreeMap::new(),
             }),
             false,
             1,

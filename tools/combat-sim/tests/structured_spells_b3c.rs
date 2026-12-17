@@ -444,6 +444,7 @@ fn black_tentacles_2014_escape_picks_higher_of_str_or_dex() {
             save_ends: None,
             concentration: true,
             applied_round: 1,
+            charges: None,
             notes: None,
         });
     }

@@ -4136,3 +4136,150 @@ abilities:
       classes: [bard, sorcerer, warlock, wizard]
       range_text: "500 feet"
       duration_text: "Instantaneous"
+  - id: expeditious-retreat
+    name: "Expeditious Retreat"
+    tags: [spell, transmutation]
+    activation: bonus
+    sustained_action: {activation: bonus}
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 0
+    target: {type: self}
+    concentration: true
+    duration: {minutes: 10}
+    effects:
+      - {basic_action: dash}
+      - apply_condition: {condition: expeditious-retreat, to: self, duration: {minutes: 10}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Expeditious Retreat"
+    notes: "Takes Dash immediately on cast; use `--sustain` as a Bonus Action on subsequent turns to Dash again while concentrating."
+    manual: "bonus action; Self ; V, S; up to 10 minutes.\n\nYou take the Dash action, and until the spell ends, you can take that action again as a Bonus Action."
+    spell:
+      level: 1
+      school: transmutation
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "Self"
+      duration_text: "up to 10 minutes"
+  - id: jump
+    name: "Jump"
+    tags: [spell, transmutation]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: jump-2024, to: target, duration: {minutes: 1}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Jump"
+    notes: "Bonus action; once per turn spend 10 ft movement to jump up to 30 ft (non-concentration; upcasts +1 target/slot level)."
+    manual: "bonus action; Touch ; V, S, M; 1 minute.\n\nYou touch a willing creature. Once on each of its turns until the spell ends, that creature can jump up to 30 feet by spending 10 feet of movement.\n\nAt higher levels: You can target one additional creature for each spell slot level above 1."
+    spell:
+      level: 1
+      school: transmutation
+      casting_time: {amount: 1, unit: bonus_action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a grasshopper's hind leg"}
+      ritual: false
+      classes: [druid, ranger, sorcerer, wizard]
+      range_text: "Touch"
+      duration_text: "1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 1."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: spare-the-dying
+    name: "Spare the Dying"
+    tags: [spell, necromancy, cantrip]
+    activation: action
+    slot_level: 0
+    range: 15
+    target: {type: creature, count: 1}
+    effects:
+      - stabilize: {to: target}
+    ai: {role: heal}
+    source: "SRD 5.2.1 Spare the Dying"
+    notes: "Stabilizes a living 0-HP creature within 15 ft (30/60/120 ft at character levels 5/11/17); no creature-type exclusion in 2024."
+    manual: "action; 15 feet ; V, S; Instantaneous.\n\nChoose a creature within range that has 0 Hit Points and isn't dead. The creature becomes Stable.\n  Cantrip Upgrade. The range doubles when you reach levels 5 (30 feet), 11 (60 feet), and 17 (120 feet)."
+    spell:
+      level: 0
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric, druid]
+      range_text: "15 feet"
+      duration_text: "Instantaneous"
+      cantrip_scaling:
+        text: "The range doubles when you reach levels 5 (30 feet), 11 (60 feet), and 17 (120 feet)."
+        range_by_character_level: {5: 30, 11: 60, 17: 120}
+  - id: enlarge-reduce
+    name: "Enlarge/Reduce"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 30
+    target: {type: creature, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - choice:
+          - - {note: "Enlarge"}
+            - save:
+                ability: con
+                dc: "{spell_dc}"
+                on_fail:
+                  - apply_condition: {condition: enlarged, to: target, duration: {minutes: 1}}
+          - - {note: "Reduce"}
+            - save:
+                ability: con
+                dc: "{spell_dc}"
+                on_fail:
+                  - apply_condition: {condition: reduced, to: target, duration: {minutes: 1}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Enlarge/Reduce"
+    notes: "Choose --option 1 (Enlarge: size +1, STR adv, +1d4 weapon/unarmed dmg) or --option 2 (Reduce: size -1, STR disadv, -1d4 weapon/unarmed dmg min 1). Willing targets pass --voluntary-fail; targeting unattended objects is DM-adjudicated."
+    manual: "action; 30 feet ; V, S, M; up to 1 minute.\n\nFor the duration, the spell enlarges or reduces a creature or an object you can see within range (see the chosen effect below). A targeted object must be neither worn nor carried. If the target is an unwilling creature, it can make a Constitution saving throw. On a successful save, the spell has no effect.\n  Everything that a targeted creature is wearing and carrying changes size with it. Any item it drops returns to normal size at once. A thrown weapon or piece of ammunition returns to normal size immediately after it hits or misses a target.\n  Enlarge. The target's size increases by one category-from Medium to Large, for example. The target also has Advantage on Strength checks and Strength saving throws. The target's attacks with its enlarged weapons or Unarmed Strikes deal an extra 1d4 damage on a hit.\n  Reduce. The target's size decreases by one category-from Medium to Small, for example. The target also has Disadvantage on Strength checks and Strength saving throws. The target's attacks with its reduced weapons or Unarmed Strikes deal 1d4 less damage on a hit (this can't reduce the damage below 1)."
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a pinch of powdered iron"}
+      ritual: false
+      classes: [bard, druid, sorcerer, wizard]
+      range_text: "30 feet"
+      duration_text: "up to 1 minute"
+  - id: mirror-image
+    name: "Mirror Image"
+    tags: [spell, illusion]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 0
+    target: {type: self}
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: mirror-image-2024, to: self, duration: {minutes: 1}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Mirror Image"
+    notes: "Creates 3 duplicates; on a hit, rolls 1d6 per remaining duplicate and redirects/destroys one on any 3+."
+    manual: "action; Self ; V, S; 1 minute.\n\nThree illusory duplicates of yourself appear in your space. Until the spell ends, the duplicates move with you and mimic your actions, shifting position so it's impossible to track which image is real.\n  Each time a creature hits you with an attack roll during the spell's duration, roll a d6 for each of your remaining duplicates. If any of the d6s rolls a 3 or higher, one of the duplicates is hit instead of you, and the duplicate is destroyed. The duplicates otherwise ignore all other damage and effects. The spell ends when all three duplicates are destroyed. A creature is unaffected by this spell if it has the Blinded condition, Blindsight, or Truesight."
+    spell:
+      level: 2
+      school: illusion
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "Self"
+      duration_text: "1 minute"

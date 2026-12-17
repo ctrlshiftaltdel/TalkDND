@@ -61,6 +61,8 @@ fn condition(id: &str, flags: Vec<ConditionFlag>) -> ConditionDef {
         blocks_verbal_spells: false,
         fly_speed_ft: None,
         hover: false,
+        size_delta: 0,
+        mirror_duplicates: None,
         modifiers: Vec::new(),
         triggers: Vec::new(),
         duration_default: None,

@@ -406,6 +406,11 @@ pub(super) fn resolve_attack_inner(
             rng,
         )
     };
+    if try_mirror_image_pre_roll(
+        state, attacker, target, distance, profile, &result, rng, log,
+    ) {
+        return Ok(());
+    }
     let mut hit = result.nat20 || (!result.nat1 && result.total >= base_ac);
     let mut crit = result.nat20;
     let mut current_ac = base_ac;
@@ -460,6 +465,9 @@ pub(super) fn resolve_attack_inner(
     }
 
     if hit {
+        if try_mirror_image_on_hit(state, attacker, target, distance, profile, rng, log) {
+            return Ok(());
+        }
         for collected in collect_modifiers(
             state,
             target,
@@ -637,4 +645,200 @@ pub(super) fn resolve_attack_inner(
         );
     }
     Ok(())
+}
+
+/// True when `attacker` is immune to illusory duplicates on `target` (blinded,
+/// or perceives `target` with blindsight or truesight within range).
+fn attacker_immune_to_mirror_duplicates(
+    state: &EncounterState,
+    attacker: usize,
+    distance: i32,
+) -> bool {
+    if state.combatants[attacker].has_condition(&state.content, "blinded") {
+        return true;
+    }
+    let senses = parse_senses(state.combatants[attacker].creature.senses.as_deref());
+    senses_in_range(senses.blindsight, distance) || senses_in_range(senses.truesight, distance)
+}
+
+/// Pre-AC illusory duplicate redirection (`MirrorDuplicatesMode::PreRollD20`, e.g. 2014 Mirror Image).
+/// Returns `true` when the attack was redirected to a duplicate (consuming the attack).
+#[allow(clippy::too_many_arguments)]
+fn try_mirror_image_pre_roll(
+    state: &mut EncounterState,
+    attacker: usize,
+    target: usize,
+    distance: i32,
+    profile: &AttackProfile,
+    result: &D20Result,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> bool {
+    use crate::content::schema::MirrorDuplicatesMode;
+    if attacker_immune_to_mirror_duplicates(state, attacker, distance) {
+        return false;
+    }
+    let found = state.combatants[target]
+        .conditions
+        .iter()
+        .enumerate()
+        .find_map(|(idx, active)| {
+            let remaining = active.charges.unwrap_or(0);
+            if remaining == 0 {
+                return None;
+            }
+            let def = state.content.conditions.get(&active.condition)?;
+            let spec = def.mirror_duplicates.as_ref()?;
+            match &spec.mode {
+                MirrorDuplicatesMode::PreRollD20 {
+                    thresholds,
+                    ac_base,
+                } => {
+                    let threshold = *thresholds
+                        .get((remaining - 1) as usize)
+                        .or_else(|| thresholds.last())?;
+                    Some((
+                        idx,
+                        active.condition.clone(),
+                        def.display_name().to_string(),
+                        remaining,
+                        threshold,
+                        *ac_base,
+                    ))
+                }
+                _ => None,
+            }
+        });
+    let Some((cond_idx, cond_id, label, remaining, threshold, ac_base)) = found else {
+        return false;
+    };
+    let redirect_roll = rng.roll_die(20);
+    if redirect_roll < threshold {
+        if log.enabled() {
+            log.log(format_args!(
+                "{label}: d20({redirect_roll}) < {threshold} (with {remaining} duplicate(s)) — attack stays on {}",
+                state.combatants[target].name
+            ));
+        }
+        return false;
+    }
+    let dup_ac = ac_base
+        + state.combatants[target]
+            .creature
+            .ability_modifier(AbilityName::Dex);
+    let dup_hit = result.nat20 || (!result.nat1 && result.total >= dup_ac);
+    let attacker_name = state.combatants[attacker].name.clone();
+    let target_name = state.combatants[target].name.clone();
+    if dup_hit {
+        let new_remaining = remaining.saturating_sub(1);
+        if new_remaining == 0 {
+            state.combatants[target].conditions.remove(cond_idx);
+        } else {
+            state.combatants[target].conditions[cond_idx].charges = Some(new_remaining);
+        }
+        if log.enabled() {
+            log.log(format_args!(
+                "{label}: d20({redirect_roll}) >= {threshold} — {attacker_name}'s {} ({}) hits a duplicate of {target_name} (AC {dup_ac}) and destroys it ({new_remaining} remaining)",
+                profile.name,
+                result.text()
+            ));
+            if new_remaining == 0 {
+                log.log(format_args!(
+                    "{target_name} is no longer {cond_id} (all duplicates destroyed)"
+                ));
+            }
+        }
+    } else if log.enabled() {
+        log.log(format_args!(
+            "{label}: d20({redirect_roll}) >= {threshold} — {attacker_name}'s {} ({}) misses a duplicate of {target_name} (AC {dup_ac}; {remaining} remaining)",
+            profile.name,
+            result.text()
+        ));
+    }
+    true
+}
+
+/// On-hit illusory duplicate redirection (`MirrorDuplicatesMode::OnHitD6`, e.g. 2024 Mirror Image).
+/// Returns `true` when a duplicate absorbed the hit and was destroyed.
+fn try_mirror_image_on_hit(
+    state: &mut EncounterState,
+    attacker: usize,
+    target: usize,
+    distance: i32,
+    profile: &AttackProfile,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> bool {
+    use crate::content::schema::MirrorDuplicatesMode;
+    if attacker_immune_to_mirror_duplicates(state, attacker, distance) {
+        return false;
+    }
+    let found = state.combatants[target]
+        .conditions
+        .iter()
+        .enumerate()
+        .find_map(|(idx, active)| {
+            let remaining = active.charges.unwrap_or(0);
+            if remaining == 0 {
+                return None;
+            }
+            let def = state.content.conditions.get(&active.condition)?;
+            let spec = def.mirror_duplicates.as_ref()?;
+            match &spec.mode {
+                MirrorDuplicatesMode::OnHitD6 { min_die } => Some((
+                    idx,
+                    active.condition.clone(),
+                    def.display_name().to_string(),
+                    remaining,
+                    *min_die,
+                )),
+                _ => None,
+            }
+        });
+    let Some((cond_idx, cond_id, label, remaining, min_die)) = found else {
+        return false;
+    };
+    let mut rolls = Vec::with_capacity(remaining as usize);
+    let mut redirected = false;
+    for _ in 0..remaining {
+        let die = rng.roll_die(6);
+        if die >= min_die {
+            redirected = true;
+        }
+        rolls.push(die);
+    }
+    let target_name = state.combatants[target].name.clone();
+    let attacker_name = state.combatants[attacker].name.clone();
+    let dice_text = rolls
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    if !redirected {
+        if log.enabled() {
+            log.log(format_args!(
+                "{label}: {remaining}d6({dice_text}) < {min_die} — {attacker_name}'s {} hits {target_name}",
+                profile.name
+            ));
+        }
+        return false;
+    }
+    let new_remaining = remaining.saturating_sub(1);
+    if new_remaining == 0 {
+        state.combatants[target].conditions.remove(cond_idx);
+    } else {
+        state.combatants[target].conditions[cond_idx].charges = Some(new_remaining);
+    }
+    if log.enabled() {
+        log.log(format_args!(
+            "{label}: {remaining}d6({dice_text}) >= {min_die} — {attacker_name}'s {} destroys a duplicate of {target_name} instead ({new_remaining} remaining)",
+            profile.name
+        ));
+        if new_remaining == 0 {
+            log.log(format_args!(
+                "{target_name} is no longer {cond_id} (all duplicates destroyed)"
+            ));
+        }
+    }
+    true
 }

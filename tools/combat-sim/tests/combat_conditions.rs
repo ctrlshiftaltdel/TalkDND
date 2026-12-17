@@ -416,6 +416,7 @@ fn active_condition(
         cast_level: None,
         concentration,
         applied_round: 0,
+        charges: None,
         notes: None,
     }
 }
@@ -1299,6 +1300,7 @@ fn frightened_disadvantage_requires_the_source_to_be_in_line_of_sight() {
             cast_level: None,
             concentration: false,
             applied_round: 0,
+            charges: None,
             notes: None,
         });
     let hero = index(&state, "Hero");
@@ -1387,6 +1389,7 @@ fn frightened_willing_movement_stays_blocked_when_the_source_is_unseen() {
                         cast_level: None,
                         concentration: false,
                         applied_round: 0,
+                        charges: None,
                         notes: None,
                     });
             }
