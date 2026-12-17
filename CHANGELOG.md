@@ -4,6 +4,43 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.20.0 — 2026-12-17
+
+### 新功能
+
+- **Wave B10：双版战斗强化与反伤法术 5 个（两版，PR #577）**：
+  - `fire-shield` 接入 `ConditionDef.triggers` 的 `TriggerWhen::OnHitTaken` 反伤触发，区分暖盾（火焰反伤 + 寒冷抗性）与冷盾（寒冷反伤 + 火焰抗性），5 尺内近战命中自动造成 `2d8` 反伤。
+  - `freedom-of-movement` 新增 `ConditionDef.ignore_difficult_terrain`（贯通空间与传统移动路径），免疫束缚与麻痹，并严格区分 2014 单目标与 2024 升环每环 `+1` 目标。
+  - `magic-weapon` 新增 `Predicate::CastLevelAtLeast` 按施法环阶分档提供 `+1/+2/+3` 攻击与伤害加值，严格区分 2014（专注 + 4/6 环档）与 2024（非专注 + 3/6 环档）。
+  - `ray-of-enfeeblement` 新增 `ModifierEffect::Half` 并将 `attack_ability` 传入伤害修正路径，区分 2014（远程法术攻击命中使力量武器伤害减半）与 2024（体质豁免成功下次攻击劣势、失败伤害 `-1d8` 且力量 D20 检定劣势）。
+  - `haste` 新增 `ConditionDef.speed_doubled`（移动速度翻倍）与 `ConditionDef.on_remove_condition`（法术结束/破专注/驱散时自动施加 1 回合 `haste-lethargic` 嗜睡失能），并提供 `+2` AC 与敏捷豁免优势。
+- **Wave B11：双版机动、防护与战术辅助法术 5 个（两版，PR #578）**：
+  - `misty-step` 新增 `Effect::Teleport` 与暂态目标坐标解析，支持 30 尺附赠动作无借机攻击瞬移。
+  - `protection-from-evil-and-good` 新增 `Predicate::AttackerCreatureType` 与 `ConditionDef.immune_conditions_from_types`，对异怪/天界/元素/精类/邪魔/不死生物施加攻击劣势并免疫其施加的魅惑/恐慌/附身状态。
+  - `hunters-mark` 修复 `ApplyCondition` `to: self, link: true` 目标绑定并新增 `ModifierFilter.skill` 与检定 `Bonus`/`Penalty` 收集，区分 2014 武器伤害与 2024 力场伤害、升环持续时间档位与 `--sustain` 转移标记。
+  - `enhance-ability` 接入顶层 `Choice` 与属性检定优势，严格区分 2014 六选项（含熊之坚韧 `2d6` 临时生命）与 2024 五选项。
+  - `pass-without-trace` 新增 `ZoneSpec.ally_only` 友方光环，提供 30 尺范围内隐匿检定 `+10` 加值。
+
+### 变更
+
+- **模块体积治理（PR #579）**：零行为改动拆分 `tools/combat-sim/src/content/check.rs`（2,357 行 → `check.rs` + `registry.rs` + `rules.rs` + `scenes.rs` + `walker.rs` + `spells.rs`，单文件最大 946 行）与 `tools/talkdnd/src/advancement_commit.rs`（2,322 行 → `advancement_commit.rs` + `backup.rs` + `candidate.rs` + `fs_ops.rs` + `publish.rs`，单文件最大 710 行），全工作区 `.rs` 源文件均保持 ≤ 2,500 行（当前最大 `engine/abilities.rs` 2,259 行）。
+- 手写法术计数提升至 **2014 共 118 个、2024 共 119 个**；双版 `combat-sim content check` 均为 `0 error(s)`（2014 205 warning，较 v1.19.0 下降 9 条；2024 12 warning）；新增设计记录 `docs/decisions/2026-12-17-wave-b10-combat-enhancements-design.md` 与 `docs/decisions/2026-12-17-wave-b11-tactical-utility-design.md`；工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限。
+
+### 修复
+
+- **自施放绑定目标（`to: self, link: true`）修复（PR #578）**：修正 `ApplyCondition` 对施法者自身施加 `link: true` 状态时未绑定目标猎物的问题，确保 `hunters-mark` 在目标死亡或状态联动时正确解析绑定对象。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.20.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.19.0` 升至 `1.20.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
+
 ## v1.19.0 — 2026-12-17
 
 ### 新功能
