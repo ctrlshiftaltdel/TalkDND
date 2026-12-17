@@ -386,6 +386,20 @@ pub(super) fn ensure_not_charmed_target(
     Ok(())
 }
 
+pub(super) fn effects_have_teleport(effects: &[Effect]) -> bool {
+    effects.iter().any(|effect| match effect {
+        Effect::Teleport(_) => true,
+        Effect::Save(save) => {
+            effects_have_teleport(&save.on_fail) || effects_have_teleport(&save.on_success)
+        }
+        Effect::Choice(branches) => branches.iter().any(|branch| effects_have_teleport(branch)),
+        Effect::If(branch) => {
+            effects_have_teleport(&branch.then) || effects_have_teleport(&branch.otherwise)
+        }
+        _ => false,
+    })
+}
+
 pub(super) fn effects_have_attack(effects: &[Effect]) -> bool {
     effects.iter().any(|effect| match effect {
         Effect::Attack(_) => true,

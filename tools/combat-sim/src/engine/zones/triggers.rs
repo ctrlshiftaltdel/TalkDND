@@ -592,7 +592,7 @@ pub(super) fn is_hostile_excluded(
     else {
         return false;
     };
-    if !spec.hostile_only && !spec.exclude_caster {
+    if !spec.hostile_only && !spec.ally_only && !spec.exclude_caster {
         return false;
     }
     let Some(source_name) = zone.source.as_deref() else {
@@ -604,7 +604,10 @@ pub(super) fn is_hostile_excluded(
     if spec.exclude_caster && source_idx == target_idx {
         return true;
     }
-    spec.hostile_only && state.combatants[source_idx].side == state.combatants[target_idx].side
+    if spec.hostile_only && state.combatants[source_idx].side == state.combatants[target_idx].side {
+        return true;
+    }
+    spec.ally_only && state.combatants[source_idx].side != state.combatants[target_idx].side
 }
 
 pub(super) fn next_zone_id(state: &EncounterState, ability_id: &str) -> String {

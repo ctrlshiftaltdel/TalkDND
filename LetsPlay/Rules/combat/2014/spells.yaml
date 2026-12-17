@@ -1218,9 +1218,11 @@ abilities:
     range: 0
     target: {type: self}
     effects:
-      - note: "Misty Step: teleport up to 30 feet to an unoccupied space that you can see."
+      - teleport: {range: 30, to: self}
     ai: {role: none}
     source: "SRD 5.1 Misty Step"
+    notes: "Pass destination cell `x,y` or zone name as target; teleports up to 30 ft without provoking opportunity attacks or spending movement."
+    manual: "1 bonus action; Self ; V; Instantaneous.\n\nBriefly surrounded by silvery mist, you teleport up to 30 feet to an unoccupied space that you can see."
     spell:
       level: 2
       school: conjuration
@@ -3598,3 +3600,147 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: "30 feet"
       duration_text: "Up to 1 minute"
+  - id: protection-from-evil-and-good
+    name: "Protection from Evil and Good"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: true
+    duration: {minutes: 10}
+    effects:
+      - apply_condition: {condition: protection-from-evil-and-good, to: target, duration: {minutes: 10}}
+    ai: {role: defense}
+    source: "SRD 5.1 Protection from Evil and Good"
+    notes: "Disadvantage on incoming attacks and immunity to Charmed/Frightened from aberrations, celestials, elementals, fey, fiends, and undead are automated; possession immunity and advantage on saves against pre-existing effects are DM-adjudicated."
+    manual: "1 action; Touch ; V, S, M; Up to 10 minutes.\n\nUntil the spell ends, one willing creature you touch is protected against certain types of creatures: aberrations, celestials, elementals, fey, fiends, and undead.\n\nThe protection grants several benefits. Creatures of those types have disadvantage on attack rolls against the target. The target also can't be charmed, frightened, or possessed by them. If the target is already charmed, frightened, or possessed by such a creature, the target has advantage on any new saving throw against the relevant effect."
+    spell:
+      level: 1
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Holy water or powdered silver and iron, which the spell consumes.", consumed: true}
+      ritual: false
+      classes: [cleric, paladin, warlock, wizard]
+      range_text: "Touch"
+      duration_text: "Up to 10 minutes"
+  - id: hunters-mark
+    name: "Hunter's Mark"
+    tags: [spell, divination]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 90
+    target: {type: creature, side: enemy, count: 1}
+    sustained_action: {activation: bonus}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - if:
+          when: {cast_level_at_least: 5}
+          then:
+            - apply_condition: {condition: hunters-mark-2014, to: self, link: true, duration: {minutes: 1440}}
+          otherwise:
+            - if:
+                when: {cast_level_at_least: 3}
+                then:
+                  - apply_condition: {condition: hunters-mark-2014, to: self, link: true, duration: {minutes: 480}}
+                otherwise:
+                  - apply_condition: {condition: hunters-mark-2014, to: self, link: true, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.1 Hunter's Mark"
+    notes: "Marks one enemy; weapon hits against that quarry deal +1d6 weapon damage and caster has advantage on Perception/Survival checks. Transfer to a new target on a subsequent turn with `cast <who> hunters-mark <new_target> --sustain`."
+    manual: "1 bonus action; 90 feet ; V; Up to 1 hour.\n\nYou choose a creature you can see within range and mystically mark it as your quarry. Until the spell ends, you deal an extra 1d6 damage to the target whenever you hit it with a weapon attack, and you have advantage on any Wisdom (Perception) or Wisdom (Survival) check you make to find it. If the target drops to 0 hit points before this spell ends, you can use a bonus action on a subsequent turn of yours to mark a new creature.\n\nAt higher levels: When you cast this spell using a spell slot of 3rd or 4th level, you can maintain your concentration on the spell for up to 8 hours. When you use a spell slot of 5th level or higher, you can maintain your concentration on the spell for up to 24 hours."
+    spell:
+      level: 1
+      school: divination
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true}
+      ritual: false
+      classes: [ranger]
+      range_text: "90 feet"
+      duration_text: "Up to 1 hour"
+      upcast:
+        text: "When you cast this spell using a spell slot of 3rd or 4th level, you can maintain your concentration on the spell for up to 8 hours. When you use a spell slot of 5th level or higher, you can maintain your concentration on the spell for up to 24 hours."
+        dice_unchanged: true
+  - id: enhance-ability
+    name: "Enhance Ability"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - choice:
+          - [{note: "Bear's Endurance"}, {apply_condition: {condition: enhance-ability-con, to: target, duration: {minutes: 60}}}, {temp_hp: {dice: "2d6", to: target}}]
+          - [{note: "Bull's Strength"}, {apply_condition: {condition: enhance-ability-str, to: target, duration: {minutes: 60}}}]
+          - [{note: "Cat's Grace"}, {apply_condition: {condition: enhance-ability-dex, to: target, duration: {minutes: 60}}}]
+          - [{note: "Eagle's Splendor"}, {apply_condition: {condition: enhance-ability-cha, to: target, duration: {minutes: 60}}}]
+          - [{note: "Fox's Cunning"}, {apply_condition: {condition: enhance-ability-int, to: target, duration: {minutes: 60}}}]
+          - [{note: "Owl's Wisdom"}, {apply_condition: {condition: enhance-ability-wis, to: target, duration: {minutes: 60}}}]
+    ai: {role: buff}
+    source: "SRD 5.1 Enhance Ability"
+    notes: "Choose --option 1 (Bear's Endurance: CON adv + 2d6 temp HP), 2 (Bull's Strength), 3 (Cat's Grace), 4 (Eagle's Splendor), 5 (Fox's Cunning), or 6 (Owl's Wisdom). Carrying capacity and 20-ft fall immunity are DM-adjudicated."
+    manual: "1 action; Touch ; V, S, M; Up to 1 hour.\n\nYou touch a creature and bestow upon it a magical enhancement. Choose one of the following effects; the target gains that effect until the spell ends.\n\n***Bear's Endurance.*** The target has advantage on constitution checks. It also gains 2d6 temporary hit points, which are lost when the spell ends.\n\n***Bull's Strength.*** The target has advantage on strength checks, and his or her carrying capacity doubles.\n\n***Cat's Grace.*** The target has advantage on dexterity checks. It also doesn't take damage from falling 20 feet or less if it isn't incapacitated.\n\n***Eagle's Splendor.*** The target has advantage on Charisma checks.\n\n***Fox's Cunning.*** The target has advantage on intelligence checks.\n\n***Owl's Wisdom.*** The target has advantage on wisdom checks.\n\nAt higher levels: When you cast this spell using a spell slot of 3rd level or higher, you can target one additional creature for each slot level above 2nd."
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Fur or a feather from a beast."}
+      ritual: false
+      classes: [bard, cleric, druid, sorcerer]
+      range_text: "Touch"
+      duration_text: "Up to 1 hour"
+      upcast:
+        text: "When you cast this spell using a spell slot of 3rd level or higher, you can target one additional creature for each slot level above 2nd."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: pass-without-trace
+    name: "Pass Without Trace"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 0
+    target: {type: self}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: pass-without-trace, to: self, duration: {minutes: 60}}
+    zone:
+      area: {shape: sphere, radius: 30}
+      follow_caster: true
+      ally_only: true
+      triggers:
+        on_appear:
+          - apply_condition: {condition: pass-without-trace, to: target, duration: {minutes: 60}}
+        on_enter:
+          - apply_condition: {condition: pass-without-trace, to: target, duration: {minutes: 60}}
+        on_leave:
+          - remove_condition: {condition: pass-without-trace, from: target}
+    ai: {role: buff}
+    source: "SRD 5.1 Pass Without Trace"
+    notes: "30-ft aura centered on caster granting caster and allies +10 to Dexterity (Stealth) checks; leaving no tracks is DM-adjudicated."
+    manual: "1 action; Self ; V, S, M; Up to 1 hour.\n\nA veil of shadows and silence radiates from you, masking you and your companions from detection. For the duration, each creature you choose within 30 feet of you (including you) has a +10 bonus to Dexterity (Stealth) checks and can't be tracked except by magical means. A creature that receives this bonus leaves behind no tracks or other traces of its passage."
+    spell:
+      level: 2
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Ashes from a burned leaf of mistletoe and a sprig of spruce."}
+      ritual: false
+      classes: [druid, ranger]
+      range_text: "Self"
+      duration_text: "Up to 1 hour"

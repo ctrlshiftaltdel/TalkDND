@@ -355,3 +355,59 @@ conditions:
     flags: [speed_zero]
     duration_default: {until: end_of_target_next_turn}
     manual: "Wave of lethargy after Haste ends: incapacitated and speed 0 until the end of the target's next turn."
+  # --- Wave B11 tactical utility & protection helper conditions ---
+  - id: protection-from-evil-and-good
+    name: Protection from Evil and Good
+    immune_conditions_from_types:
+      - conditions: [charmed, frightened]
+        creature_types: [aberration, celestial, elemental, fey, fiend, undead]
+    modifiers:
+      - {applies: incoming_attack, effect: disadvantage, when: {attacker_creature_type: [aberration, celestial, elemental, fey, fiend, undead]}}
+    manual: "Aberrations, celestials, elementals, fey, fiends, and undead have disadvantage on attacks against this creature and cannot charm or frighten it (possession immunity and advantage on saves vs pre-existing effects are DM-adjudicated)."
+  - id: hunters-mark-2014
+    name: Hunter's Mark (2014)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {skill: [perception, survival]}}
+    triggers:
+      - on: on_hit
+        when: {all: [{linked_is_target: true}, {not: {is_spell: true}}]}
+        effects: [{damage: {dice: "1d6", type: weapon}}]
+    manual: "Extra 1d6 weapon damage on weapon hits against the marked quarry; advantage on Perception/Survival checks to find it."
+  - id: hunters-mark-2024
+    name: Hunter's Mark (2024)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {skill: [perception, survival]}}
+    triggers:
+      - on: on_hit
+        when: {linked_is_target: true}
+        effects: [{damage: {dice: "1d6", type: force}}]
+    manual: "Extra 1d6 Force damage on attack hits against the marked quarry; advantage on Perception/Survival checks to find it."
+  - id: enhance-ability-str
+    name: Enhance Ability (STR)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [str]}}
+  - id: enhance-ability-dex
+    name: Enhance Ability (DEX)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [dex]}}
+  - id: enhance-ability-con
+    name: Enhance Ability (CON)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [con]}}
+  - id: enhance-ability-int
+    name: Enhance Ability (INT)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [int]}}
+  - id: enhance-ability-wis
+    name: Enhance Ability (WIS)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [wis]}}
+  - id: enhance-ability-cha
+    name: Enhance Ability (CHA)
+    modifiers:
+      - {applies: check, effect: advantage, filter: {ability: [cha]}}
+  - id: pass-without-trace
+    name: Pass without Trace
+    modifiers:
+      - {applies: check, effect: bonus, value: 10, filter: {skill: [stealth]}}
+    manual: "+10 bonus to Dexterity (Stealth) checks while within the 30-foot concealing aura; leaves no tracks."

@@ -454,6 +454,7 @@ pub(in crate::ai::tactics) fn unsupported_effects(action: &PlannedAction) -> Opt
                 Effect::AdjustExhaustion(_) => support.unsupported.push("adjust_exhaustion"),
                 Effect::If(_) => support.unsupported.push("if"),
                 Effect::Kill(_) => support.unsupported.push("kill"),
+                Effect::Teleport(_) => support.unsupported.push("teleport"),
                 Effect::TempHp(_) => support.unsupported.push("temp_hp"),
             }
         }

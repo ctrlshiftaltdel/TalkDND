@@ -50,6 +50,7 @@ pub(super) struct PredicateContext {
     pub(super) current_attack_total: Option<i32>,
     pub(super) current_ac: Option<i32>,
     pub(super) ability: Option<AbilityName>,
+    pub(super) skill: Option<String>,
     pub(super) damage_type: Option<String>,
     pub(super) source_tags: Vec<String>,
     pub(super) source_has_any_component: bool,
@@ -72,6 +73,7 @@ impl PredicateContext {
             current_attack_total: None,
             current_ac: None,
             ability: None,
+            skill: None,
             damage_type: None,
             source_tags: Vec::new(),
             source_has_any_component: false,
@@ -202,7 +204,28 @@ pub(super) fn eval_predicate(
             };
             bypasses == flag.get()
         }
+        Predicate::AttackerCreatureType(types) => context.attacker.is_some_and(|attacker| {
+            creature_type_matches(
+                state.combatants[attacker].creature.creature_type.as_deref(),
+                types,
+            )
+        }),
     }
+}
+
+pub(super) fn creature_type_matches(raw: Option<&str>, expected: &[String]) -> bool {
+    let Some(raw) = raw else {
+        return false;
+    };
+    let lower = raw.trim().to_ascii_lowercase();
+    expected.iter().any(|candidate| {
+        let cand = candidate.trim().to_ascii_lowercase();
+        !cand.is_empty()
+            && (lower == cand
+                || lower
+                    .strip_prefix(&cand)
+                    .is_some_and(|rest| rest.starts_with([' ', '(', ',', '/'])))
+    })
 }
 
 pub(super) fn hp_below_pct(state: &EncounterState, index: usize, percent: i32) -> bool {

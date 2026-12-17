@@ -27,6 +27,7 @@ pub enum Effect {
     AdjustExhaustion(AdjustExhaustionEffect),
     If(IfEffect),
     Kill(KillEffect),
+    Teleport(TeleportEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -50,6 +51,7 @@ const EFFECT_KEYS: &[&str] = &[
     "adjust_exhaustion",
     "if",
     "kill",
+    "teleport",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -99,6 +101,7 @@ impl<'de> Deserialize<'de> for Effect {
                     "adjust_exhaustion" => Effect::AdjustExhaustion(map.next_value()?),
                     "if" => Effect::If(map.next_value()?),
                     "kill" => Effect::Kill(map.next_value()?),
+                    "teleport" => Effect::Teleport(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -164,6 +167,9 @@ pub struct DamageEffect {
     /// When true, reduces the target's HP maximum by the damage dealt (minimum 1). Ignored on half-damage saves.
     #[serde(default, skip_serializing_if = "is_false")]
     pub reduce_max_hp: bool,
+    /// When true, inherits the triggering weapon attack's damage type instead of `damage_type` (e.g. 2014 Hunter's Mark).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inherit_attack_type: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,6 +303,15 @@ pub struct KillEffect {
     pub to: TargetRef,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+}
+
+/// Teleports the target creature up to `range` feet to an unoccupied destination without provoking OAs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TeleportEffect {
+    pub range: i32,
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
 }
 
 fn is_default_target(target: &TargetRef) -> bool {
@@ -516,6 +531,8 @@ pub enum Predicate {
     DamageType(Vec<DamageType>),
     /// True when the attacker has Blindsight or Truesight reaching the target.
     AttackerHasBlindsightOrTruesight(Flag),
+    /// True when the attacker's creature_type matches one of the listed types.
+    AttackerCreatureType(Vec<String>),
 }
 
 const PREDICATE_KEYS: &[&str] = &[
@@ -550,6 +567,7 @@ const PREDICATE_KEYS: &[&str] = &[
     "source_has_any_component",
     "damage_type",
     "attacker_has_blindsight_or_truesight",
+    "attacker_creature_type",
 ];
 
 impl<'de> Deserialize<'de> for Predicate {
@@ -616,6 +634,7 @@ impl<'de> Deserialize<'de> for Predicate {
                     "attacker_has_blindsight_or_truesight" => {
                         Predicate::AttackerHasBlindsightOrTruesight(map.next_value()?)
                     }
+                    "attacker_creature_type" => Predicate::AttackerCreatureType(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, PREDICATE_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -689,6 +708,8 @@ pub enum ModifierEffect {
 pub struct ModifierFilter {
     #[serde(default)]
     pub ability: Option<Vec<AbilityName>>,
+    #[serde(default)]
+    pub skill: Option<Vec<String>>,
     #[serde(default)]
     pub damage_type: Option<Vec<DamageType>>,
     #[serde(default)]

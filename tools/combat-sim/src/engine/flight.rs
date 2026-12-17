@@ -320,14 +320,14 @@ pub(super) fn roll_fall_check(
         FallAbility::Dexterity => AbilityName::Dex,
     };
     let base = state.combatants[index].skill_bonus(skill);
-    let (mode, advantages, disadvantages) =
-        check_modifiers(state, index, Some(ability_name), skill);
+    let (mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, index, Some(ability_name), skill, rng);
     let result = roll_d20(
         state,
         index,
         base,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,
@@ -793,13 +793,14 @@ pub(super) fn roll_check_spec(
     } else {
         bail!("interaction check needs `skill` or `ability`");
     };
-    let (mode, advantages, disadvantages) = check_modifiers(state, who, ability, &label);
+    let (mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, who, ability, &label, rng);
     let result = roll_d20(
         state,
         who,
         base,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,

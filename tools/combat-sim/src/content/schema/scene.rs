@@ -23,6 +23,14 @@ pub enum ConditionFlag {
     SpeedHalved,
 }
 
+/// Condition immunity scoped to specific source creature types (e.g. Protection from Evil and Good).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TypedConditionImmunity {
+    pub conditions: Vec<String>,
+    pub creature_types: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConditionDef {
@@ -35,6 +43,8 @@ pub struct ConditionDef {
     pub implies: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub immune_conditions: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub immune_conditions_from_types: Vec<TypedConditionImmunity>,
     /// When true, the first time the holder would drop from >0 HP to 0 HP (or
     /// suffer an instant-death `KillEffect`), the drop/kill is prevented (HP
     /// becomes 1 on damage) and this condition instance is consumed.

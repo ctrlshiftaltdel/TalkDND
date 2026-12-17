@@ -209,15 +209,16 @@ pub fn check(
     } else {
         state.combatants[index].skill_bonus(skill_or_ability)
     };
-    let (modifier_mode, advantages, disadvantages) =
-        check_modifiers(state, index, ability, skill_or_ability);
+    let effective_ability = ability.or_else(|| crate::state::skill_ability(skill_or_ability));
+    let (modifier_mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, index, effective_ability, skill_or_ability, rng);
     let mode = combine_modes(mode, modifier_mode);
     let result = roll_d20(
         state,
         index,
         base + bonus,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,

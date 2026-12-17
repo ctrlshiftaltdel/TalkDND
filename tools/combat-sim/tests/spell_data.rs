@@ -1710,6 +1710,66 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "30 feet",
         duration_text: "Up to 1 minute",
     },
+    Expectation {
+        id: "protection-from-evil-and-good",
+        level: 1,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "Holy water or powdered silver and iron, which the spell consumes.",
+            None,
+            true,
+        )),
+        ritual: false,
+        classes: &["cleric", "paladin", "warlock", "wizard"],
+        range_text: "Touch",
+        duration_text: "Up to 10 minutes",
+    },
+    Expectation {
+        id: "hunters-mark",
+        level: 1,
+        school: DIVINATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: &["ranger"],
+        range_text: "90 feet",
+        duration_text: "Up to 1 hour",
+    },
+    Expectation {
+        id: "enhance-ability",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("Fur or a feather from a beast.", None, false)),
+        ritual: false,
+        classes: &["bard", "cleric", "druid", "sorcerer"],
+        range_text: "Touch",
+        duration_text: "Up to 1 hour",
+    },
+    Expectation {
+        id: "pass-without-trace",
+        level: 2,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "Ashes from a burned leaf of mistletoe and a sprig of spruce.",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: &["druid", "ranger"],
+        range_text: "Self",
+        duration_text: "Up to 1 hour",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -3228,6 +3288,62 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "30 feet",
         duration_text: "up to 1 minute",
     },
+    Expectation {
+        id: "protection-from-evil-and-good",
+        level: 1,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "a flask of Holy Water worth 25+, GP, which the spell consumes",
+            None,
+            true,
+        )),
+        ritual: false,
+        classes: &["cleric", "druid", "paladin", "warlock", "wizard"],
+        range_text: "Touch",
+        duration_text: "Concentration up to 10 minutes",
+    },
+    Expectation {
+        id: "hunters-mark",
+        level: 1,
+        school: DIVINATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: false,
+        material: None,
+        ritual: false,
+        classes: &["ranger"],
+        range_text: "90 feet",
+        duration_text: "up to 1 hour",
+    },
+    Expectation {
+        id: "enhance-ability",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("fur or a feather", None, false)),
+        ritual: false,
+        classes: &["bard", "cleric", "druid", "ranger", "sorcerer", "wizard"],
+        range_text: "Touch",
+        duration_text: "up to 1 hour",
+    },
+    Expectation {
+        id: "pass-without-trace",
+        level: 2,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("ashes from burned mistletoe", None, false)),
+        ritual: false,
+        classes: &["druid", "ranger"],
+        range_text: "Self",
+        duration_text: "up to 1 hour",
+    },
 ];
 
 #[test]
@@ -4264,8 +4380,8 @@ fn wave_b10_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 114);
-    assert_eq!(EXPECTED_2024.len(), 115);
+    assert!(EXPECTED_2014.len() >= 114);
+    assert!(EXPECTED_2024.len() >= 115);
 
     for reg in [&y2014, &y2024] {
         let fs = ability(reg, "fire-shield");
@@ -4323,4 +4439,52 @@ fn wave_b10_structured_spells_and_edition_differences() {
         hasted.on_remove_condition.as_deref(),
         Some("haste-lethargic")
     );
+}
+
+#[test]
+fn wave_b11_structured_spells_and_edition_differences() {
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    assert_eq!(EXPECTED_2014.len(), 118);
+    assert_eq!(EXPECTED_2024.len(), 119);
+
+    // Misty Step uses Effect::Teleport in both editions.
+    for reg in [&y2014, &y2024] {
+        assert!(matches!(
+            ability(reg, "misty-step").effects[0],
+            Effect::Teleport(_)
+        ));
+    }
+
+    // Protection from Evil and Good: 2014 lacks druid, 2024 adds druid.
+    assert!(!spell(&y2014, "protection-from-evil-and-good")
+        .classes
+        .contains(&"druid".to_string()));
+    assert!(spell(&y2024, "protection-from-evil-and-good")
+        .classes
+        .contains(&"druid".to_string()));
+
+    // Enhance Ability: 2014 has 6 choices (incl. Bear's Endurance), 2024 has 5 choices.
+    let Effect::Choice(ea14) = &ability(&y2014, "enhance-ability").effects[0] else {
+        panic!("2014 enhance-ability must be Choice");
+    };
+    let Effect::Choice(ea24) = &ability(&y2024, "enhance-ability").effects[0] else {
+        panic!("2024 enhance-ability must be Choice");
+    };
+    assert_eq!(ea14.len(), 6);
+    assert_eq!(ea24.len(), 5);
+
+    // Hunter's Mark & Pass without Trace helper conditions exist.
+    for reg in [&y2014, &y2024] {
+        assert!(ability(reg, "hunters-mark").sustained_action.is_some());
+        assert!(
+            ability(reg, "pass-without-trace")
+                .zone
+                .as_ref()
+                .unwrap()
+                .ally_only
+        );
+        assert!(reg.conditions.get("pass-without-trace").is_some());
+    }
 }

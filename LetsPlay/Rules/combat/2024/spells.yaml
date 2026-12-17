@@ -1696,9 +1696,11 @@ abilities:
     range: 0
     target: {type: self}
     effects:
-      - note: "Misty Step: teleport up to 30 feet to an unoccupied space you can see."
+      - teleport: {range: 30, to: self}
     ai: {role: none}
     source: "SRD 5.2.1 Misty Step"
+    notes: "Pass destination cell `x,y` or zone name as target; teleports up to 30 ft without provoking opportunity attacks or spending movement."
+    manual: "bonus action; Self ; V; Instantaneous.\n\n Briefly surrounded by silvery mist, you teleport up to 30 feet to an unoccupied space you can see."
     spell:
       level: 2
       school: conjuration
@@ -3837,3 +3839,146 @@ abilities:
       classes: [sorcerer, wizard]
       range_text: "30 feet"
       duration_text: "up to 1 minute"
+  - id: protection-from-evil-and-good
+    name: "Protection from Evil and Good"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: true
+    duration: {minutes: 10}
+    effects:
+      - apply_condition: {condition: protection-from-evil-and-good, to: target, duration: {minutes: 10}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Protection from Evil and Good"
+    notes: "Disadvantage on incoming attacks and immunity to Charmed/Frightened from Aberrations, Celestials, Elementals, Fey, Fiends, and Undead are automated; possession immunity and advantage on saves against pre-existing effects are DM-adjudicated."
+    manual: "action; Touch ; V, S, M; Concentration up to 10 minutes.\n\nUntil the spell ends, one willing creature you touch is protected against creatures that are Aberrations, Celestials, Elementals, Fey, Fiends, or Undead. The protection grants several benefits. Creatures of those types have Disadvantage on attack rolls against the target. The target also can't be possessed by or gain the Charmed or Frightened conditions from them. If the target is already possessed, Charmed, or Frightened by such a creature, the target has Advantage on any new saving throw against the relevant effect."
+    spell:
+      level: 1
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a flask of Holy Water worth 25+, GP, which the spell consumes", consumed: true}
+      ritual: false
+      classes: [cleric, druid, paladin, warlock, wizard]
+      range_text: "Touch"
+      duration_text: "Concentration up to 10 minutes"
+  - id: hunters-mark
+    name: "Hunter's Mark"
+    tags: [spell, divination]
+    activation: bonus
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 90
+    target: {type: creature, side: enemy, count: 1}
+    sustained_action: {activation: bonus}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - if:
+          when: {cast_level_at_least: 5}
+          then:
+            - apply_condition: {condition: hunters-mark-2024, to: self, link: true, duration: {minutes: 1440}}
+          otherwise:
+            - if:
+                when: {cast_level_at_least: 3}
+                then:
+                  - apply_condition: {condition: hunters-mark-2024, to: self, link: true, duration: {minutes: 480}}
+                otherwise:
+                  - apply_condition: {condition: hunters-mark-2024, to: self, link: true, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Hunter's Mark"
+    notes: "Marks one enemy; attack hits against that quarry deal +1d6 Force damage and caster has Advantage on Perception/Survival checks. Transfer to a new target on a subsequent turn with `cast <who> hunters-mark <new_target> --sustain`."
+    manual: "bonus action; 90 feet ; V; up to 1 hour.\n\nYou magically mark one creature you can see within range as your quarry. Until the spell ends, you deal an extra 1d6 Force damage to the target whenever you hit it with an attack roll. You also have Advantage on any Wisdom (Perception or Survival) check you make to find it.\n   If the target drops to 0 Hit Points before this spell ends, you can take a Bonus Action to move the mark to a new creature you can see within range.\n\nAt higher levels: Your Concentration can last longer with a spell slot of level 3-4 (up to 8 hours) or 5+ (up to 24 hours)."
+    spell:
+      level: 1
+      school: divination
+      casting_time: {amount: 1, unit: bonus_action}
+      components: {verbal: true}
+      ritual: false
+      classes: [ranger]
+      range_text: "90 feet"
+      duration_text: "up to 1 hour"
+      upcast:
+        text: "Your Concentration can last longer with a spell slot of level 3-4 (up to 8 hours) or 5+ (up to 24 hours)."
+        dice_unchanged: true
+  - id: enhance-ability
+    name: "Enhance Ability"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - choice:
+          - [{note: "Strength"}, {apply_condition: {condition: enhance-ability-str, to: target, duration: {minutes: 60}}}]
+          - [{note: "Dexterity"}, {apply_condition: {condition: enhance-ability-dex, to: target, duration: {minutes: 60}}}]
+          - [{note: "Intelligence"}, {apply_condition: {condition: enhance-ability-int, to: target, duration: {minutes: 60}}}]
+          - [{note: "Wisdom"}, {apply_condition: {condition: enhance-ability-wis, to: target, duration: {minutes: 60}}}]
+          - [{note: "Charisma"}, {apply_condition: {condition: enhance-ability-cha, to: target, duration: {minutes: 60}}}]
+    ai: {role: buff}
+    source: "SRD 5.2.1 Enhance Ability"
+    notes: "Choose --option 1 (Strength), 2 (Dexterity), 3 (Intelligence), 4 (Wisdom), or 5 (Charisma)."
+    manual: "action; Touch ; V, S, M; up to 1 hour.\n\nYou touch a creature and choose Strength, Dexterity, Intelligence, Wisdom, or Charisma. For the duration, the target has Advantage on ability checks using the chosen ability.\n\nAt higher levels: You can target one additional creature for each spell slot level above 2. You can choose a different ability for each target."
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "fur or a feather"}
+      ritual: false
+      classes: [bard, cleric, druid, ranger, sorcerer, wizard]
+      range_text: "Touch"
+      duration_text: "up to 1 hour"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 2. You can choose a different ability for each target."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: pass-without-trace
+    name: "Pass without Trace"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 0
+    target: {type: self}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: pass-without-trace, to: self, duration: {minutes: 60}}
+    zone:
+      area: {shape: emanation, radius: 30}
+      follow_caster: true
+      ally_only: true
+      triggers:
+        on_appear:
+          - apply_condition: {condition: pass-without-trace, to: target, duration: {minutes: 60}}
+        on_enter:
+          - apply_condition: {condition: pass-without-trace, to: target, duration: {minutes: 60}}
+        on_leave:
+          - remove_condition: {condition: pass-without-trace, from: target}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Pass without Trace"
+    notes: "30-ft Emanation centered on caster granting caster and allies +10 to Dexterity (Stealth) checks; leaving no tracks is DM-adjudicated."
+    manual: "action; Self ; V, S, M; up to 1 hour.\n\nYou radiate a concealing aura in a 30-foot Emanation for the duration. While in the aura, you and each creature you choose have a +10 bonus to Dexterity (Stealth) checks and leave no tracks."
+    spell:
+      level: 2
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "ashes from burned mistletoe"}
+      ritual: false
+      classes: [druid, ranger]
+      range_text: "Self"
+      duration_text: "up to 1 hour"

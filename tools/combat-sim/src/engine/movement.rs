@@ -931,14 +931,14 @@ pub(super) fn roll_climb(
 ) -> Result<bool> {
     let skill = climb.skill.clone();
     let base = state.combatants[index].skill_bonus(&skill);
-    let (mode, advantages, disadvantages) =
-        check_modifiers(state, index, ability_from_text(&skill), &skill);
+    let (mode, bonuses, advantages, disadvantages) =
+        check_modifiers(state, index, ability_from_text(&skill), &skill, rng);
     let result = roll_d20(
         state,
         index,
         base,
         mode,
-        Vec::new(),
+        bonuses,
         advantages,
         disadvantages,
         rng,

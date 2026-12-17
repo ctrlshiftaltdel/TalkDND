@@ -53,6 +53,7 @@ fn condition(id: &str, flags: Vec<ConditionFlag>) -> ConditionDef {
         flags,
         implies: Vec::new(),
         immune_conditions: Vec::new(),
+        immune_conditions_from_types: Vec::new(),
         prevent_drop_to_zero: false,
         ignore_difficult_terrain: false,
         speed_doubled: false,

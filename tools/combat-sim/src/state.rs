@@ -134,6 +134,9 @@ pub struct EncounterState {
     /// Transient: the current `use`/`cast` command asked for non-lethal attacks.
     #[serde(skip)]
     pub nonlethal_request: bool,
+    /// Transient: destination position for a `TeleportEffect` in the current `use`/`cast`.
+    #[serde(skip)]
+    pub(crate) teleport_destination: Option<Position>,
     /// Transient: the current `use`/`cast` command suppressed automatic Legendary Resistance.
     #[serde(skip)]
     pub no_legendary_resist_request: bool,
@@ -1550,6 +1553,7 @@ impl EncounterState {
             static_modifier_sources,
             nonlethal_active: false,
             nonlethal_request: false,
+            teleport_destination: None,
             no_legendary_resist_request: false,
             use_legendary_resist_request: false,
             ready_in_progress: false,
@@ -2111,5 +2115,6 @@ fn next_named_turn_round_for_duration(round: u32, _until: DurationUntil) -> u32 
 
 mod placement;
 
+pub(crate) use placement::skill_ability;
 use placement::*;
 pub use placement::{active_condition_ids, resolve_state_path};
