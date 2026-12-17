@@ -532,6 +532,29 @@ pub(super) fn resolve_attack_inner(
             rng,
             log,
         )?;
+        let defender_context = EffectContext {
+            actor: target,
+            target: Some(attacker),
+            source: source.cloned(),
+            attack: Some(profile.clone()),
+            option: None,
+            crit: false,
+            damage_dealt: attack_context.damage_dealt,
+            damage_scale: 1.0,
+            has_advantage: false,
+            has_disadvantage: false,
+            dc_override: None,
+        };
+        run_condition_triggers_for(
+            state,
+            target,
+            TriggerWhen::OnHitTaken,
+            Some(attacker),
+            profile,
+            &defender_context,
+            rng,
+            log,
+        )?;
     } else {
         let mut attack_context = EffectContext {
             actor: attacker,

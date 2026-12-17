@@ -508,6 +508,7 @@ pub enum Predicate {
     IsSpell(Flag),
     SourceHasTag(String),
     SlotLevelMin(i32),
+    CastLevelAtLeast(u8),
     DamageDealt(Flag),
     WouldMissWithAcBonus(i32),
     TargetSizeMax(Size),
@@ -542,6 +543,7 @@ const PREDICATE_KEYS: &[&str] = &[
     "is_spell",
     "source_has_tag",
     "slot_level_min",
+    "cast_level_at_least",
     "damage_dealt",
     "would_miss_with_ac_bonus",
     "target_size_max",
@@ -601,6 +603,7 @@ impl<'de> Deserialize<'de> for Predicate {
                     "is_spell" => Predicate::IsSpell(map.next_value()?),
                     "source_has_tag" => Predicate::SourceHasTag(map.next_value()?),
                     "slot_level_min" => Predicate::SlotLevelMin(map.next_value()?),
+                    "cast_level_at_least" => Predicate::CastLevelAtLeast(map.next_value()?),
                     "damage_dealt" => Predicate::DamageDealt(map.next_value()?),
                     "would_miss_with_ac_bonus" => {
                         Predicate::WouldMissWithAcBonus(map.next_value()?)
@@ -678,6 +681,7 @@ pub enum ModifierEffect {
     Vulnerability,
     Minimum,
     Maximize,
+    Half,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

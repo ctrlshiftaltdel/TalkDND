@@ -715,17 +715,27 @@ pub(super) fn apply_damage_effect(
         }
     }
     if context.source.is_some() || has_modifier_sources(state, context.actor) {
-        if let Some(bonus) = damage_roll_bonus(
+        let (bonus, halved_by) = damage_roll_modifiers(
             state,
             context.actor,
             context.source.as_ref(),
             Some(&damage_type),
+            None,
             rng,
-        )? {
+        )?;
+        if let Some(bonus) = bonus {
             if let Some((record, _)) = rolls.first_mut() {
-                record.total += bonus.record.total;
+                record.total = (record.total + bonus.record.total).max(0);
                 if log.enabled() {
-                    record.text.push_str(&format!(" {:+}", bonus.record.total));
+                    record.text.push_str(&format!(" {}", bonus.label));
+                }
+            }
+        }
+        if let Some(label) = halved_by {
+            for (record, _) in &mut rolls {
+                record.total = (record.total / 2).max(0);
+                if log.enabled() {
+                    record.text.push_str(&format!(" halved[{label}]"));
                 }
             }
         }

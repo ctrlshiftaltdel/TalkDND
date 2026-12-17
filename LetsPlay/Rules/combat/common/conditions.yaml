@@ -283,3 +283,75 @@ conditions:
     name: Death Ward
     prevent_drop_to_zero: true
     manual: "First time the target would drop from >0 HP to 0 HP from damage, it drops to 1 HP instead and Death Ward ends; negates one instant-death effect and ends."
+  # --- Wave B10 combat enhancements & retaliation helper conditions ---
+  - id: fire-shield-warm
+    name: Fire Shield (Warm)
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [cold]}}
+    triggers:
+      - on: on_hit_taken
+        when: {all: [{attack_kind: melee}, {attacker_within: 5}]}
+        effects: [{damage: {dice: "2d8", type: fire}}]
+    manual: "Warm Shield: resistance to cold damage; melee attackers within 5 ft take 2d8 fire damage on hit."
+  - id: fire-shield-chill
+    name: Fire Shield (Chill)
+    modifiers:
+      - {applies: damage_taken, effect: resistance, filter: {damage_type: [fire]}}
+    triggers:
+      - on: on_hit_taken
+        when: {all: [{attack_kind: melee}, {attacker_within: 5}]}
+        effects: [{damage: {dice: "2d8", type: cold}}]
+    manual: "Chill Shield: resistance to fire damage; melee attackers within 5 ft take 2d8 cold damage on hit."
+  - id: freedom-of-movement
+    name: Freedom of Movement
+    immune_conditions: [paralyzed, restrained]
+    ignore_difficult_terrain: true
+    manual: "Movement ignores difficult terrain; immune to Paralyzed and Restrained. Nonmagical restraint escape (5 ft movement), magical speed-reduction immunity, and swim/underwater clauses are DM-adjudicated."
+  - id: magic-weapon-1
+    name: Magic Weapon (+1)
+    modifiers:
+      - {applies: attack_roll, effect: bonus, value: 1, when: {not: {is_spell: true}}}
+      - {applies: damage_roll, effect: bonus, value: 1, when: {not: {is_spell: true}}}
+  - id: magic-weapon-2
+    name: Magic Weapon (+2)
+    modifiers:
+      - {applies: attack_roll, effect: bonus, value: 2, when: {not: {is_spell: true}}}
+      - {applies: damage_roll, effect: bonus, value: 2, when: {not: {is_spell: true}}}
+  - id: magic-weapon-3
+    name: Magic Weapon (+3)
+    modifiers:
+      - {applies: attack_roll, effect: bonus, value: 3, when: {not: {is_spell: true}}}
+      - {applies: damage_roll, effect: bonus, value: 3, when: {not: {is_spell: true}}}
+  - id: enfeebled-2014
+    name: Enfeebled (2014)
+    modifiers:
+      - {applies: damage_roll, effect: half, filter: {ability: [str]}, when: {not: {is_spell: true}}}
+    manual: "Deals only half damage with STR-based weapon attacks; CON save at end of each turn to end."
+  - id: enfeebled-2024-pass
+    name: Enfeebled (Next Attack Disadvantage)
+    ends_on: [own_attack]
+    modifiers:
+      - {applies: attack_roll, effect: disadvantage, consume: true}
+    manual: "Disadvantage on next attack roll until start of caster's next turn."
+  - id: enfeebled-2024
+    name: Enfeebled (2024)
+    modifiers:
+      - {applies: damage_roll, effect: penalty, value: "1d8"}
+      - {applies: attack_roll, effect: disadvantage, filter: {ability: [str]}}
+      - {applies: save, effect: disadvantage, filter: {ability: [str]}}
+      - {applies: check, effect: disadvantage, filter: {ability: [str]}}
+    manual: "Disadvantage on STR-based D20 Tests and subtracts 1d8 from all damage rolls; CON save at end of each turn to end."
+  - id: hasted
+    name: Hasted
+    speed_doubled: true
+    on_remove_condition: haste-lethargic
+    modifiers:
+      - {applies: ac, effect: bonus, value: 2}
+      - {applies: save, effect: advantage, filter: {ability: [dex]}}
+    manual: "Speed doubled, +2 AC, advantage on DEX saves, plus 1 extra Haste action (1 weapon attack / Dash / Disengage / Hide / Utilize, DM-tracked). When Haste ends, target suffers Haste Lethargy."
+  - id: haste-lethargic
+    name: Haste Lethargy
+    implies: [incapacitated]
+    flags: [speed_zero]
+    duration_default: {until: end_of_target_next_turn}
+    manual: "Wave of lethargy after Haste ends: incapacitated and speed 0 until the end of the target's next turn."

@@ -439,6 +439,9 @@ fn effective_speed_with_halving(
             }
         }
     }
+    if has_speed_doubled(state, index) {
+        speed = speed.saturating_mul(2);
+    }
     if halved {
         speed /= 2;
     }

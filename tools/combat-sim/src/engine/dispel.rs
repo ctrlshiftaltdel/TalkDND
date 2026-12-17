@@ -199,7 +199,7 @@ pub(super) fn resolve_dispel_magic(
                 ));
                 super::concentration::break_concentration_with_rng(state, target, rng, log);
             } else {
-                remove_group_conditions(state, target, item);
+                remove_group_conditions(state, target, item, rng, log);
             }
         } else {
             log.log(format_args!(
@@ -237,7 +237,13 @@ fn item_still_present(
 /// Removes every condition on the target that belongs to this grouping key.
 /// Does not touch `state.concentration` for spells the target merely benefits
 /// from (DEC-B1-11 option A).
-fn remove_group_conditions(state: &mut EncounterState, target: usize, item: &DispelItem) {
+fn remove_group_conditions(
+    state: &mut EncounterState,
+    target: usize,
+    item: &DispelItem,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
     let indices: Vec<usize> = state.combatants[target]
         .conditions
         .iter()
@@ -249,8 +255,14 @@ fn remove_group_conditions(state: &mut EncounterState, target: usize, item: &Dis
         })
         .map(|(index, _)| index)
         .collect();
-    let conditions = &mut state.combatants[target].conditions;
-    for index in indices.into_iter().rev() {
-        conditions.remove(index);
+    let mut removed = Vec::new();
+    {
+        let conditions = &mut state.combatants[target].conditions;
+        for index in indices.into_iter().rev() {
+            removed.push(conditions.remove(index).condition);
+        }
+    }
+    for cond_id in removed.into_iter().rev() {
+        handle_condition_removed(state, target, &cond_id, rng, log);
     }
 }

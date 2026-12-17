@@ -40,6 +40,16 @@ pub struct ConditionDef {
     /// becomes 1 on damage) and this condition instance is consumed.
     #[serde(default, skip_serializing_if = "is_false")]
     pub prevent_drop_to_zero: bool,
+    /// When true, the holder's movement ignores difficult terrain costs (e.g. Freedom of Movement).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ignore_difficult_terrain: bool,
+    /// When true, the holder's effective speed is doubled (e.g. Haste).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub speed_doubled: bool,
+    /// Optional condition ID automatically applied to the holder when this
+    /// condition ends (unless the holder is dead or at 0 HP; e.g. Haste -> `haste-lethargic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_remove_condition: Option<String>,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

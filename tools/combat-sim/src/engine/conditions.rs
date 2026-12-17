@@ -200,6 +200,44 @@ pub(super) fn next_named_turn_round(state: &EncounterState, subject: &str) -> u3
     }
 }
 
+/// Applies any `ConditionDef.on_remove_condition` follow-up when `removed_id`
+/// ends on `target`, provided `target` is still alive with `hp > 0`.
+pub(super) fn handle_condition_removed(
+    state: &mut EncounterState,
+    target: usize,
+    removed_id: &str,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
+    if state.combatants[target].is_dead() || state.combatants[target].hp <= 0 {
+        return;
+    }
+    let Some(follow_id) = state
+        .content
+        .conditions
+        .get(removed_id)
+        .and_then(|def| def.on_remove_condition.clone())
+    else {
+        return;
+    };
+    let _ = apply_condition_internal(
+        state,
+        target,
+        &follow_id,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Vec::new(),
+        None,
+        None,
+        false,
+        rng,
+        log,
+    );
+}
+
 pub(super) fn remove_condition_from(
     state: &mut EncounterState,
     target: usize,
@@ -231,6 +269,8 @@ pub(super) fn remove_condition_from(
         {
             break_concentration(state, target, log);
         }
+        let mut rng = seeded_rng(0);
+        handle_condition_removed(state, target, condition_id, &mut rng, log);
     }
 }
 

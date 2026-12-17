@@ -131,6 +131,43 @@ pub(super) fn is_incapacitated(state: &EncounterState, index: usize) -> bool {
     has_flag(state, index, ConditionFlag::Incapacitated)
 }
 
+pub(super) fn has_condition_property<F>(state: &EncounterState, index: usize, pred: F) -> bool
+where
+    F: Fn(&crate::content::schema::ConditionDef) -> bool,
+{
+    let combatant = &state.combatants[index];
+    if combatant.conditions.is_empty() {
+        return false;
+    }
+    let mut stack: Vec<&str> = combatant
+        .conditions
+        .iter()
+        .map(|active| active.condition.as_str())
+        .collect();
+    let mut seen: Vec<&str> = Vec::with_capacity(stack.len());
+    while let Some(id) = stack.pop() {
+        if seen.iter().any(|known| known.eq_ignore_ascii_case(id)) {
+            continue;
+        }
+        seen.push(id);
+        if let Some(def) = state.content.conditions.get(id) {
+            if pred(def) {
+                return true;
+            }
+            stack.extend(def.implies.iter().map(String::as_str));
+        }
+    }
+    false
+}
+
+pub(super) fn ignores_difficult_terrain(state: &EncounterState, index: usize) -> bool {
+    has_condition_property(state, index, |def| def.ignore_difficult_terrain)
+}
+
+pub(super) fn has_speed_doubled(state: &EncounterState, index: usize) -> bool {
+    has_condition_property(state, index, |def| def.speed_doubled)
+}
+
 /// The condition id used for the additive exhaustion level.
 pub fn exhaustion_condition_id(state: &EncounterState) -> &str {
     state

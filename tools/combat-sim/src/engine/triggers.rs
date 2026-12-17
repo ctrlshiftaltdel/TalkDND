@@ -757,17 +757,32 @@ pub(super) fn apply_attack_damage_parts(
     }
     if let Some(first) = parts.first() {
         if context.source.is_some() || has_modifier_sources(state, context.actor) {
-            if let Some(bonus) = damage_roll_bonus(
+            let attack_ability = context.attack.as_ref().and_then(|attack| {
+                attack.ability.or_else(|| {
+                    ability_name_from_attack_kind(attack.kind, &state.combatants[context.actor])
+                })
+            });
+            let (bonus, halved_by) = damage_roll_modifiers(
                 state,
                 context.actor,
                 context.source.as_ref(),
                 Some(first.damage_type.as_str()),
+                attack_ability,
                 rng,
-            )? {
+            )?;
+            if let Some(bonus) = bonus {
                 if let Some((record, _)) = rolls.first_mut() {
-                    record.total += bonus.record.total;
+                    record.total = (record.total + bonus.record.total).max(0);
                     if log.enabled() {
-                        record.text.push_str(&format!(" {:+}", bonus.record.total));
+                        record.text.push_str(&format!(" {}", bonus.label));
+                    }
+                }
+            }
+            if let Some(label) = halved_by {
+                for (record, _) in &mut rolls {
+                    record.total = (record.total / 2).max(0);
+                    if log.enabled() {
+                        record.text.push_str(&format!(" halved[{label}]"));
                     }
                 }
             }
@@ -1087,7 +1102,12 @@ pub(super) fn run_condition_triggers_for(
                     predicate_from_effect(state, base_context, profile.facts());
                 predicate_context.self_idx = owner;
                 predicate_context.actor = owner;
-                predicate_context.target = target;
+                if when == TriggerWhen::OnHitTaken {
+                    predicate_context.attacker = target;
+                    predicate_context.target = Some(owner);
+                } else {
+                    predicate_context.target = target;
+                }
                 predicate_context.linked = linked.clone();
                 predicate_context.source = cond_source.clone();
                 if slot_level.is_some() {
