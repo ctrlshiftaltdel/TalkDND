@@ -370,6 +370,24 @@ pub(super) fn effective_speed(state: &EncounterState, index: usize) -> i32 {
     effective_speed_from(state, index, base)
 }
 
+/// Effective Climb Speed, honoring active conditions with `climb_speed_equals_walk`
+/// (e.g. Spider Climb).
+pub(super) fn effective_climb_speed(state: &EncounterState, index: usize) -> i32 {
+    let innate = state.combatants[index].creature.speed().climb.max(0);
+    let equals_walk = state.combatants[index].conditions.iter().any(|active| {
+        state
+            .content
+            .conditions
+            .get(&active.condition)
+            .is_some_and(|def| def.climb_speed_equals_walk)
+    });
+    if equals_walk {
+        innate.max(effective_speed(state, index))
+    } else {
+        innate
+    }
+}
+
 /// Highest flying speed (in feet) and hover flag granted by active conditions.
 pub(super) fn condition_fly_speed(state: &EncounterState, index: usize) -> (i32, bool) {
     let mut best_fly = 0i32;

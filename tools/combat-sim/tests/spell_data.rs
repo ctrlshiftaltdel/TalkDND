@@ -1900,6 +1900,79 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Self",
         duration_text: "1 minute",
     },
+    Expectation {
+        id: "feather-fall",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: REACTION,
+        verbal: true,
+        somatic: false,
+        material: Some(("A small feather or a piece of down.", None, false)),
+        ritual: false,
+        classes: BARD_SORCERER_WIZARD,
+        range_text: "60 feet",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "spider-climb",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A drop of bitumen and a spider.", None, false)),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Touch",
+        duration_text: "Up to 1 hour",
+    },
+    Expectation {
+        id: "warding-bond",
+        level: 2,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "A pair of platinum rings worth at least 50gp each, which you and the target must wear for the duration.",
+            Some(50),
+            false,
+        )),
+        ritual: false,
+        classes: CLERIC_ONLY,
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "banishment",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("An item distasteful to the target.", None, false)),
+        ritual: false,
+        classes: &["cleric", "paladin", "sorcerer", "warlock", "wizard"],
+        range_text: "60 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "globe-of-invulnerability",
+        level: 6,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "A glass or crystal bead that shatters when the spell ends.",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "Up to 1 minute",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -3604,6 +3677,75 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Self",
         duration_text: "1 minute",
     },
+    Expectation {
+        id: "feather-fall",
+        level: 1,
+        school: TRANSMUTATION,
+        unit: REACTION,
+        verbal: true,
+        somatic: false,
+        material: Some(("a small feather or piece of down", None, false)),
+        ritual: false,
+        classes: BARD_SORCERER_WIZARD,
+        range_text: "60 feet",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "spider-climb",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a drop of bitumen and a spider", None, false)),
+        ritual: false,
+        classes: &["sorcerer", "warlock", "wizard"],
+        range_text: "Touch",
+        duration_text: "up to 1 hour",
+    },
+    Expectation {
+        id: "warding-bond",
+        level: 2,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "a pair of platinum rings worth 50+ GP each, which you and the target must wear for the duration",
+            Some(50),
+            false,
+        )),
+        ritual: false,
+        classes: CLERIC_PALADIN,
+        range_text: "Touch",
+        duration_text: "1 hour",
+    },
+    Expectation {
+        id: "banishment",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a pentacle", None, false)),
+        ritual: false,
+        classes: &["cleric", "paladin", "sorcerer", "warlock", "wizard"],
+        range_text: "30 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "globe-of-invulnerability",
+        level: 6,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a glass bead", None, false)),
+        ritual: false,
+        classes: SORCERER_WIZARD,
+        range_text: "Self",
+        duration_text: "up to 1 minute",
+    },
 ];
 
 #[test]
@@ -4706,8 +4848,8 @@ fn wave_b11_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 128);
-    assert_eq!(EXPECTED_2024.len(), 129);
+    assert_eq!(EXPECTED_2014.len(), 133);
+    assert_eq!(EXPECTED_2024.len(), 134);
 
     // Misty Step uses Effect::Teleport in both editions.
     for reg in [&y2014, &y2024] {
@@ -4756,8 +4898,8 @@ fn wave_b12_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 128);
-    assert_eq!(EXPECTED_2024.len(), 129);
+    assert_eq!(EXPECTED_2014.len(), 133);
+    assert_eq!(EXPECTED_2024.len(), 134);
 
     // Lesser Restoration: 2014 Action (5 options) vs 2024 Bonus Action (4 options).
     assert_eq!(
@@ -4821,8 +4963,8 @@ fn wave_b13_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 128);
-    assert_eq!(EXPECTED_2024.len(), 129);
+    assert_eq!(EXPECTED_2014.len(), 133);
+    assert_eq!(EXPECTED_2024.len(), 134);
 
     // Jump: 2014 Action (no upcast) vs 2024 Bonus Action (+1 target/level upcast).
     assert_eq!(ability(&y2014, "jump").activation, Activation::Action);
@@ -4884,4 +5026,52 @@ fn wave_b13_structured_spells_and_edition_differences() {
             .mode,
         MirrorDuplicatesMode::OnHitD6 { min_die: 3 }
     ));
+}
+
+#[test]
+fn wave_b14_structured_spells_and_edition_differences() {
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    assert_eq!(EXPECTED_2014.len(), 133);
+    assert_eq!(EXPECTED_2024.len(), 134);
+
+    // Spider Climb: 2014 single target vs 2024 +1 target per slot level above 2.
+    assert!(spell(&y2014, "spider-climb").upcast.is_none());
+    assert_eq!(
+        spell(&y2024, "spider-climb")
+            .upcast
+            .as_ref()
+            .and_then(|u| u.extra_targets_per_level),
+        Some(1)
+    );
+
+    // Warding Bond: 2014 [cleric] vs 2024 [cleric, paladin]; 50 gp material cost.
+    assert_eq!(spell(&y2014, "warding-bond").classes, vec!["cleric"]);
+    assert_eq!(
+        spell(&y2024, "warding-bond").classes,
+        vec!["cleric", "paladin"]
+    );
+    assert!(
+        y2014
+            .conditions
+            .get("warding-bond")
+            .unwrap()
+            .share_damage_with_source
+    );
+
+    // Banishment: 2014 60-ft range vs 2024 30-ft range; banished is untargetable.
+    assert_eq!(ability(&y2014, "banishment").range, Some(60));
+    assert_eq!(ability(&y2024, "banishment").range, Some(30));
+    assert!(y2014.conditions.get("banished").unwrap().untargetable);
+
+    // Globe of Invulnerability: blocks spells up to level 5 and scales with slot.
+    for reg in [&y2014, &y2024] {
+        let z = ability(reg, "globe-of-invulnerability")
+            .zone
+            .as_ref()
+            .unwrap();
+        assert_eq!(z.blocks_spells_up_to_level, Some(5));
+        assert!(z.blocks_spells_scale_with_slot);
+    }
 }

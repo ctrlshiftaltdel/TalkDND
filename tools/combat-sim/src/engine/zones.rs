@@ -640,6 +640,7 @@ mod triggers;
 pub(super) use geometry::{
     blocking_zone_cells, combatant_in_silenced_zone, difficult_zone_cells, fire_move,
     in_speed_halved_zone, position_in_zone_with_origin, position_is_zone_difficult,
+    spell_blocked_by_barrier,
 };
 use geometry::{combatant_z_ft, sweep_zone_origin, wall_side_band_members, zone_members_by_id};
 pub(crate) use triggers::zone_threat_at;

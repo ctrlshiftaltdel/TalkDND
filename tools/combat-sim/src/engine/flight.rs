@@ -223,7 +223,26 @@ pub fn apply_fall(
     let mut damage_rolled = 0;
     let mut damage_taken = 0;
     let mut damage_halved_by_liquid = false;
-    if !resolution.damage.is_zero() {
+    let safe_fall_conds: Vec<String> = state.combatants[index]
+        .conditions
+        .iter()
+        .filter(|active| {
+            state
+                .content
+                .conditions
+                .get(&active.condition)
+                .is_some_and(|def| def.negate_fall_damage)
+        })
+        .map(|active| active.condition.clone())
+        .collect();
+    if !safe_fall_conds.is_empty() {
+        log.log(format_args!(
+            "{name} descends slowly and lands safely (0 fall damage)"
+        ));
+        for cond_id in &safe_fall_conds {
+            remove_condition_from(state, index, cond_id, "landed safely", log);
+        }
+    } else if !resolution.damage.is_zero() {
         let expression = resolution.damage.expression();
         let parsed = expression
             .parse::<DiceExpr>()

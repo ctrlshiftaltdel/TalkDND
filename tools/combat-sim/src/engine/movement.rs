@@ -208,7 +208,14 @@ pub fn move_to_at(
         }
         if step.elevation_change > 0 {
             if let Some(climb) = &step.climb {
-                if !roll_climb(state, index, climb, rng, log)? {
+                let hands_free_climb = state.combatants[index].conditions.iter().any(|active| {
+                    state
+                        .content
+                        .conditions
+                        .get(&active.condition)
+                        .is_some_and(|def| def.climb_speed_equals_walk)
+                });
+                if !hands_free_climb && !roll_climb(state, index, climb, rng, log)? {
                     log.log(format_args!(
                         "{name} fails the climb and stops at {}",
                         state.combatants[index].zone
@@ -225,12 +232,12 @@ pub fn move_to_at(
         }
         // 2024 PHB: climbing (up or down) costs 1 extra foot per foot unless the
         // creature has a Climb Speed.
-        let climb_extra =
-            if step.elevation_change != 0 && state.combatants[index].creature.speed().climb <= 0 {
-                step.elevation_change.abs()
-            } else {
-                0
-            };
+        let climb_extra = if step.elevation_change != 0 && effective_climb_speed(state, index) <= 0
+        {
+            step.elevation_change.abs()
+        } else {
+            0
+        };
         if climb_extra > 0 {
             log.log(format_args!(
                 "{name} climbs {} ft {}: +{climb_extra} ft movement (no Climb Speed)",
@@ -762,6 +769,7 @@ pub(super) fn spatial_move_to_at(
             zone_slowed = true;
         }
         run_enter_reach_triggers(state, index, &current_position, rng, log);
+        enforce_max_source_distance(state, log);
         let expected = Position::cell(x, y);
         if state.combatants[index].position() != expected {
             log.log(format_args!(

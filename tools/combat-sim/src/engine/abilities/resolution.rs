@@ -638,6 +638,28 @@ pub(in crate::engine) fn use_resolved_ability(
     if source_is_spell && !deferred_own_spell_end {
         fire_ends_on(state, actor, EndsOn::OwnSpell, log);
     }
+    if source_is_spell && !effective_targets.is_empty() {
+        let base_spell_level = ability
+            .spell
+            .as_ref()
+            .map(|s| s.level)
+            .or_else(|| ability.slot_level.map(|l| l.max(0) as u8))
+            .unwrap_or(0);
+        let ability_name = ability.display_name().to_string();
+        effective_targets.retain(|&target| {
+            if let Some((barrier_name, max_level)) =
+                zones::spell_blocked_by_barrier(state, actor, target, base_spell_level)
+            {
+                log.log(format_args!(
+                    "{} is unaffected by {ability_name} (blocked by {barrier_name}, blocks spells up to level {max_level})",
+                    state.combatants[target].name
+                ));
+                false
+            } else {
+                true
+            }
+        });
+    }
     let prev_tp = state.teleport_destination.take();
     state.teleport_destination = zone_center.map(|center| center.position.clone());
     let run_result = (|| -> Result<()> {

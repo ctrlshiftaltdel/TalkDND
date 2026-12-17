@@ -4283,3 +4283,160 @@ abilities:
       classes: [bard, sorcerer, warlock, wizard]
       range_text: "Self"
       duration_text: "1 minute"
+  - id: feather-fall
+    name: "Feather Fall"
+    tags: [spell, transmutation]
+    activation: reaction
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: creature, count: 5, unique_targets: true}
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: feather-fall, to: target, duration: {minutes: 1}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Feather Fall"
+    notes: "Reaction when you or a creature you see within 60 ft falls; slows descent and negates fall damage / prone on landing."
+    manual: "reaction, which you take when you or a creature you can see within 60 feet of you falls; 60 feet ; V, M; 1 minute.\n\nChoose up to five falling creatures within range. A falling creature's rate of descent slows to 60 feet per round until the spell ends. If a creature lands before the spell ends, the creature takes no damage from the fall, and the spell ends for that creature."
+    spell:
+      level: 1
+      school: transmutation
+      casting_time: {amount: 1, unit: reaction}
+      components:
+        verbal: true
+        somatic: false
+        material: {text: "a small feather or piece of down"}
+      ritual: false
+      classes: [bard, sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: "1 minute"
+  - id: spider-climb
+    name: "Spider Climb"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: spider-climb, to: target, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Spider Climb"
+    notes: "Grants Climb Speed equal to walking Speed and hands-free climbing on vertical surfaces and ceilings; upcasts +1 target per slot level above 2."
+    manual: "action; Touch ; V, S, M; up to 1 hour.\n\nUntil the spell ends, one willing creature you touch gains the ability to move up, down, and across vertical surfaces and along ceilings, while leaving its hands free. The target also gains a Climb Speed equal to its Speed.\n\nAt higher levels: You can target one additional creature for each spell slot level above 2."
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a drop of bitumen and a spider"}
+      ritual: false
+      classes: [sorcerer, warlock, wizard]
+      range_text: "Touch"
+      duration_text: "up to 1 hour"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 2."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: warding-bond
+    name: "Warding Bond"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: warding-bond, to: target, duration: {minutes: 60}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Warding Bond"
+    notes: "Grants +1 AC, +1 saves, and Resistance to all damage; caster takes equal damage. Ends if caster drops to 0 HP, >60 ft apart, or recast."
+    manual: "action; Touch ; V, S, M; 1 hour.\n\nYou touch another creature that is willing and create a mystic connection between you and the target until the spell ends. While the target is within 60 feet of you, it gains a +1 bonus to AC and saving throws, and it has Resistance to all damage. Also, each time it takes damage, you take the same amount of damage.\n  The spell ends if you drop to 0 Hit Points or if you and the target become separated by more than 60 feet. It also ends if the spell is cast again on either of the connected creatures."
+    spell:
+      level: 2
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a pair of platinum rings worth 50+ GP each, which you and the target must wear for the duration", cost_gp: 50}
+      ritual: false
+      classes: [cleric, paladin]
+      range_text: "Touch"
+      duration_text: "1 hour"
+  - id: banishment
+    name: "Banishment"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 30
+    target: {type: creature, count: 1, unique_targets: true}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: cha
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: banished, to: target, duration: {minutes: 1}}
+    ai: {role: control}
+    source: "SRD 5.2.1 Banishment"
+    notes: "30-ft range in 2024; CHA save or banished (Incapacitated & untargetable while concentrating; upcast +1 target/slot level). Permanent banishment of Aberration/Celestial/Elemental/Fey/Fiend after 1 full minute is DM-adjudicated."
+    manual: "action; 30 feet ; V, S, M; up to 1 minute.\n\nOne creature that you can see within range must succeed on a Charisma saving throw or be transported to a harmless demiplane for the duration. While there, the target has the Incapacitated condition. When the spell ends, the target reappears in the space it left or in the nearest unoccupied space if that space is occupied.\n  If the target is an Aberration, a Celestial, an Elemental, a Fey, or a Fiend, the target doesn't return if the spell lasts for 1 minute. The target is instead transported to a random location on a plane (GM's choice) associated with its creature type.\n\nAt higher levels: You can target one additional creature for each spell slot level above 4."
+    spell:
+      level: 4
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a pentacle"}
+      ritual: false
+      classes: [cleric, paladin, sorcerer, warlock, wizard]
+      range_text: "30 feet"
+      duration_text: "up to 1 minute"
+      upcast:
+        text: "You can target one additional creature for each spell slot level above 4."
+        dice_unchanged: true
+        extra_targets_per_level: 1
+  - id: globe-of-invulnerability
+    name: "Globe of Invulnerability"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-6, amount: 1}
+    slot_level: 6
+    range: 0
+    target: {type: self}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 10}
+      follow_caster: false
+      blocks_spells_up_to_level: 5
+      blocks_spells_scale_with_slot: true
+    ai: {role: defense}
+    source: "SRD 5.2.1 Globe of Invulnerability"
+    notes: "Immobile 10-ft-radius barrier around caster blocking spells of level <= 5 cast from outside (+1 level per slot above 6)."
+    manual: "action; Self ; V, S, M; up to 1 minute.\n\nAn immobile, shimmering barrier appears in a 10foot Emanation around you and remains for the duration.\n  Any spell of level 5 or lower cast from outside the barrier can't affect anything within it. Such a spell can target creatures and objects within the barrier, but the spell has no effect on them. Similarly, the area within the barrier is excluded from areas of effect created by such spells.\n\nAt higher levels: The barrier blocks spells of 1 level higher for each spell slot level above 6."
+    spell:
+      level: 6
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a glass bead"}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "Self"
+      duration_text: "up to 1 minute"
+      upcast:
+        text: "The barrier blocks spells of 1 level higher for each spell slot level above 6."
+        dice_unchanged: true

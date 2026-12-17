@@ -380,6 +380,14 @@ pub struct ZoneSpec {
     /// When true, the caster is excluded from zone triggers (e.g. 2024 Entangle).
     #[serde(default, skip_serializing_if = "is_false")]
     pub exclude_caster: bool,
+    /// Optional maximum base spell level blocked by this barrier when cast from
+    /// outside the zone (e.g. Globe of Invulnerability: 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocks_spells_up_to_level: Option<u8>,
+    /// When true, `blocks_spells_up_to_level` increases by +1 per slot level
+    /// above the zone spell's base level (e.g. Globe of Invulnerability upcast).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub blocks_spells_scale_with_slot: bool,
     /// Maximum cumulative damage the zone can deal before vanishing
     /// (e.g. Guardian of Faith 60).
     #[serde(default, skip_serializing_if = "Option::is_none")]

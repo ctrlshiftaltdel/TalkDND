@@ -109,7 +109,10 @@ fn area_members(
         .iter()
         .enumerate()
         .filter(|(index, combatant)| {
-            Some(*index) != exclude && !combatant.dormant && !combatant.is_dead()
+            Some(*index) != exclude
+                && !combatant.dormant
+                && !combatant.is_dead()
+                && !is_untargetable(state, *index)
         })
         .filter(|(index, _)| {
             spatial_body_for(state, *index).is_some_and(|target| {
@@ -304,7 +307,9 @@ pub(in crate::engine) fn area_targets(
         .combatants
         .iter()
         .enumerate()
-        .filter(|(_, combatant)| !combatant.dormant && !combatant.is_dead())
+        .filter(|(index, combatant)| {
+            !combatant.dormant && !combatant.is_dead() && !is_untargetable(state, *index)
+        })
         .filter(|(_, combatant)| positions.contains(&combatant.position()))
         .map(|(index, _)| index)
         .collect())
