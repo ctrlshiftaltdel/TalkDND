@@ -4,6 +4,43 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.21.0 — 2026-12-18
+
+### 新功能
+
+- **Wave B12：双版恢复、空间区域与飞行/传送法术 5 个（两版，PR #581）**：
+  - `lesser-restoration` 严格区分 2014（动作 / 5 选项含疾病）与 2024（附赠动作 / 4 选项），自动解除目盲/耳聋/麻痹/中毒状态。
+  - `darkness` 新增 `ZoneTag::MagicalDarkness`，在 `engine/senses.rs` 中将魔法黑暗处理为对普通视觉与普通黑暗视觉均重度遮蔽，仅范围内的盲视与真实视觉可看穿。
+  - `silence` 新增 `ZoneTag::Silenced` 与 `ConditionDef.blocks_verbal_spells`，在扣费前失败关闭阻断需言语成分的施法，并附带 `silenced` 光环条件（蕴含耳聋与雷鸣免疫）。
+  - `fly` 新增 `ConditionDef.{fly_speed_ft, hover}`，授予 60 尺飞行速度（2014 无悬浮 vs 2024 悬浮）与升环每环 `+1` 目标，并在飞行状态结束时自动触发空中坠落判定。
+  - `dimension-door` 扩展 `TeleportEffect.{require_sight, mishap_damage}`，支持 500 尺无视线要求传送及目标格被占时的 `4d6` 力场反噬伤害。
+- **Wave B13：双版机动、稳固与战斗增益法术 5 个（两版，PR #582）**：
+  - `expeditious-retreat` 复用 `Effect::Action(BasicAction::Dash)` 与 `sustained_action`，支持附赠动作持续疾走。
+  - `jump` 严格区分 2014（动作 / 3 倍跳跃距离）与 2024（附赠动作 / 30 尺跳跃与升环每环 `+1` 目标）。
+  - `spare-the-dying` 新增 `Effect::Stabilize`（支持 `exclude_creature_types`）与 `CantripScaling.range_by_character_level`，区分 2014（触及且排除不死/构装体）与 2024（15 尺射程并按角色等级扩展至 30/60/120 尺）。
+  - `enlarge-reduce` 新增 `ConditionDef.size_delta` 与 `Modifier.min_total`，支持双选项与体质豁免、体型 ±1 级、力量检定与豁免优劣势及武器伤害 `±1d4`（下限 1）。
+  - `mirror-image` 新增 `ConditionDef.mirror_duplicates`（`PreRollD20` 与 `OnHitD6`）与 `ActiveCondition.charges`，严格区分 2014（d20 6/8/11 转火且镜像 AC `10+DEX`）与 2024（命中后 d6 3+ 消耗镜像），并尊重盲视/真实视觉/目盲免疫。
+
+### 变更
+
+- **模块体积治理（PR #583）**：零行为改动拆分 `tools/combat-sim/src/engine/abilities.rs`（2,284 行 → `abilities.rs` + `casting.rs` + `targeting.rs` + `resolution.rs` + `entrypoints.rs`，单文件最大 755 行）与 `tools/talkdnd/src/knowledge.rs`（2,253 行 → `knowledge.rs` + `index.rs` + `sources.rs` + `context.rs` + `helpers.rs`，单文件最大 854 行），全工作区 `.rs` 源文件均保持 ≤ 2,500 行（当前最大 `tools/talkdnd/src/progress.rs` 2,252 行）。
+- 手写法术计数提升至 **2014 共 128 个、2024 共 129 个**；双版 `combat-sim content check` 均为 `0 error(s)`（2014 195 warning，较 v1.20.0 下降 10 条；2024 12 warning）；新增设计记录 `docs/decisions/2026-12-17-wave-b12-restoration-spatial-spells-design.md` 与 `docs/decisions/2026-12-17-wave-b13-mobility-buff-spells-design.md`；工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限。
+
+### 修复
+
+- 无（本版为 Wave B12 / B13 双版结构化法术与模块体积治理发布）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.21.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.20.0` 升至 `1.21.0`。
+
+### 已知限制
+
+- 默认战斗 AI 仍保持 `legacy`；`utility` / `search` 策略通过显式参数按需启用。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生保持冻结；Windows / macOS 的受保护成长提交保持既有冻结边界。
+
 ## v1.20.0 — 2026-12-17
 
 ### 新功能
