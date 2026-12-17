@@ -394,22 +394,40 @@ pub(super) fn effective_ac(
         source_tags: attack.tags.clone(),
         source_has_any_component: false,
     };
+    let mut min_floor: Option<(i32, String)> = None;
     for collected in collect_modifiers(state, target, ModifierApplies::Ac, &context, None) {
-        if matches!(
-            collected.modifier.effect,
-            ModifierEffect::Bonus | ModifierEffect::Penalty
-        ) {
-            if let Some(value) = &collected.modifier.value {
-                let expr_context = score_context(combatant);
-                let (_, expression) = evaluate_value(&expr_context, value)?;
-                let delta = if collected.modifier.effect == ModifierEffect::Penalty {
-                    -expression.modifier
-                } else {
-                    expression.modifier
-                };
-                ac += delta;
-                terms.push((delta, collected.label));
+        match collected.modifier.effect {
+            ModifierEffect::Bonus | ModifierEffect::Penalty => {
+                if let Some(value) = &collected.modifier.value {
+                    let expr_context = score_context(combatant);
+                    let (_, expression) = evaluate_value(&expr_context, value)?;
+                    let delta = if collected.modifier.effect == ModifierEffect::Penalty {
+                        -expression.modifier
+                    } else {
+                        expression.modifier
+                    };
+                    ac += delta;
+                    terms.push((delta, collected.label));
+                }
             }
+            ModifierEffect::Minimum => {
+                if let Some(value) = &collected.modifier.value {
+                    let expr_context = score_context(combatant);
+                    let (_, expression) = evaluate_value(&expr_context, value)?;
+                    let floor = expression.modifier;
+                    if min_floor.as_ref().is_none_or(|(best, _)| floor > *best) {
+                        min_floor = Some((floor, collected.label));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some((floor, label)) = min_floor {
+        if floor > ac {
+            let bump = floor - ac;
+            ac = floor;
+            terms.push((bump, label));
         }
     }
     if let Some(attacker) = attacker {

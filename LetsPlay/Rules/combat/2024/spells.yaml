@@ -3537,3 +3537,145 @@ abilities:
         text: "You can target one additional creature for each spell slot level above 1."
         dice_unchanged: true
         extra_targets_per_level: 1
+  - id: entangle
+    name: Entangle
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 90
+    target: {type: zone}
+    area: {shape: cube, radius: 20}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: cube, radius: 20}
+      tags: [difficult_terrain]
+      exclude_caster: true
+      escape:
+        condition: restrained
+        ability: str
+        activation: action
+      triggers:
+        on_appear:
+          - save: {ability: str, dc: "{spell_dc}", on_fail: [{apply_condition: {condition: restrained, to: target}}]}
+    ai: {role: control}
+    source: "SRD 5.2.1 Entangle"
+    spell:
+      level: 1
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [druid, ranger]
+      range_text: "90 feet"
+      duration_text: "up to 1 minute"
+  - id: grease
+    name: Grease
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 60
+    target: {type: zone}
+    area: {shape: cube, radius: 10}
+    concentration: false
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: cube, radius: 10}
+      tags: [difficult_terrain]
+      triggers:
+        on_appear:
+          - save: {ability: dex, dc: "{spell_dc}", on_fail: [{apply_condition: {condition: prone, to: target}}]}
+        on_enter:
+          - save: {ability: dex, dc: "{spell_dc}", on_fail: [{apply_condition: {condition: prone, to: target}}]}
+        on_turn_end:
+          - save: {ability: dex, dc: "{spell_dc}", on_fail: [{apply_condition: {condition: prone, to: target}}]}
+    ai: {role: control}
+    source: "SRD 5.2.1 Grease"
+    spell:
+      level: 1
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a bit of pork rind or butter"}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "60 feet"
+      duration_text: "1 minute"
+  - id: barkskin
+    name: Barkskin
+    tags: [spell, transmutation]
+    activation: bonus
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: false
+    duration: {minutes: 60}
+    effects:
+      - apply_condition: {condition: barkskin-17, to: target, duration: {minutes: 60}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Barkskin"
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: bonus_action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "a handful of bark"}
+      ritual: false
+      classes: [druid, ranger]
+      range_text: "Touch"
+      duration_text: "1 hour"
+  - id: beacon-of-hope
+    name: "Beacon of Hope"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 30
+    target: {type: creature, side: ally, count: 10, unique_targets: true}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: beacon-of-hope, to: target, duration: {minutes: 1}}
+    ai: {role: buff}
+    source: "SRD 5.2.1 Beacon of Hope"
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric]
+      range_text: "30 feet"
+      duration_text: "up to 1 minute"
+  - id: death-ward
+    name: "Death Ward"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    concentration: false
+    duration: {minutes: 480}
+    effects:
+      - apply_condition: {condition: death-ward, to: target, duration: {minutes: 480}}
+    ai: {role: defense}
+    source: "SRD 5.2.1 Death Ward"
+    spell:
+      level: 4
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric, paladin]
+      range_text: "Touch"
+      duration_text: "8 hours"

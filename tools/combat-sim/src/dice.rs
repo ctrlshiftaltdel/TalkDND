@@ -24,6 +24,38 @@ impl DiceExpr {
         self.roll_terms(&self.terms, rng)
     }
 
+    /// Evaluates the expression with every die taking its maximum face value.
+    pub fn roll_max(&self) -> RollRecord {
+        let mut dice = Vec::new();
+        let mut sum = i64::from(self.modifier);
+        for &(count, sides) in &self.terms {
+            let max_face = i32::try_from(sides).expect("die sides do not fit in i32");
+            for _ in 0..count {
+                dice.push(max_face);
+                sum += i64::from(max_face);
+            }
+        }
+        let total = i32::try_from(sum).expect("dice total overflowed i32");
+        let text = if dice.is_empty() {
+            total.to_string()
+        } else {
+            let shown: Vec<String> = dice.iter().map(ToString::to_string).collect();
+            format!(
+                "{}({}){}={total}",
+                format_terms(&self.terms),
+                shown.join(","),
+                modifier_text(self.modifier)
+            )
+        };
+        RollRecord {
+            formula: format_formula(&self.terms, self.modifier),
+            dice,
+            modifier: self.modifier,
+            total,
+            text,
+        }
+    }
+
     /// Rolls the expression with every dice term doubled.
     ///
     /// This is the critical-hit form: the number of dice is doubled, not the

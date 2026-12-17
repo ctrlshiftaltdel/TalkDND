@@ -1070,19 +1070,64 @@ pub(super) fn death_save_at(
         log.log(format_args!("{name} is stable"));
         return Ok(());
     }
-    let mode = if exhaustion_attack_save_disadvantage(state, index) {
-        RollMode::Disadvantage
-    } else {
-        RollMode::Normal
+    let mut context = PredicateContext::for_owner(index);
+    context.target = Some(index);
+    let mut has_advantage = false;
+    let mut has_disadvantage = exhaustion_attack_save_disadvantage(state, index);
+    let mut adv_sources = Vec::new();
+    let mut dis_sources = Vec::new();
+    if has_disadvantage {
+        dis_sources.push("exhaustion".to_string());
+    }
+    let mut bonuses = Vec::new();
+    for collected in collect_modifiers(state, index, ModifierApplies::DeathSave, &context, None) {
+        match collected.modifier.effect {
+            ModifierEffect::Advantage => {
+                has_advantage = true;
+                adv_sources.push(collected.label);
+            }
+            ModifierEffect::Disadvantage => {
+                has_disadvantage = true;
+                dis_sources.push(collected.label);
+            }
+            ModifierEffect::Bonus | ModifierEffect::Penalty => {
+                if let Some(value) = &collected.modifier.value {
+                    let expr_context = score_context(&state.combatants[index]);
+                    let (_, expression) = evaluate_value(&expr_context, value)?;
+                    let mut record = expression.roll(rng);
+                    if collected.modifier.effect == ModifierEffect::Penalty {
+                        record = negate_roll_record(record);
+                    }
+                    bonuses.push(BonusTerm {
+                        label: collected.label,
+                        record,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    finish_collected_modifiers(
+        state,
+        index,
+        ModifierApplies::DeathSave,
+        &context,
+        None,
+        log,
+    );
+    let mode = match (has_advantage, has_disadvantage) {
+        (true, false) => RollMode::Advantage,
+        (false, true) => RollMode::Disadvantage,
+        _ => RollMode::Normal,
     };
     let roll = roll_d20(
         state,
         index,
         0,
         mode,
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
+        bonuses,
+        adv_sources,
+        dis_sources,
         rng,
     );
     log.log(format_args!("{name} death save: {}", roll.text()));

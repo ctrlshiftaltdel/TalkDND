@@ -363,6 +363,9 @@ pub struct ZoneSpec {
     /// affected by this zone (e.g. Guardian of Faith, DEC-B3-13).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hostile_only: bool,
+    /// When true, the caster is excluded from zone triggers (e.g. 2024 Entangle).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exclude_caster: bool,
     /// Maximum cumulative damage the zone can deal before vanishing
     /// (e.g. Guardian of Faith 60).
     #[serde(default, skip_serializing_if = "Option::is_none")]

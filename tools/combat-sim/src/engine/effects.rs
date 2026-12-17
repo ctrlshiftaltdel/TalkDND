@@ -348,6 +348,13 @@ fn apply_kill_effect(
     if state.combatants[target].is_dead() {
         return Ok(());
     }
+    if let Some((cond_id, label)) = consume_prevent_drop_to_zero(state, target) {
+        let name = state.combatants[target].name.clone();
+        log.log(format_args!(
+            "{name} negates instant death ({label}); {name} is no longer {cond_id}"
+        ));
+        return Ok(());
+    }
     state.combatants[target].hp = 0;
     state.combatants[target].dead = true;
     if state.combatants[target].makes_death_saves() {
@@ -782,16 +789,6 @@ pub(super) fn apply_heal_effect(
         None,
         context.source.as_ref().and_then(|source| source.slot_level),
     );
-    let (mut amount, base_detail) = if effect.half_damage_dealt {
-        let dealt = context.damage_dealt.max(0);
-        (dealt / 2, format!("half of {dealt} damage dealt"))
-    } else if let Some(dice) = &effect.dice {
-        let (_, record) = roll_value(&expr_context, dice, false, rng)?;
-        (record.total, record.text)
-    } else {
-        bail!("heal effect needs `dice` or `half_damage_dealt: true`");
-    };
-    let mut terms = Vec::new();
     let healing_context = PredicateContext {
         self_idx: context.actor,
         actor: context.actor,
@@ -815,28 +812,6 @@ pub(super) fn apply_heal_effect(
             .unwrap_or_default(),
         source_has_any_component: false,
     };
-    for collected in collect_modifiers(
-        state,
-        context.actor,
-        ModifierApplies::HealingDone,
-        &healing_context,
-        context.source.as_ref(),
-    ) {
-        if matches!(
-            collected.modifier.effect,
-            ModifierEffect::Bonus | ModifierEffect::Penalty
-        ) {
-            if let Some(value) = &collected.modifier.value {
-                let (_, expression) = evaluate_value(&expr_context, value)?;
-                let mut delta = expression.roll(rng).total;
-                if collected.modifier.effect == ModifierEffect::Penalty {
-                    delta = -delta;
-                }
-                amount += delta;
-                terms.push(format!("{delta:+}[{}]", collected.label));
-            }
-        }
-    }
     let received_context = PredicateContext {
         self_idx: target,
         ..healing_context.clone()
@@ -856,6 +831,57 @@ pub(super) fn apply_heal_effect(
         log.log(format_args!("{name} cannot regain HP ({})", blocked.label));
         return Ok(());
     }
+    let maximized_by = received_modifiers
+        .iter()
+        .find(|collected| collected.modifier.effect == ModifierEffect::Maximize)
+        .map(|collected| collected.label.clone());
+    let (mut amount, base_detail) = if effect.half_damage_dealt {
+        let dealt = context.damage_dealt.max(0);
+        (dealt / 2, format!("half of {dealt} damage dealt"))
+    } else if let Some(dice) = &effect.dice {
+        if maximized_by.is_some() {
+            let (_, expression) = evaluate_value(&expr_context, dice)?;
+            let record = expression.roll_max();
+            (record.total, record.text)
+        } else {
+            let (_, record) = roll_value(&expr_context, dice, false, rng)?;
+            (record.total, record.text)
+        }
+    } else {
+        bail!("heal effect needs `dice` or `half_damage_dealt: true`");
+    };
+    let mut terms = Vec::new();
+    if let Some(label) = &maximized_by {
+        terms.push(format!("maximized[{label}]"));
+    }
+    for collected in collect_modifiers(
+        state,
+        context.actor,
+        ModifierApplies::HealingDone,
+        &healing_context,
+        context.source.as_ref(),
+    ) {
+        if matches!(
+            collected.modifier.effect,
+            ModifierEffect::Bonus | ModifierEffect::Penalty
+        ) {
+            if let Some(value) = &collected.modifier.value {
+                let (_, expression) = evaluate_value(&expr_context, value)?;
+                let mut delta = if maximized_by.is_some()
+                    && collected.modifier.effect == ModifierEffect::Bonus
+                {
+                    expression.roll_max().total
+                } else {
+                    expression.roll(rng).total
+                };
+                if collected.modifier.effect == ModifierEffect::Penalty {
+                    delta = -delta;
+                }
+                amount += delta;
+                terms.push(format!("{delta:+}[{}]", collected.label));
+            }
+        }
+    }
     for collected in &received_modifiers {
         if matches!(
             collected.modifier.effect,
@@ -863,7 +889,13 @@ pub(super) fn apply_heal_effect(
         ) {
             if let Some(value) = &collected.modifier.value {
                 let (_, expression) = evaluate_value(&expr_context, value)?;
-                let mut delta = expression.roll(rng).total;
+                let mut delta = if maximized_by.is_some()
+                    && collected.modifier.effect == ModifierEffect::Bonus
+                {
+                    expression.roll_max().total
+                } else {
+                    expression.roll(rng).total
+                };
                 if collected.modifier.effect == ModifierEffect::Penalty {
                     delta = -delta;
                 }
