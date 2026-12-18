@@ -39,10 +39,32 @@ impl TempPlayRoot {
         #[cfg(unix)]
         std::os::unix::fs::symlink(repo_letsplay.join("Rules"), path.join("Rules"))
             .expect("symlink Rules into temp Play Root");
+        #[cfg(not(unix))]
+        copy_dir_recursive(
+            &repo_letsplay.join("Rules").join("combat"),
+            &path.join("Rules").join("combat"),
+        )
+        .expect("copy Rules/combat into temp Play Root");
         fs::copy(repo_letsplay.join("AGENTS.md"), path.join("AGENTS.md"))
             .expect("copy AGENTS.md into temp Play Root");
         Self { path }
     }
+}
+
+#[cfg(not(unix))]
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir_recursive(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 impl Drop for TempPlayRoot {
