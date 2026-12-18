@@ -299,12 +299,19 @@ impl<'a> Planner<'a> {
             }
         }
 
-        if let Some(position) = self.cover_position(&space, &start, budget) {
-            anchors.push((position, MovePurpose::Cover));
+        let airborne = self.state.combatants[self.actor]
+            .vertical_state()
+            .altitude_ft
+            > 0;
+        if !airborne {
+            if let Some(position) = self.cover_position(&space, &start, budget) {
+                anchors.push((position, MovePurpose::Cover));
+            }
         }
         let wants_kite = self.profile.range_preference == Some(RangePreference::Ranged)
             || self.profile.keep_distance.unwrap_or(0) > 0;
-        if wants_kite
+        if !airborne
+            && wants_kite
             && !self.fleeing()
             && self.nearest_observable_enemy_distance()
                 < self.profile.keep_distance.unwrap_or(25).max(20)
@@ -323,7 +330,7 @@ impl<'a> Planner<'a> {
         }
         if let Some(&enemy) = enemies.first() {
             let target = self.state.combatants[enemy].position();
-            if let Some(position) = toward_position(&space, &start, &target, budget) {
+            for position in toward_positions(&space, &start, &target, &blocked, budget) {
                 anchors.push((position, MovePurpose::Approach));
             }
         }
@@ -377,7 +384,7 @@ impl<'a> Planner<'a> {
             .into_iter()
             .min_by_key(|&index| distance(Some(space), self.state, self.actor, index))?;
         let enemy_position = self.state.combatants[enemy].position();
-        match (start, enemy_position) {
+        match (start, &enemy_position) {
             (Position::Zone { zone }, _) => {
                 let scene = self.state.scene.as_deref()?;
                 scene
@@ -396,12 +403,48 @@ impl<'a> Planner<'a> {
                     .map(|(_, position)| position)
             }
             (Position::Cell { x, y }, Position::Cell { x: ex, y: ey }) => {
-                let steps = (budget / 5).max(1);
+                let max_steps = (budget / 5).max(1);
                 let dx = (x - ex).signum();
                 let dy = (y - ey).signum();
-                let destination = Position::cell(x + dx * steps, y + dy * steps);
-                space.route_cost(start, &destination, blocked)?;
-                Some(destination)
+                let mut dirs = vec![(dx, dy)];
+                if dx != 0 && dy == 0 {
+                    dirs.push((dx, -1));
+                    dirs.push((dx, 1));
+                    dirs.push((0, -1));
+                    dirs.push((0, 1));
+                } else if dy != 0 && dx == 0 {
+                    dirs.push((-1, dy));
+                    dirs.push((1, dy));
+                    dirs.push((-1, 0));
+                    dirs.push((1, 0));
+                } else if dx != 0 && dy != 0 {
+                    dirs.push((dx, 0));
+                    dirs.push((0, dy));
+                }
+                let start_dist = space.distance(start, &enemy_position).unwrap_or(0);
+                let mut best: Option<(i32, Position)> = None;
+                for (ddx, ddy) in dirs {
+                    for step in (1..=max_steps).rev() {
+                        let candidate = Position::cell(x + ddx * step, y + ddy * step);
+                        if !space.contains(&candidate) || blocked.contains(&candidate) {
+                            continue;
+                        }
+                        let Some(cost) = space.route_cost(start, &candidate, blocked) else {
+                            continue;
+                        };
+                        if cost > budget {
+                            continue;
+                        }
+                        let dist = space.distance(&candidate, &enemy_position).unwrap_or(0);
+                        if dist > start_dist
+                            && best.as_ref().is_none_or(|(best_dist, _)| dist > *best_dist)
+                        {
+                            best = Some((dist, candidate));
+                            break;
+                        }
+                    }
+                }
+                best.map(|(_, pos)| pos)
             }
             _ => None,
         }
@@ -541,37 +584,83 @@ impl<'a> Planner<'a> {
     }
 
     fn generate_multiattack(&mut self) {
-        if self.plan.multiattack.is_empty() || self.candidates.len() >= MAX_CANDIDATES {
+        if self.plan.multiattack.is_empty()
+            || self.state.combatants[self.actor].action_used
+            || self.candidates.len() >= MAX_CANDIDATES
+        {
             return;
         }
+        let start = self.current_position();
         let enemies = self.observable_enemies();
         for target in enemies {
             if self.candidates.len() >= MAX_CANDIDATES {
                 break;
             }
-            if let Some(reason) = self.multiattack_rejection(target) {
-                self.reject("multiattack", Some(self.name(target)), reason);
+            if self.multiattack_rejection_at(target, &start).is_none() {
+                let terms = self.multiattack_terms(target, None);
+                let score = terms.score(&self.weights);
+                if score > 0.0 {
+                    self.candidates.push(CandidateEvaluation {
+                        kind: CandidateKind::Action {
+                            action_id: "multiattack".to_string(),
+                            target: Some(self.name(target)),
+                            role: AiRole::Damage,
+                            approach: None,
+                        },
+                        terms,
+                        score,
+                        action_index: None,
+                        target_index: Some(target),
+                        option: None,
+                        waypoint: None,
+                        multiattack: true,
+                    });
+                }
                 continue;
             }
-            let terms = self.multiattack_terms(target, None);
-            if terms.score(&self.weights) <= 0.0 {
+            let mut approaches: Vec<Waypoint> = Vec::new();
+            for waypoint in &self.waypoints {
+                if waypoint.position == start {
+                    continue;
+                }
+                if self
+                    .multiattack_rejection_at(target, &waypoint.position)
+                    .is_none()
+                {
+                    approaches.push(waypoint.clone());
+                }
+                if approaches.len() >= 2 {
+                    break;
+                }
+            }
+            if approaches.is_empty() {
+                if let Some(reason) = self.multiattack_rejection_at(target, &start) {
+                    self.reject("multiattack", Some(self.name(target)), reason);
+                }
                 continue;
             }
-            self.candidates.push(CandidateEvaluation {
-                kind: CandidateKind::Action {
-                    action_id: "multiattack".to_string(),
-                    target: Some(self.name(target)),
-                    role: AiRole::Damage,
-                    approach: None,
-                },
-                terms,
-                score: terms.score(&self.weights),
-                action_index: None,
-                target_index: Some(target),
-                option: None,
-                waypoint: None,
-                multiattack: true,
-            });
+            for waypoint in approaches {
+                let terms = self.multiattack_terms(target, Some(&waypoint));
+                let score = terms.score(&self.weights);
+                if score <= 0.0 {
+                    continue;
+                }
+                self.candidates.push(CandidateEvaluation {
+                    kind: CandidateKind::Action {
+                        action_id: "multiattack".to_string(),
+                        target: Some(self.name(target)),
+                        role: AiRole::Damage,
+                        approach: Some(waypoint.position.clone()),
+                    },
+                    terms,
+                    score,
+                    action_index: None,
+                    target_index: Some(target),
+                    option: None,
+                    waypoint: Some(waypoint),
+                    multiattack: true,
+                });
+            }
         }
     }
 
@@ -868,8 +957,10 @@ impl<'a> Planner<'a> {
                     multiattack: false,
                 });
             }
-            let ranged_reposition = action.attack_kind == Some(AttackKind::Ranged)
-                || self.profile.range_preference == Some(RangePreference::Ranged);
+            let ranged_reposition = matches!(action.role, AiRole::Damage | AiRole::Control)
+                && action.target_type != TargetType::SelfTarget
+                && (action.attack_kind == Some(AttackKind::Ranged)
+                    || self.profile.range_preference == Some(RangePreference::Ranged));
             if !ranged_reposition {
                 return;
             }
@@ -1134,9 +1225,9 @@ impl<'a> Planner<'a> {
         }
     }
 
-    fn multiattack_rejection(&self, target: usize) -> Option<String> {
+    fn multiattack_rejection_at(&self, target: usize, from: &Position) -> Option<String> {
         for action in &self.plan.multiattack {
-            if !self.action_legal_at(action, target, &self.current_position()) {
+            if !self.action_legal_at(action, target, from) {
                 return Some("multiattack entry out of range or blocked".to_string());
             }
             if !affordable(self.state, self.actor, action) {

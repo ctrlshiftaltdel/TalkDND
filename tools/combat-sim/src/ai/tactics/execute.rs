@@ -90,14 +90,16 @@ pub(in crate::ai::tactics) fn validate_candidate(
                 if state.combatants[actor].action_used {
                     return Err("action already used".to_string());
                 }
+                let from = if let Some(waypoint) = &candidate.waypoint {
+                    if !movement_legal(state, actor, &waypoint.position) {
+                        return Err("multiattack approach path is no longer legal".to_string());
+                    }
+                    waypoint.position.clone()
+                } else {
+                    state.combatants[actor].position()
+                };
                 for action in &plan.multiattack {
-                    if !action_legal_at_state(
-                        state,
-                        action,
-                        actor,
-                        candidate.target_index,
-                        &state.combatants[actor].position(),
-                    ) {
+                    if !action_legal_at_state(state, action, actor, candidate.target_index, &from) {
                         return Err("multiattack entry is no longer legal".to_string());
                     }
                     if !affordable(state, actor, action) {
@@ -633,24 +635,52 @@ pub(in crate::ai::tactics) fn neighbour_positions(
     }
 }
 
-pub(in crate::ai::tactics) fn toward_position(
+pub(in crate::ai::tactics) fn toward_positions(
     space: &crate::space::SpaceView<'_>,
     from: &Position,
     to: &Position,
+    blocked: &[Position],
     budget: i32,
-) -> Option<Position> {
-    let (x, y) = from.cell_coords()?;
-    let (tx, ty) = to.cell_coords()?;
-    let steps = (budget / 5).max(1);
+) -> Vec<Position> {
+    let (Some((x, y)), Some((tx, ty))) = (from.cell_coords(), to.cell_coords()) else {
+        return Vec::new();
+    };
+    let max_steps = (budget / 5).max(1);
     let dx = (tx - x).signum();
     let dy = (ty - y).signum();
     let distance = (tx - x).abs().max((ty - y).abs());
     if distance <= 1 {
-        return None;
+        return Vec::new();
     }
-    let step = steps.min(distance - 1);
-    let position = Position::cell(x + dx * step, y + dy * step);
-    space.contains(&position).then_some(position)
+    let step = max_steps.min(distance - 1);
+    let mut out = Vec::new();
+    let direct = Position::cell(x + dx * step, y + dy * step);
+    if space.contains(&direct) && !blocked.contains(&direct) {
+        out.push(direct);
+    } else {
+        for s in (1..step).rev() {
+            let cand = Position::cell(x + dx * s, y + dy * s);
+            if space.contains(&cand) && !blocked.contains(&cand) {
+                out.push(cand);
+                break;
+            }
+        }
+    }
+    // Oblique flank approaches around cover pillars or intervening blockers.
+    let flanks: &[(i32, i32)] = if dx != 0 && dy == 0 {
+        &[(dx, -1), (dx, 1)]
+    } else if dy != 0 && dx == 0 {
+        &[(-1, dy), (1, dy)]
+    } else {
+        &[(dx, 0), (0, dy)]
+    };
+    for &(fx, fy) in flanks {
+        let cand = Position::cell(x + fx * step.min(2), y + fy * step.min(2));
+        if space.contains(&cand) && !blocked.contains(&cand) && !out.contains(&cand) {
+            out.push(cand);
+        }
+    }
+    out
 }
 
 pub(in crate::ai::tactics) fn zone_of_position(

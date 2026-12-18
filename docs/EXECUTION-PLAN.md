@@ -1,38 +1,27 @@
-# TalkDND 最高优先级执行方案（Post-v1.22 · Phase J2 Complete）
+# TalkDND 最高优先级执行方案（Post-v1.22 · Phase K0–K2 Delivered）
 
-> **最高优先级定位声明**：本文档是 TalkDND 仓库当前**最高优先级活跃执行方案**，承接已结项归档的 [archive/POST-V1.12-EXECUTION-PLAN.md](archive/POST-V1.12-EXECUTION-PLAN.md)，服从 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 的既有硬约束。未获项目所有者另行指示前，所有后续开发、修复、文档治理与发布工作按 **J0（✅）→ J1（✅）→ J2（✅）→ J3（⏸ 冻结）** 推进。
+> **最高优先级定位声明**：本文档是 TalkDND 仓库当前**最高优先级活跃执行方案**，承接已随 `v1.22.0`（PR `#586`，合并提交 `83ceda2`，tag `v1.22.0`）全部合入结项的 Phase J0–J2 与已归档的 [archive/POST-V1.12-EXECUTION-PLAN.md](archive/POST-V1.12-EXECUTION-PLAN.md)，服从 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 的既有硬约束。未获项目所有者另行指示前，推进顺序为 **J0–J2（✅ 已随 `v1.22.0` 发布）→ K0（✅ 发版后卫生收尾）→ K1（✅ 战术 AI 不对称对局达标与真实法术基准）→ K2（✅ 预防性模块治理与双版 CLI 联动回归；K2.3 按需发版）→ J3（⏸ 继续冻结）**。
 >
-> - **当前基线**：`2026-12-18`，分支 `feat/wave-b15-curses-battlefield-spells`（含 `v1.22.0` + Wave B15 + Phase J0 + Phase J1 + Phase J2 全量验收通过，`v1.22.0` 统一发版收口就绪）。
+> - **当前基线**：`2026-12-18`，分支 `feat/phase-k0-k2-tactical-ai-and-governance`（基于 `main` `83ceda2` / tag `v1.22.0`）。
 > - **设计对齐**：产品方向与边界以 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 与 [PLAN.md](PLAN.md) 为准。
 
 ---
 
 ## 一、实测现状与已收敛基线
 
-### 1.1 2026-12-18 实测基线（Phase J0 / J1 / J2 全部验收通过后）
+### 1.1 2026-12-18 实测基线（Phase K0–K2 验收后）
 
 | 检查项 | 结果 | 实测详情 |
 | --- | --- | --- |
 | `cargo fmt --all --check` | PASS | 全工作区格式合规 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS | 零警告 |
-| `cargo test --workspace --no-fail-fast` | PASS | **2,050 passed / 0 failed / 10 ignored**（129 suites） |
-| `no_prod_unwrap` 守卫（`talkdnd-dev`） | PASS | 全仓生产 `tools/*/src/**/*.rs` 零 `.unwrap()` |
-| `talkdnd-dev check-leaks` & `check-letsplay` | PASS | 退出码 0（已覆盖 `LetsPlay/**/*.md` 内反引号 `docs/*.md` 引用校验） |
+| `cargo test --workspace --no-fail-fast` | PASS | **2,060 passed / 0 failed / 11 ignored**（129 suites，含 `no_prod_unwrap` 零生产 `.unwrap()`） |
+| `talkdnd-dev check-leaks` & `check-letsplay` | PASS | 退出码 0；离线相对 Markdown 链接检查 `broken=0` |
 | `combat-sim --rules 2014\|2024 content check` | PASS | 双版均 **0 error(s)**（2014: **4 warning**；2024: **6 warning**） |
 | `pdf2md` pytest（`LetsPlay/tools/pdf2md/tests`） | PASS | **101 passed** |
-| `LetsPlay/bin/` 本地二进制 & 53-EU 基线 | PASS | `talkdnd 1.22.0` / `combat-sim 1.22.0`；[53-EU 验收报告](decisions/2026-12-18-v1-22-0-53eu-acceptance.md) `total=53, fails=0, not_run=0, S=95.4738` |
-| `tools/combat-sim/src` 只读约定 & 文件规模 | PASS | 0 可写源码文件；`LetsPlay/AGENTS.md` 恰好 **150 行**；最大生产 `.rs` 文件 `tools/talkdnd/src/settings.rs` **2,014 行** |
-| 结构化法术覆盖度（含 J2.1 收口） | 已封板 | 2014：**145 / 319**；2024：**150 / 339**（外加 SRD pack `spell_catalog` 文本目录；结构化法术批量波次正式结项） |
-
-### 1.2 Phase J0–J2 已验收解决项与后续待办
-
-1. **已于 J0 / J1 解决**：Wave B15 `Resilient Sphere` 扣费前 fail-closed 校序、`shillelagh` 精确武器匹配与魔法加值保留、Wave B14 `warding-bond` 统一扣血路径与 3D 60 尺断链、`content check` 新增字段校验、全仓零生产 `.unwrap()` 回归门禁、`spellcasting.md` / `combat-senses.md` / `combat.md` 同步、`2014/srd/srd-spells.yaml` 退役、2024 怪物 OCR 注释净化、`structured_spells/` 与 `spell_data/` 合并提速、以及 `v1.22.0` 发版与 53-EU `S=95.4738` 复跑。
-2. **已于 J2 解决**：
-   - `J2.1` 完成最后一批高频纯战斗法术收口（2014 145 / 2024 150），在 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 正式宣告结构化法术批量波次结项；
-   - `J2.2` 在战术 AI 中接入 B5–B15 新原语并调优 `cover` / `ranged_kiting`，重跑 `phase_d1_tactical_benchmark` 并留存决策报告 [2026-12-18-phase-j2-tactical-ai-benchmark.md](decisions/2026-12-18-phase-j2-tactical-ai-benchmark.md)（默认 AI 仍保持 `LegacyHeuristic`）；
-   - `J2.3` 在隔离 Play Root 完成双版 AI DM 实战走查（Walkthrough v2），并落地永久端到端回归测试 `tools/talkdnd/tests/walkthrough_v2_e2e.rs`（`acceptance_53eu` 原口径不变）；
-   - `J2.4` 将 4 个超过 2,000 行的生产文件拆分为清晰子模块，并以 YAML 100% 向后兼容方式将 `ConditionDef` 顶层专用字段收敛为正交能力子结构（`ConditionMovement`、`ConditionDefense`、`ConditionTargeting`）。
-3. **后续待办（下一步执行，见 [EXECUTION-PROMPT.md](EXECUTION-PROMPT.md)）**：将 Wave B15 + Phase J0 + Phase J1 + Phase J2 作为完整 `v1.22.0` 里程碑定稿（同步 `CHANGELOG.md`、`PLAN.md`、`PROJECT-CHARTER.md`），运行 `install-local` 刷新 `LetsPlay/bin/` 并在隔离 Play Root 重跑 Post-J2 53-EU 验收，整理提交、合入 `main`、打 `v1.22.0` tag 并清理远端已合并陈旧分支；Phase J3 议题维持冻结。
+| `LetsPlay/bin/` & 53-EU 复跑 | PASS | `talkdnd 1.22.0` / `combat-sim 1.22.0`；[2026-12-18-v1-22-0-53eu-acceptance.md](decisions/2026-12-18-v1-22-0-53eu-acceptance.md) `total=53, fails=0, not_run=0, S=95.4738` |
+| `tools/combat-sim/src` 只读约定 & 文件规模 | PASS | 0 可写源码文件；[LetsPlay/AGENTS.md](../LetsPlay/AGENTS.md) 恰好 **150 行**；最大生产 `.rs` 文件 [loader.rs](../tools/combat-sim/src/content/loader.rs) **1,752 行** |
+| 结构化法术覆盖度（已正式结项） | 已封板 | 2014：**145 / 319**；2024：**150 / 339**（外加 SRD pack `spell_catalog` 文本目录；不再排期批量法术波次） |
 
 ---
 
@@ -40,91 +29,100 @@
 
 所有后续开发必须严格遵守 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 的既有红线：
 
-1. **Play Root 自包含**：`LetsPlay/` 独立可用，不引用外部路径；`LetsPlay/AGENTS.md` 严守 ≤ 150 行。
+1. **Play Root 自包含**：`LetsPlay/` 独立可用，不引用外部路径；`LetsPlay/AGENTS.md` 严守 ≤ 150 行；严禁污染 tracked `LetsPlay/Saves/`。
 2. **隐私与版权零泄露**：禁止将完整规则书 PDF/正文、冒险书、个人存档、`.local/`、`**/dm-secrets.md`、`**/dm-plan.md` 或 `full-*.pack.json` 提交到 Git、CI 日志或公开发布包。
 3. **两版隔离与数据驱动**：`2014`（`5e-*`）与 `2024`（`5.5e-*`）严格隔离；引擎源码禁止硬编码具体法术、怪物、职业或战役名称；`STATE_SCHEMA_VERSION` 保持 `1`；默认战斗 AI 保持 `LegacyHeuristic`。
 4. **工程安全与只读约定**：`tools/combat-sim/src` 编辑前 `chmod u+w`、验证后恢复 `chmod a-w`；未经所有者明确批准不新增第三方 crate；生产文件保持 ≤ 2,500 行、零生产 `.unwrap()`；绝不通过弱化、跳过或删除断言使检查通过。
 
-### 新增：功能 PR「四件套」完成门禁（强制）
-
-自本方案生效起，任何新增或修改引擎原语与规则数据的 PR 必须同时满足以下四项，否则不得合入 `main`：
+### 功能 PR「四件套 + 文档零幻觉」完成门禁（强制）
 
 1. **扣费前 fail-closed 断言**：所有新增动作/施法前置限制必须在 `spend_action`、`spend_cost` 与反应窗口触发之前拒绝，且集成测试必须显式断言报错后动作、攻击次数、法术位及状态均零改动。
 2. **静态内容校验闭环**：任何新增 schema 字段必须同步补齐 `tools/combat-sim/src/content/check/` 静态校验及负向单测。
-3. **AI DM 游玩文档同步与零幻觉核对**：任何影响玩家/DM 可见命令行参数或手动/自动结算边界的改动，必须同 PR 更新 `LetsPlay/docs/*.md`；**文档、Decision Log 与 `CHANGELOG.md` 中引用的每一个法术 ID、Schema 字段、条件名、文件路径与 PR 编号必须对照源码/YAML/git 逐字核对，严禁凭记忆编写**。
-4. **活章程与数据卫生同步**：同 PR 更新 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) Decision Log（仅引用真实存在的 PR 编号与文件名）。
+3. **AI DM 游玩文档同步与零幻觉核对**：任何影响玩家/DM 可见命令行参数或手动/自动结算边界的改动，必须同 PR 更新 `LetsPlay/docs/*.md`；**文档、Decision Log 与 `CHANGELOG.md` 中引用的每一个法术 ID、Schema 字段、条件名、文件路径、测试计数与 PR 编号必须对照源码/YAML/实测输出/git 逐字核对，严禁凭记忆编写**。
+4. **活章程同步**：同 PR 更新 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) Decision Log（仅引用真实存在的 PR 编号与文件名）。
 
 ### 架构与发布纪律
 
-- **`ConditionDef` 收敛原则**：停止继续往 `ConditionDef` 顶层平铺单法术布尔/专用字段；优先复用 `Modifier`、`ConditionFlag` 与 `Trigger`，确需扩展时按正交能力子结构分组。
-- **发布节奏原则**：按主题里程碑打包发布（同步更新文档、本地二进制并重跑 53-EU 验收），不再每 1–2 个法术波次发布一次次版本。
+- **严禁重开批量法术波次**：结构化法术批量波次（`B1`–`B15` + `J2.1`）已于 `v1.22.0` 正式结项；仅在实际跑团/Bug 修复确实暴露单一高频法术缺口时按需个案补充，否则探索、召唤、变形与大型幻术继续由 `spell_catalog` + DM `M3` 裁定。
+- **`ConditionDef` 收敛原则**：禁止向 `ConditionDef` 顶层平铺单法术布尔/专用字段；复用既有 `ConditionMovement` / `ConditionDefense` / `ConditionTargeting`、`Modifier`、`ConditionFlag` 与 `Trigger`。
+- **发布节奏原则**：按主题里程碑打包发布（同步更新文档、本地二进制并重跑 53-EU 验收），禁止直接向 `main` 裸推提交。
 
 ---
 
-## 三、分阶段执行计划（Phase J0 – Phase J3）
+## 三、分阶段执行计划（Phase J0–J2 已归档基线 + Phase K0–K2 / J3）
 
-### Phase J0（✅ 已完成并通过验收 · 2026-12-18）
+### Phase J0–J2（✅ 已随 `v1.22.0` / PR `#586` 全部交付结项 · 2026-12-18）
 
-> **验收结论**：`J0.1`–`J0.6` 全部落地并经独立复核通过。
-
-- **`J0.1`** `✅` 修复 Wave B15 `Resilient Sphere` 扣费前校验顺序（`ensure_can_target_other` 提前到 `spend_action` / `spend_cost` / `record_spell_turn` / reactions 之前，并覆盖 `attack.rs` 与 `actions.rs`）。
-- **`J0.2`** `✅` 修复 Wave B15 `shillelagh` 武器词边界匹配（`matches_word_boundary`）、缺省熟练加值推导（`proficiency_bonus()`）及保留原有 `+1/+2` 魔法武器加值。
-- **`J0.3`** `✅` 修复 Wave B14 `warding-bond` 统一扣血管线（`apply_damage_rolls_inner(..., allow_bond_share: false)` 防递归）与 3D `spatial_body_distance` 断链。
-- **`J0.4`** `✅` 补齐 `content check` 静态校验与负向单测（`weapon_enchant`、`extra_radius_ft_per_level`、`no_concentration_at_slot`、`max_source_distance_ft`、`blocks_spells_up_to_level`、`fly_speed_ft`）。
-- **`J0.5`** `✅` 清零 `tools/talkdnd/src/progress.rs` 9 处生产 `.unwrap()`。
-- **`J0.6`** `✅` 同步 `docs/PROJECT-CHARTER.md` Wave B14 / B15 / J0 / J1 Decision Log（并在验收复核后校正了字段与文件路径表述）。
+- **Phase J0（✅）**：`Resilient Sphere` 扣费前 fail-closed 校序、`shillelagh` ASCII 词边界与魔法加值保留、`warding-bond` 统一非递归扣血与 3D 距离、`content check` 新增字段校验、清零 `progress.rs` 9 处生产 `.unwrap()`、Decision Log 同步。
+- **Phase J1（✅）**：`LetsPlay/docs/` 刷新、退役 `2014/srd/srd-spells.yaml` 与清理 2024 怪物 OCR 注释（warning 降至 2014: 4 / 2024: 6）、新增 `no_prod_unwrap.rs` 与 `check-letsplay` `docs/*.md` 引用校验、合并 `structured_spells/` 与拆分 `spell_data/`。
+- **Phase J2（✅）**：`J2.1` 最终法术收口（2014 145 / 2024 150）+ `cleanup_linked_companion_conditions` + 波次结项、`J2.2` 战术 AI 接入 B5–B15 原语及瞬移视线/阻挡校验、`J2.3` Walkthrough v2 E2E（含 Windows 复制适配 `b50d3ee`）、`J2.4` 四大生产文件拆分与 `ConditionDef` 正交收敛（`ConditionMovement`/`ConditionDefense`/`ConditionTargeting`）；最终以 `v1.22.0` 合入 `main`（`83ceda2`）并完成 Post-J2 53-EU 复跑（`S=95.4738`）。
 
 ---
 
-### Phase J1（✅ 已完成并通过验收 · 2026-12-18）
+### Phase K0（✅ 已交付 · `v1.22.0` 发版后卫生收尾 · 2026-12-18）
 
-> **验收结论**：`J1.1`–`J1.4` 及 `J1.5` 发版构建/文档/53-EU 复跑已通过验收；`v1.22.0` 仍待合入 `main` 后打 tag，远端陈旧分支待合并时统一清理。
+> **目标**：从 `main` 新建特性分支，把 `v1.22.0` 合入后遗留的轻微文档与远端历史分支尾项一次性清零并合入 `main`。
 
-- **`J1.1`** `✅` 刷新 `LetsPlay/docs/{spellcasting,combat-senses,combat}.md`（并在验收复核后剔除了 `spellcasting.md` 中误列的 `Aid`/`Mage Armor`/`Guidance`/`Fog Cloud`/`Armor of Agathys`/`Hex` 等表述）。
-- **`J1.2`** `✅` 退役 `LetsPlay/Rules/combat/2014/srd/srd-spells.yaml`（改由 `srd-5.1-spells.pack.json` `spell_catalog` 兜底）并清理 2024 怪物 OCR 注释；`content check` warning 降至 **2014: 4 / 2024: 7**。
-- **`J1.3`** `✅` 新增全仓零生产 `.unwrap()` 回归测试 `tools/talkdnd-dev/tests/no_prod_unwrap.rs` 与 `check-letsplay` `docs/*.md` 引用校验。
-- **`J1.4`** `✅` 整合 20 个 `structured_spells_b*.rs` 为 `tools/combat-sim/tests/structured_spells/` 并拆分 `tools/combat-sim/tests/spell_data/`，`cargo test --workspace` 从 5m11s 降至 **2m49s**（**2,028 passed / 0 failed**）。
-- **`J1.5`** `✅` 版本升至 `1.22.0`，刷新 `LetsPlay/bin/` 至 `1.22.0`，干净 Root 上完成 53-EU 复跑（`total=53, fails=0, not_run=0, S=95.4738`，报告见 [2026-12-18-v1-22-0-53eu-acceptance.md](decisions/2026-12-18-v1-22-0-53eu-acceptance.md)）。
-
----
-
-### Phase J2（✅ 已完成并通过验收 · 2026-12-18）
-
-> **验收结论**：`J2.1`–`J2.4` 全部落地，并已完成审后加固修复（`remove-curse`/`Dispel Magic` 清除 `linked` 伴生状态、AI 瞬移校验视线 `Cover::Total` 与 `BlocksMovement` 区域、消除 `sorcerous-burst`/文档与根目录残留锁文件），全工作区门禁通过（`cargo test --workspace` **2,050 passed / 0 failed / 10 ignored**，`clippy -D warnings` 0 警告，`content check` 双版 0 错误，`pdf2md` 101 passed）；面向 `v1.22.0` 完整版打包收口就绪，Phase J3 红线全程未触碰。
-
-- **`J2.1`** `✅` 完成最后一批高频纯战斗法术收口（双版 `fog-cloud`、`flaming-sphere`、`hideous-laughter`、`blink`、`remove-curse`、`daylight`、`true-strike` 与 2024 独有 `chromatic-orb`、`dissonant-whispers`、`sorcerous-burst`、`starry-wisp`，手写数 2014 **145** / 2024 **150**），在 `engine/conditions.rs` 与 `engine/dispel.rs` 新增 `cleanup_linked_companion_conditions` 确保 `remove-curse` / `dispel-magic` 同步清除施法者身上关联的 `bestow-curse-rider`（含回归单测 `j2_1_remove_curse_clears_bestow_curse_option4_rider`），同步 `LetsPlay/docs/spellcasting.md`、`structured_spells/j2_1.rs`、`spell_data/`，并在 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 正式宣告结构化法术批量波次结项。
-- **`J2.2`** `✅` 在战术 AI 中接入 `TempHp`、`Teleport`、`untargetable`、`cannot_target_others`、`blocks_verbal_spells`、`blocks_spells_up_to_level` 与 `--sustain`，完善 `choose_teleport_destination` 校验 `require_sight`（`Cover::Total`）、高台/墙体及 `BlocksMovement` 阻挡区域（`engine::teleport_blocked_cells`），修正 `toward_position` / `cover_position` / 远程拉扯与 `closing_gap` 门控；新增 8 项 B5–B15 AI 测试（`tools/combat-sim/tests/ai_tactics.rs` 25/25 通过），重跑 `phase_d1_tactical_benchmark`（`search_vs_legacy` 升至 **57/96 (59.4%)**，`legacy_vs_utility` 保持 **72/96 (75.0%)**，0 错误/超时/回退），决策报告见 [2026-12-18-phase-j2-tactical-ai-benchmark.md](decisions/2026-12-18-phase-j2-tactical-ai-benchmark.md)；默认 AI 保持 `LegacyHeuristic`。
-- **`J2.3`** `✅` 在隔离 `/tmp` Play Root 走查 `5e-srd` (2014) 与 `5.5e-srd` (2024) 双版 AI DM 全流程（兼职、混合生命骰、可选规则、沙盒/时钟/补给/时间/旅行、`save.db`、checkpoint、integrity、`combat-sim` 战术 AI 与 Boss `aboleth`）并清理临时目录；新增永久隔离端到端回归测试 `tools/talkdnd/tests/walkthrough_v2_e2e.rs`（`walkthrough_v2_e2e_2014` / `walkthrough_v2_e2e_2024` 全部通过，`acceptance_53eu` 原口径不变）。
-- **`J2.4`** `✅` 预防性拆分 4 个超 2,000 行生产文件为清晰子模块（`advancement-lock/src/{lib,registry,tests}.rs`、`talkdnd/src/migrate{,/meta,/tests}.rs`、`talkdnd/src/progress{,/level_up,/tests}.rs`、`combat-sim/src/state{,/combatant,/encounter,/placement}.rs`，零 `pub` API 回归，全仓最大生产文件降至 2,014 行）；在 `tools/combat-sim/src/content/schema/scene.rs` 将 `ConditionDef` 顶层单法术字段收敛为 `ConditionMovement`、`ConditionDefense`、`ConditionTargeting` 正交子结构（保留 `weapon_enchant`），通过 `ConditionDefWire` + `deny_unknown_fields` 保持既有平铺 YAML 与新分组 YAML 100% 兼容并拒绝混写与未知字段（新增 2 项 serde 兼容/冲突单测于 `tools/combat-sim/tests/content.rs`），`tools/combat-sim/src` 已恢复只读。
+- **`K0.1` 校准 `v1.22.0` 文档尾项（✅）**
+  - 已修正 [CHANGELOG.md](../CHANGELOG.md) L52 与 [2026-12-18-v1-22-0-53eu-acceptance.md](decisions/2026-12-18-v1-22-0-53eu-acceptance.md) L59 中测试通过数笔误（`2,048` → `2,050`），并在 `CHANGELOG.md` `v1.22.0` 小节补记合并后的 `PR #586` 与审后两项修复（`remove-curse`/`Dispel Magic` 伴生状态清理、AI 瞬移 `require_sight`/`BlocksMovement` 校验）。
+  - 已将 [AGENTS.md](../AGENTS.md) 顶部执行方案摘要同步更新为 `Post-v1.22 · Phase K0–K2`。
+- **`K0.2` 发布产物核验与分支/本地目录清理（✅）**
+  - 已核验 `v1.22.0` GitHub Release（三平台资产、`.sha256` 与 `release-notes v1.22.0` 完整可用）。
+  - 已移除本地 gitignored 空目录 `temp/`。
+  - 已核对并删除远端 8 个已通过 PR `#542`–`#549` 合并入 `main` 的历史分支。
 
 ---
 
-### Phase J3（P3 · 保持冻结 / 须所有者显式拍板）
+### Phase K1（✅ 已交付 · 战术 AI 不对称对局达标与真实法术基准 · 2026-12-18）
 
-以下议题未经项目所有者单独决策，**不得在 J0–J2 中私自解锁或推进**：
+> **目标**：攻克 [2026-12-18-phase-j2-tactical-ai-benchmark.md](decisions/2026-12-18-phase-j2-tactical-ai-benchmark.md) 留存的不对称短板，并补齐基于真实 B5–B15 结构化法术原语的战术 AI 基准组。
+
+- **`K1.1` 修复不对称对局（`cover` / `ranged_kiting`）与 `search` 借机损失（✅）**
+  - 在 `tools/combat-sim/src/engine/actions.rs` 与 `tools/combat-sim/src/ai/tactics/{planner,execute,ai_impl}.rs` 新增扣费前 fail-closed `engine::dash_at`、移动+多重攻击组合规划与执行、预演校验与按最大近战 `reach` 门控的近战 Dash 追击（排除 `cannot_target_others`）、`toward_positions` 侧切、OA 安全风筝与空中高度保持；在 `tools/combat-sim/tests/ai_tactics.rs` 新增 7 项回归测试（含 `dash_at` fail-closed 零副作用、墙阻挡不误 Dash 与 10 ft reach 不误 Dash）并全部通过。
+- **`K1.2` 增补真实法术原语战术基准组（✅）**
+  - 保持既有 `phase_d1_tactical_benchmark` 的 6 场景评分口径完全不变；在 `tools/combat-sim/tests/ai_tactics_bench.rs` 新增基于真实 2014 内容层（含真实 `spell-slot-1`/`spell-slot-2` 与 `Spellcasting`）的 5 场景结构化法术基准组（`misty_step_escape`、`silence_avoidance`、`globe_barrier_bypass`、`temp_hp_non_stacking`、`sustained_reactivation`）及含逐场景规则行为断言的确定性冒烟测试 `all_five_structured_spell_scenarios_run_cleanly_and_deterministically`。
+- **`K1.3` Release 复跑与默认 AI 再评估（✅ · 默认仍保持 `LegacyHeuristic`）**
+  - 已在 `--release` 模式下复跑全部两组基准并写入 [2026-12-18-phase-k1-tactical-ai-benchmark.md](decisions/2026-12-18-phase-k1-tactical-ai-benchmark.md)（全部 `0 err / 0 to / 0 fb`，`p95 <= 1.35 ms`）：`phase_d1_tactical_benchmark` 中 `legacy_vs_utility` 由 `72/96 (75.0%)` 降至 `58/96 (60.4%)`（与 `utility_vs_legacy` 持平，`cover` `9/16 → 1/16`、`ranged_kiting` `6/16 → 2/16`），`search_vs_legacy` 达 `62/96 (64.6%)`（`oa_avoidance` `16/16`）；`phase_k1_structured_spell_benchmark` 中 `search_vs_legacy` 达 `39/80 (48.8%)`、`search_vs_search` 达 `38/80 (47.5%)`（均高于 `legacy_vs_legacy` `37/80 (46.2%)`），`utility_vs_utility`/`legacy_vs_utility` 均为 `37/80 (46.2%)`、`utility_vs_legacy` `36/80 (45.0%)`。默认 AI 仍保持 `LegacyHeuristic`。
+
+---
+
+### Phase K2（✅ K2.1–K2.2 已交付 · K2.3 按需发版 · 2026-12-18）
+
+> **目标**：把下一批逼近 2,000 行的生产大文件拆清，并深化多能力联动 E2E 回归，使代码库转入低债稳态维护期。
+
+- **`K2.1` 预防性拆分下一批近 2,000 行生产文件（✅）**
+  - 全部拆后单文件均 ≤ 698 行（零 `pub` API 变化、零生产 `.unwrap()`，工作区最大生产 `.rs` 文件降至 `tools/combat-sim/src/content/loader.rs` 1,752 行）：
+    1. `tools/talkdnd/src/settings.rs`（2,014 → `123` + 6 个子模块 `221–619` 行）
+    2. `tools/combat-sim/src/space/movement.rs`（1,976 → `698` + `stepping.rs` `695` + `planning.rs` `592`，已恢复 `chmod a-w`）
+    3. `tools/talkdnd/src/advancement_recovery.rs`（1,949 → `565` + 4 个子模块 `177–601` 行）
+- **`K2.2` 扩展双版 Walkthrough v2 CLI 联动回归（✅）**
+  - 保持 `tools/talkdnd-dev/tests/acceptance.rs` 53 条评分口径零改动；在 `tools/talkdnd/tests/walkthrough_v2_e2e.rs` 新增双版真实 `combat-sim` CLI 子进程联动测试（`walkthrough_v2_cli_spell_reaction_linkage_2014`、`walkthrough_v2_cli_spell_reaction_linkage_2024`），覆盖 `darkness`→`daylight` 驱散、`flaming-sphere` 当回合禁移与次回合 `zone move` 撞击、`bestow-curse --option 4`→`remove-curse` 含 `bestow-curse-rider` 清理、`counterspell` 反应挂起与 `reaction <ID> pass|take` 确认及 `--state` 跨步续档。
+- **`K2.3` 稳态维护与按需发版（⏸ 待所有者决定发版时机）**
+  - 完成 `K0–K2` 后，按需打包 `v1.23.0`（若进入发版，须刷新 `LetsPlay/bin/`、在隔离 Root 重跑 53-EU 并更新 `CHANGELOG.md`）；此后仓库进入以真实跑团反馈驱动的稳态维护模式。
+
+---
+
+### Phase J3（⏸ 保持冻结 / 须所有者显式拍板）
+
+以下议题未经项目所有者单独决策，**不得在 K0–K2 中私自解锁或推进**：
 - **SQLite Phase F3**：将 YAML 台账退位为迁移输入、`save.db` 升为写入真相（当前维持 YAML 权威 + `save.db` 派生索引）。
 - **兼职 Schema-12 D 协议派生**：`advancement identity-preview --derive` / `submit` 对兼职角色保持 fail-closed。
 - **跨平台成长提交（Windows / macOS）**、**`#264` checkpoint 锁竞争根因**、**`#343` macOS 游玩反馈队列 `worker.lock` 调查**：维持既有冻结边界，仅在具备对应平台完整实测取证后另立任务。
 
 ---
 
-## 四、全量验证命令（每阶段合并与发版前必跑）
+## 四、全量验证命令（每次提交 PR 与发版前必跑）
 
 ```bash
+find tools/combat-sim/src -type f -perm +0222 | wc -l   # 必须为 0
+wc -l LetsPlay/AGENTS.md                               # 必须 <= 150
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo test --workspace --no-fail-fast
 cargo run --package talkdnd-dev -- check-leaks
 cargo run --package talkdnd-dev -- check-letsplay
 cargo run --package combat-sim -- --campaign tools/combat-sim/tests/fixtures/rulesets/real-2014.yaml content check
 cargo run --package combat-sim -- --campaign tools/combat-sim/tests/fixtures/rulesets/real-2024.yaml content check
 uv run --locked --project LetsPlay/tools/pdf2md --group dev pytest -q LetsPlay/tools/pdf2md/tests
-```
-
-发版 `v1.22.0` 后额外执行本地二进制刷新与 53-EU 复跑（需在仅含 `README.md` 的干净 `Saves/` 根目录运行）：
-
-```bash
-cargo run --package talkdnd-dev -- install-local
-TALKDND_ACCEPT_ROOT=$PWD/LetsPlay \
-  cargo test --package talkdnd-dev --test acceptance -- --ignored --nocapture
+cargo test --release --package combat-sim --test ai_tactics_bench phase_d1_tactical_benchmark -- --ignored --nocapture
 ```
