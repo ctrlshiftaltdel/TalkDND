@@ -445,6 +445,7 @@ pub fn grapple(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, attacker)?;
     ensure_targetable(state, target)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_not_charmed_target(state, attacker, target, true)?;
     if attacker == target {
         bail!("a creature cannot grapple itself");
@@ -562,6 +563,7 @@ pub fn shove(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, attacker)?;
     ensure_targetable(state, target)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_not_charmed_target(state, attacker, target, true)?;
     if attacker == target {
         bail!("a creature cannot shove itself");
@@ -766,6 +768,7 @@ pub fn attack_unarmed(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, attacker)?;
     ensure_targetable(state, target)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_not_charmed_target(state, attacker, target, true)?;
     if attacker == target {
         bail!("a creature cannot attack itself");
@@ -873,6 +876,7 @@ pub fn attack_offhand_with_options(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, attacker)?;
     ensure_targetable(state, target)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_not_charmed_target(state, attacker, target, true)?;
     if attacker == target {
         bail!("a creature cannot attack itself");
@@ -1005,6 +1009,7 @@ pub fn attack_adjacent_with_options(
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, attacker)?;
     ensure_targetable(state, target)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_not_charmed_target(state, attacker, target, true)?;
     if attacker == target {
         bail!("a creature cannot attack itself");

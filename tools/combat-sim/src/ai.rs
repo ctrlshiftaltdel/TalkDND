@@ -102,6 +102,11 @@ struct PlannedAction {
     tags: Vec<String>,
     slot_level: Option<i32>,
     raw_damage: f64,
+    is_spell: bool,
+    spell_verbal: bool,
+    spell_base_level: Option<u8>,
+    sustained_activation: Option<Activation>,
+    sustained_immune_on_save_success: bool,
 }
 
 #[derive(Clone)]
@@ -133,6 +138,11 @@ enum PlanEffect {
     },
     Damage(PlanDamage),
     Heal(f64),
+    TempHp(f64),
+    Teleport {
+        range_ft: i32,
+        require_sight: bool,
+    },
     Condition {
         condition: String,
         on_self: bool,
@@ -709,6 +719,9 @@ impl Ai {
     ) -> Option<usize> {
         let attack_downed = plan.params.attack_downed.unwrap_or(false) && plan.monster;
         let avoid = plan.params.avoid_targets_with.clone().unwrap_or_default();
+        if engine::actor_cannot_target_others(state, actor) {
+            return None;
+        }
         let build = |include_avoided: bool| -> Vec<usize> {
             (0..state.combatants.len())
                 .filter(|&index| {
@@ -716,6 +729,7 @@ impl Ai {
                         && state.combatants[index].side != state.combatants[actor].side
                         && !state.combatants[index].dormant
                         && !state.combatants[index].is_dead()
+                        && !engine::is_untargetable(state, index)
                         && (state.combatants[index].hp > 0 || attack_downed)
                         && (include_avoided
                             || !avoid.iter().any(|condition| {
@@ -814,15 +828,21 @@ impl Ai {
     ) -> Option<TargetChoice> {
         let mut best: Option<(f64, TargetChoice)> = None;
         for (index, action) in plan.actions.iter().enumerate() {
-            if action.activation != Activation::Action
+            if effective_activation(state, actor, action) != Activation::Action
                 || !action_in_range(state, actor, action, target)
+            {
+                continue;
+            }
+            if action_blocked_by_silence(state, actor, action)
+                || action_blocked_by_barrier(state, actor, target, action)
+                || sustain_target_immune(state, actor, action, target)
             {
                 continue;
             }
             if !affordable(state, actor, action) {
                 continue;
             }
-            if !self.resource_allows(state, plan, action) {
+            if !is_sustaining(state, actor, action) && !self.resource_allows(state, plan, action) {
                 continue;
             }
             let score = self.score_action(state, actor, action, target);
@@ -972,7 +992,7 @@ impl Ai {
                     score.control * target_value + score.damage * 0.35
                 }
             }
-            AiRole::Buff => (score.buff + score.control).max(0.0),
+            AiRole::Buff => (score.buff + score.defense + score.control).max(0.0),
             AiRole::Defense => {
                 let threatened = hp_percent(&state.combatants[actor]) < 60
                     || nearest_hostile_distance(state, actor) <= 5;
@@ -1109,6 +1129,32 @@ impl Ai {
                 heal: *amount,
                 ..Score::default()
             },
+            PlanEffect::TempHp(amount) => {
+                let current = f64::from(state.combatants[target].temp_hp.max(0));
+                let gain = (*amount - current).max(0.0);
+                Score {
+                    defense: gain * 0.7,
+                    ..Score::default()
+                }
+            }
+            PlanEffect::Teleport {
+                range_ft,
+                require_sight,
+            } => {
+                let threatened = nearest_hostile_distance(state, actor) <= 5
+                    || hp_percent(&state.combatants[actor]) < 50;
+                if threatened
+                    && choose_teleport_destination(state, actor, *range_ft, *require_sight)
+                        .is_some()
+                {
+                    Score {
+                        defense: 2.5,
+                        ..Score::default()
+                    }
+                } else {
+                    Score::default()
+                }
+            }
             PlanEffect::Condition {
                 condition,
                 on_self,
@@ -1197,14 +1243,17 @@ impl Ai {
                 log,
             ),
             PlannedKind::Ability(resolved) => {
+                let sustain = is_sustaining(state, actor, action);
                 let targets = self.ability_targets(state, actor, action, target);
-                let center = if action.target_type == TargetType::Zone {
+                let center = if let Some((range_ft, require_sight)) = teleport_spec(action) {
+                    choose_teleport_destination(state, actor, range_ft, require_sight)
+                } else if action.target_type == TargetType::Zone {
                     Some(state.combatants[target].position())
                 } else {
                     None
                 };
                 let option = option.or_else(|| best_option(state, actor, action, target));
-                engine::use_planned_ability(
+                engine::use_planned_ability_with_sustain(
                     state,
                     actor,
                     resolved,
@@ -1212,6 +1261,7 @@ impl Ai {
                     center.as_ref(),
                     option,
                     action.slot_level,
+                    sustain,
                     rng,
                     log,
                 )

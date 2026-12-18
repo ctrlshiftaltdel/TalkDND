@@ -148,6 +148,7 @@ fn zone_tag_label(tag: ZoneTag) -> &'static str {
         ZoneTag::BlocksMovement => "blocks movement",
         ZoneTag::MagicalDarkness => "magical darkness",
         ZoneTag::Silenced => "silenced",
+        ZoneTag::BrightLight => "bright light",
     }
 }
 
@@ -177,6 +178,24 @@ pub(super) fn create_zone(
 
     let id = next_zone_id(state, &ability.id);
     let shape = zone_spec.area.shape.unwrap_or(AreaShape::Sphere);
+    let base_level = ability
+        .spell
+        .as_ref()
+        .map(|spell| u32::from(spell.level))
+        .or_else(|| ability.slot_level.and_then(|l| u32::try_from(l).ok()))
+        .unwrap_or(0);
+    let extra_radius_ft = cast_level
+        .and_then(|slot| slot.checked_sub(base_level))
+        .filter(|&delta| delta > 0)
+        .and_then(|delta| {
+            ability
+                .spell
+                .as_ref()
+                .and_then(|s| s.upcast.as_ref())
+                .and_then(|u| u.extra_radius_ft_per_level)
+                .map(|per| per.saturating_mul(delta as i32))
+        })
+        .unwrap_or(0);
     let geometry = if shape == AreaShape::Line {
         // DEC-B2-24: `--ring` asks for the ring wall; data `ring: true` still
         // means the zone can only ever be a ring. A ring may carry its own
@@ -195,7 +214,7 @@ pub(super) fn create_zone(
     } else {
         ZoneGeometry::Area {
             shape,
-            size_ft: zone_spec.area.radius,
+            size_ft: zone_spec.area.radius.saturating_add(extra_radius_ft),
             width_ft: zone_spec.area.width_ft,
         }
     };
@@ -274,6 +293,7 @@ pub(super) fn create_zone(
         charge_stacks: 0,
     };
 
+    let created_zone = zone.clone();
     state.zones.push(zone);
     if zone_options.unanchored {
         log.log(format_args!(
@@ -282,6 +302,25 @@ pub(super) fn create_zone(
         ));
     } else {
         log.log(format_args!("ZONE CREATED: {id} ({})", ability.id));
+    }
+
+    // BrightLight zones (e.g. Daylight) dispel overlapping MagicalDarkness zones
+    // created by spells of 3rd level or lower.
+    if created_zone.tags.contains(&ZoneTag::BrightLight) {
+        let dispelled_ids: Vec<String> = state
+            .zones
+            .iter()
+            .filter(|existing| {
+                existing.id != id
+                    && existing.tags.contains(&ZoneTag::MagicalDarkness)
+                    && existing.cast_level.unwrap_or(2) <= 3
+                    && geometry::zones_overlap(state, &created_zone, existing)
+            })
+            .map(|existing| existing.id.clone())
+            .collect();
+        for dark_id in dispelled_ids {
+            remove_zone_with_rng(state, &dark_id, "dispelled by bright light", rng, log)?;
+        }
     }
 
     if !zone_spec.triggers.on_appear.is_empty() {
@@ -640,9 +679,9 @@ mod triggers;
 pub(super) use geometry::{
     blocking_zone_cells, combatant_in_silenced_zone, difficult_zone_cells, fire_move,
     in_speed_halved_zone, position_in_zone_with_origin, position_is_zone_difficult,
-    spell_blocked_by_barrier,
 };
 use geometry::{combatant_z_ft, sweep_zone_origin, wall_side_band_members, zone_members_by_id};
+pub(crate) use geometry::{spell_blocked_by_barrier, teleport_blocked_cells};
 pub(crate) use triggers::zone_threat_at;
 pub use triggers::{
     apply_escape_zone, apply_move_zone, plan_escape_zone, plan_move_zone, EscapePlan, MovePlan,

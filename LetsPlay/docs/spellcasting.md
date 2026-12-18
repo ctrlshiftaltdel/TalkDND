@@ -5,28 +5,31 @@
 ## 法术数据在哪
 
 - `Rules/combat/2014/spells.yaml` 与 `Rules/combat/2024/spells.yaml` 是手写法术层。每条都带结构化 `spell` 元数据（环级、学派、施法时间、成分、材料、仪式、职业表、范围/持续文本、升环表、戏法成长表）。两版都含 Mending。
-- 其余几百个 SRD 法术在 `Rules/combat/<edition>/srd/` 的 pack 里，**只有原文文本，没有结构化元数据**（tracked pack 未重新生成）。要新增结构化法术，改手写层（同 id 会覆盖 pack）。
+- 其余几百个 SRD 法术在 `Rules/combat/<edition>/srd/` 的 pack 里（`srd-5.1-spells.pack.json` / `srd-5.2.1-spells.pack.json`），运行时作为纯文本目录（`spell_catalog`）供查询与检索，**默认没有结构化战斗动作**；2014 历史生成的 `srd-spells.yaml` 已退役。要新增结构化法术，改手写层（同 id 会覆盖 pack）。
 - 角色的法术列表、准备与战斗块引用由 `talkdnd` 维护（见 `docs/character-data.md`）；`combat-sim` 只负责结算。
 
 ## 战斗内施法
 
 ```text
-$CS cast <谁> <法术> [目标...] [--slot N] [--material "文本"] [--ignore-components]
+$CS cast <谁> <法术> [目标...] [--slot N] [--option N] [--sustain] [--material "文本"] [--ignore-components]
 $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类用法
 ```
 
-- 范围法术怎么指定目标：
-  - 以点为中心的范围（Fireball、Shatter、Web、Faerie Fire、2024 Acid Splash、Moonbeam、Spike Growth、Wall of Fire）：在目标位置写一个生物名或 `x,y` 坐标作中心，例如 `cast Lila fireball "Guard 1"`、`cast Lila moonbeam 8,5`、`cast Lila spike-growth 10,8`、`cast Lila wall-of-fire 10,8 --side near`。
-  - 以施法者为原点的锥形/立方/直线（Burning Hands、Cone of Cold、Thunderwave、Lightning Bolt）：写一个生物名作瞄准方向，例如 `cast Lila burning-hands "Guard 1"`；既不写名字、场景里也没有朝向时，程序报错并给出可直接照抄的用法。
+- 范围、瞬移与多目标怎么指定：
+  - 以点为中心的范围（Fireball、Shatter、Web、Faerie Fire、Darkness、Silence、Grease、Entangle、Confusion、Moonbeam、Spike Growth、Wall of Fire 等）：在目标位置写一个生物名或 `x,y` 坐标作中心，例如 `cast Lila fireball "Guard 1"`、`cast Lila darkness 8,5`、`cast Lila wall-of-fire 10,8 --side near`。
+  - 以施法者为原点的锥形/立方/直线（Burning Hands、Cone of Cold、Thunderwave、Lightning Bolt、Sunbeam 等）：写一个生物名作瞄准方向，例如 `cast Lila burning-hands "Guard 1"`；既不写名字、场景里也没有朝向时，程序报错并给出可直接照抄的用法。
+  - 瞬移法术（Misty Step、Dimension Door）：在目标位置直接写落点坐标 `x,y`（例如 `cast Lila misty-step 12,4`），引擎自动校验射程、落点未占据与墙体穿透，且不触发借机攻击。
+  - 选项与持续重放：带分支选项的法术（如 Protection from Energy、Enhance Ability、Enlarge/Reduce、Fire Shield、Bestow Curse、Blindness/Deafness、Eyebite、Greater Restoration 等）需传 `--option N`；支持后续回合重复触发的专注法术（如 Heat Metal、Call Lightning、Vampiric Touch、Sunbeam、Eyebite 等）在后续回合传 `--sustain` 仅消耗对应动作经济而不重复扣法术位。
   - 范围内的所有生物（包括队友）都会被结算；施法者不会被自己的自源范围命中。
   - 纯区域图场景（只有 zone、没有格坐标）无法表达形状，范围按半径近似，并在日志里注明。
 
 - 有环法术默认按基础环结算并扣 `spell-slot-基础环`；`--slot N` 升环扣 `spell-slot-N`（N ≥ 基础环且 ≤ 9）。
-- 魔法飞弹给一个目标时，三枚都射向该目标。分配给多个目标时，按飞弹逐一列出三个名字，可以重复同一名字。比如把两枚分给甲、一枚分给乙，就依次填甲、甲、乙。升环新增的飞弹仍由 DM 手动处理。
+- 魔法飞弹按槽位环级自动计算总飞弹数（1 环 3 枚，每升 1 环 +1 枚）；给单个目标时全部飞弹自动集火该目标，分配给多个目标时按总飞弹数逐一列出目标名（可重复）。
 - 两版护盾术都可在角色被攻击命中或被魔法飞弹选为目标时使用。飞弹触发时，在结算任何一枚之前逐个询问可反应的玩家。同一角色确认一次即可挡下该次施法射向自己的全部飞弹，其他目标照常结算。已有遭遇沿用创建时保存的规则内容，新建遭遇加载更新后的法术数据。
 - **两版反制法术（Counterspell）**：满足可见、60 尺内、有可用反应与 ≥3 环法术位时自动提供反制窗口（PC 经 `reaction <ID> take|pass` 确认，NPC 自动反制；支持 LIFO 反制链）。**2014** 对 3 环及以下（或不超过所用反制槽位）自动成功，更高环作施法属性检定（DC = 10 + 法术环级），被反制者仍消耗动作与法术位；**2024** 仅对含 V/S/M 成分的法术触发，由施法者作体质豁免（DC = 反制者法术豁免 DC），失败则法术消散且**退回法术位并清除本回合已用槽记录**（包括 2024 Ready 预付或长施法完成时被反制的情况）。
-- 有逐级骰表时，升环替换主伤害骰或治疗骰。没有骰表时，DM 用 `--confirm-manual` 确认自己处理额外飞弹、多目标或睡眠池等升环效果，程序按所选环级扣槽并结算基础效果。除此之外，主要效果已由程序结算、只是带有未自动化子句的法术（例如 Fireball 里未持握的易燃物起火）不需要确认，直接施放即可，日志用 `MANUAL: …` 行提醒 DM 处理剩余部分。
-- 戏法不能 `--slot`；伤害戏法（Fire Bolt、Shocking Grasp、Sacred Flame）按角色等级 5/11/17 自动换骰。
+- 沉默（Silence）区域内施放含言语成分（V）的法术会被引擎直接拒绝（不扣动作与法术位）；`--ignore-components` 可显式越权。
+- 升环自动覆盖主伤害/治疗骰、多光束/多飞弹（Magic Missile、Scorching Ray）、多目标上限（Bless、Bane、Command、Hold Person/Monster、Fly、Invisibility、Banishment、Enhance Ability、Heroism 等）、临时 HP（False Life）与区域半径扩展（如 Confusion）。其余未建模升环效果（如睡眠池）由 DM 用 `--confirm-manual` 确认后扣槽并结算基础效果。主要效果已自动结算、仅带未自动化子句的法术直接施放，日志用 `MANUAL: …` 提醒 DM。
+- 戏法不能 `--slot`；伤害戏法（Fire Bolt、Shocking Grasp、Sacred Flame、Eldritch Blast 多光束等）按角色等级 5/11/17 自动换骰或增加光束数。
 - 契约施法者（Warlock）的 ref 已被 `spells sync` 覆盖为契约环，`--slot` 会被拒绝；Mystic Arcanum 消耗 `arcanum-N`，同样拒绝 `--slot`。兼职把普通施法与邪术师组合时，普通法术位按当前版本的有效施法者等级（ECL：2014 半施法向下取整，2024 SRD 5.2.1 半施法向上取整；若启用 `optional_rules.spell_points` 则转为法术点数）合并计算，契约魔法独立记在 `pact-slot` 中；多职业管理各职业法术列表时在 `talkdnd char <名字> spells|prepare|unprepare|learn|scribe|ritual` 上加 `--class <职业>`。
 - 分钟或小时级的法术走下文的长施法流程。
 
@@ -34,7 +37,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 
 - 有价格门槛或会消耗的材料：`cast` 必须带非空 `--material "…"`，程序只原样记录（`MATERIAL DECLARED`），不匹配文本、不查物品栏。消耗品另记 `MATERIAL CONSUMED`。
 - 例：2024 Bless 的圣徽（5 GP）不声明就施不出来；错误信息会写明缺什么。
-- V/S 只做展示，引擎不判断手是否空、是否被沉默；`--ignore-components` 是 DM 显式越权，会记 `COMPONENTS IGNORED`。
+- 言语成分（V）在 Silence 区域内会自动被阻断；姿势成分（S）与手部占用仍由 DM 裁定；`--ignore-components` 是 DM 显式越权，会记 `COMPONENTS IGNORED`。
 - 仪式施法同样适用材料声明：仪式不耗槽不免材料。
 
 ## 常见错误与含义
@@ -63,16 +66,16 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 
 | 类别 | 结构化（自动结算）样本 | 手动（note + manual） |
 |------|------------------------|------------------------|
-| 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp、Eldritch Blast、Ray of Frost、Chill Touch、Produce Flame、Poison Spray(2024)、Guiding Bolt、Inflict Wounds(2014)、Ray of Sickness(2024)、Scorching Ray、Acid Arrow、Vampiric Touch（两版：近战法术攻击 3d6 黯蚀，命中回复造成伤害的一半 HP，升环 +1d6，1 分钟专注） | Eldritch Blast/Scorching Ray 多光束/射线、Acid Arrow 延迟与未命中半伤；Vampiric Touch 后续回合重复攻击 |
-| 豁免 + 半伤 | Burning Hands、Blight（两版：CON 豁免 8d8 黯蚀半伤，升环 +1d8）、Cone of Cold（两版 60 尺锥、CON 豁免、8d8 冷冻半伤，升环 +1d8）、Fireball、Flame Strike（两版：10 尺半径/40 尺高圆柱、DEX 豁免半伤，2014 4d6+4d6 / 2024 5d6+5d6）、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024)、Circle of Death（两版：60 尺球、CON 豁免，2014 8d6 / 2024 8d8 黯蚀半伤，升环 +2d6 / +2d8，需声明 500 GP 黑珍珠粉）、Freezing Sphere（两版：60 尺球、CON 豁免 10d6 冷冻半伤，升环 +1d6）、Finger of Death（两版：单体 CON 豁免 7d8+30 黯蚀半伤）、Fire Storm（两版：`cube 30` 近似十个 10 尺立方、DEX 豁免 7d10 火焰半伤）、Meteor Swarm（两版：40 尺球、DEX 豁免 20d6 火焰 + 20d6 钝击半伤） | Blight 植物条款与 2014 不死/构装排除；Flame Strike 升环（`--confirm-manual`） |
-| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Fear（两版：30 尺锥、WIS 豁免→恐慌，回合结束复豁免）、Hold Person、Hold Monster（两版：WIS 豁免→麻痹，目标自己回合结束重复豁免）、Hypnotic Pattern（两版：30 尺立方、WIS 豁免→魅惑+失能+速度 0，受伤结束）、Slow（两版至多 6 目标：WIS 豁免→速度减半/AC -2/DEX 豁免 -2/无反应，回合结束复豁免）、Sunburst（两版：60 尺球、CON 豁免 12d6 光耀半伤，失败 Blinded 1 分钟，回合结束复豁免） | Hold Person 回合末复豁免；Hold Monster 仅 2014：对不死无效、升环额外目标须彼此 30 尺内；Fear Dash/掉物；Hypnotic Pattern 看见图案/摇醒；Slow 动作经济/施法干扰（DM 处理） |
-| 自动命中伤害 | Magic Missile | — |
-| 治疗 | Cure Wounds、Healing Word、Mass Healing Word、Mass Cure Wounds（两版至多 6 友军：2014 3d8+调整值 / 2024 5d8+调整值，升环 +1d8）、Heal（两版：60 尺友军恢复 70，升环 80/90/100；2014 解除失明/失聪，2024 另解除中毒） | Aid（上限+当前 HP）、False Life（临时 HP）；Mass Cure Wounds 30 尺聚簇与 2014 不死/构装排除；Heal 2014 的疾病与「对构装/不死无效」由 DM 处理 |
-| 条件/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Shocking Grasp 免借机、Guiding Bolt 优势、Vicious Mockery 劣势、Greater Invisibility（两版：触及目标隐形 1 分钟，专注）、Protection from Energy（两版：`--option 1..5` 选酸/冷/火/闪电/雷鸣抗性，1 小时，专注）、Stoneskin（两版：触及友军、B/P/S 抗性、1 小时专注，需 100 GP 消耗材料）、Greater Restoration（两版：触及目标、需 100 GP 消耗材料，`--option 1..4` 减 1 级力竭 / 解除魅惑 / 解除石化 / 诅咒与属性减损 Note） | Guidance、Mage Armor、Command、Divine Favor、Spiritual Weapon；Stoneskin 仅 2014 非魔法限制；Greater Restoration 选项 4（诅咒/属性减损/HP 上限减损由 DM 处理） |
-| 强制移动 | Thunderwave 推 10 尺（豁免失败时） | — |
-| 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域（Phase B2a） |
-| 持续区域 | Moonbeam、Spirit Guardians、Spike Growth、Web、Wall of Fire（B2b 五法术，详见下文）；Stinking Cloud（两版：20 尺球重度遮蔽、回合开始 CON 豁免）；Sleet Storm（2014 半径 40/高 20、2024 半径 20/高 40 圆柱，困难地形+重度遮蔽，进入/回合开始 DEX 豁免→倒地）；Black Tentacles（2014 DEX 豁免 + STR/DEX 挣脱；2024 STR 豁免 + Athletics 挣脱，3d6 钝击+束缚，困难地形）；Cloudkill（20 尺球重度遮蔽、每施法者回合自动远离 10 尺、CON 豁免 5d8 毒素半伤，升环 +1d8，2024 扫掠触发）；Insect Plague（20 尺球困难地形+轻度遮蔽、CON 豁免 4d10 穿刺半伤，升环 +1d10）；Ice Storm（1 轮非专注困难地形圆柱，2014 2d8+4d6 / 2024 2d10+4d6，升环仅增钝击）；Guardian of Faith（8 小时非专注仅敌对 10 尺球，DEX 豁免 20 光耀半伤，累计 60 伤害自动消失）；Plant Growth（非专注 100 尺球困难地形）；Wind Wall（50 尺长/15 尺高风墙，出现时 STR 豁免半伤，2014 3d8 / 2024 4d8 钝击）；Wall of Force / Wall of Stone（100 尺直墙或 `--ring` 20 尺环墙，10 尺高阻挡地面移动，飞行越过墙高可通行）；Antilife Shell（随施法者移动的 10 尺阻挡护罩，2014 球形 / 2024 扩散） | Moonbeam 变形条款；Spirit Guardians 黯蚀选项；Spike Growth 伪装检定；Web 易燃与深度；Wall of Fire 不透明与同回合 `fired` 近似；Stinking Cloud 动作限制/毒免疫/风速消散；Sleet Storm 专注打断与熄灭明火；Black Tentacles 2014 已束缚回合开始自动 3d6；Cloudkill 下沉与强风消散；Plant Growth 4:1 移动与 8 小时丰产；Wind Wall 射弹/气体拦截；Wall of Force 无敌与以太位面；Wall of Stone 面板 AC/HP 与永久化；Antilife Shell 构装/不死豁免（DM 结算） |
-| 其余 | — | Misty Step、Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending |
+| 攻击骰 + 伤害 | Fire Bolt、Shocking Grasp、Eldritch Blast（按 5/11/17 级自动多光束）、Ray of Frost、Chill Touch、Produce Flame、Poison Spray(2024)、Guiding Bolt、Inflict Wounds(2014)、Ray of Sickness(2024)、Scorching Ray（多射线+升环每环 +1）、Acid Arrow（命中/未命中半伤+下回合末延迟酸伤）、Vampiric Touch（命中吸血+`--sustain` 续攻）、Ray of Enfeeblement（两版：2014 攻击命中力量攻击伤害减半 / 2024 CON 豁免虚弱，回合末复豁免） | Acid Arrow/Vampiric Touch 特殊目标例外由 DM 处理 |
+| 豁免 + 半伤 | Burning Hands、Blight、Cone of Cold、Fireball、Flame Strike、Lightning Bolt、Thunderwave、Shatter、Hellish Rebuke、Inflict Wounds(2024)、Circle of Death、Freezing Sphere、Finger of Death、Fire Storm、Meteor Swarm、Chain Lightning、Delayed Blast Fireball、Sunbeam、Call Lightning、Harm、Heat Metal（含 `--sustain` 附赠续烧） | Blight 植物条款与 2014 不死/构装排除；Flame Strike 升环（`--confirm-manual`）；Heat Metal 掉物/失能判定 |
+| 豁免 + 伤害/控制 | Sacred Flame、Vicious Mockery、Poison Spray(2014)、Acid Splash、Bane、Faerie Fire、Fear、Hold Person（含回合末复豁免与升环多目标）、Hold Monster、Hypnotic Pattern、Slow、Sunburst、Eyebite、Divine Word、Power Word Stun、Power Word Kill、Banishment（两版：CHA 豁免失能放逐，升环 +1 目标）、Bestow Curse（两版：`--option 1..4` 四分支诅咒，5 环起免专注）、Blindness/Deafness（两版：`--option 1..2`，升环 +1 目标）、Confusion（两版：10 尺球 WIS 豁免、禁反应/2024 禁附赠与回合末复豁免，升环扩半径）、Resilient Sphere（两版：DEX 豁免罩住目标，双向阻断内外伤害/攻击/法术） | Hold Monster 仅 2014 不死排除；Fear Dash/掉物；Hypnotic Pattern 看见图案/摇醒；Slow 动作经济细节；Banishment 原生位面永久放逐（DM 处理）；Confusion 回合开始 d10 行为表（引擎按 `MANUAL` 提示，具体行动由 DM 裁定） |
+| 自动命中伤害 | Magic Missile（按槽位自动计算总飞弹数与分配） | — |
+| 治疗与临时 HP | Cure Wounds、Healing Word、Mass Healing Word、Mass Cure Wounds、Heal、Regenerate、Spare the Dying（稳定 0 HP 濒死生物）、Lesser Restoration（两版：`--option 1..4` 解除失明/失聪/麻痹/中毒）、False Life（临时 HP，2014 1d4+4 / 2024 2d4+4，升环 +5）、Heroism（专注免疫恐慌+每回合开始获施法调整值临时 HP，升环 +1 目标） | Aid（当前为 `note` 手动提示）；Mass Cure Wounds 30 尺聚簇与 2014 不死/构装排除；Heal 2014 的疾病与「对构装/不死无效」；Lesser Restoration 2014 疾病条目 |
+| 条件/防御/增益 | Bless、Shield、Shield of Faith、Sanctuary、Sleep(2024)、Barkskin（2014 专注最低 AC 16 / 2024 附赠非专注最低 AC 17）、Blur（攻击劣势，专注）、Mirror Image（3 幻影分身，被攻击命中前自动分摊判定）、Protection from Evil and Good（指定生物类型攻击劣势+免疫魅惑/恐慌/附身）、Warding Bond（+1 AC/+1 豁免/全抗性，受击向施法者分摊伤害，3D 超过 60 尺自动断链）、Death Ward（致命伤或即死效应停在 1 HP 并消耗防护）、Beacon of Hope（WIS/死亡豁免优势+治疗取满）、Fire Shield（`--option 1..2` 暖/冷盾抗性与近战 2d8 反伤）、Globe of Invulnerability（屏蔽低环法术，升环提高上限）、Greater Invisibility、Invisibility（攻击/施法破隐，升环 +1 目标）、Protection from Energy、Stoneskin、Greater Restoration、Divine Favor（武器攻击附加 1d4 光耀）、Hunter's Mark（标记目标武器攻击附加 1d6 伤害）、Shillelagh（木棒/长棍改用施法属性与升级骰值）、Magic Weapon（武器命中/伤害 +1/+2/+3）、Enhance Ability（`--option` 选属性检定优势）、Enlarge/Reduce（`--option 1..2` 变大 +1d4 / 变小 -1d4）、Haste（+2 AC、速度翻倍、DEX 豁免优势与失专注昏睡）、Freedom of Movement（免疫困难地形/麻痹/束缚）、Pass without Trace（光环 +10 隐匿）、Longstrider（+10 尺移速）、Expeditious Retreat（附赠疾走）、Jump（跳跃增距）、Feather Fall（反应缓降）、Fly（60 尺飞行速度，升环 +1 目标）、Spider Climb（攀爬速度）、Ray of Enfeeblement（虚弱减伤与劣势） | Command、Spiritual Weapon、Mage Armor、Guidance（当前为 `note` 手动提示）；Stoneskin 仅 2014 非魔法限制；Greater Restoration 选项 4；Pass without Trace 不可追踪痕迹 |
+| 强制移动与瞬移 | Thunderwave（推 10 尺）、Misty Step（附赠 30 尺瞬移）、Dimension Door（500 尺盲传瞬移与 4d6 穿墙/占格事故伤害） | Dimension Door 携带自愿友军（DM 处理） |
+| 反制与驱散 | Counterspell（两版：`on_spell_cast` 反应、PC 窗口与 LIFO 反制链）；Dispel Magic（两版：目标身上 ≤ 所用槽位环级的法术自动结束，更高环做施法属性检定 `DC = 10 + 法术环级`，支持 `--slot N` 提高自动阈值） | Dispel Magic 针对物件/持续区域 |
+| 持续区域 | Moonbeam、Spirit Guardians、Spike Growth、Web、Wall of Fire（详见下文）；Darkness（15 尺魔法黑暗，普通黑暗视觉不可看穿）；Silence（20 尺球，阻断言语成分 V 与雷鸣免疫）；Grease（10 尺困难地形+倒地 DEX 豁免）；Entangle（20 尺困难地形+束缚 STR 豁免，支持 `zone escape`）；Stinking Cloud；Sleet Storm；Black Tentacles；Cloudkill；Insect Plague；Ice Storm；Guardian of Faith；Plant Growth；Wind Wall；Wall of Force / Wall of Stone；Antilife Shell | Moonbeam 变形条款；Spirit Guardians 黯蚀选项；Spike Growth 伪装检定；Web 易燃与深度；Wall of Fire 不透明与同回合 `fired` 近似；Darkness 驱散低环光照与物件挂载；Silence 区域内完全静音的探索细节；Stinking Cloud 动作限制/毒免疫/风速消散；Sleet Storm 专注打断与熄灭明火；Black Tentacles 2014 已束缚回合开始自动 3d6；Cloudkill 下沉与强风消散；Plant Growth 4:1 移动与 8 小时丰产；Wind Wall 射弹/气体拦截；Wall of Force 无敌与以太位面；Wall of Stone 面板 AC/HP 与永久化；Antilife Shell 构装/不死豁免（DM 结算） |
+| 其余 | — | Revivify、Sleep 2014（HP 池）、Detect Magic、Mage Hand、Minor Illusion、Mending |
 
 普通 `cast`、`use` 或 `ready --ability` 只在**程序完全不结算**该法术时要求 `--confirm-manual`：效果只含 `Note`、没有任何自动效果却带 `manual`、或升环没有骰表。主要效果（瞬时效果或区域触发）已自动结算、但带有未自动化子句的法术直接施放，日志用 `MANUAL: …` 行提醒 DM 处理剩余部分，不需要旗标。需要确认时，手动确认与成分、动作和资源检查全部通过才结算，日志记录 `MANUAL CONFIRMED`，DM 再处理引擎未实现的效果。准备法术时在准备阶段确认，触发时沿用这次确认。
 
@@ -80,7 +83,7 @@ Protection from Energy 施放时必须带 `--option 1..5` 选择抗性类型，�
 
 持续区域（Moonbeam、Spirit Guardians、Spike Growth、Web、Wall of Fire）可用 `$CS zone list [--json]` 查看区域 id、形状、剩余回合与未自动化子句。Moonbeam 可用 `$CS zone move <id> <x,y 或生物名>` 在施法之后的回合移动光柱（支付 1 动作，最多 60 尺）；施放当回合不能移动，`--force` 也不放行。2014 把光柱移到生物身上不算该生物进入，要等它自己的回合开始；2024 光柱移入其空间会立即触发一次豁免。Spirit Guardians 是以施法者为中心、随其移动的 15 尺区域，没有移动动作；施放时可用 `cast ... --exempt <生物>`（可重复）指定不受影响、不减速的生物。Spike Growth 是以目标点为中心的 20 尺球体，区域同时是困难地形；进入后每移动 5 尺结算一次 2d4 穿刺，站立不动不结算，没有回合触发。Web 是 60 尺内一点的 20 尺立方：生物进入或在回合开始时位于网内做 DEX 豁免，失败被束缚；被束缚者用 `$CS zone escape <id> <生物>` 支付动作挣脱，2014 做 STR 检定、2024 做 STR（Athletics）检定；离开网（含被强制推出）时束缚解除，网到期、专注被打断或 `zone remove` 时同样解除当前成员的束缚。网内是困难地形并造成轻度遮蔽（只影响侦查，不改变攻击判定）。`cast ... web <x,y> --unanchored` 声明网没有锚定，区域会在施法者下回合开始崩塌（`remaining_rounds` 变为 1）。两条已知近似：`remove_condition` 不按来源过滤，走出网会同时解除另一个来源施加的同名束缚；Cube 从目标点沿朝向向前延伸，不是以目标点居中。Wall of Fire 是 120 尺内一点的 60 尺长、20 尺高直墙：墙出现时区域内生物做 DEX 豁免，失败 5d8 火焰、成功半伤；首次进入墙内、在自己的回合结束时位于墙内、以及回合结束时位于所选一侧 10 尺带内，各受 5d8 火焰（无豁免）。施放时必须用 `--side near|far` 选侧：直墙的 `near` 是近侧法线所指的一侧（默认朝向施法者），环墙的 `near` 是环内；`--facing north|east|south|west` 旋转直墙。墙不透明与「同一回合进入墙内并在墙内结束回合只结算一次」两条近似由 DM 结算。5 环起三处伤害都增加 1d8。`$CS zone list` 的文本行保持单行，`manual` 里的换行会折叠。
 
-直线形区域墙（当前的真实数据是 Wall of Fire）在施放时可选侧与摆法：`cast ... --side near|far` 选定结算伤害的一侧，`--ring` 摆成环形墙，`--facing north|east|south|west` 指定直墙的近侧法线。三个选项只对 `line` 形状的区域技能有效；带选侧触发而数据与 `--side` 都没有 side 时，施放会在扣法术位之前被拒。直墙默认以目标点为中心、横在施法者与目标之间；`--ring` 的环直径取自数据的 `ring_diameter_ft`，缺省时等于墙长。副作用是同一回合进入墙内并在墙内结束回合只结算一次（已知近似）。
+直线形区域墙（如 Wall of Fire 等）在施放时可选侧与摆法：`cast ... --side near|far` 选定结算伤害的一侧，`--ring` 摆成环形墙，`--facing north|east|south|west` 指定直墙的近侧法线。三个选项只对 `line` 形状的区域技能有效；带选侧触发而数据与 `--side` 都没有 side 时，施放会在扣法术位之前被拒。直墙默认以目标点为中心、横在施法者与目标之间；`--ring` 的环直径取自数据的 `ring_diameter_ft`，缺省时等于墙长。副作用是同一回合进入墙内并在墙内结束回合只结算一次（已知近似）。
 
 ## 高环瞬时法术（Batch 3 B4a）
 
@@ -115,6 +118,20 @@ Protection from Energy 施放时必须带 `--option 1..5` 选择抗性类型，�
 - **Sunbeam**（两版）：自源 60 尺长、5 尺宽线形区域，CON 豁免 6d8 光耀半伤 + 目盲至施法者下回合开始，维持专注；后续回合用 `$CS cast <谁> sunbeam <瞄准目标> --sustain` 仅消耗动作重放新射线（不耗法术位、不触发反制）。光照范围与 2014 不死/软泥豁免劣势由 DM 处理。
 - **Eyebite**（两版）：60 尺单体 WIS 豁免，需 `--option 1`（Asleep：昏迷，受伤醒来）、`2`（Panicked：恐慌）或 `3`（Sickened：2014 施加带回合末复豁免的 `eyebite-sickened`；2024 施加 `poisoned`）；后续回合用 `$CS cast <谁> eyebite <新目标> --sustain --option 1|2|3` 切换目标。本次施法中已豁免成功的目标会被记录并拒绝再次选中。摇醒与恐慌奔逃移动由 DM 处理。
 - **Call Lightning / Vampiric Touch 与多目标升环**：`call-lightning`（3 环德鲁伊，120 尺 5 尺球 DEX 豁免 `3d10` 闪电半伤，4–9 环每环 `+1d10`）与 `vampiric-touch` 均支持后续回合通过 `--sustain` 按原施法环阶自动缩放骰值重放；`bless`、`bane`、`command`、`hold-person` 与 `hold-monster` 支持 `--slot` 升环每环 `+1` 不重复目标（2014 `command`/`hold-person`/`hold-monster` 同时自动校验多目标相互距离 ≤ 30 尺）。
+
+## 常用低中环结构化法术（Wave B6–B15）
+
+- **多发与射线（B6）**：`magic-missile`（1 环 3 枚，升环每环 +1）、`scorching-ray`（3 射线，升环每环 +1）、`eldritch-blast`（按 5/11/17 级自动多光束）、`acid-arrow`（命中/未命中半伤 + 目标下回合结束延迟酸伤）、`shocking-grasp`（命中禁止反应至目标下回合开始）。
+- **日常攻防与减益（B7）**：`false-life`（临时 HP，2014 `1d4+4` / 2024 `2d4+4`，升环 +5）、`ray-of-frost`（降速 10 尺）、`chill-touch`（禁疗至施法者下回合）、`bane`（攻击与豁免 -1d4）、`divine-favor`（武器攻击附加 1d4 光耀）。
+- **隐蔽、失能与激励（B8）**：`blur`（受击劣势，近距离盲视/真实视觉可绕过）、`invisibility`（攻击/施法破隐，升环 +1 目标）、`longstrider`（+10 尺移速）、`blindness-deafness`（`--option 1..2` 致盲/致聋，升环 +1 目标）、`heroism`（免疫恐慌 + 回合开始补临时 HP，升环 +1 目标）。
+- **控场地形与保命（B9）**：`entangle`（困难地形 + STR 豁免束缚，支持 `zone escape`）、`grease`（困难地形 + DEX 豁免倒地）、`barkskin`（2014 专注最低 AC 16 / 2024 附赠非专注最低 AC 17）、`beacon-of-hope`（WIS/死亡豁免优势 + 治疗取满）、`death-ward`（致命伤或即死效应停在 1 HP 并消耗防护）。
+- **武器附魔、反伤与加速（B10）**：`fire-shield`（`--option 1..2` 暖/冷盾抗性与近战 2d8 反伤）、`freedom-of-movement`（免疫困难地形/麻痹/束缚，2024 支持升环）、`magic-weapon`（武器命中与伤害 +1/+2/+3）、`ray-of-enfeeblement`（2014 力量武器半伤 / 2024 力量相关减伤与劣势）、`haste`（+2 AC、速度翻倍、DEX 豁免优势与失专注昏睡）。
+- **瞬移、印记与侦测防护（B11）**：`misty-step`（附赠 30 尺瞬移）、`protection-from-evil-and-good`（指定生物类型攻击劣势 + 免疫魅惑/恐慌）、`hunters-mark`（标记目标命中附加 1d6 与感知/生存优势，支持 `--sustain` 转移）、`enhance-ability`（`--option` 选属性检定优势）、`pass-without-trace`（30 尺友军光环 +10 隐匿）。
+- **恢复、暗区、沉默与飞行（B12）**：`lesser-restoration`（`--option 1..4` 解除失明/失聪/麻痹/中毒）、`darkness`（15 尺魔法黑暗）、`silence`（20 尺球阻断 V 成分与雷鸣免疫）、`fly`（60 尺飞行速度，升环 +1 目标）、`dimension-door`（500 尺盲传瞬移与 4d6 事故伤害）。
+- **机动、稳定与防卫（B13）**：`expeditious-retreat`（附赠疾走，支持 `--sustain`）、`jump`（跳跃机动）、`spare-the-dying`（稳定 0 HP 濒死目标）、`enlarge-reduce`（`--option 1..2` 变大 +1d4 / 变小 -1d4）、`mirror-image`（3 幻影分身，受击前自动分摊命中）。
+- **坠落、攀爬、联结、放逐与法术屏障（B14）**：`feather-fall`（抵消坠落伤害，着陆解除）、`spider-climb`（攀爬速度）、`warding-bond`（+1 AC/全豁免/全抗性，3D 60 尺内向施法者分摊伤害）、`banishment`（失能放逐，升环 +1 目标）、`globe-of-invulnerability`（10 尺屏障屏蔽 5 环及以下法术，升环提高上限）。
+- **附魔、诅咒与控场收口（B15）**：`shillelagh`（木棒/长棍改用施法属性与升级骰值，保留既有魔法加值）、`heat-metal`（火焰伤害、`--sustain` 续烧与攻击/检定劣势）、`bestow-curse`（`--option 1..4`，5 环起免专注）、`confusion`（10 尺球 WIS 豁免、禁反应/2024 禁附赠、升环扩半径，回合开始 d10 行为表按 `MANUAL` 提示）、`resilient-sphere`（DEX 豁免罩住目标，双向阻断内外攻击/目标指定与法术）。
+- **高频战斗法术收尾波次（J2.1）**：双版新增 `fog-cloud`（20 尺球重度遮蔽，升环每环半径 +20 尺）、`flaming-sphere`（5 尺球持续区域，附赠动作 `zone move` 撞击与升环加伤）、`hideous-laughter`（倒地 + 失能，2024 升环 +1 目标）、`blink`（非专注回合末提醒：2014 d20 / 2024 d6）、`remove-curse`（解除 `bestow-curse-*` 诅咒状态）、`daylight`（60 尺强光区域，自动驱散重叠的 ≤3 环魔法黑暗）与 `true-strike`（2014 专注攻击优势 / 2024 非专注光耀武器攻击戏法成长）；2024 另补齐 SRD 5.2.1 独有的 `chromatic-orb`（50 GP 钻石材料声明 + 6 元素 `--option` 与升环）、`dissonant-whispers`、`sorcerous-burst`（7 元素 `--option 1..7` 戏法成长）与 `starry-wisp`（光耀攻击 + 发光标记）。至此手写结构化法术层收官（2014 共 145 个、2024 共 150 个），其余探索/召唤/变形/幻术法术由 DM 按 SRD 手动裁定。
 
 ## 同回合施法限制
 
@@ -158,8 +175,8 @@ v1.6 不建模魔祈选择：2014 Warlock 的职业级仪式资格是「无」�
 
 ## 已知限制
 
-- tracked SRD pack 内的多数法术仍只有自由文本，`content check` 会给出相应提示。结构化施法从两版手写层加载。
-- 升环只覆盖主伤害/治疗骰；多目标、多发魔矢、睡眠池等差异不自动。
+- tracked SRD pack 内的其余法术仍只有自由文本，`content check` 会给出相应提示。结构化施法从两版手写层加载。
+- 升环自动覆盖主伤害/治疗骰、多飞弹/多射线、多目标上限、临时 HP 与部分区域半径扩展；睡眠池等未建模升环需 `--confirm-manual`。
 - 材料只声明：不查库存、不做手部/器材模型。
-- 沉默、手被占用等成分细节由 DM 裁定。
+- 言语成分（V）在 Silence 区域内自动阻断；姿势成分（S）与手部占用仍由 DM 裁定。
 - 旧版二进制读不了带 `spell` 元数据的内容包（失败关闭）；程序与数据同版本发布。

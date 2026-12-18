@@ -213,7 +213,7 @@ pub fn move_to_at(
                         .content
                         .conditions
                         .get(&active.condition)
-                        .is_some_and(|def| def.climb_speed_equals_walk)
+                        .is_some_and(|def| def.movement.climb_speed_equals_walk)
                 });
                 if !hands_free_climb && !roll_climb(state, index, climb, rng, log)? {
                     log.log(format_args!(

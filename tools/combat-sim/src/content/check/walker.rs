@@ -280,6 +280,26 @@ impl<'a> Walker<'a> {
                 ));
             }
         }
+        if let Some(min_slot) = ability.no_concentration_at_slot {
+            if !ability.concentration {
+                self.error(format!(
+                    "ability `{}` `no_concentration_at_slot` requires `concentration: true`",
+                    ability.id
+                ));
+            }
+            let base_level = ability
+                .spell
+                .as_ref()
+                .map(|s| s.level)
+                .or_else(|| ability.slot_level.and_then(|l| u8::try_from(l).ok()))
+                .unwrap_or(0);
+            if min_slot <= base_level || min_slot > 9 {
+                self.error(format!(
+                    "ability `{}` `no_concentration_at_slot` ({min_slot}) must be greater than base spell level ({base_level}) and at most 9",
+                    ability.id
+                ));
+            }
+        }
         if let Some(sustained) = &ability.sustained_action {
             if !ability.concentration {
                 self.error(format!(
@@ -497,6 +517,13 @@ impl<'a> Walker<'a> {
         self.effects(&zone.triggers.on_turn_start);
         self.effects(&zone.triggers.on_turn_end);
         self.effects(&zone.triggers.on_end);
+        if let Some(max_level) = zone.blocks_spells_up_to_level {
+            if max_level == 0 || max_level > 9 {
+                self.error(format!(
+                    "ability `{id}` zone `blocks_spells_up_to_level` must be in 1..=9 (got {max_level})"
+                ));
+            }
+        }
         if let Some(charge_dice) = &zone.charge_dice_per_turn {
             match charge_dice.parse::<crate::dice::DiceExpr>() {
                 Ok(parsed) if parsed.terms.iter().any(|term| term.0 > 0) => {}
@@ -521,7 +548,38 @@ impl<'a> Walker<'a> {
             self.trigger(trigger, &format!("trigger #{}", index + 1));
         }
         self.duration(condition.duration_default.as_ref());
-        if let Some(mirror) = &condition.mirror_duplicates {
+        if let Some(speed) = condition.movement.fly_speed_ft {
+            if speed == 0 {
+                self.error("`fly_speed_ft` must be greater than 0");
+            }
+        }
+        if let Some(dist) = condition.defense.max_source_distance_ft {
+            if dist <= 0 {
+                self.error(format!(
+                    "`max_source_distance_ft` must be positive (got {dist})"
+                ));
+            }
+        }
+        if let Some(enchant) = &condition.weapon_enchant {
+            if let Some(die) = &enchant.damage_die {
+                if let Err(error) = die.parse::<crate::dice::DiceExpr>() {
+                    self.error(format!(
+                        "`weapon_enchant.damage_die` `{die}` is invalid: {error}"
+                    ));
+                }
+            }
+            for (&tier, die) in &enchant.dice_by_character_level {
+                if tier == 0 {
+                    self.error("`weapon_enchant.dice_by_character_level` key 0 is invalid; keys must be character levels of at least 1");
+                }
+                if let Err(error) = die.parse::<crate::dice::DiceExpr>() {
+                    self.error(format!(
+                        "`weapon_enchant.dice_by_character_level[{tier}]` `{die}` is invalid: {error}"
+                    ));
+                }
+            }
+        }
+        if let Some(mirror) = &condition.defense.mirror_duplicates {
             if mirror.count == 0 {
                 self.error("`mirror_duplicates.count` must be at least 1");
             }
@@ -968,6 +1026,7 @@ fn has_main_dice_effect(effects: &[Effect]) -> bool {
             .any(|nested| matches!(nested, Effect::Damage(_))),
         Effect::Heal(heal) => heal.dice.is_some(),
         Effect::Damage(_) | Effect::TempHp(_) => true,
+        Effect::Choice(branches) => branches.iter().any(|branch| has_main_dice_effect(branch)),
         _ => false,
     })
 }

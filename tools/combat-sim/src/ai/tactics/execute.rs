@@ -136,7 +136,7 @@ pub(in crate::ai::tactics) fn action_precondition(
     plan: &CombatantPlan,
     action: &PlannedAction,
 ) -> std::result::Result<(), String> {
-    match action.activation {
+    match effective_activation(state, actor, action) {
         Activation::Action if state.combatants[actor].action_used => {
             return Err("action already used".to_string())
         }
@@ -145,10 +145,17 @@ pub(in crate::ai::tactics) fn action_precondition(
         }
         _ => {}
     }
+    if action_blocked_by_silence(state, actor, action) {
+        return Err("silenced (cannot cast verbal spell)".to_string());
+    }
     if !affordable(state, actor, action) {
         return Err("resource not affordable".to_string());
     }
-    if action.cost.is_some() && action.role == AiRole::Damage && plan.best_at_will_damage > 0.0 {
+    if !is_sustaining(state, actor, action)
+        && action.cost.is_some()
+        && action.role == AiRole::Damage
+        && plan.best_at_will_damage > 0.0
+    {
         let threshold = plan
             .params
             .resource_threshold
@@ -171,6 +178,12 @@ pub(in crate::ai::tactics) fn target_still_legal(
     };
     if target == actor || action.target_type == TargetType::SelfTarget {
         return true;
+    }
+    if engine::actor_cannot_target_others(state, actor)
+        || engine::is_untargetable(state, target)
+        || sustain_target_immune(state, actor, action, target)
+    {
+        return false;
     }
     let combatant = &state.combatants[target];
     if combatant.dormant || combatant.is_dead() {
@@ -199,6 +212,13 @@ pub(in crate::ai::tactics) fn action_legal_at_state(
     };
     if target == actor || action.target_type == TargetType::SelfTarget {
         return true;
+    }
+    if engine::actor_cannot_target_others(state, actor)
+        || engine::is_untargetable(state, target)
+        || action_blocked_by_barrier(state, actor, target, action)
+        || sustain_target_immune(state, actor, action, target)
+    {
+        return false;
     }
     let to = state.combatants[target].position();
     if let Some(space) = state.space() {
@@ -433,7 +453,11 @@ pub(in crate::ai::tactics) fn unsupported_effects(action: &PlannedAction) -> Opt
                     walk(&effect.on_fail, support);
                     walk(&effect.on_success, support);
                 }
-                Effect::Damage(_) | Effect::Heal(_) | Effect::ApplyCondition(_) => {
+                Effect::Damage(_)
+                | Effect::Heal(_)
+                | Effect::TempHp(_)
+                | Effect::Teleport(_)
+                | Effect::ApplyCondition(_) => {
                     support.supported = true;
                 }
                 Effect::BasicAction(_) => support.supported = true,
@@ -454,9 +478,7 @@ pub(in crate::ai::tactics) fn unsupported_effects(action: &PlannedAction) -> Opt
                 Effect::AdjustExhaustion(_) => support.unsupported.push("adjust_exhaustion"),
                 Effect::If(_) => support.unsupported.push("if"),
                 Effect::Kill(_) => support.unsupported.push("kill"),
-                Effect::Teleport(_) => support.unsupported.push("teleport"),
                 Effect::Stabilize(_) => support.unsupported.push("stabilize"),
-                Effect::TempHp(_) => support.unsupported.push("temp_hp"),
             }
         }
     }
@@ -623,7 +645,10 @@ pub(in crate::ai::tactics) fn toward_position(
     let dx = (tx - x).signum();
     let dy = (ty - y).signum();
     let distance = (tx - x).abs().max((ty - y).abs());
-    let step = steps.min(distance);
+    if distance <= 1 {
+        return None;
+    }
+    let step = steps.min(distance - 1);
     let position = Position::cell(x + dx * step, y + dy * step);
     space.contains(&position).then_some(position)
 }

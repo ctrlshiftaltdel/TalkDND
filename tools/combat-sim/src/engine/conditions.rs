@@ -21,7 +21,7 @@ pub(super) fn consume_prevent_drop_to_zero(
                 .content
                 .conditions
                 .get(id)
-                .is_some_and(|def| def.prevent_drop_to_zero)
+                .is_some_and(|def| def.defense.prevent_drop_to_zero)
         }) {
             let label = state
                 .content
@@ -190,7 +190,7 @@ pub(super) fn apply_condition_internal(
         .content
         .conditions
         .get(condition_id)
-        .is_some_and(|def| def.unique_per_source);
+        .is_some_and(|def| def.defense.unique_per_source);
     if unique_per_source {
         let new_target_name = state.combatants[target].name.clone();
         let to_clear: Vec<usize> = state
@@ -224,7 +224,7 @@ pub(super) fn apply_condition_internal(
         .content
         .conditions
         .get(condition_id)
-        .and_then(|def| def.mirror_duplicates.as_ref())
+        .and_then(|def| def.defense.mirror_duplicates.as_ref())
         .map(|spec| spec.count);
     let active = ActiveCondition {
         condition: condition_id.to_string(),
@@ -298,8 +298,9 @@ pub(super) fn handle_condition_removed(
         return;
     }
     let removed_def = state.content.conditions.get(removed_id);
-    let lost_flight = removed_def.is_some_and(|def| def.fly_speed_ft.is_some() || def.hover);
-    let follow_id = removed_def.and_then(|def| def.on_remove_condition.clone());
+    let lost_flight =
+        removed_def.is_some_and(|def| def.movement.fly_speed_ft.is_some() || def.movement.hover);
+    let follow_id = removed_def.and_then(|def| def.defense.on_remove_condition.clone());
     if lost_flight {
         let _ = maybe_fall_after_condition(state, target, rng, log);
     }
@@ -331,6 +332,7 @@ pub(super) fn enforce_max_source_distance(state: &mut EncounterState, log: &mut 
     let Some(space) = state.space() else {
         return;
     };
+    let spatial = spatial_query_enabled(state);
     let mut expired: Vec<(usize, String, i32, i32)> = Vec::new();
     for (holder_idx, holder) in state.combatants.iter().enumerate() {
         for active in &holder.conditions {
@@ -338,7 +340,7 @@ pub(super) fn enforce_max_source_distance(state: &mut EncounterState, log: &mut 
                 .content
                 .conditions
                 .get(&active.condition)
-                .and_then(|def| def.max_source_distance_ft)
+                .and_then(|def| def.defense.max_source_distance_ft)
             else {
                 continue;
             };
@@ -352,9 +354,15 @@ pub(super) fn enforce_max_source_distance(state: &mut EncounterState, log: &mut 
             else {
                 continue;
             };
-            let dist = space
-                .distance(&holder.position(), &state.combatants[source_idx].position())
-                .unwrap_or(i32::MAX);
+            let dist = if spatial {
+                spatial_body_distance(state, holder_idx, source_idx)
+            } else {
+                None
+            }
+            .or_else(|| {
+                space.distance(&holder.position(), &state.combatants[source_idx].position())
+            })
+            .unwrap_or(i32::MAX);
             if dist > max_ft {
                 expired.push((holder_idx, active.condition.clone(), dist, max_ft));
             }
@@ -372,6 +380,90 @@ pub(super) fn enforce_max_source_distance(state: &mut EncounterState, log: &mut 
     }
 }
 
+/// Cleans up companion conditions on other combatants whose `linked` target
+/// is `target` when `target` loses the last condition sharing `(source, created_by)`
+/// (for example, clearing the caster's linked `bestow-curse-rider` when
+/// `remove-curse` or `dispel-magic` ends `bestow-curse-necrotic` on the target).
+pub(super) fn cleanup_linked_companion_conditions(
+    state: &mut EncounterState,
+    target: usize,
+    removed_meta: &[(String, String)],
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) {
+    if removed_meta.is_empty() {
+        return;
+    }
+    let target_name = state.combatants[target].name.clone();
+    let mut seen: Vec<(String, String)> = Vec::new();
+    for (source_name, created_by) in removed_meta {
+        if seen
+            .iter()
+            .any(|(s, c)| s.eq_ignore_ascii_case(source_name) && c.eq_ignore_ascii_case(created_by))
+        {
+            continue;
+        }
+        seen.push((source_name.clone(), created_by.clone()));
+
+        let still_present = state.combatants[target].conditions.iter().any(|condition| {
+            condition
+                .source
+                .as_deref()
+                .is_some_and(|s| s.eq_ignore_ascii_case(source_name))
+                && condition
+                    .created_by
+                    .as_deref()
+                    .is_some_and(|c| c.eq_ignore_ascii_case(created_by))
+        });
+        if still_present {
+            continue;
+        }
+
+        for other in 0..state.combatants.len() {
+            if other == target {
+                continue;
+            }
+            let indices: Vec<usize> = state.combatants[other]
+                .conditions
+                .iter()
+                .enumerate()
+                .filter(|(_, condition)| {
+                    condition
+                        .source
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case(source_name))
+                        && condition
+                            .created_by
+                            .as_deref()
+                            .is_some_and(|c| c.eq_ignore_ascii_case(created_by))
+                        && condition
+                            .linked
+                            .as_deref()
+                            .is_some_and(|linked| linked.eq_ignore_ascii_case(&target_name))
+                })
+                .map(|(idx, _)| idx)
+                .collect();
+            if indices.is_empty() {
+                continue;
+            }
+            let other_name = state.combatants[other].name.clone();
+            let mut removed_ids = Vec::with_capacity(indices.len());
+            {
+                let conditions = &mut state.combatants[other].conditions;
+                for idx in indices.into_iter().rev() {
+                    removed_ids.push(conditions.remove(idx).condition);
+                }
+            }
+            for cond_id in removed_ids.into_iter().rev() {
+                log.log(format_args!(
+                    "{other_name} is no longer {cond_id} (linked target {target_name} cleared)"
+                ));
+                handle_condition_removed(state, other, &cond_id, rng, log);
+            }
+        }
+    }
+}
+
 pub(super) fn remove_condition_from(
     state: &mut EncounterState,
     target: usize,
@@ -382,6 +474,12 @@ pub(super) fn remove_condition_from(
     let name = state.combatants[target].name.clone();
     let before = state.combatants[target].conditions.len();
     let was_exhaustion = condition_id.eq_ignore_ascii_case(exhaustion_condition_id(state));
+    let removed_meta: Vec<(String, String)> = state.combatants[target]
+        .conditions
+        .iter()
+        .filter(|condition| condition.condition.eq_ignore_ascii_case(condition_id))
+        .filter_map(|condition| Some((condition.source.clone()?, condition.created_by.clone()?)))
+        .collect();
     state.combatants[target]
         .conditions
         .retain(|condition| !condition.condition.eq_ignore_ascii_case(condition_id));
@@ -405,6 +503,7 @@ pub(super) fn remove_condition_from(
         }
         let mut rng = seeded_rng(0);
         handle_condition_removed(state, target, condition_id, &mut rng, log);
+        cleanup_linked_companion_conditions(state, target, &removed_meta, &mut rng, log);
     }
 }
 

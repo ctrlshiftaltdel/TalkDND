@@ -1100,3 +1100,47 @@ pub(in crate::engine) fn position_in_zone_with_origin(
         }
     }
 }
+
+/// Returns all grid cells `(x, y)` currently blocked for `actor` by active
+/// `BlocksMovement` zones at the actor's altitude.
+pub(crate) fn teleport_blocked_cells(state: &EncounterState, actor: usize) -> BTreeSet<(i32, i32)> {
+    let Some(SpaceView::Grid(grid)) = state.space() else {
+        return BTreeSet::new();
+    };
+    blocking_zone_cells(state, grid.map(), actor, combatant_z_ft(state, actor))
+}
+
+/// Returns true when two active zones overlap spatially (by grid cells on a
+/// grid scene, or by origin proximity on a zone/abstract scene).
+pub(super) fn zones_overlap(state: &EncounterState, a: &ActiveZone, b: &ActiveZone) -> bool {
+    let grid_scene = state
+        .space()
+        .is_some_and(|space| space.mode() == SceneMode::Grid);
+    if grid_scene {
+        if let (Ok(cells_a), Ok(cells_b)) = (zone_grid_cells(state, a), zone_grid_cells(state, b)) {
+            if !cells_a.is_empty() && !cells_b.is_empty() {
+                return cells_a.iter().any(|cell| cells_b.contains(cell));
+            }
+        }
+    }
+    let Some((pos_a, _, _, _, _)) = resolve_zone_origin(state, a, None) else {
+        return false;
+    };
+    let Some((pos_b, _, _, _, _)) = resolve_zone_origin(state, b, None) else {
+        return false;
+    };
+    if pos_a == pos_b {
+        return true;
+    }
+    let radius = |zone: &ActiveZone| match &zone.geometry {
+        ZoneGeometry::Area { size_ft, .. } => *size_ft,
+        ZoneGeometry::Wall { length_ft, .. } => *length_ft,
+    };
+    let max_dist = radius(a).saturating_add(radius(b));
+    if let Some(space) = state.space() {
+        return space
+            .distance(&pos_a, &pos_b)
+            .is_some_and(|dist| dist <= max_dist);
+    }
+    true
+}

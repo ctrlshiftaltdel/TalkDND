@@ -44,7 +44,7 @@ pub(in crate::ai::tactics) fn is_bonus_support(
     if action.role == AiRole::Defense && !is_threatened(state, actor) {
         return false;
     }
-    action.activation == Activation::Bonus
+    effective_activation(state, actor, action) == Activation::Bonus
         && matches!(
             action.role,
             AiRole::SelfHeal | AiRole::Defense | AiRole::Buff
@@ -142,6 +142,7 @@ pub(in crate::ai::tactics) fn build_profile(
         flee_zone: params.flee_zone.clone(),
         leash: params.leash,
         range_preference: params.range_pref,
+        keep_distance: params.keep_distance,
         heal_ally_below_pct: params.heal_ally_below_pct,
         heal_downed: params.heal_downed.unwrap_or(false),
         self_heal_below_pct: params.self_heal_below_pct,
@@ -232,12 +233,16 @@ impl<'a> Planner<'a> {
     }
 
     fn observable_enemies(&self) -> Vec<usize> {
+        if engine::actor_cannot_target_others(self.state, self.actor) {
+            return Vec::new();
+        }
         (0..self.state.combatants.len())
             .filter(|&index| {
                 index != self.actor
                     && self.state.combatants[index].side != self.state.combatants[self.actor].side
                     && !self.state.combatants[index].dormant
                     && !self.state.combatants[index].is_dead()
+                    && !engine::is_untargetable(self.state, index)
                     && (self.state.combatants[index].hp > 0
                         || (self.profile.target.attack_downed && self.plan.monster))
                     && !is_unaware(self.state, index)
@@ -246,12 +251,16 @@ impl<'a> Planner<'a> {
     }
 
     fn observable_allies(&self) -> Vec<usize> {
+        if engine::actor_cannot_target_others(self.state, self.actor) {
+            return Vec::new();
+        }
         (0..self.state.combatants.len())
             .filter(|&index| {
                 index != self.actor
                     && self.state.combatants[index].side == self.state.combatants[self.actor].side
                     && !self.state.combatants[index].dormant
                     && !self.state.combatants[index].is_dead()
+                    && !engine::is_untargetable(self.state, index)
             })
             .collect()
     }
@@ -290,8 +299,19 @@ impl<'a> Planner<'a> {
             }
         }
 
-        if let Some(position) = self.cover_position(&space, &start) {
+        if let Some(position) = self.cover_position(&space, &start, budget) {
             anchors.push((position, MovePurpose::Cover));
+        }
+        let wants_kite = self.profile.range_preference == Some(RangePreference::Ranged)
+            || self.profile.keep_distance.unwrap_or(0) > 0;
+        if wants_kite
+            && !self.fleeing()
+            && self.nearest_observable_enemy_distance()
+                < self.profile.keep_distance.unwrap_or(25).max(20)
+        {
+            if let Some(position) = self.away_position(&space, &start, &blocked, budget) {
+                anchors.push((position, MovePurpose::Reposition));
+            }
         }
 
         let enemies = self.observable_enemies();
@@ -391,10 +411,55 @@ impl<'a> Planner<'a> {
         &self,
         space: &crate::space::SpaceView<'_>,
         start: &Position,
+        budget: i32,
     ) -> Option<Position> {
         let (x, y) = start.cell_coords()?;
         let scene = self.state.scene.as_deref()?;
         let grid = GridMap::parse(scene)?;
+        let current_cover = cover_value(self.state, space, start, self.actor);
+        let blocked = self.blocked_positions();
+        let max_steps = (budget / 5).clamp(1, 3);
+        let mut best: Option<(f64, i32, Position)> = None;
+        for dy in -max_steps..=max_steps {
+            for dx in -max_steps..=max_steps {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let (nx, ny) = (x + dx, y + dy);
+                if grid.cell_at(nx, ny).is_none() {
+                    continue;
+                }
+                let position = Position::cell(nx, ny);
+                if blocked.contains(&position) {
+                    continue;
+                }
+                let candidate_cover = cover_value(self.state, space, &position, self.actor);
+                if candidate_cover <= current_cover {
+                    continue;
+                }
+                let cost = if let Some(query) = engine::spatial_route_query(self.state, self.actor)
+                {
+                    query.cost_within(&position, budget)
+                } else {
+                    space
+                        .route_cost(start, &position, &blocked)
+                        .filter(|&cost| cost <= budget)
+                };
+                let Some(cost) = cost else {
+                    continue;
+                };
+                let better = best.as_ref().is_none_or(|(best_cover, best_cost, _)| {
+                    candidate_cover > *best_cover
+                        || ((candidate_cover - *best_cover).abs() < 1.0e-9 && cost < *best_cost)
+                });
+                if better {
+                    best = Some((candidate_cover, cost, position));
+                }
+            }
+        }
+        if let Some((_, _, position)) = best {
+            return Some(position);
+        }
         for (dx, dy) in NEIGHBOURS {
             let (nx, ny) = (x + dx, y + dy);
             let Some(cell) = grid.cell_at(nx, ny) else {
@@ -403,8 +468,8 @@ impl<'a> Planner<'a> {
             if cell.cover != Cover::None {
                 let position = Position::cell(nx, ny);
                 if space
-                    .route_cost(start, &position, &self.blocked_positions())
-                    .is_some()
+                    .route_cost(start, &position, &blocked)
+                    .is_some_and(|cost| cost <= budget)
                 {
                     return Some(position);
                 }
@@ -603,6 +668,15 @@ impl<'a> Planner<'a> {
                 self.actor,
                 ConditionFlag::NoOpportunityAttacksAgainst,
             );
+        let has_offensive_action = self.candidates.iter().any(|candidate| {
+            matches!(
+                candidate.kind,
+                CandidateKind::Action {
+                    role: AiRole::Damage | AiRole::Control,
+                    ..
+                }
+            ) && candidate.score > 0.0
+        });
         for waypoint in self.waypoints.clone() {
             if self.candidates.len() >= MAX_CANDIDATES {
                 break;
@@ -618,6 +692,10 @@ impl<'a> Planner<'a> {
             } else {
                 0.0
             };
+            let closing_gap = !has_offensive_action
+                && waypoint.purpose == MovePurpose::Approach
+                && self.profile.range_preference != Some(RangePreference::Ranged)
+                && self.nearest_observable_enemy_distance() > 5;
             let terms = UtilityTerms {
                 objective_progress: match waypoint.purpose {
                     MovePurpose::HoldPoint => 0.8,
@@ -625,6 +703,7 @@ impl<'a> Planner<'a> {
                     MovePurpose::Objective => 0.7,
                     MovePurpose::Cover => 0.25,
                     MovePurpose::Escort => 0.15,
+                    MovePurpose::Approach if closing_gap => 0.75,
                     MovePurpose::Approach => 0.15,
                     MovePurpose::Reposition => 0.05,
                 },
@@ -767,7 +846,9 @@ impl<'a> Planner<'a> {
             self.reject(&action.id, Some(self.name(target)), reason);
             return;
         }
+        let mut legal_here = false;
         if self.action_legal_at(action, target, &start) {
+            legal_here = true;
             let terms = self.action_terms(action, target, None);
             let score = terms.score(&self.weights);
             if score > 0.0 {
@@ -787,11 +868,23 @@ impl<'a> Planner<'a> {
                     multiattack: false,
                 });
             }
-            return;
+            let ranged_reposition = action.attack_kind == Some(AttackKind::Ranged)
+                || self.profile.range_preference == Some(RangePreference::Ranged);
+            if !ranged_reposition {
+                return;
+            }
         }
         let mut approaches: Vec<Waypoint> = Vec::new();
         for waypoint in self.waypoints.iter() {
             if waypoint.position == start {
+                continue;
+            }
+            if legal_here
+                && !matches!(
+                    waypoint.purpose,
+                    MovePurpose::Cover | MovePurpose::Reposition
+                )
+            {
                 continue;
             }
             if self.action_legal_at(action, target, &waypoint.position) {
@@ -802,11 +895,13 @@ impl<'a> Planner<'a> {
             }
         }
         if approaches.is_empty() {
-            self.reject(
-                &action.id,
-                Some(self.name(target)),
-                self.action_rejection(action, target, &start),
-            );
+            if !legal_here {
+                self.reject(
+                    &action.id,
+                    Some(self.name(target)),
+                    self.action_rejection(action, target, &start),
+                );
+            }
             return;
         }
         for waypoint in approaches {
@@ -941,18 +1036,22 @@ impl<'a> Planner<'a> {
         if action.role == AiRole::Control {
             ally_risk_reduction += control * 0.2;
         }
-        let resource_opportunity_cost = action
-            .cost
-            .as_ref()
-            .map(|cost| {
-                let remaining = state.combatants[actor]
-                    .resources
-                    .get(&cost.resource)
-                    .map(|resource| resource.current.max(1))
-                    .unwrap_or(1);
-                f64::from(cost.amount) * (1.0 + 1.0 / f64::from(remaining))
-            })
-            .unwrap_or(0.0);
+        let resource_opportunity_cost = if is_sustaining(state, actor, action) {
+            0.0
+        } else {
+            action
+                .cost
+                .as_ref()
+                .map(|cost| {
+                    let remaining = state.combatants[actor]
+                        .resources
+                        .get(&cost.resource)
+                        .map(|resource| resource.current.max(1))
+                        .unwrap_or(1);
+                    f64::from(cost.amount) * (1.0 + 1.0 / f64::from(remaining))
+                })
+                .unwrap_or(0.0)
+        };
         let current_cover = state
             .space()
             .as_ref()
@@ -970,6 +1069,46 @@ impl<'a> Planner<'a> {
                     .unwrap_or(0.0)
             })
             .unwrap_or(0.0);
+        let mut retreat_alert_cost = 0.0;
+        if let (Some(waypoint), Some(space)) = (waypoint, state.space().as_ref()) {
+            let min_enemy_at = |pos: &Position| -> i32 {
+                (0..state.combatants.len())
+                    .filter(|&index| {
+                        index != actor
+                            && state.combatants[index].side != state.combatants[actor].side
+                            && !state.combatants[index].dormant
+                            && !state.combatants[index].is_dead()
+                            && state.combatants[index].hp > 0
+                    })
+                    .filter_map(|index| space.distance(pos, &state.combatants[index].position()))
+                    .min()
+                    .unwrap_or(9999)
+            };
+            let old_min = min_enemy_at(&current);
+            let new_min = min_enemy_at(&waypoint.position);
+            let disengaged = engine::has_condition_flag(
+                state,
+                actor,
+                ConditionFlag::NoOpportunityAttacksAgainst,
+            );
+            if old_min <= 5 && waypoint.position != current && !disengaged {
+                retreat_alert_cost += 1.5;
+            }
+            let ranged_kiter = profile.range_preference == Some(RangePreference::Ranged)
+                || action.attack_kind == Some(AttackKind::Ranged)
+                || profile.keep_distance.unwrap_or(0) > 0;
+            if ranged_kiter && new_min > old_min {
+                let desired = profile.keep_distance.unwrap_or(25).max(20);
+                if old_min <= 5 && new_min > 5 {
+                    // Leaving melee clears ranged-attack disadvantage and avoids melee counterattacks.
+                    ally_risk_reduction += if disengaged { 3.0 } else { 1.2 };
+                }
+                if old_min < desired {
+                    ally_risk_reduction +=
+                        (f64::from(new_min.min(desired + 5) - old_min) / 10.0).clamp(0.0, 2.0);
+                }
+            }
+        }
         let cooperation = if hostile {
             allies_near(state, actor, target) as f64 * 0.2
         } else {
@@ -989,7 +1128,7 @@ impl<'a> Planner<'a> {
             resource_opportunity_cost,
             cover_positioning,
             cooperation,
-            retreat_alert_cost: 0.0,
+            retreat_alert_cost,
             behaviour_consistency: consistency,
             movement_cost,
         }

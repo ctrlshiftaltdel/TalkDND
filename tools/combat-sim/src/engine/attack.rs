@@ -1001,6 +1001,35 @@ pub fn use_planned_ability(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    use_planned_ability_with_sustain(
+        state,
+        actor,
+        resolved,
+        targets,
+        zone_center,
+        option,
+        slot_level,
+        false,
+        rng,
+        log,
+    )
+}
+
+/// Resolves an already-resolved ability directly, optionally reactivating an
+/// active concentration `sustained_action` without spending a spell slot.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn use_planned_ability_with_sustain(
+    state: &mut EncounterState,
+    actor: usize,
+    resolved: &ResolvedAbility,
+    targets: &[usize],
+    zone_center: Option<&Position>,
+    option: Option<usize>,
+    slot_level: Option<i32>,
+    sustain: bool,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
     let source = EffectSource::from_ability(&resolved.ability, &resolved.params);
     let options = AttackOptions::default();
     // The AI passes a position, not a creature identity; treat it as a cell
@@ -1019,7 +1048,8 @@ pub fn use_planned_ability(
         &options,
         option,
         &CastParams {
-            slot_level,
+            slot_level: if sustain { None } else { slot_level },
+            sustain,
             ..CastParams::default()
         },
         AbilitySettlement {
@@ -1141,6 +1171,7 @@ pub(super) fn attack_at_with_limit(
 ) -> Result<()> {
     ensure_can_act(state, attacker_index)?;
     ensure_targetable(state, target_index)?;
+    ensure_can_target_other(state, attacker_index, target_index)?;
     ensure_not_charmed_target(state, attacker_index, target_index, true)?;
     if attacker_index == target_index {
         bail!("a creature cannot attack itself");

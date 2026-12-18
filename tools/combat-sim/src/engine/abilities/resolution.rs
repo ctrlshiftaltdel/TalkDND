@@ -325,6 +325,11 @@ pub(in crate::engine) fn use_resolved_ability(
             }
         }
     }
+    // Reject targeting creatures outside an enclosure (e.g. Resilient Sphere)
+    // before spending actions, slots, once_used markers, or triggering reactions.
+    for &target in &effective_targets {
+        ensure_can_target_other(state, actor, target)?;
+    }
     // Validate `Choice` selections (including nested choices such as `save.on_fail`)
     // before any action or cost is spent, so a rejected `--option` has zero side effects.
     validate_choice_options(&ability.effects, option)?;
@@ -540,9 +545,6 @@ pub(in crate::engine) fn use_resolved_ability(
     }
     if manual_confirmed {
         log.log(format_args!("MANUAL CONFIRMED: {}", ability.display_name()));
-    }
-    for &target in &effective_targets {
-        ensure_can_target_other(state, actor, target)?;
     }
     let requires_concentration = ability.concentration
         && !ability

@@ -39,6 +39,33 @@ pub(super) fn apply_damage_rolls_with_floor(
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<i32> {
+    apply_damage_rolls_inner(
+        state,
+        target,
+        source,
+        rolls,
+        source_tags,
+        critical,
+        min_hp,
+        true,
+        rng,
+        log,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_damage_rolls_inner(
+    state: &mut EncounterState,
+    target: usize,
+    source: usize,
+    rolls: Vec<(RollRecord, String)>,
+    source_tags: &[String],
+    critical: bool,
+    min_hp: Option<i32>,
+    allow_bond_share: bool,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<i32> {
     if rolls.is_empty() {
         return Ok(0);
     }
@@ -209,7 +236,7 @@ pub(super) fn apply_damage_rolls_with_floor(
 
     // Shared-damage bonds (e.g. Warding Bond): deal equal untyped damage to the
     // condition's source combatant without re-entering bond sharing.
-    if total > 0 {
+    if allow_bond_share && total > 0 {
         apply_shared_bond_damage(state, target, total, rng, log)?;
     }
     Ok(total)
@@ -229,7 +256,7 @@ fn end_sourced_damage_bonds(
                 .content
                 .conditions
                 .get(&active.condition)
-                .is_some_and(|def| def.share_damage_with_source);
+                .is_some_and(|def| def.defense.share_damage_with_source);
             if shares
                 && active
                     .source
@@ -257,13 +284,18 @@ fn apply_shared_bond_damage(
         .iter()
         .filter_map(|active| {
             let def = state.content.conditions.get(&active.condition)?;
-            if !def.share_damage_with_source {
+            if !def.defense.share_damage_with_source {
                 return None;
             }
             let src = active.source.clone()?;
-            Some((active.condition.clone(), src, def.max_source_distance_ft))
+            Some((
+                active.condition.clone(),
+                src,
+                def.defense.max_source_distance_ft,
+            ))
         })
         .collect();
+    let spatial = spatial_query_enabled(state);
     for (cond_id, source_name, max_dist) in bonds {
         let Some(src_idx) = state
             .combatants
@@ -277,13 +309,20 @@ fn apply_shared_bond_damage(
         }
         if let Some(max_ft) = max_dist {
             if let Some(space) = state.space() {
-                let dist = space
-                    .distance(
+                let dist = if spatial {
+                    spatial_body_distance(state, target, src_idx)
+                } else {
+                    None
+                }
+                .or_else(|| {
+                    space.distance(
                         &state.combatants[target].position(),
                         &state.combatants[src_idx].position(),
                     )
-                    .unwrap_or(i32::MAX);
+                })
+                .unwrap_or(i32::MAX);
                 if dist > max_ft {
+                    drop(space);
                     remove_condition_from(
                         state,
                         target,
@@ -296,54 +335,29 @@ fn apply_shared_bond_damage(
             }
         }
         let target_name = state.combatants[target].name.clone();
-        let src_name = state.combatants[src_idx].name.clone();
-        let mut remaining = shared_amount;
-        if state.combatants[src_idx].temp_hp > 0 {
-            let absorbed = state.combatants[src_idx].temp_hp.min(remaining);
-            state.combatants[src_idx].temp_hp -= absorbed;
-            remaining -= absorbed;
-        }
-        let before = state.combatants[src_idx].hp;
-        let max_hp = effective_max_hp(state, src_idx);
-        state.combatants[src_idx].hp = (before - remaining).max(0);
-        let after = state.combatants[src_idx].hp;
-        log.log(format_args!(
-            "{src_name} takes {shared_amount} shared damage via {cond_id} from {target_name} (HP {before} -> {after}/{max_hp})"
-        ));
-        if after == 0 {
-            if state.combatants[src_idx].makes_death_saves() {
-                let dying = state
-                    .content
-                    .rules
-                    .dying_conditions
-                    .clone()
-                    .unwrap_or_default();
-                for cond in dying {
-                    let _ = apply_condition_internal(
-                        state,
-                        src_idx,
-                        &cond,
-                        Some(target),
-                        None,
-                        None,
-                        None,
-                        None,
-                        Vec::new(),
-                        None,
-                        None,
-                        false,
-                        rng,
-                        log,
-                    );
-                }
-            } else {
-                state.combatants[src_idx].dead = true;
-            }
-            break_concentration(state, src_idx, log);
-            end_sourced_damage_bonds(state, src_idx, "caster dropped to 0 HP", log);
-        } else {
-            concentration_damage_check(state, src_idx, shared_amount, rng, log)?;
-        }
+        let record = RollRecord {
+            formula: shared_amount.to_string(),
+            dice: Vec::new(),
+            modifier: shared_amount,
+            total: shared_amount,
+            text: format!("{shared_amount} (shared via {cond_id} from {target_name})"),
+        };
+        let prev_nonlethal = state.nonlethal_active;
+        state.nonlethal_active = false;
+        let res = apply_damage_rolls_inner(
+            state,
+            src_idx,
+            target,
+            vec![(record, "untyped".to_string())],
+            &[],
+            false,
+            None,
+            false,
+            rng,
+            log,
+        );
+        state.nonlethal_active = prev_nonlethal;
+        res?;
     }
     Ok(())
 }

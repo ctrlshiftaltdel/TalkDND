@@ -161,11 +161,11 @@ where
 }
 
 pub(super) fn ignores_difficult_terrain(state: &EncounterState, index: usize) -> bool {
-    has_condition_property(state, index, |def| def.ignore_difficult_terrain)
+    has_condition_property(state, index, |def| def.movement.ignore_difficult_terrain)
 }
 
 pub(super) fn has_speed_doubled(state: &EncounterState, index: usize) -> bool {
-    has_condition_property(state, index, |def| def.speed_doubled)
+    has_condition_property(state, index, |def| def.movement.speed_doubled)
 }
 
 /// The condition id used for the additive exhaustion level.
@@ -453,14 +453,35 @@ pub(super) fn ensure_can_act(state: &EncounterState, index: usize) -> Result<()>
     Ok(())
 }
 
-pub(super) fn is_untargetable(state: &EncounterState, index: usize) -> bool {
+pub(crate) fn is_untargetable(state: &EncounterState, index: usize) -> bool {
     state.combatants[index].conditions.iter().any(|active| {
         state
             .content
             .conditions
             .get(&active.condition)
-            .is_some_and(|def| def.untargetable)
+            .is_some_and(|def| def.targeting.untargetable)
     })
+}
+
+pub(crate) fn actor_cannot_target_others(state: &EncounterState, actor: usize) -> bool {
+    state.combatants[actor].conditions.iter().any(|active| {
+        state
+            .content
+            .conditions
+            .get(&active.condition)
+            .is_some_and(|def| def.targeting.cannot_target_others)
+    })
+}
+
+pub(crate) fn actor_is_silenced(state: &EncounterState, actor: usize) -> bool {
+    let by_condition = state.combatants[actor].conditions.iter().any(|active| {
+        state
+            .content
+            .conditions
+            .get(&active.condition)
+            .is_some_and(|def| def.targeting.blocks_verbal_spells)
+    });
+    by_condition || zones::combatant_in_silenced_zone(state, actor)
 }
 
 pub(super) fn ensure_can_target_other(
@@ -471,14 +492,7 @@ pub(super) fn ensure_can_target_other(
     if actor == target {
         return Ok(());
     }
-    let blocked = state.combatants[actor].conditions.iter().any(|active| {
-        state
-            .content
-            .conditions
-            .get(&active.condition)
-            .is_some_and(|def| def.cannot_target_others)
-    });
-    if blocked {
+    if actor_cannot_target_others(state, actor) {
         bail!(
             "`{}` cannot target or affect creatures outside its enclosure",
             state.combatants[actor].name

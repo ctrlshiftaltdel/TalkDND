@@ -24,6 +24,7 @@ pub fn scan(root: &Path) -> Result<Vec<String>, String> {
             std::fs::read_to_string(root.join(&rel)).map_err(|err| format!("read {rel}: {err}"))?;
         hits.extend(escapes_in(&rel, &text));
         hits.extend(other_dice_in(&rel, &text));
+        hits.extend(missing_docs_in(root, &rel, &text));
     }
     Ok(hits)
 }
@@ -67,6 +68,35 @@ pub fn other_dice_in(rel: &str, text: &str) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Check that backticked `docs/<name>.md` references in `LetsPlay/**/*.md`
+/// resolve to an existing file under `LetsPlay/docs/`.
+pub fn missing_docs_in(root: &Path, rel: &str, text: &str) -> Vec<String> {
+    if !has_ext(rel, "md") || rel.starts_with("LetsPlay/tools/pdf2md/") {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('`') {
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('`') else {
+            break;
+        };
+        let span = &after_open[..close];
+        rest = &after_open[close + 1..];
+        let candidate = span.split('#').next().unwrap_or(span).trim();
+        if !candidate.starts_with("docs/")
+            || !candidate.ends_with(".md")
+            || candidate.contains(['*', '<', '>', ' ', '\t', '\n'])
+        {
+            continue;
+        }
+        if !root.join("LetsPlay").join(candidate).is_file() {
+            hits.push(format!("{rel}: missing doc reference: `{candidate}`"));
+        }
+    }
+    hits
 }
 
 pub fn is_letsplay_text(rel: &str) -> bool {
@@ -338,5 +368,25 @@ bin/combat-sim
         assert!(!is_letsplay_text("LetsPlay/bin/combat-sim"));
         assert!(!is_letsplay_text("tools/combat-sim/README.md"));
         assert!(!is_letsplay_text("README.md"));
+    }
+
+    #[test]
+    fn missing_doc_references_are_reported() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let hits = missing_docs_in(
+            &repo_root,
+            "LetsPlay/AGENTS.md",
+            "See `docs/combat.md`, `docs/combat.md#section`, `docs/*.md`, and `docs/does-not-exist.md`.",
+        );
+        assert_eq!(
+            hits,
+            vec!["LetsPlay/AGENTS.md: missing doc reference: `docs/does-not-exist.md`".to_string()]
+        );
+        assert!(missing_docs_in(
+            &repo_root,
+            "LetsPlay/tools/pdf2md/README.md",
+            "See `docs/LESSONS.md`.",
+        )
+        .is_empty());
     }
 }

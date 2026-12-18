@@ -1,10 +1,6 @@
 # 施法核心设计（v1.6）
 
-> **状态：设计稿，未实现。** 本文只定义目标、边界、数据模型、命令面与实现拆分，不代表任何能力已经交付。
-> 任务：TASK-0120 / Issue #236（第 4 轮修订：2024 仪式资格修正为 edition 级规则——已准备 + Ritual 标签即可，不依赖职业特性，数据放 `rules.spellcasting.ritual`；第 3 轮：仪式资格来源改为 class pack 优先、Warlock 魔祈仪式列为非目标 D-12、Magical Secrets 数量与 id 修正、Mystic Arcanum 等级由 pack 核实、2014 同回合限制表述修正）。
-> 本文的改动范围只有 `docs/SPELLCASTING.md` 与 `docs/PLAN.md` 的设计目标；不修改代码、测试、规则数据、存档 schema、Cargo/CI 或发布文件。
-> 产品决定由项目所有者拍板，本设计只给选项与推荐。**2026-10-28 更新：D-1..D-12 已由项目所有者全部决定并写入章程（见 §7）；下文仍描述 v1.6 目标行为，均未实现。**
-> **2026-12-06 更新（Phase B / v1.10.0，任务 B0）：** 新增 §10 `Dispel Magic`、§11 持续区域与场域法术、§12 Batch 2 候选清单。三节都是**设计，未实现**，只定义契约与边界；本任务不改代码、数据、玩家文档、CHANGELOG 或版本号。
+> **状态：核心设计已全部实现（截至 2026-12-18）。** v1.6 T1–T5、§9 `Counterspell`、§10 `Dispel Magic`、§11 持续区域与 §12 Batch 2，以及后续 Batch 3（B4a–B5c）与 Wave B6–B15 均已落地；双版手写结构化法术已达 **2014 共 138 个 / 2024 共 139 个**，随包 SRD pack 已补齐 100% 只读 `spell_catalog`（319/339）。下文保留原始设计章节编号（如 §3 / §9 / §10 / §11 / §12）以维持代码与测试引用追溯；当前运行边界与游玩指南见 [LetsPlay/docs/spellcasting.md](../LetsPlay/docs/spellcasting.md)，待处理收口项见 [EXECUTION-PLAN.md](EXECUTION-PLAN.md)。
 
 ## 0. 摘要
 
@@ -128,8 +124,8 @@ Saves/<slot>/chargen.json 的 Creation.spells（自由文本）
 
 手写覆盖层增加了结构化条目：
 
-- `LetsPlay/Rules/combat/2014/spells.yaml`：**99 个法术**（2026-12-13 B5c 后；B5b 后 98、B5a 后 94、B4b 后 89、B4a 后 85、Batch 3 开工时 77、Batch 1 后 47。含 L0–L9 结构化法术；见 [B5b 设计记录](decisions/2026-12-13-batch-3-b5b-spells-design.md)）。
-- `LetsPlay/Rules/combat/2024/spells.yaml`：**100 个法术**（2026-12-13 B5c 后；B5b 后 99、B5a 后 95、B4b 后 90、B4a 后 86、此前 78、Batch 1 后 50；比 2014 多出 `burning-hands`、`fireball`、`lightning-bolt`、`thunderwave`、`ray-of-sickness` 等，少 `guidance`、`mending` 等）。
+- `LetsPlay/Rules/combat/2014/spells.yaml`：**138 个法术**（截至 2026-12-18 Batch 3 + Wave B6–B15；含 L0–L9 结构化法术；最新波次见 [Wave B15 设计记录](decisions/2026-12-18-wave-b15-curses-battlefield-spells-design.md) 与 [EXECUTION-PLAN.md](EXECUTION-PLAN.md)）。
+- `LetsPlay/Rules/combat/2024/spells.yaml`：**139 个法术**（截至 2026-12-18 Batch 3 + Wave B6–B15）。
 - 2024 文件还包含 SRD 5.2.1 的 AoE 形状 overlay（注释在文件内），但多数仍是 `note` + `manual`，没有 `save`/`damage` 结构。
 - 加载顺序保证手写 `spells.yaml` 覆盖同 id 的 pack 条目（`content/loader.rs::load_source` 先 pack 后普通文件；测试见上）。
 

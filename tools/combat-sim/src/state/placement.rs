@@ -1,6 +1,7 @@
 //! Encounter member placement, combatant instantiation, and state path/condition helpers.
 
 use super::*;
+use crate::content::schema::{AiAssignment, Creature, Recharge, SceneMode};
 
 /// Where an encounter member should be placed.
 #[derive(Debug, Clone, PartialEq, Eq)]

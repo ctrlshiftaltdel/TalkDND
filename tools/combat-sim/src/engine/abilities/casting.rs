@@ -478,7 +478,7 @@ pub(in crate::engine) fn plan_spell_cast(
                 .content
                 .conditions
                 .get(&active.condition)
-                .is_some_and(|def| def.blocks_verbal_spells)
+                .is_some_and(|def| def.targeting.blocks_verbal_spells)
         });
         if silenced_by_condition || zones::combatant_in_silenced_zone(state, actor) {
             bail!(
@@ -644,6 +644,23 @@ pub(in crate::engine) fn replace_main_dice(effects: &[Effect], dice: &str) -> Op
                 temp_hp.dice = ExprValue::Text(dice.to_string());
                 patched[index] = Effect::TempHp(temp_hp);
                 return Some(patched);
+            }
+            Effect::Choice(branches) => {
+                let mut new_branches = Vec::with_capacity(branches.len());
+                let mut any_replaced = false;
+                for branch in branches {
+                    if let Some(patched_branch) = replace_main_dice(branch, dice) {
+                        new_branches.push(patched_branch);
+                        any_replaced = true;
+                    } else {
+                        new_branches.push(branch.clone());
+                    }
+                }
+                if any_replaced {
+                    let mut patched = effects.to_vec();
+                    patched[index] = Effect::Choice(new_branches);
+                    return Some(patched);
+                }
             }
             _ => {}
         }

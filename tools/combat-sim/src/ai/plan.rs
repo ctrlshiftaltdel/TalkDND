@@ -120,6 +120,19 @@ pub(super) fn build_plan(state: &EncounterState, actor: usize) -> CombatantPlan 
             tags: ability.tags.clone(),
             slot_level,
             raw_damage,
+            is_spell: ability.spell.is_some()
+                || ability.tags.iter().any(|t| t.eq_ignore_ascii_case("spell")),
+            spell_verbal: ability.spell.as_ref().is_some_and(|s| s.components.verbal),
+            spell_base_level: ability
+                .spell
+                .as_ref()
+                .map(|s| s.level)
+                .or_else(|| ability.slot_level.map(|l| l.max(0) as u8)),
+            sustained_activation: ability.sustained_action.as_ref().map(|s| s.activation),
+            sustained_immune_on_save_success: ability
+                .sustained_action
+                .as_ref()
+                .is_some_and(|s| s.immune_on_save_success),
         });
     }
     let multiattack = combatant
@@ -247,6 +260,11 @@ pub(super) fn planned_attack(
         tags: Vec::new(),
         slot_level: None,
         raw_damage,
+        is_spell: false,
+        spell_verbal: false,
+        spell_base_level: None,
+        sustained_activation: None,
+        sustained_immune_on_save_success: false,
     }
 }
 
@@ -408,6 +426,14 @@ pub(super) fn build_effect(
                 })
                 .unwrap_or(0.0),
         ),
+        Effect::TempHp(effect) => PlanEffect::TempHp(
+            engine::average_expression(state, actor, &effect.dice, params, attack_mod, slot_level)
+                .unwrap_or(0.0),
+        ),
+        Effect::Teleport(effect) => PlanEffect::Teleport {
+            range_ft: effect.range,
+            require_sight: effect.require_sight,
+        },
         Effect::ApplyCondition(effect) => PlanEffect::Condition {
             condition: effect.condition.clone(),
             on_self: effect.to == TargetRef::SelfTarget,
@@ -542,10 +568,215 @@ pub(super) fn condition_def_value(definition: &ConditionDef) -> f64 {
             _ => {}
         }
     }
+    if definition.targeting.untargetable {
+        value += 0.8;
+    }
+    if definition.targeting.cannot_target_others {
+        value += 0.7;
+    }
+    if definition.targeting.blocks_verbal_spells {
+        value += 0.4;
+    }
+    if definition.defense.prevent_drop_to_zero {
+        value += 0.45;
+    }
+    if definition.defense.mirror_duplicates.is_some() {
+        value += 0.35;
+    }
+    if definition.defense.share_damage_with_source {
+        value += 0.35;
+    }
+    if definition.movement.fly_speed_ft.is_some() {
+        value += 0.3;
+    }
     value.clamp(0.0, 1.6)
 }
 
+pub(super) fn is_sustaining(state: &EncounterState, actor: usize, action: &PlannedAction) -> bool {
+    if action.sustained_activation.is_none() {
+        return false;
+    }
+    let actor_name = &state.combatants[actor].name;
+    state
+        .concentration
+        .get(actor_name)
+        .and_then(|conc| conc.ability.as_deref())
+        .is_some_and(|ability| ability == action.id)
+}
+
+pub(super) fn effective_activation(
+    state: &EncounterState,
+    actor: usize,
+    action: &PlannedAction,
+) -> Activation {
+    if is_sustaining(state, actor, action) {
+        action.sustained_activation.unwrap_or(action.activation)
+    } else {
+        action.activation
+    }
+}
+
+pub(super) fn sustain_target_immune(
+    state: &EncounterState,
+    actor: usize,
+    action: &PlannedAction,
+    target: usize,
+) -> bool {
+    if !action.sustained_immune_on_save_success || !is_sustaining(state, actor, action) {
+        return false;
+    }
+    let actor_name = &state.combatants[actor].name;
+    let target_name = &state.combatants[target].name;
+    state.concentration.get(actor_name).is_some_and(|conc| {
+        conc.immune_targets
+            .iter()
+            .any(|immune| immune.eq_ignore_ascii_case(target_name))
+    })
+}
+
+pub(super) fn action_blocked_by_silence(
+    state: &EncounterState,
+    actor: usize,
+    action: &PlannedAction,
+) -> bool {
+    action.spell_verbal
+        && !is_sustaining(state, actor, action)
+        && engine::actor_is_silenced(state, actor)
+}
+
+pub(super) fn action_blocked_by_barrier(
+    state: &EncounterState,
+    actor: usize,
+    target: usize,
+    action: &PlannedAction,
+) -> bool {
+    if !action.is_spell || target == actor {
+        return false;
+    }
+    action.spell_base_level.is_some_and(|level| {
+        engine::spell_blocked_by_barrier(state, actor, target, level).is_some()
+    })
+}
+
+pub(super) fn teleport_spec(action: &PlannedAction) -> Option<(i32, bool)> {
+    fn walk(effects: &[PlanEffect]) -> Option<(i32, bool)> {
+        for effect in effects {
+            match effect {
+                PlanEffect::Teleport {
+                    range_ft,
+                    require_sight,
+                } => return Some((*range_ft, *require_sight)),
+                PlanEffect::Choice(options) => {
+                    for option in options {
+                        if let Some(spec) = walk(option) {
+                            return Some(spec);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    }
+    walk(&action.effects)
+}
+
+pub(super) fn choose_teleport_destination(
+    state: &EncounterState,
+    actor: usize,
+    range_ft: i32,
+    require_sight: bool,
+) -> Option<Position> {
+    let space = state.space()?;
+    let start = state.combatants[actor].position();
+    let blocked: Vec<Position> = state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(index, combatant)| *index != actor && !combatant.is_dead())
+        .map(|(_, combatant)| combatant.position())
+        .collect();
+    let blocking_cells = if state.zones.is_empty() {
+        std::collections::BTreeSet::new()
+    } else {
+        engine::teleport_blocked_cells(state, actor)
+    };
+    let hostiles: Vec<Position> = state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(index, combatant)| {
+            *index != actor
+                && combatant.side != state.combatants[actor].side
+                && !combatant.dormant
+                && !combatant.is_dead()
+                && combatant.hp > 0
+        })
+        .map(|(_, combatant)| combatant.position())
+        .collect();
+    let current_min = hostiles
+        .iter()
+        .filter_map(|enemy| space.distance(&start, enemy))
+        .min()
+        .unwrap_or(9999);
+    let owned;
+    let positions: &[Position] = match space.positions_slice() {
+        Some(positions) => positions,
+        None => {
+            owned = space.all_positions();
+            &owned
+        }
+    };
+    positions
+        .iter()
+        .filter(|pos| **pos != start && !blocked.contains(pos))
+        .filter(|pos| match pos {
+            Position::Cell { x, y } => {
+                if blocking_cells.contains(&(*x, *y)) {
+                    return false;
+                }
+                if let crate::space::SpaceView::Grid(grid) = &space {
+                    grid.map()
+                        .cell_at(*x, *y)
+                        .is_some_and(|cell| !cell.wall && !cell.height_ft.is_some_and(|h| h > 0))
+                } else {
+                    true
+                }
+            }
+            Position::Zone { .. } => true,
+        })
+        .filter(|pos| {
+            space
+                .distance(&start, pos)
+                .is_some_and(|d| d > 0 && d <= range_ft)
+        })
+        .filter(|pos| {
+            !require_sight || space.cover(&start, pos) != crate::content::schema::Cover::Total
+        })
+        .filter_map(|pos| {
+            let min_enemy = hostiles
+                .iter()
+                .filter_map(|enemy| space.distance(pos, enemy))
+                .min()
+                .unwrap_or(9999);
+            if min_enemy <= current_min {
+                return None;
+            }
+            let threat = if state.zones.is_empty() {
+                0
+            } else {
+                engine::zone_threat_at(state, pos, actor)
+            };
+            Some((min_enemy, std::cmp::Reverse(threat), pos.clone()))
+        })
+        .max_by_key(|(dist, rev_threat, _)| (*dist, *rev_threat))
+        .map(|(_, _, pos)| pos)
+}
+
 pub(super) fn affordable(state: &EncounterState, actor: usize, action: &PlannedAction) -> bool {
+    if is_sustaining(state, actor, action) {
+        return true;
+    }
     let Some(cost) = &action.cost else {
         return true;
     };

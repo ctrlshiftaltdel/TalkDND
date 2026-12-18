@@ -263,6 +263,9 @@ pub enum ZoneTag {
     /// component (and pair with a `silenced` aura condition for deafened +
     /// thunder immunity).
     Silenced,
+    /// Bright light area (e.g. Daylight): dispels overlapping magical darkness
+    /// created by spells of 3rd level or lower when placed.
+    BrightLight,
 }
 
 /// Selected side for a wall-shaped persistent zone.

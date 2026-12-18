@@ -970,3 +970,226 @@ spell: {level: 2}",
     assert!(!text.contains("upcast"), "{text}");
     assert!(!text.contains("classes"), "{text}");
 }
+
+// ---------------------------------------------------------------------------
+// Phase J0.4: Wave B12-B15 schema static validation negative unit tests
+// ---------------------------------------------------------------------------
+
+#[test]
+fn j0_4_invalid_weapon_enchant_fly_speed_and_max_source_distance_error() {
+    let yaml = "conditions:
+  - id: bad-enchant
+    weapon_enchant:
+      weapons: [club]
+      damage_die: not-a-die
+      dice_by_character_level: {0: 1d10, 5: bad-dice}
+  - id: bad-fly
+    fly_speed_ft: 0
+  - id: bad-dist
+    max_source_distance_ft: 0
+";
+    let library = SpellLibrary::new(yaml);
+    let text = library.messages();
+    assert!(text.contains("ERROR"), "{text}");
+    assert!(text.contains("`weapon_enchant.damage_die`"), "{text}");
+    assert!(
+        text.contains("`weapon_enchant.dice_by_character_level` key 0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`weapon_enchant.dice_by_character_level[5]`"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`fly_speed_ft` must be greater than 0"),
+        "{text}"
+    );
+    assert!(
+        text.contains("`max_source_distance_ft` must be positive"),
+        "{text}"
+    );
+}
+
+#[test]
+fn j0_4_invalid_no_concentration_at_slot_and_extra_radius_and_blocks_spells_error() {
+    // 1. no_concentration_at_slot without concentration: true, and <= base_level, and > 9.
+    let yaml_no_conc = format!("{SPELL_ABILITY_YAML}    no_concentration_at_slot: 3\n");
+    let text = SpellLibrary::new(&yaml_no_conc).messages();
+    assert!(
+        text.contains("`no_concentration_at_slot` requires `concentration: true`"),
+        "{text}"
+    );
+
+    let yaml_bad_slot =
+        format!("{SPELL_ABILITY_YAML}    concentration: true\n    no_concentration_at_slot: 1\n");
+    let text = SpellLibrary::new(&yaml_bad_slot).messages();
+    assert!(
+        text.contains("`no_concentration_at_slot` (1) must be greater than base spell level (1)"),
+        "{text}"
+    );
+
+    let yaml_over_9 =
+        format!("{SPELL_ABILITY_YAML}    concentration: true\n    no_concentration_at_slot: 10\n");
+    let text = SpellLibrary::new(&yaml_over_9).messages();
+    assert!(
+        text.contains("`no_concentration_at_slot` (10) must be greater than base spell level (1) and at most 9"),
+        "{text}"
+    );
+
+    // 2. extra_radius_ft_per_level == 0 and missing area/zone.
+    let yaml_extra_radius = SPELL_ABILITY_YAML.replace(
+        "      range_text: Touch\n",
+        "      range_text: Touch\n      upcast:\n        extra_radius_ft_per_level: 0\n",
+    );
+    let text = SpellLibrary::new(&yaml_extra_radius).messages();
+    assert!(
+        text.contains("extra_radius_ft_per_level must be positive (got 0)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("extra_radius_ft_per_level requires `area` or `zone`"),
+        "{text}"
+    );
+
+    // 3. zone.blocks_spells_up_to_level == 0 or > 9.
+    let yaml_zone_0 = "abilities:
+  - id: bad-globe-zero
+    activation: action
+    duration: {minutes: 1}
+    zone:
+      area: {shape: sphere, radius: 10}
+      blocks_spells_up_to_level: 0
+  - id: bad-globe-ten
+    activation: action
+    duration: {minutes: 1}
+    zone:
+      area: {shape: sphere, radius: 10}
+      blocks_spells_up_to_level: 10
+";
+    let text = SpellLibrary::new(yaml_zone_0).messages();
+    assert!(
+        text.contains("zone `blocks_spells_up_to_level` must be in 1..=9 (got 0)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("zone `blocks_spells_up_to_level` must be in 1..=9 (got 10)"),
+        "{text}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Phase J2.4: ConditionDef orthogonal capability sub-structs serde compat
+// ---------------------------------------------------------------------------
+
+#[test]
+fn j2_4_condition_def_flat_and_grouped_yaml_are_equivalent_and_round_trip() {
+    use combat_sim::content::schema::ConditionDef;
+
+    let flat_yaml = r#"
+id: synth-compat
+name: Synth Compat
+ignore_difficult_terrain: true
+speed_doubled: true
+fly_speed_ft: 60
+hover: true
+size_delta: 1
+negate_fall_damage: true
+climb_speed_equals_walk: true
+prevent_drop_to_zero: true
+on_remove_condition: synth-after
+share_damage_with_source: true
+max_source_distance_ft: 60
+unique_per_source: true
+blocks_verbal_spells: true
+untargetable: true
+cannot_target_others: true
+"#;
+    let grouped_yaml = r#"
+id: synth-compat
+name: Synth Compat
+movement:
+  ignore_difficult_terrain: true
+  speed_doubled: true
+  fly_speed_ft: 60
+  hover: true
+  size_delta: 1
+  negate_fall_damage: true
+  climb_speed_equals_walk: true
+defense:
+  prevent_drop_to_zero: true
+  on_remove_condition: synth-after
+  share_damage_with_source: true
+  max_source_distance_ft: 60
+  unique_per_source: true
+targeting:
+  blocks_verbal_spells: true
+  untargetable: true
+  cannot_target_others: true
+"#;
+
+    let flat: ConditionDef = serde_norway::from_str(flat_yaml).expect("parse legacy flat YAML");
+    let grouped: ConditionDef = serde_norway::from_str(grouped_yaml).expect("parse grouped YAML");
+    assert_eq!(flat, grouped);
+    assert!(flat.movement.ignore_difficult_terrain);
+    assert_eq!(flat.movement.fly_speed_ft, Some(60));
+    assert!(flat.defense.prevent_drop_to_zero);
+    assert_eq!(flat.defense.max_source_distance_ft, Some(60));
+    assert!(flat.targeting.untargetable);
+    assert!(flat.targeting.cannot_target_others);
+
+    // Round-trip through YAML and JSON preserves full semantic equality.
+    let serialized_yaml = serde_norway::to_string(&grouped).expect("serialize to YAML");
+    let roundtrip_yaml: ConditionDef =
+        serde_norway::from_str(&serialized_yaml).expect("reparse YAML");
+    assert_eq!(grouped, roundtrip_yaml);
+
+    let serialized_json = serde_json::to_string(&grouped).expect("serialize to JSON");
+    let roundtrip_json: ConditionDef =
+        serde_json::from_str(&serialized_json).expect("reparse JSON");
+    assert_eq!(grouped, roundtrip_json);
+}
+
+#[test]
+fn j2_4_condition_def_rejects_mixed_flat_and_grouped_and_unknown_fields() {
+    use combat_sim::content::schema::ConditionDef;
+
+    let mixed_movement = r#"
+id: bad-mix
+fly_speed_ft: 60
+movement:
+  hover: true
+"#;
+    let err = serde_norway::from_str::<ConditionDef>(mixed_movement)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("cannot mix grouped `movement`"),
+        "expected mix error, got: {err}"
+    );
+
+    let mixed_targeting = r#"
+id: bad-target-mix
+untargetable: true
+targeting:
+  blocks_verbal_spells: true
+"#;
+    let err = serde_norway::from_str::<ConditionDef>(mixed_targeting)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("cannot mix grouped `targeting`"),
+        "expected mix error, got: {err}"
+    );
+
+    let unknown_field = r#"
+id: bad-unknown
+not_a_real_condition_field: true
+"#;
+    let err = serde_norway::from_str::<ConditionDef>(unknown_field)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("unknown field `not_a_real_condition_field`"),
+        "expected deny_unknown_fields error, got: {err}"
+    );
+}

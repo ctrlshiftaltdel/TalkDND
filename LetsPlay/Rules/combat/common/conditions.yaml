@@ -565,3 +565,30 @@ conditions:
     untargetable: true
     cannot_target_others: true
     manual: "Enclosed in an impervious force sphere: untargetable from outside, cannot harm/target creatures outside, moves at half speed; destroyed by Disintegrate."
+  # --- Phase J2.1 final combat spells wave helper conditions ---
+  - id: hideous-laughter
+    name: Hideous Laughter
+    implies: [prone, incapacitated]
+    manual: "Prone, Incapacitated, and cannot stand up; repeats WIS save at the end of each turn and with advantage whenever it takes damage."
+  - id: blinking-2014
+    name: Blinking (2014)
+    triggers:
+      - on: end_of_turn
+        effects:
+          - note: "Blink (2014): roll 1d20; on 11+ vanish to the Ethereal Plane until the start of your next turn (return to an unoccupied space within 10 ft)."
+    manual: "At the end of each turn roll 1d20 (11+ shifts to the Ethereal Plane until the start of your next turn)."
+  - id: blinking-2024
+    name: Blinking (2024)
+    triggers:
+      - on: end_of_turn
+        effects:
+          - note: "Blink (2024): roll 1d6; on 4-6 vanish to the Ethereal Plane until the start of your next turn (return to an unoccupied space within 10 ft)."
+    manual: "At the end of each turn roll 1d6 (4-6 shifts to the Ethereal Plane until the start of your next turn)."
+  - id: true-strike-2014
+    name: True Strike (2014)
+    modifiers:
+      - {applies: attack_roll, effect: advantage, consume: true}
+    manual: "Advantage on your first attack roll against the targeted creature on your next turn."
+  - id: starry-wisp-lit
+    name: Starry Wisp (Lit)
+    manual: "Emits Dim Light in a 10-foot radius and cannot benefit from the Invisible condition until the end of the caster's next turn."
