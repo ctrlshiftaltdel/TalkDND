@@ -1316,3 +1316,148 @@ fn j2_teleport_respects_sight_and_blocking_zones() {
         );
     }
 }
+
+#[test]
+fn k1_melee_multiattack_approaches_and_strikes_from_range() {
+    let mut state = encounter_state("ai-fight", &["ai-striker"], &[("ai-brute", "beta", 1)]);
+    install_scene(
+        &mut state,
+        grid_scene(&[
+            "###########",
+            "#.........#",
+            "#.........#",
+            "#.........#",
+            "###########",
+        ]),
+    );
+    set_cell(&mut state, "Striker X", 2, 2);
+    set_cell(&mut state, "Brute X", 6, 2); // 20 ft away (within 30 ft walk speed)
+    let dummy = index(&state, "Dummy X");
+    state.combatants[dummy].dead = true;
+    state.combatants[dummy].hp = 0;
+
+    begin(&mut state, "Brute X");
+    let ai = Ai::prepare_with(&state, AiStrategy::Utility);
+    let mut rng = dice::seeded_rng(51);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("brute multiattack turn should succeed");
+
+    let claw_hits = log.iter().filter(|line| line.contains("Claw Test")).count();
+    assert!(
+        claw_hits >= 2,
+        "melee brute should move into reach and execute both multiattack claws, got {claw_hits}: {log:?}"
+    );
+}
+
+#[test]
+fn k1_melee_dashes_to_close_distance_beyond_walk_speed() {
+    let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+    install_scene(
+        &mut state,
+        grid_scene(&[
+            "#############",
+            "#...........#",
+            "#...........#",
+            "#...........#",
+            "#############",
+        ]),
+    );
+    set_cell(&mut state, "Striker X", 1, 2);
+    set_cell(&mut state, "Dummy X", 9, 2); // 40 ft away (exceeds 30 ft walk speed)
+    begin(&mut state, "Striker X");
+
+    let ai = Ai::prepare_with(&state, AiStrategy::Utility);
+    let mut rng = dice::seeded_rng(52);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("melee dash approach should succeed");
+
+    let striker_cell = state.combatants[index(&state, "Striker X")]
+        .cell()
+        .expect("grid cell");
+    let dist_cells = (9 - striker_cell[0]).abs().max((2 - striker_cell[1]).abs());
+    assert!(
+        dist_cells <= 1,
+        "melee striker should Dash to close a 40 ft gap to within 5 ft, ended at {striker_cell:?}; log={log:?}"
+    );
+    assert!(
+        log.iter().any(|line| line.to_lowercase().contains("dash")),
+        "expected Dash in turn log: {log:?}"
+    );
+}
+
+#[test]
+fn k1_bonus_disengage_does_not_move_before_disengaging() {
+    let mut state = encounter_state("ai-fight", &["ai-ranger"], &[("ai-sentry", "beta", 1)]);
+    install_scene(
+        &mut state,
+        grid_scene(&[
+            "###########",
+            "#.........#",
+            "#.........#",
+            "#.........#",
+            "###########",
+        ]),
+    );
+    set_cell(&mut state, "Ranger X", 4, 2);
+    set_cell(&mut state, "Sentry X", 5, 2); // adjacent melee threat with reaction available
+    let dummy = index(&state, "Dummy X");
+    state.combatants[dummy].dead = true;
+    state.combatants[dummy].hp = 0;
+
+    begin(&mut state, "Ranger X");
+    let ranger = index(&state, "Ranger X");
+    state.combatants[ranger].action_used = true; // focus on bonus disengage + movement
+
+    let ai = Ai::prepare_with(&state, AiStrategy::Utility);
+    let mut rng = dice::seeded_rng(53);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("bonus disengage turn should succeed");
+
+    assert!(
+        !log.iter()
+            .any(|line| line.to_lowercase().contains("opportunity attack")),
+        "bonus disengage must not attach a pre-action movement waypoint that provokes OA: {log:?}"
+    );
+}
+
+#[test]
+fn k1_airborne_ranged_keeps_altitude_during_reposition() {
+    let mut state = encounter_state("ai-fight", &["ai-ranger"], &[("ai-brute", "beta", 1)]);
+    install_scene(
+        &mut state,
+        grid_scene(&[
+            "###########",
+            "#..h......#",
+            "#.........#",
+            "#.........#",
+            "###########",
+        ]),
+    );
+    set_cell(&mut state, "Ranger X", 2, 2);
+    set_cell(&mut state, "Brute X", 6, 2);
+    let dummy = index(&state, "Dummy X");
+    state.combatants[dummy].dead = true;
+    state.combatants[dummy].hp = 0;
+
+    let ranger = index(&state, "Ranger X");
+    state.combatants[ranger].vertical = Some(
+        combat_sim::space::VerticalState::new(20, combat_sim::space::FlightState::Flying, 0)
+            .expect("valid flying altitude"),
+    );
+
+    begin(&mut state, "Ranger X");
+    let ai = Ai::prepare_with(&state, AiStrategy::Utility);
+    let mut rng = dice::seeded_rng(54);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("airborne ranged turn should succeed");
+
+    assert_eq!(
+        state.combatants[ranger].vertical_state().altitude_ft,
+        20,
+        "airborne ranged unit must not drop to ground cover/reposition waypoint: {log:?}"
+    );
+}

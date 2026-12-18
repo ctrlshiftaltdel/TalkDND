@@ -1129,3 +1129,37 @@ pub fn attack_adjacent_with_options(
     log_outcome(state, log);
     Ok(())
 }
+
+/// The basic Dash action: spends the actor's Action and adds their effective
+/// speed to `speed_left` for the current turn.
+pub fn dash_at(state: &mut EncounterState, actor: usize, log: &mut dyn LogSink) -> Result<()> {
+    ensure_can_act(state, actor)?;
+    if state.combatants[actor].action_used {
+        bail!(
+            "`{}` has already used an action this turn",
+            state.combatants[actor].name
+        );
+    }
+    let speed = effective_speed(state, actor);
+    if speed <= 0 {
+        bail!(
+            "`{}` has 0 speed and cannot Dash",
+            state.combatants[actor].name
+        );
+    }
+    spend_action(state, actor, Activation::Action, log)?;
+    let context = EffectContext {
+        actor,
+        target: None,
+        source: None,
+        attack: None,
+        option: None,
+        crit: false,
+        damage_dealt: 0,
+        damage_scale: 1.0,
+        has_advantage: false,
+        has_disadvantage: false,
+        dc_override: None,
+    };
+    apply_basic_action(state, &context, BasicAction::Dash, log)
+}

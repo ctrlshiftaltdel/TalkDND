@@ -20,36 +20,37 @@
   - `bestow-curse` 新增 `Ability.no_concentration_at_slot`，支持 5 环及以上自动取消专注并按环阶覆盖持续时间。
   - `confusion` 新增 `UpcastSpec.extra_radius_ft_per_level` 与 `ConditionFlag::NoBonusActions`，支持升环扩大半径与混乱状态限制。
   - `resilient-sphere` 新增 `ConditionDef.cannot_target_others`（现归入 `ConditionTargeting`），实现球内外的双向隔绝。
-- **Phase J2.1：高频纯战斗法术最终精选波次与波次结项（双版 7 个 + 2024 独有 4 个）**：
-  - 新增 `ZoneTag::BrightLight`（自动驱散重叠且 `<= 3` 环施放的 `ZoneTag::MagicalDarkness`）、持续区域 `extra_radius_ft_per_level` 升环半径扩展与 `Effect::Choice` 分支主骰缩放。
+- **Phase J2.1：高频纯战斗法术最终精选波次与波次结项（双版 7 个 + 2024 独有 4 个，PR #586）**：
+  - 新增 `ZoneTag::BrightLight`（自动驱散重叠且 `<= 3` 环施放的 `ZoneTag::MagicalDarkness`）、通用伴生状态清理 `cleanup_linked_companion_conditions`（`remove-curse` / `Dispel Magic` 清除目标法术条件时同步清理其他生物身上的关联伴生状态，如 `bestow-curse-rider`）、持续区域 `extra_radius_ft_per_level` 升环半径扩展与 `Effect::Choice` 分支主骰缩放。
   - 双版落地 `fog-cloud`、`flaming-sphere`、`hideous-laughter`、`blink`、`remove-curse`、`daylight`、`true-strike`，2024 SRD 5.2.1 独有落地 `chromatic-orb`、`dissonant-whispers`、`sorcerous-burst`、`starry-wisp`，配套 5 个辅助条件（`hideous-laughter`、`blinking-2014`、`blinking-2024`、`true-strike-2014`、`starry-wisp-lit`），零新增 `ConditionDef` 顶层字段。
   - **结构化法术批量波次正式结项**：手写法术总数定格为 **2014 共 145 个、2024 共 150 个**；其余叙事、召唤、变形与大型幻术法术长期保留在 `spell_catalog` + M3 DM 裁定边界内。
-- **Phase J2.2：战术 AI 适配 Wave B5–B15 新原语与基准评估**：
-  - 在 `tools/combat-sim/src/ai/` 中接入 `Effect::TempHp`、`Effect::Teleport`、`untargetable`、`cannot_target_others`、`blocks_verbal_spells`、`blocks_spells_up_to_level` 与 `--sustain` 持续动作评估，并优化掩护站位、远程拉扯与 `closing_gap` 门控。
+- **Phase J2.2：战术 AI 适配 Wave B5–B15 新原语与基准评估（PR #586）**：
+  - 在 `tools/combat-sim/src/ai/` 中接入 `Effect::TempHp`、`Effect::Teleport`（含 `require_sight` / `Cover::Total` 视线校验与 `BlocksMovement` 阻挡区域排除）、`untargetable`、`cannot_target_others`、`blocks_verbal_spells`、`blocks_spells_up_to_level` 与 `--sustain` 持续动作评估，并优化掩护站位、远程拉扯与 `closing_gap` 门控。
   - 重跑 `phase_d1_tactical_benchmark`（6 场景 × 16 种子 = 96 场/对局，0 错误/超时/回退，`search_vs_legacy` 升至 57/96 / 59.4%，`legacy_vs_utility` 保持 72/96 / 75.0%，决策报告见 `docs/decisions/2026-12-18-phase-j2-tactical-ai-benchmark.md`）；默认 AI 仍保持 `LegacyHeuristic`。
-- **Phase J2.3：双版 AI DM 实战走查（Walkthrough v2）与扩展端到端回归**：
+- **Phase J2.3：双版 AI DM 实战走查（Walkthrough v2）与扩展端到端回归（PR #586）**：
   - 在隔离 Play Root 走查 `5e-srd` (2014) 与 `5.5e-srd` (2024) 完整 DM/玩家流程（兼职、混合生命骰、可选规则 `combat/options.yaml`、沙盒/时钟/补给/时间/旅行、`save.db`、checkpoint、integrity、`combat-sim` 战术 AI 与 Boss `aboleth`），并新增永久集成测试 `tools/talkdnd/tests/walkthrough_v2_e2e.rs`（`acceptance_53eu` 原口径不变）。
 
 ### 变更
 
-- **数据清理与 `content check` 告警收敛**：退役历史遗留 `LetsPlay/Rules/combat/2014/srd/srd-spells.yaml`（其 220 条法术均已由随包 `srd-5.1-spells.pack.json` 覆盖），并清理 `LetsPlay/Rules/combat/2024/monsters/*.yaml` 注释中的非 SRD 术语；手写法术计数定格为 **2014 共 145 个、2024 共 150 个**，双版 `combat-sim content check` 均为 `0 error(s)`（2014 从 195 降至 **4 warning**，2024 从 12 降至 **6 warning**）。
-- **游玩文档同步与工程门禁**：同步 `LetsPlay/docs/{combat-senses,combat,spellcasting}.md` 以匹配 Wave B6–B15 及 Phase J2.1 行为；新增全工作区生产路径零 `.unwrap()` 集成守卫测试（`tools/talkdnd-dev/tests/no_prod_unwrap.rs`）与 `talkdnd-dev check-letsplay` 的缺失 `docs/*.md` 链接校验。
-- **测试套件整合提速**：将 20 个 `structured_spells_b*.rs` 独立集成测试二进制合并为单个 `tools/combat-sim/tests/structured_spells/`（共享 `OnceLock<ContentRegistry>` 缓存），并将 `spell_data.rs`（5,274 行）拆分为 `spell_data/{main,expected_2014,expected_2024}.rs`，消除重复编译链接与内容重复加载。
-- **预防性模块拆分与 `ConditionDef` 正交收敛（Phase J2.4）**：将 4 个超过 2,000 行的生产文件拆分为清晰子模块（`advancement-lock/src/{lib,registry,tests}.rs`、`talkdnd/src/migrate{,/meta,/tests}.rs`、`talkdnd/src/progress{,/level_up,/tests}.rs`、`combat-sim/src/state{,/combatant,/encounter,/placement}.rs`，零 `pub` API 回归，全仓最大生产 `.rs` 文件降至 `tools/talkdnd/src/settings.rs` 2,014 行）；在 `tools/combat-sim/src/content/schema/scene.rs` 将 `ConditionDef` 顶层专用字段收敛为 `ConditionMovement`、`ConditionDefense`、`ConditionTargeting` 三个正交子结构（保留 `weapon_enchant`），通过 `ConditionDefWire` + `deny_unknown_fields` 保持既有平铺 YAML 与新分组 YAML 100% 兼容并拒绝同块混写与未知字段。
+- **数据清理与 `content check` 告警收敛（PR #586）**：退役历史遗留 `LetsPlay/Rules/combat/2014/srd/srd-spells.yaml`（其 220 条法术均已由随包 `srd-5.1-spells.pack.json` 覆盖），并清理 `LetsPlay/Rules/combat/2024/monsters/*.yaml` 注释中的非 SRD 术语；手写法术计数定格为 **2014 共 145 个、2024 共 150 个**，双版 `combat-sim content check` 均为 `0 error(s)`（2014 从 195 降至 **4 warning**，2024 从 12 降至 **6 warning**）。
+- **游玩文档同步与工程门禁（PR #586）**：同步 `LetsPlay/docs/{combat-senses,combat,spellcasting}.md` 以匹配 Wave B6–B15 及 Phase J2.1 行为；新增全工作区生产路径零 `.unwrap()` 集成守卫测试（`tools/talkdnd-dev/tests/no_prod_unwrap.rs`）与 `talkdnd-dev check-letsplay` 的缺失 `docs/*.md` 链接校验。
+- **测试套件整合提速（PR #586）**：将 20 个 `structured_spells_b*.rs` 独立集成测试二进制合并为单个 `tools/combat-sim/tests/structured_spells/`（共享 `OnceLock<ContentRegistry>` 缓存），并将 `spell_data.rs`（5,274 行）拆分为 `spell_data/{main,expected_2014,expected_2024}.rs`，消除重复编译链接与内容重复加载。
+- **预防性模块拆分与 `ConditionDef` 正交收敛（Phase J2.4，PR #586）**：将 4 个超过 2,000 行的生产文件拆分为清晰子模块（`advancement-lock/src/{lib,registry,tests}.rs`、`talkdnd/src/migrate{,/meta,/tests}.rs`、`talkdnd/src/progress{,/level_up,/tests}.rs`、`combat-sim/src/state{,/combatant,/encounter,/placement}.rs`，零 `pub` API 回归，全仓最大生产 `.rs` 文件降至 `tools/talkdnd/src/settings.rs` 2,014 行）；在 `tools/combat-sim/src/content/schema/scene.rs` 将 `ConditionDef` 顶层专用字段收敛为 `ConditionMovement`、`ConditionDefense`、`ConditionTargeting` 三个正交子结构（保留 `weapon_enchant`），通过 `ConditionDefWire` + `deny_unknown_fields` 保持既有平铺 YAML 与新分组 YAML 100% 兼容并拒绝同块混写与未知字段。
 - 工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限，全工作区生产 `.rs` 源文件均保持 ≤ 2,500 行且生产路径零 `.unwrap()`。
 
 ### 修复
 
-- **封闭状态零副作用前置校验（Phase J0.1）**：将 `cannot_target_others` 校验（`ensure_can_target_other`）前移至武器攻击、擒抱/推撞/徒手/副手/顺劈与施法扣费及反制反应之前，保证被隔绝生物试图指定外部目标失败时不消耗动作、附赠动作、攻击次数、法术位或触发敌方反应。
-- **武器附魔精准匹配与魔法加值保留（Phase J0.2）**：`weapon_enchant` 改用 ASCII 词边界匹配（`club` 不再误匹配 `greatclub`），统一使用 `creature.proficiency_bonus()`，并在附魔命中与伤害计算中保留武器既有正魔法加值。
-- **守护之链共享伤害管线与 3D 距离（Phase J0.3）**：`apply_shared_bond_damage` 改走标准伤害管线（`allow_bond_share: false` 防止递归，保存/恢复 `nonlethal_active`），确保 `death-ward`、巨额伤害、死亡清理与 `EndsOn::DamageTaken` 完整触发；`max_source_distance_ft` 改用 3D `spatial_body_distance`（含 2D 回退）。
-- **静态内容校验补全（Phase J0.4）**：`combat-sim content check` 补齐 `no_concentration_at_slot`、`blocks_spells_up_to_level`、`fly_speed_ft`、`max_source_distance_ft`、`weapon_enchant` 与 `upcast.extra_radius_ft_per_level` 校验规则及负例测试。
-- **生产路径 `.unwrap()` 清零（Phase J0.5）**：移除 `tools/talkdnd/src/progress.rs` 剩余 9 处生产路径 `.unwrap()`。
+- **封闭状态零副作用前置校验（Phase J0.1，PR #586）**：将 `cannot_target_others` 校验（`ensure_can_target_other`）前移至武器攻击、擒抱/推撞/徒手/副手/顺劈与施法扣费及反制反应之前，保证被隔绝生物试图指定外部目标失败时不消耗动作、附赠动作、攻击次数、法术位或触发敌方反应。
+- **武器附魔精准匹配与魔法加值保留（Phase J0.2，PR #586）**：`weapon_enchant` 改用 ASCII 词边界匹配（`club` 不再误匹配 `greatclub`），统一使用 `creature.proficiency_bonus()`，并在附魔命中与伤害计算中保留武器既有正魔法加值。
+- **守护之链共享伤害管线与 3D 距离（Phase J0.3，PR #586）**：`apply_shared_bond_damage` 改走标准伤害管线（`allow_bond_share: false` 防止递归，保存/恢复 `nonlethal_active`），确保 `death-ward`、巨额伤害、死亡清理与 `EndsOn::DamageTaken` 完整触发；`max_source_distance_ft` 改用 3D `spatial_body_distance`（含 2D 回退）。
+- **静态内容校验补全（Phase J0.4，PR #586）**：`combat-sim content check` 补齐 `no_concentration_at_slot`、`blocks_spells_up_to_level`、`fly_speed_ft`、`max_source_distance_ft`、`weapon_enchant` 与 `upcast.extra_radius_ft_per_level` 校验规则及负例测试。
+- **生产路径 `.unwrap()` 清零（Phase J0.5，PR #586）**：移除 `tools/talkdnd/src/progress.rs` 剩余 9 处生产路径 `.unwrap()`。
+- **审后修复：`remove-curse`/`Dispel Magic` 伴生状态清理与 AI 瞬移视线/阻挡校验（PR #586）**：`remove_condition_from` 与 `engine/dispel.rs` 接入 `cleanup_linked_companion_conditions`，解除主法术条件时同步清理其他生物身上的关联伴生状态；`choose_teleport_destination` 补齐 `require_sight`（`Cover::Total`）、高架障碍物与 `BlocksMovement` 区域排除校验。
 
 ### 更新说明 / 迁移
 
 - **覆盖式更新**：下载 `v1.22.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
-- 四 crate 版本同步从 `1.21.0` 升至 `1.22.0`；全工作区测试 `2,048 passed / 0 failed / 10 ignored`（129 suites），53-EU 复跑 `total=53, fails=0, not_run=0, S=95.4738`。
+- 四 crate 版本同步从 `1.21.0` 升至 `1.22.0`；全工作区测试 `2,050 passed / 0 failed / 10 ignored`（129 suites），53-EU 复跑 `total=53, fails=0, not_run=0, S=95.4738`。
 
 ### 已知限制
 

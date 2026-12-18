@@ -73,5 +73,71 @@ pub(in crate::ai) fn take_utility_turn(
     }
 
     let preview = Planner::new(ai, state, actor, plan).build();
-    execute_candidates(ai, state, actor, &preview.candidates, rng, log)
+    let executed = execute_candidates(ai, state, actor, &preview.candidates, rng, log)?;
+    if executed
+        && !state.combatants[actor].action_used
+        && can_act(state, actor)
+        && profile.range_preference != Some(RangePreference::Ranged)
+        && profile.guard_zone.is_none()
+    {
+        let should_dash = preview.selected().is_some_and(|candidate| {
+            matches!(
+                candidate.kind,
+                CandidateKind::Move {
+                    purpose: MovePurpose::Approach,
+                    ..
+                }
+            )
+        });
+        if should_dash
+            && should_dash_toward_enemy(state, actor)
+            && engine::dash_at(state, actor, log).is_ok()
+        {
+            let follow_up = Planner::new(ai, state, actor, plan).build();
+            let approach_only: Vec<CandidateEvaluation> = follow_up
+                .candidates
+                .into_iter()
+                .filter(|candidate| {
+                    matches!(
+                        candidate.kind,
+                        CandidateKind::Move {
+                            purpose: MovePurpose::Approach,
+                            ..
+                        }
+                    )
+                })
+                .collect();
+            let _ = execute_candidates(ai, state, actor, &approach_only, rng, log)?;
+        }
+    }
+    Ok(executed)
+}
+
+fn should_dash_toward_enemy(state: &EncounterState, actor: usize) -> bool {
+    let Some(space) = state.space() else {
+        return false;
+    };
+    let pos = state.combatants[actor].position();
+    let Some((ax, ay)) = pos.cell_coords() else {
+        return false;
+    };
+    let mut min_horiz_ft = i32::MAX;
+    for (idx, c) in state.combatants.iter().enumerate() {
+        if idx == actor
+            || c.side == state.combatants[actor].side
+            || c.dormant
+            || c.is_dead()
+            || c.hp <= 0
+            || is_unaware(state, idx)
+            || engine::is_untargetable(state, idx)
+        {
+            continue;
+        }
+        if let Some((ex, ey)) = c.position().cell_coords() {
+            let horiz = (ax - ex).abs().max((ay - ey).abs()) * 5;
+            min_horiz_ft = min_horiz_ft.min(horiz);
+        }
+    }
+    let _ = space;
+    min_horiz_ft > 5 && min_horiz_ft < i32::MAX
 }

@@ -22,11 +22,15 @@ use std::time::Instant;
 use serde_json::json;
 
 use combat_sim::ai::{Ai, AiStrategy, SearchConfig};
-use combat_sim::content::{ContentRegistry, ContentSources};
+use combat_sim::content::schema::{AbilityAi, AbilityEntry, AbilityRef, AiRole, Recharge, ZoneTag};
+use combat_sim::content::{ContentRegistry, ContentSource, ContentSources};
 use combat_sim::dice;
 use combat_sim::engine;
-use combat_sim::space::{FlightState, VerticalState};
-use combat_sim::state::{AddSpec, CombatOutcome, EncounterState, NewEncounter};
+use combat_sim::space::{AreaShape, FlightState, Position, VerticalState};
+use combat_sim::state::{
+    ActiveZone, AddSpec, CombatOutcome, ConcentrationState, EncounterState, NewEncounter,
+    ResourceState, ZoneGeometry, ZoneOrigin,
+};
 
 fn fixture(relative: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -481,6 +485,381 @@ fn phase_d1_tactical_benchmark() {
             f64::from(total_wins) * 100.0 / f64::from(total_runs),
             percentile(&all_lat, 50.0),
             percentile(&all_lat, 95.0),
+        );
+    }
+}
+
+fn real_2014_benchmark_registry() -> ContentRegistry {
+    let mut base = registry();
+    let real_2014_manifest =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rulesets/real-2014.yaml");
+    let real = ContentSources {
+        campaign: Some(real_2014_manifest),
+        ..ContentSources::default()
+    }
+    .load()
+    .expect("real-2014 ruleset should load");
+
+    for (id, cond) in real.conditions.iter() {
+        if base.conditions.get(id).is_none() {
+            base.conditions.insert(
+                id.to_string(),
+                cond.clone(),
+                ContentSource::new("real-2014-benchmark", None),
+            );
+        }
+    }
+    for (id, ability) in real.abilities.iter() {
+        if base.abilities.get(id).is_none() {
+            let mut cloned = ability.clone();
+            if id == "misty-step" {
+                // Real 2014 misty-step YAML leaves ai.role as None; tag the
+                // in-memory benchmark clone as Defense without altering YAML.
+                cloned.ai = Some(AbilityAi {
+                    role: AiRole::Defense,
+                });
+            }
+            base.abilities.insert(
+                id.to_string(),
+                cloned,
+                ContentSource::new("real-2014-benchmark", None),
+            );
+        }
+    }
+    base
+}
+
+fn build_spell_encounter(
+    reg: &ContentRegistry,
+    party: &[&str],
+    foes: &[(&str, &str, u32)],
+) -> EncounterState {
+    let options = NewEncounter {
+        encounter: "zone-empty".to_string(),
+        party: party.iter().map(|id| id.to_string()).collect(),
+        party_zone: None,
+        adds: foes
+            .iter()
+            .map(|(id, _zone, count)| AddSpec {
+                creature: id.to_string(),
+                count: *count,
+                zone: None,
+            })
+            .collect(),
+        in_lair: false,
+    };
+    EncounterState::from_encounter(reg.clone(), &options)
+        .expect("structured-spell benchmark encounter should build")
+}
+
+fn spell_ref(spell_id: &str) -> AbilityEntry {
+    AbilityEntry::Ref(AbilityRef {
+        reference: spell_id.to_string(),
+        params: Default::default(),
+        cost: None,
+        name: None,
+    })
+}
+
+fn grant_spell_ref(state: &mut EncounterState, actor: usize, spell_id: &str) {
+    let creature = Arc::make_mut(&mut state.combatants[actor].creature);
+    creature
+        .actions
+        .get_or_insert_with(Vec::new)
+        .push(spell_ref(spell_id));
+}
+
+fn set_slot(state: &mut EncounterState, actor: usize, slot_name: &str, current: i32, max: i32) {
+    state.combatants[actor].resources.insert(
+        slot_name.to_string(),
+        ResourceState {
+            current,
+            max,
+            recharge: Recharge::Long,
+            short_rest_regain: None,
+        },
+    );
+}
+
+fn structured_spell_scenarios() -> Vec<TacticalScenario> {
+    let reg = real_2014_benchmark_registry();
+
+    // 1. Misty Step escape: ranged caster starts adjacent to melee brute with
+    //    real 2014 `misty-step` (bonus teleport) instead of `ai-disengage`.
+    let mut misty = build_spell_encounter(&reg, &["ai-ranger"], &[("ai-brute", "east", 1)]);
+    install_scene(&mut misty, open_grid_scene("k1-misty-grid"));
+    place(&mut misty, 0, 4, 2, 0, "west");
+    place(&mut misty, 1, 5, 2, 0, "east");
+    {
+        let creature = Arc::make_mut(&mut misty.combatants[0].creature);
+        creature.actions = Some(vec![spell_ref("misty-step")]);
+    }
+    set_slot(&mut misty, 0, "slot-2", 2, 2);
+
+    // 2. Silence avoidance: caster starts inside a real `silence` zone with
+    //    verbal spells (`fire-bolt`, `magic-missile`) and bow fallback.
+    let mut silence = build_spell_encounter(&reg, &["ai-ranger"], &[("ai-sentry", "east", 1)]);
+    install_scene(&mut silence, open_grid_scene("k1-silence-grid"));
+    place(&mut silence, 0, 1, 2, 0, "west");
+    place(&mut silence, 1, 7, 2, 0, "east");
+    grant_spell_ref(&mut silence, 0, "fire-bolt");
+    grant_spell_ref(&mut silence, 0, "magic-missile");
+    set_slot(&mut silence, 0, "slot-1", 2, 2);
+    silence.zones.push(ActiveZone {
+        id: "k1-silence-1".to_string(),
+        ability: "silence".to_string(),
+        source: Some(silence.combatants[1].name.clone()),
+        cast_level: Some(2),
+        geometry: ZoneGeometry::Area {
+            shape: AreaShape::Sphere,
+            size_ft: 10,
+            width_ft: None,
+        },
+        origin: ZoneOrigin::Fixed {
+            position: Position::cell(1, 2),
+            facing: None,
+        },
+        follow_caster: false,
+        tags: vec![ZoneTag::Silenced],
+        dc: None,
+        remaining_rounds: Some(10),
+        concentration: false,
+        fired: Default::default(),
+        created_round: 1,
+        side: None,
+        anchored: false,
+        immune: Vec::new(),
+        manual: None,
+        damage_pool_remaining: None,
+        charge_stacks: 0,
+    });
+
+    // 3. Globe of Invulnerability bypass: striker-caster has level-1/2 spells
+    //    (`magic-missile`, `scorching-ray`) plus melee weapon against an enemy
+    //    protected by a real `globe-of-invulnerability` (blocks <= level 5).
+    let mut globe = build_spell_encounter(&reg, &["ai-striker"], &[("ai-sentry", "east", 1)]);
+    install_scene(&mut globe, open_grid_scene("k1-globe-grid"));
+    place(&mut globe, 0, 2, 2, 0, "west");
+    place(&mut globe, 1, 6, 2, 0, "east");
+    grant_spell_ref(&mut globe, 0, "magic-missile");
+    grant_spell_ref(&mut globe, 0, "scorching-ray");
+    set_slot(&mut globe, 0, "slot-1", 2, 2);
+    set_slot(&mut globe, 0, "slot-2", 2, 2);
+    globe.zones.push(ActiveZone {
+        id: "k1-globe-1".to_string(),
+        ability: "globe-of-invulnerability".to_string(),
+        source: Some(globe.combatants[1].name.clone()),
+        cast_level: Some(6),
+        geometry: ZoneGeometry::Area {
+            shape: AreaShape::Sphere,
+            size_ft: 10,
+            width_ft: None,
+        },
+        origin: ZoneOrigin::Fixed {
+            position: Position::cell(6, 2),
+            facing: None,
+        },
+        follow_caster: false,
+        tags: Vec::new(),
+        dc: None,
+        remaining_rounds: Some(10),
+        concentration: false,
+        fired: Default::default(),
+        created_round: 1,
+        side: None,
+        anchored: false,
+        immune: Vec::new(),
+        manual: None,
+        damage_pool_remaining: None,
+        charge_stacks: 0,
+    });
+
+    // 4. Temp HP non-stacking: striker-caster has real `false-life` (1d4+4)
+    //    while already holding 8 temp HP, so re-casting yields zero gain.
+    let mut temp_hp = build_spell_encounter(&reg, &["ai-striker"], &[("ai-brute", "east", 1)]);
+    install_scene(&mut temp_hp, open_grid_scene("k1-temphp-grid"));
+    place(&mut temp_hp, 0, 3, 2, 0, "west");
+    place(&mut temp_hp, 1, 5, 2, 0, "east");
+    grant_spell_ref(&mut temp_hp, 0, "false-life");
+    set_slot(&mut temp_hp, 0, "slot-1", 2, 2);
+    temp_hp.combatants[0].temp_hp = 8;
+
+    // 5. Sustained reactivation: ranged caster concentrates on real `heat-metal`
+    //    (bonus-action sustain, 2d8 fire) with 0 remaining level-2 slots.
+    let mut sustain = build_spell_encounter(&reg, &["ai-ranger"], &[("ai-brute", "east", 1)]);
+    install_scene(&mut sustain, open_grid_scene("k1-sustain-grid"));
+    place(&mut sustain, 0, 1, 2, 0, "west");
+    place(&mut sustain, 1, 6, 2, 0, "east");
+    grant_spell_ref(&mut sustain, 0, "heat-metal");
+    set_slot(&mut sustain, 0, "slot-2", 0, 2);
+    let caster_name = sustain.combatants[0].name.clone();
+    sustain.concentration.insert(
+        caster_name,
+        ConcentrationState {
+            ability: Some("heat-metal".to_string()),
+            round: 1,
+            cast_level: Some(2),
+            immune_targets: Vec::new(),
+        },
+    );
+
+    vec![
+        TacticalScenario {
+            key: "misty_step_escape",
+            state: misty,
+            max_rounds: 20,
+        },
+        TacticalScenario {
+            key: "silence_avoidance",
+            state: silence,
+            max_rounds: 20,
+        },
+        TacticalScenario {
+            key: "globe_barrier_bypass",
+            state: globe,
+            max_rounds: 20,
+        },
+        TacticalScenario {
+            key: "temp_hp_non_stacking",
+            state: temp_hp,
+            max_rounds: 20,
+        },
+        TacticalScenario {
+            key: "sustained_reactivation",
+            state: sustain,
+            max_rounds: 20,
+        },
+    ]
+}
+
+#[test]
+fn all_five_structured_spell_scenarios_run_cleanly_and_deterministically() {
+    let scenarios = structured_spell_scenarios();
+    let strategies = [
+        ("legacy", AiStrategy::LegacyHeuristic),
+        ("utility", AiStrategy::Utility),
+        ("search", AiStrategy::Search),
+    ];
+    for scenario in &scenarios {
+        for (label, strategy) in strategies {
+            let a = run_matchup(&scenario.state, strategy, strategy, 42, scenario.max_rounds);
+            let b = run_matchup(&scenario.state, strategy, strategy, 42, scenario.max_rounds);
+            assert_eq!(
+                a.errors, 0,
+                "{} {} errored: {:?}",
+                scenario.key, label, a.error_text
+            );
+            assert_eq!(
+                a.party_win, b.party_win,
+                "{} {} must be deterministic",
+                scenario.key, label
+            );
+            assert_eq!(
+                a.rounds, b.rounds,
+                "{} {} round count must be deterministic",
+                scenario.key, label
+            );
+            assert_eq!(
+                a.party_hp_left, b.party_hp_left,
+                "{} {} remaining HP must be deterministic",
+                scenario.key, label
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "explicit Phase K1 structured-spell benchmark; run in release mode with --ignored --nocapture"]
+fn phase_k1_structured_spell_benchmark() {
+    let scenarios = structured_spell_scenarios();
+    let seeds: Vec<u64> = (0..16)
+        .map(|i| 0xE1_0001_u64.wrapping_add(i * 0x9e37_79b9))
+        .collect();
+    let matchups = [
+        (
+            "legacy_vs_legacy",
+            AiStrategy::LegacyHeuristic,
+            AiStrategy::LegacyHeuristic,
+        ),
+        (
+            "utility_vs_utility",
+            AiStrategy::Utility,
+            AiStrategy::Utility,
+        ),
+        ("search_vs_search", AiStrategy::Search, AiStrategy::Search),
+        (
+            "utility_vs_legacy",
+            AiStrategy::Utility,
+            AiStrategy::LegacyHeuristic,
+        ),
+        (
+            "search_vs_legacy",
+            AiStrategy::Search,
+            AiStrategy::LegacyHeuristic,
+        ),
+        (
+            "legacy_vs_utility",
+            AiStrategy::LegacyHeuristic,
+            AiStrategy::Utility,
+        ),
+    ];
+
+    println!(
+        "=== Phase K1 Structured-Spell Tactical Benchmark (runs_per_scenario={}) ===",
+        seeds.len()
+    );
+    for (label, party_s, enemy_s) in matchups {
+        let mut total_wins = 0u32;
+        let mut total_runs = 0u32;
+        let mut all_lat = Vec::new();
+        for scenario in &scenarios {
+            let mut wins = 0u32;
+            let mut timeouts = 0u32;
+            let mut errors = 0u32;
+            let mut rounds_sum = 0u32;
+            let mut hp_sum = 0i64;
+            let mut fallbacks = 0u32;
+            let mut lat = Vec::new();
+            for &seed in &seeds {
+                let m = run_matchup(&scenario.state, party_s, enemy_s, seed, scenario.max_rounds);
+                wins += u32::from(m.party_win);
+                timeouts += u32::from(m.timed_out);
+                errors += m.errors;
+                rounds_sum += m.rounds;
+                hp_sum += i64::from(m.party_hp_left);
+                fallbacks += m.party_fallbacks;
+                lat.extend_from_slice(&m.party_latencies_us);
+            }
+            assert_eq!(errors, 0, "{label} {} had errors", scenario.key);
+            assert_eq!(timeouts, 0, "{label} {} had timeouts", scenario.key);
+            assert_eq!(fallbacks, 0, "{label} {} had fallbacks", scenario.key);
+            total_wins += wins;
+            total_runs += seeds.len() as u32;
+            all_lat.extend_from_slice(&lat);
+            println!(
+                "matchup={label:<18} scenario={:<22} wins={:>2}/{} to={:>2} err={:>2} avg_r={:>5.2} avg_hp={:>5.2} fb={:>3} p50={:>4}us p95={:>4}us",
+                scenario.key,
+                wins,
+                seeds.len(),
+                timeouts,
+                errors,
+                f64::from(rounds_sum) / seeds.len() as f64,
+                hp_sum as f64 / seeds.len() as f64,
+                fallbacks,
+                percentile(&lat, 50.0),
+                percentile(&lat, 95.0),
+            );
+        }
+        let p95 = percentile(&all_lat, 95.0);
+        println!(
+            "SUMMARY matchup={label:<18} total_party_wins={total_wins}/{total_runs} ({:.1}%) p50_us={} p95_us={}",
+            f64::from(total_wins) * 100.0 / f64::from(total_runs),
+            percentile(&all_lat, 50.0),
+            p95,
+        );
+        assert!(
+            p95 < 20_000,
+            "{label} p95 latency {p95}us exceeded 20ms budget"
         );
     }
 }
