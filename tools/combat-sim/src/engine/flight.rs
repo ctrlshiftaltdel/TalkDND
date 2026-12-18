@@ -231,7 +231,7 @@ pub fn apply_fall(
                 .content
                 .conditions
                 .get(&active.condition)
-                .is_some_and(|def| def.negate_fall_damage)
+                .is_some_and(|def| def.movement.negate_fall_damage)
         })
         .map(|active| active.condition.clone())
         .collect();

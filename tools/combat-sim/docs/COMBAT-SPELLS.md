@@ -6,6 +6,7 @@
 > 2026-12-05（Batch 1）：两版手写 `spells.yaml` 进一步扩充至 51（2014）/ 54（2024）个 L0–3 法术（含两版 Counterspell 与高频战斗法术，并在 `2014/srd/srd-spells.yaml` 移除被覆盖的同名条目）。
 > TASK-0170（#335）在两版随包 SRD 包里各补了 Counterspell、Dispel Magic 两个样本的只读 `spell_catalog` 元数据（见 §3.1），不接入自动反制/解除结算，也不改变原有扣槽路径。
 > 设计权威是 `docs/SPELLCASTING.md` §2 与 §5（本文是其操作说明，不另立规则）。
+> **当前状态提示（2026-12-18）**：`#373` 已为两版 tracked SRD pack 的全部法术（319 / 339 条）补齐只读 `spell_catalog`，且 Batch 1–3 与 Wave B6–B15 已将结构化法术扩充至 138（2014）/ 139（2024）个；下文 §3 / §3.1 / §5 中“仅有 2 条样本”的描述仅保留为 T1–T5 / TASK-0170 历史快照，最新边界见 `docs/SPELLCASTING.md` 与 `LetsPlay/docs/spellcasting.md`。
 
 ## 1. 模型：`Ability` + 可选 `spell` / `spell_catalog` 块
 

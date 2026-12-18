@@ -90,6 +90,18 @@ impl<'a> Walker<'a> {
                     ));
                 }
             }
+            if let Some(extra_radius) = upcast.extra_radius_ft_per_level {
+                if extra_radius <= 0 {
+                    self.error(format!(
+                        "ability `{id}` {field} upcast extra_radius_ft_per_level must be positive (got {extra_radius})"
+                    ));
+                }
+                if field == "spell" && ability.area.is_none() && ability.zone.is_none() {
+                    self.error(format!(
+                        "ability `{id}` {field} upcast extra_radius_ft_per_level requires `area` or `zone`"
+                    ));
+                }
+            }
             for key in upcast.dice_by_level.keys() {
                 if (*key as i32) < level || *key > 9 {
                     self.error(format!(

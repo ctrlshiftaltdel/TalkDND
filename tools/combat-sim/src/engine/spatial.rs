@@ -379,7 +379,7 @@ pub(super) fn effective_climb_speed(state: &EncounterState, index: usize) -> i32
             .content
             .conditions
             .get(&active.condition)
-            .is_some_and(|def| def.climb_speed_equals_walk)
+            .is_some_and(|def| def.movement.climb_speed_equals_walk)
     });
     if equals_walk {
         innate.max(effective_speed(state, index))
@@ -394,10 +394,10 @@ pub(super) fn condition_fly_speed(state: &EncounterState, index: usize) -> (i32,
     let mut hover = false;
     for active in &state.combatants[index].conditions {
         if let Some(def) = state.content.conditions.get(&active.condition) {
-            if let Some(fly) = def.fly_speed_ft {
+            if let Some(fly) = def.movement.fly_speed_ft {
                 best_fly = best_fly.max(fly as i32);
             }
-            if def.hover {
+            if def.movement.hover {
                 hover = true;
             }
         }

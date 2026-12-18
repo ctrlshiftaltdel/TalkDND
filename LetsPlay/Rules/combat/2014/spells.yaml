@@ -4192,3 +4192,415 @@ abilities:
       upcast:
         text: "When you cast this spell using a spell slot of 7th level or higher, the barrier blocks spells of one level higher for each slot level above 6th."
         dice_unchanged: true
+  - id: shillelagh
+    name: "Shillelagh"
+    tags: [spell, transmutation, cantrip]
+    activation: bonus
+    slot_level: 0
+    range: 5
+    target: {type: self}
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: shillelagh-2014, to: self, duration: {minutes: 1}}
+    ai: {role: buff}
+    source: "SRD 5.1 Shillelagh"
+    notes: "Imbues club or quarterstaff: melee attacks use spellcasting ability for attack/damage and deal 1d8 magical bludgeoning."
+    manual: "1 bonus action; Touch ; V, S, M; 1 minute.\n\nThe wood of a club or a quarterstaff you are holding is imbued with nature's power. For the duration, you can use your spellcasting ability instead of Strength for the attack and damage rolls of melee attacks using that weapon, and the weapon's damage die becomes a d8. The weapon also becomes magical, if it isn't already. The spell ends if you cast it again or if you let go of the weapon."
+    spell:
+      level: 0
+      school: transmutation
+      casting_time: {amount: 1, unit: bonus_action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Mistletoe, a shamrock leaf, and a club or quarterstaff."}
+      ritual: false
+      classes: [druid]
+      range_text: "Touch"
+      duration_text: "1 minute"
+  - id: heat-metal
+    name: "Heat Metal"
+    tags: [spell, transmutation]
+    activation: action
+    sustained_action: {activation: bonus}
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: creature, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - damage: {dice: "2d8", type: fire}
+      - save:
+          ability: con
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: heat-metal-disadv, to: target, duration: {until: start_of_source_next_turn}}
+    ai: {role: damage}
+    source: "SRD 5.1 Heat Metal"
+    notes: "2d8 fire damage + CON save (or disadvantage on attacks/checks until start of caster's next turn); use `--sustain` as a Bonus Action on subsequent turns. Dropping the heated object is DM-adjudicated."
+    manual: "1 action; 60 feet ; V, S, M; Up to 1 minute.\n\nChoose a manufactured metal object, such as a metal weapon or a suit of heavy or medium metal armor, that you can see within range. You cause the object to glow red-hot. Any creature in physical contact with the object takes 2d8 fire damage when you cast the spell. Until the spell ends, you can use a bonus action on each of your subsequent turns to cause this damage again.\n\nIf a creature is holding or wearing the object and takes the damage from it, the creature must succeed on a constitution saving throw or drop the object if it can. If it doesn't drop the object, it has disadvantage on attack rolls and ability checks until the start of your next turn.\n\nAt higher levels: When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d8 for each slot level above 2nd."
+    spell:
+      level: 2
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A piece of iron and a flame."}
+      ritual: false
+      classes: [bard, druid]
+      range_text: "60 feet"
+      duration_text: "Up to 1 minute"
+      upcast:
+        text: "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d8 for each slot level above 2nd."
+        dice_by_level: {2: "2d8", 3: "3d8", 4: "4d8", 5: "5d8", 6: "6d8", 7: "7d8", 8: "8d8", 9: "9d8"}
+  - id: bestow-curse
+    name: "Bestow Curse"
+    tags: [spell, necromancy]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 5
+    target: {type: creature, count: 1}
+    concentration: true
+    no_concentration_at_slot: 5
+    duration: {minutes: 1}
+    effects:
+      - choice:
+          - - {note: "Curse: Disadvantage on attacks against caster"}
+            - save:
+                ability: wis
+                dc: "{spell_dc}"
+                on_fail:
+                  - if:
+                      when: {cast_level_at_least: 7}
+                      then: [{apply_condition: {condition: bestow-curse-attack, to: target, duration: {minutes: 1440}}}]
+                      otherwise:
+                        - if:
+                            when: {cast_level_at_least: 5}
+                            then: [{apply_condition: {condition: bestow-curse-attack, to: target, duration: {minutes: 480}}}]
+                            otherwise:
+                              - if:
+                                  when: {cast_level_at_least: 4}
+                                  then: [{apply_condition: {condition: bestow-curse-attack, to: target, duration: {minutes: 10}}}]
+                                  otherwise: [{apply_condition: {condition: bestow-curse-attack, to: target, duration: {minutes: 1}}}]
+          - - {note: "Curse: Disadvantage on ability checks and saves"}
+            - save:
+                ability: wis
+                dc: "{spell_dc}"
+                on_fail:
+                  - apply_condition: {condition: bestow-curse-checks-saves, to: target, duration: {minutes: 1}}
+          - - {note: "Curse: Start-of-turn WIS save or waste action"}
+            - save:
+                ability: wis
+                dc: "{spell_dc}"
+                on_fail:
+                  - apply_condition: {condition: bestow-curse-turn, to: target, duration: {minutes: 1}}
+          - - {note: "Curse: +1d8 necrotic damage from caster's attacks and spells"}
+            - save:
+                ability: wis
+                dc: "{spell_dc}"
+                on_fail:
+                  - apply_condition: {condition: bestow-curse-necrotic, to: target, duration: {minutes: 1}}
+                  - apply_condition: {condition: bestow-curse-rider, to: self, link: true, duration: {minutes: 1}}
+    ai: {role: control}
+    source: "SRD 5.1 Bestow Curse"
+    notes: "Choose --option 1 (attack disadv), 2 (checks/saves disadv), 3 (start-of-turn WIS save or waste action), or 4 (+1d8 necrotic rider). Slot 5+ drops Concentration and extends duration (8h/24h/until dispelled)."
+    manual: "1 action; Touch ; V, S; Up to 1 minute.\n\nYou touch a creature, and that creature must succeed on a wisdom saving throw or become cursed for the duration of the spell. When you cast this spell, choose the nature of the curse from the following options:\n\n- Choose one ability score. While cursed, the target has disadvantage on ability checks and saving throws made with that ability score.\n\n- While cursed, the target has disadvantage on attack rolls against you.\n\n- While cursed, the target must make a wisdom saving throw at the start of each of its turns. If it fails, it wastes its action that turn doing nothing.\n\n- While the target is cursed, your attacks and spells deal an extra 1d8 necrotic damage to the target.\n\nA remove curse spell ends this effect. At the GM's option, you may choose an alternative curse effect, but it should be no more powerful than those described above. The GM has final say on such a curse's effect.\n\nAt higher levels: If you cast this spell using a spell slot of 4th level or higher, the duration is concentration, up to 10 minutes. If you use a spell slot of 5th level or higher, the duration is 8 hours. If you use a spell slot of 7th level or higher, the duration is 24 hours. If you use a 9th level spell slot, the spell lasts until it is dispelled. Using a spell slot of 5th level or higher grants a duration that doesn't require concentration."
+    spell:
+      level: 3
+      school: necromancy
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [bard, cleric, wizard]
+      range_text: "Touch"
+      duration_text: "Up to 1 minute"
+      upcast:
+        text: "If you cast this spell using a spell slot of 4th level or higher, the duration is concentration, up to 10 minutes. If you use a spell slot of 5th level or higher, the duration is 8 hours. If you use a spell slot of 7th level or higher, the duration is 24 hours. If you use a 9th level spell slot, the spell lasts until it is dispelled. Using a spell slot of 5th level or higher grants a duration that doesn't require concentration."
+        dice_unchanged: true
+  - id: confusion
+    name: "Confusion"
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 90
+    target: {type: zone}
+    area: {shape: sphere, radius: 10}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition:
+                condition: confused-2014
+                to: target
+                duration: {minutes: 1}
+                save_ends: {ability: wis, dc: "{spell_dc}", at: end_of_turn}
+    ai: {role: control}
+    source: "SRD 5.1 Confusion"
+    notes: "10-ft-radius sphere (+5 ft per slot level above 4th); blocks Reactions, logs d10 behavior at start of turn, repeats WIS save at end of turn."
+    manual: "1 action; 90 feet ; V, S, M; Up to 1 minute.\n\nThis spell assaults and twists creatures' minds, spawning delusions and provoking uncontrolled action. Each creature in a 10-foot-radius sphere centered on a point you choose within range must succeed on a Wisdom saving throw when you cast this spell or be affected by it.\n\nAn affected target can't take reactions and must roll a d10 at the start of each of its turns to determine its behavior for that turn.\n\n| d10 | Behavior |\n\n|---|---|\n\n| 1 | The creature uses all its movement to move in a random direction. To determine the direction, roll a d8 and assign a direction to each die face. The creature doesn't take an action this turn. |\n\n| 2-6 | The creature doesn't move or take actions this turn. |\n\n| 7-8 | The creature uses its action to make a melee attack against a randomly determined creature within its reach. If there is no creature within its reach, the creature does nothing this turn. |\n\n| 9-10 | The creature can act and move normally. |\n\nAt the end of each of its turns, an affected target can make a Wisdom saving throw. If it succeeds, this effect ends for that target.\n\nAt higher levels: When you cast this spell using a spell slot of 5th level or higher, the radius of the sphere increases by 5 feet for each slot level above 4th."
+    spell:
+      level: 4
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Three walnut shells."}
+      ritual: false
+      classes: [bard, druid, sorcerer, wizard]
+      range_text: "90 feet"
+      duration_text: "Up to 1 minute"
+      upcast:
+        text: "When you cast this spell using a spell slot of 5th level or higher, the radius of the sphere increases by 5 feet for each slot level above 4th."
+        dice_unchanged: true
+        extra_radius_ft_per_level: 5
+  - id: resilient-sphere
+    name: "Resilient Sphere"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-4, amount: 1}
+    slot_level: 4
+    range: 30
+    target: {type: creature, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: dex
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition: {condition: resilient-sphere, to: target, duration: {minutes: 1}}
+    ai: {role: control}
+    source: "SRD 5.1 Resilient Sphere"
+    notes: "DEX save or enclosed in an impervious force sphere (untargetable from outside, cannot target/affect outside creatures, half speed); Disintegrate destruction and size <= Large check are DM-adjudicated."
+    manual: "1 action; 30 feet ; V, S, M; Up to 1 minute.\n\nA sphere of shimmering force encloses a creature or object of Large size or smaller within range. An unwilling creature must make a dexterity saving throw. On a failed save, the creature is enclosed for the duration.\n\nNothing--not physical objects, energy, or other spell effects--can pass through the barrier, in or out, though a creature in the sphere can breathe there. The sphere is immune to all damage, and a creature or object inside can't be damaged by attacks or effects originating from outside, nor can a creature inside the sphere damage anything outside it.\n\nThe sphere is weightless and just large enough to contain the creature or object inside. An enclosed creature can use its action to push against the sphere's walls and thus roll the sphere at up to half the creature's speed. Similarly, the globe can be picked up and moved by other creatures.\n\nA disintegrate spell targeting the globe destroys it without harming anything inside it."
+    spell:
+      level: 4
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A hemispherical piece of clear crystal and a matching hemispherical piece of gum arabic."}
+      ritual: false
+      classes: [wizard]
+      range_text: "30 feet"
+      duration_text: "Up to 1 minute"
+  # --- Phase J2.1 final combat spells wave ---
+  - id: fog-cloud
+    name: "Fog Cloud"
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 120
+    target: {type: zone}
+    area: {shape: sphere, radius: 20}
+    concentration: true
+    duration: {minutes: 60}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 20}
+      tags: [heavily_obscured]
+    ai: {role: control}
+    source: "SRD 5.1 Fog Cloud"
+    notes: "20-ft-radius heavily obscured fog sphere (+20 ft radius per slot level above 1st); dispersal by moderate wind is DM-adjudicated."
+    manual: "1 action; 120 feet ; V, S; Up to 1 hour.\n\nYou create a 20-foot-radius sphere of fog centered on a point within range. The sphere spreads around corners, and its area is heavily obscured. It lasts for the duration or until a wind of moderate or greater speed (at least 10 miles per hour) disperses it.\n\nAt higher levels: When you cast this spell using a spell slot of 2nd level or higher, the radius of the fog increases by 20 feet for each slot level above 1st."
+    spell:
+      level: 1
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [druid, ranger, sorcerer, wizard]
+      range_text: "120 feet"
+      duration_text: "Up to 1 hour"
+      upcast:
+        text: "When you cast this spell using a spell slot of 2nd level or higher, the radius of the fog increases by 20 feet for each slot level above 1st."
+        dice_unchanged: true
+        extra_radius_ft_per_level: 20
+  - id: flaming-sphere
+    name: "Flaming Sphere"
+    tags: [spell, conjuration]
+    activation: action
+    cost: {resource: spell-slot-2, amount: 1}
+    slot_level: 2
+    range: 60
+    target: {type: zone}
+    area: {shape: sphere, radius: 5}
+    concentration: true
+    duration: {minutes: 1}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 5}
+      move: {activation: bonus, max_ft: 30}
+      enter_on_moved_into: true
+      triggers:
+        on_enter:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "2d6", type: fire}}]}
+        on_turn_end:
+          - save: {ability: dex, dc: "{spell_dc}", half: true, on_fail: [{damage: {dice: "2d6", type: fire}}]}
+    ai: {role: damage}
+    source: "SRD 5.1 Flaming Sphere"
+    notes: "5-ft-radius sphere; move up to 30 ft as a Bonus Action via `zone move` (ramming triggers DEX save). Barrier jumping, flammable ignition, and 20-ft bright / 20-ft dim light are DM-adjudicated."
+    manual: "1 action; 60 feet ; V, S, M; Up to 1 minute.\n\nA 5-foot-diameter sphere of fire appears in an unoccupied space of your choice within range and lasts for the duration. Any creature that ends its turn within 5 feet of the sphere must make a dexterity saving throw. The creature takes 2d6 fire damage on a failed save, or half as much damage on a successful one.\n\nAs a bonus action, you can move the sphere up to 30 feet. If you ram the sphere into a creature, that creature must make the saving throw against the sphere's damage, and the sphere stops moving this turn.\n\nWhen you move the sphere, you can direct it over barriers up to 5 feet tall and jump it across pits up to 10 feet wide. The sphere ignites flammable objects not being worn or carried, and it sheds bright light in a 20-foot radius and dim light for an additional 20 feet.\n\nAt higher levels: When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d6 for each slot level above 2nd."
+    spell:
+      level: 2
+      school: conjuration
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "A bit of tallow, a pinch of brimstone, and a dusting of powdered iron."}
+      ritual: false
+      classes: [druid, wizard]
+      range_text: "60 feet"
+      duration_text: "Up to 1 minute"
+      upcast:
+        text: "When you cast this spell using a spell slot of 3rd level or higher, the damage increases by 1d6 for each slot level above 2nd."
+        dice_by_level: {3: "3d6", 4: "4d6", 5: "5d6", 6: "6d6", 7: "7d6", 8: "8d6", 9: "9d6"}
+  - id: hideous-laughter
+    name: "Hideous Laughter"
+    tags: [spell, enchantment]
+    activation: action
+    cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    range: 30
+    target: {type: creature, side: enemy, count: 1}
+    concentration: true
+    duration: {minutes: 1}
+    effects:
+      - save:
+          ability: wis
+          dc: "{spell_dc}"
+          on_fail:
+            - apply_condition:
+                condition: hideous-laughter
+                to: target
+                duration: {minutes: 1}
+                save_ends: {ability: wis, dc: "{spell_dc}", at: end_of_turn}
+    ai: {role: control}
+    source: "SRD 5.1 Hideous Laughter"
+    notes: "INT <= 4 immunity and damage-triggered advantage WIS save are DM-adjudicated."
+    manual: "1 action; 30 feet ; V, S, M; Up to 1 minute.\n\nA creature of your choice that you can see within range perceives everything as hilariously funny and falls into fits of laughter if this spell affects it. The target must succeed on a wisdom saving throw or fall prone, becoming incapacitated and unable to stand up for the duration. A creature with an Intelligence score of 4 or less isn't affected.\n\nAt the end of each of its turns, and each time it takes damage, the target can make another wisdom saving throw. The target had advantage on the saving throw if it's triggered by damage. On a success, the spell ends."
+    spell:
+      level: 1
+      school: enchantment
+      casting_time: {amount: 1, unit: action}
+      components:
+        verbal: true
+        somatic: true
+        material: {text: "Tiny tarts and a feather that is waved in the air."}
+      ritual: false
+      classes: [bard, wizard]
+      range_text: "30 feet"
+      duration_text: "Up to 1 minute"
+  - id: blink
+    name: "Blink"
+    tags: [spell, transmutation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 0
+    target: {type: self}
+    duration: {minutes: 1}
+    effects:
+      - apply_condition: {condition: blinking-2014, to: self, duration: {minutes: 1}}
+    ai: {role: defense}
+    source: "SRD 5.1 Blink"
+    notes: "Logs end-of-turn d20 (11+) Ethereal Plane shift reminder; Ethereal Plane presence and 10-ft return placement are DM-adjudicated."
+    manual: "1 action; Self ; V, S; 1 minute.\n\nRoll a d20 at the end of each of your turns for the duration of the spell. On a roll of 11 or higher, you vanish from your current plane of existence and appear in the Ethereal Plane (the spell fails and the casting is wasted if you were already on that plane). At the start of your next turn, and when the spell ends if you are on the Ethereal Plane, you return to an unoccupied space of your choice that you can see within 10 feet of the space you vanished from. If no unoccupied space is available within that range, you appear in the nearest unoccupied space (chosen at random if more than one space is equally near). You can dismiss this spell as an action.\n\nWhile on the Ethereal Plane, you can see and hear the plane you originated from, which is cast in shades of gray, and you can't see anything there more than 60 feet away. You can only affect and be affected by other creatures on the Ethereal Plane. Creatures that aren't there can't perceive you or interact with you, unless they have the ability to do so."
+    spell:
+      level: 3
+      school: transmutation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [sorcerer, wizard]
+      range_text: "Self"
+      duration_text: "1 minute"
+  - id: remove-curse
+    name: "Remove Curse"
+    tags: [spell, abjuration]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 5
+    target: {type: creature, side: ally, count: 1}
+    effects:
+      - remove_condition: {condition: bestow-curse-attack, from: target}
+      - remove_condition: {condition: bestow-curse-checks-saves, from: target}
+      - remove_condition: {condition: bestow-curse-turn, from: target}
+      - remove_condition: {condition: bestow-curse-necrotic, from: target}
+      - note: "Remove Curse: ends all curses affecting the touched creature or breaks attunement to a cursed magic item (other narrative curses are DM-adjudicated)."
+    ai: {role: heal}
+    source: "SRD 5.1 Remove Curse"
+    notes: "Clears all Bestow Curse conditions on the target and notes removal of other curses / cursed item attunement."
+    manual: "1 action; Touch ; V, S; Instantaneous.\n\nAt your touch, all curses affecting one creature or object end. If the object is a cursed magic item, its curse remains, but the spell breaks its owner's attunement to the object so it can be removed or discarded."
+    spell:
+      level: 3
+      school: abjuration
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric, paladin, warlock, wizard]
+      range_text: "Touch"
+      duration_text: "Instantaneous"
+  - id: daylight
+    name: "Daylight"
+    tags: [spell, evocation]
+    activation: action
+    cost: {resource: spell-slot-3, amount: 1}
+    slot_level: 3
+    range: 60
+    target: {type: zone}
+    area: {shape: sphere, radius: 60}
+    duration: {minutes: 60}
+    effects: []
+    zone:
+      area: {shape: sphere, radius: 60}
+      tags: [bright_light]
+    ai: {role: none}
+    source: "SRD 5.1 Daylight"
+    notes: "60-ft-radius bright light sphere (dispels overlapping magical_darkness zones of level <= 3); dim light extension and object anchoring are DM-adjudicated."
+    manual: "1 action; 60 feet ; V, S; 1 hour.\n\nA 60-foot-radius sphere of light spreads out from a point you choose within range. The sphere is bright light and sheds dim light for an additional 60 feet.\n\nIf you chose a point on an object you are holding or one that isn't being worn or carried, the light shines from the object and moves with it. Completely covering the affected object with an opaque object, such as a bowl or a helm, blocks the light.\n\nIf any of this spell's area overlaps with an area of darkness created by a spell of 3rd level or lower, the spell that created the darkness is dispelled."
+    spell:
+      level: 3
+      school: evocation
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: true, somatic: true}
+      ritual: false
+      classes: [cleric, druid, paladin, ranger, sorcerer]
+      range_text: "60 feet"
+      duration_text: "1 hour"
+  - id: true-strike
+    name: "True Strike"
+    tags: [spell, divination, cantrip]
+    activation: action
+    slot_level: 0
+    range: 30
+    target: {type: creature, side: enemy, count: 1}
+    concentration: true
+    duration: {until: end_of_source_next_turn}
+    effects:
+      - apply_condition: {condition: true-strike-2014, to: self, duration: {until: end_of_source_next_turn}}
+    ai: {role: buff}
+    source: "SRD 5.1 True Strike"
+    notes: "Grants Advantage on the caster's next attack roll before the end of their next turn (target-specific restriction is DM-adjudicated)."
+    manual: "1 action; 30 feet ; S; Up to 1 round.\n\nYou extend your hand and point a finger at a target in range. Your magic grants you a brief insight into the target's defenses. On your next turn, you gain advantage on your first attack roll against the target, provided that this spell hasn't ended."
+    spell:
+      level: 0
+      school: divination
+      casting_time: {amount: 1, unit: action}
+      components: {verbal: false, somatic: true}
+      ritual: false
+      classes: [bard, sorcerer, warlock, wizard]
+      range_text: "30 feet"
+      duration_text: "Up to 1 round"

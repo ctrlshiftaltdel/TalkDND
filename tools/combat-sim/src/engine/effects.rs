@@ -569,6 +569,7 @@ impl AttackProfile {
             target: None,
             area: None,
             concentration: false,
+            no_concentration_at_slot: None,
             duration: None,
             effects: vec![Effect::Attack(AttackEffect {
                 to_hit: self.to_hit,

@@ -14,8 +14,10 @@ use crate::state::EncounterState;
 use anyhow::{bail, Result};
 
 use super::{
-    affordable, distance, hp_percent, option_for_basic_action, zone_position, Ai, CombatantPlan,
-    PlanEffect, PlannedAction, PlannedKind, DEFAULT_RESOURCE_THRESHOLD,
+    action_blocked_by_barrier, action_blocked_by_silence, affordable, distance,
+    effective_activation, hp_percent, is_sustaining, option_for_basic_action,
+    sustain_target_immune, zone_position, Ai, CombatantPlan, PlanEffect, PlannedAction,
+    PlannedKind, DEFAULT_RESOURCE_THRESHOLD,
 };
 use crate::content::schema::BasicAction;
 

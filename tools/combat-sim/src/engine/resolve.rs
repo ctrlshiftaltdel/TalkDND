@@ -86,7 +86,10 @@ pub(super) fn resolve_attack_inner(
         // Caller already spent the action (multiattack / ability effect).
     }
     ensure_can_act(state, attacker)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_targetable(state, target)?;
+    let enchanted = apply_weapon_enchant(state, attacker, profile);
+    let profile = enchanted.as_ref();
 
     let attacker_name = state.combatants[attacker].name.clone();
     let target_name = state.combatants[target].name.clone();
@@ -647,6 +650,112 @@ pub(super) fn resolve_attack_inner(
     Ok(())
 }
 
+/// Returns true when `needle` matches `haystack` on ASCII word boundaries
+/// (non-alphanumeric boundaries or string edges), so `"club"` matches `"club"`,
+/// `"wooden-club"`, and `"+1 club"`, but never `"greatclub"`.
+fn matches_word_boundary(haystack: &str, needle: &str) -> bool {
+    let needle = needle.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        return false;
+    }
+    let hay = haystack.to_ascii_lowercase();
+    if hay == needle {
+        return true;
+    }
+    let bytes = hay.as_bytes();
+    let mut offset = 0;
+    while let Some(pos) = hay[offset..].find(&needle) {
+        let start = offset + pos;
+        let end = start + needle.len();
+        let left_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
+}
+
+/// Applies any active `ConditionDef.weapon_enchant` (e.g. Shillelagh) to a
+/// matching melee weapon attack profile.
+fn apply_weapon_enchant<'a>(
+    state: &EncounterState,
+    attacker: usize,
+    profile: &'a AttackProfile,
+) -> std::borrow::Cow<'a, AttackProfile> {
+    if profile.kind != AttackKind::Melee
+        || profile.tags.iter().any(|t| t.eq_ignore_ascii_case("spell"))
+    {
+        return std::borrow::Cow::Borrowed(profile);
+    }
+    let combatant = &state.combatants[attacker];
+    let spec = combatant.conditions.iter().find_map(|active| {
+        let def = state.content.conditions.get(&active.condition)?;
+        let spec = def.weapon_enchant.as_ref()?;
+        let matches = spec.weapons.is_empty()
+            || spec.weapons.iter().any(|w| {
+                matches_word_boundary(&profile.id, w) || matches_word_boundary(&profile.name, w)
+            });
+        matches.then_some(spec)
+    });
+    let Some(spec) = spec else {
+        return std::borrow::Cow::Borrowed(profile);
+    };
+    let mut updated = profile.clone();
+    let base_ability_mod = profile.attack_modifier(combatant);
+    let prof = combatant.creature.proficiency_bonus();
+    let eval_ctx = score_context(combatant);
+    let spell_mod = combatant
+        .creature
+        .spellcasting
+        .as_ref()
+        .map(|sc| combatant.creature.ability_modifier(sc.ability));
+    if spec.use_spellcasting_ability {
+        if let Some(mod_val) = spell_mod {
+            let existing_magic = evaluate_value(&eval_ctx, &profile.to_hit)
+                .ok()
+                .map(|(_, expr)| (expr.modifier - (base_ability_mod + prof)).max(0))
+                .unwrap_or(0);
+            updated.to_hit = ExprValue::Number(i64::from(mod_val + prof + existing_magic));
+        }
+    }
+    let level = combatant
+        .creature
+        .level
+        .unwrap_or(1)
+        .clamp(1, i32::from(u8::MAX)) as u8;
+    let scaled_die = spec
+        .dice_by_character_level
+        .iter()
+        .rev()
+        .find(|(&tier, _)| level >= tier)
+        .map(|(_, die)| die.as_str())
+        .or(spec.damage_die.as_deref());
+    if let Some(first) = updated.damage.first_mut() {
+        if let Some(die) = scaled_die {
+            let existing_magic = evaluate_value(&eval_ctx, &first.dice)
+                .ok()
+                .map(|(_, expr)| (expr.modifier - base_ability_mod).max(0))
+                .unwrap_or(0);
+            let bonus = if spec.use_spellcasting_ability {
+                spell_mod.unwrap_or(0)
+            } else {
+                0
+            } + existing_magic;
+            first.dice = if bonus == 0 {
+                ExprValue::Text(die.to_string())
+            } else {
+                ExprValue::Text(format!("{die}{bonus:+}"))
+            };
+        }
+        if let Some(dtype) = &spec.damage_type {
+            first.damage_type = crate::content::schema::DamageType(dtype.clone());
+        }
+    }
+    std::borrow::Cow::Owned(updated)
+}
+
 /// True when `attacker` is immune to illusory duplicates on `target` (blinded,
 /// or perceives `target` with blindsight or truesight within range).
 fn attacker_immune_to_mirror_duplicates(
@@ -688,7 +797,7 @@ fn try_mirror_image_pre_roll(
                 return None;
             }
             let def = state.content.conditions.get(&active.condition)?;
-            let spec = def.mirror_duplicates.as_ref()?;
+            let spec = def.defense.mirror_duplicates.as_ref()?;
             match &spec.mode {
                 MirrorDuplicatesMode::PreRollD20 {
                     thresholds,
@@ -783,7 +892,7 @@ fn try_mirror_image_on_hit(
                 return None;
             }
             let def = state.content.conditions.get(&active.condition)?;
-            let spec = def.mirror_duplicates.as_ref()?;
+            let spec = def.defense.mirror_duplicates.as_ref()?;
             match &spec.mode {
                 MirrorDuplicatesMode::OnHitD6 { min_die } => Some((
                     idx,

@@ -17,4 +17,4 @@ creatures:
       - {id: slam, name: Slam, kind: melee, ability: str, to_hit: 4, damage: [{dice: "1d6+2", type: bludgeoning}], reach: 5}
     multiattack: [slam, slam]
     ai: {template: mindless}
-    notes: "MM 2024 Animated Armor, CR 1 (XP 200), HP 33 (6d8+6). Multiattack: two Slam attacks."
+    notes: "SRD 5.2.1 Animated Armor, CR 1 (XP 200), HP 33 (6d8+6). Multiattack: two Slam attacks."

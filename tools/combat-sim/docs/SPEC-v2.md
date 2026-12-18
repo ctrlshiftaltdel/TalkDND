@@ -1,4 +1,6 @@
-# combat-sim v2 — implementation spec (companion to DESIGN-v2.md)
+# combat-sim v2 — implementation spec
+
+> **Note**: Post-v2 additions (2014/2024 layering, spatial kernel, core combat actions/conditions/ready/senses, structured spells, persistent zones, boss actions, and DMG optional rules) are documented in [../README.md](../README.md), `tools/combat-sim/docs/COMBAT-*.md`, and [../../../docs/SPELLCASTING.md](../../../docs/SPELLCASTING.md).
 
 Goal: a GENERIC 5e (2024) combat engine. **No content names in src/** (no spell, feature, monster,
 mastery, condition-specific or campaign-specific identifiers/branches). All content is data.

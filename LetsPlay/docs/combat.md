@@ -22,10 +22,13 @@ $CS --state v13 zone remove <区域 id>               # DM 移除区域；未知
 $CS --state v13 zone move <区域 id> <x,y|生物名|区域名> [--force]  # 移动固定区域；施放当回合不能移动
 $CS --state v13 zone escape <区域 id> <生物名> [--force]            # 区域数据带 escape 时做挣脱检定
 $CS --state v13 cast <施法者> <区域技能> --unanchored               # 未锚定区域在施法者下回合开始时消失
-$CS --state v13 cast <施法者> <区域技能> [目标] --facing north|east|south|west --side near|far --ring  # 直线墙区域：近侧法线、选定侧、环墙（只对 line 形状；尚无真实数据）
+$CS --state v13 cast <施法者> <区域技能> [目标] --facing north|east|south|west --side near|far --ring  # 直线墙区域（如 wall-of-fire / wall-of-force / wall-of-stone / blade-barrier / wall-of-ice / wall-of-thorns）
 $CS --state v13 scene                               # 区域、距离、高度、可交互物
 $CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal]
-$CS --state v13 cast Sera cure-wounds Sera          # 施法自动扣法术位
+$CS --state v13 cast Sera cure-wounds Sera [--slot N]  # 施法自动扣法术位；--slot 升环
+$CS --state v13 cast Sera bestow-curse "Guard 1" --option 1  # 多分支法术选分支（1 起编号）
+$CS --state v13 cast Sera heat-metal "Guard 1" --sustain     # 持续动作/附赠动作法术免槽重放
+$CS --state v13 cast Sera misty-step 8,5            # 传送法术直接指定落点坐标 x,y
 $CS --state v13 cast Milo sleep "Museum Guard 3"    # 新专注自动结束旧专注
 $CS --state v13 cast Milo <带区域的技能> --exempt "Milo"  # 区域内不受影响的生物（可重复）
 $CS --state v13 move Will tables                    # 高度差自动加攀爬消耗

@@ -127,6 +127,7 @@ pub struct BehaviourProfile {
     pub flee_zone: Option<String>,
     pub leash: Option<i32>,
     pub range_preference: Option<RangePreference>,
+    pub keep_distance: Option<i32>,
     pub heal_ally_below_pct: Option<i32>,
     pub heal_downed: bool,
     pub self_heal_below_pct: Option<i32>,

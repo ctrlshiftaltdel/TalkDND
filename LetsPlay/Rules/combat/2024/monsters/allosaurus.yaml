@@ -23,5 +23,5 @@ creatures:
         reach: 5
         manual: "Pounce: if it moved 30+ ft straight toward a Large-or-smaller target right before the hit, target is Prone and the allosaurus can make one Bite against it."
     ai: {template: mindless}
-    notes: "MM 2024 Allosaurus, CR 2 (XP 450), HP 51 (6d10+18)."
-    todo: ["OCR shows no Multiattack line - verify", "Pounce not automated"]
+    notes: "SRD 5.2.1 Allosaurus, CR 2 (XP 450), HP 51 (6d10+18)."
+    todo: ["Pounce not automated"]

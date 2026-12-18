@@ -265,4 +265,11 @@ fn remove_group_conditions(
     for cond_id in removed.into_iter().rev() {
         handle_condition_removed(state, target, &cond_id, rng, log);
     }
+    cleanup_linked_companion_conditions(
+        state,
+        target,
+        &[(item.source.clone(), item.created_by.clone())],
+        rng,
+        log,
+    );
 }

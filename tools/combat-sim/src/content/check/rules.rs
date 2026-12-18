@@ -76,7 +76,7 @@ pub(super) fn check_condition_implies(registry: &ContentRegistry, report: &mut C
                 }
             }
         }
-        if let Some(follow) = &sourced.item.on_remove_condition {
+        if let Some(follow) = &sourced.item.defense.on_remove_condition {
             if registry.conditions.get(follow).is_none() {
                 report.error(
                     Some(&sourced.source),
