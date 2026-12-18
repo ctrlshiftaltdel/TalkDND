@@ -403,6 +403,40 @@ fn simulate_cli_accepts_ai_flag_for_all_three_strategies() {
 }
 
 #[test]
+fn simulate_cli_defaults_to_search_without_ai_flag() {
+    let bin = env!("CARGO_BIN_EXE_combat-sim");
+    let manifest = fixture("manifest.yaml");
+    let out = Command::new(bin)
+        .args([
+            "--campaign",
+            manifest.to_str().unwrap(),
+            "--seed",
+            "7",
+            "simulate",
+            "--encounter",
+            "ai-fight",
+            "--party",
+            "ai-striker",
+            "--runs",
+            "1",
+            "--max-rounds",
+            "5",
+        ])
+        .output()
+        .expect("combat-sim binary should execute");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        out.status.success(),
+        "default simulate without --ai failed:\nstdout: {stdout}\nstderr: {stderr}"
+    );
+    assert!(
+        stdout.contains("search planner"),
+        "default simulate without --ai must run Search planner:\nstdout:\n{stdout}"
+    );
+}
+
+#[test]
 #[ignore = "explicit Phase D1 tactical benchmark; run in release mode with --ignored --nocapture"]
 fn phase_d1_tactical_benchmark() {
     let scenarios = tactical_scenarios();

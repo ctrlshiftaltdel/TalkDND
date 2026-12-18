@@ -199,15 +199,23 @@ impl DiceRng for CountingRng {
 }
 
 #[test]
-fn search_is_opt_in_and_defaults_are_shallow() {
+fn default_ai_uses_bounded_search_with_shallow_defaults() {
     let state = encounter_state("zone-empty", &["ai-striker"], &[("ai-brute", "beta", 1)]);
 
-    // Default entry points must not silently enable search.
-    assert_eq!(Ai::prepare(&state).strategy(), AiStrategy::LegacyHeuristic);
-    assert_eq!(
-        Ai::prepare_with(&state, AiStrategy::Utility).strategy(),
-        AiStrategy::Utility
-    );
+    // CLI / library default entry points now select bounded Search; Legacy and
+    // Utility stay explicitly selectable without SearchConfig.
+    assert_eq!(AiStrategy::default(), AiStrategy::Search);
+    let default_ai = Ai::prepare(&state);
+    assert_eq!(default_ai.strategy(), AiStrategy::Search);
+    assert_eq!(default_ai.search_config(), Some(&SearchConfig::default()));
+
+    let legacy = Ai::prepare_with(&state, AiStrategy::LegacyHeuristic);
+    assert_eq!(legacy.strategy(), AiStrategy::LegacyHeuristic);
+    assert_eq!(legacy.search_config(), None);
+
+    let utility = Ai::prepare_with(&state, AiStrategy::Utility);
+    assert_eq!(utility.strategy(), AiStrategy::Utility);
+    assert_eq!(utility.search_config(), None);
 
     let search = Ai::prepare_with_search(&state, SearchConfig::default());
     assert_eq!(search.strategy(), AiStrategy::Search);

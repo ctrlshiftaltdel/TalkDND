@@ -73,6 +73,22 @@ pub(in crate::ai::tactics) fn is_threatened(state: &EncounterState, actor: usize
         })
 }
 
+pub(in crate::ai::tactics) fn zone_threat_delta(
+    state: &EncounterState,
+    actor: usize,
+    from: &Position,
+    to: &Position,
+) -> (f64, f64) {
+    if state.zones.is_empty() {
+        return (0.0, 0.0);
+    }
+    let from_threat = engine::zone_threat_at(state, from, actor);
+    let to_threat = engine::zone_threat_at(state, to, actor);
+    let penalty = f64::from(to_threat.saturating_sub(from_threat)) * 0.5;
+    let relief = f64::from(from_threat.saturating_sub(to_threat)) * 0.5;
+    (penalty, relief)
+}
+
 pub(in crate::ai::tactics) fn can_act(state: &EncounterState, actor: usize) -> bool {
     let combatant = &state.combatants[actor];
     !combatant.dormant
@@ -628,10 +644,15 @@ impl<'a> Planner<'a> {
                     .is_none()
                 {
                     approaches.push(waypoint.clone());
+                    if self.state.zones.is_empty() && approaches.len() >= 2 {
+                        break;
+                    }
                 }
-                if approaches.len() >= 2 {
-                    break;
-                }
+            }
+            if !self.state.zones.is_empty() {
+                approaches
+                    .sort_by_key(|wp| engine::zone_threat_at(self.state, &wp.position, self.actor));
+                approaches.truncate(2);
             }
             if approaches.is_empty() {
                 if let Some(reason) = self.multiattack_rejection_at(target, &start) {
@@ -785,6 +806,8 @@ impl<'a> Planner<'a> {
                 && waypoint.purpose == MovePurpose::Approach
                 && self.profile.range_preference != Some(RangePreference::Ranged)
                 && self.nearest_observable_enemy_distance() > 5;
+            let (zone_penalty, zone_relief) =
+                zone_threat_delta(self.state, self.actor, &start, &waypoint.position);
             let terms = UtilityTerms {
                 objective_progress: match waypoint.purpose {
                     MovePurpose::HoldPoint => 0.8,
@@ -799,14 +822,14 @@ impl<'a> Planner<'a> {
                 cover_positioning: (cover - current_cover).clamp(-3.0, 3.0),
                 cooperation: self.ally_support_value(&space, &waypoint.position),
                 ally_risk_reduction: if retreat {
-                    (current_threat - threat).max(0.0)
+                    (current_threat - threat).max(0.0) + zone_relief
                 } else {
-                    0.0
+                    zone_relief
                 },
                 retreat_alert_cost: if retreat {
-                    self.retreat_alert_cost(&space, &waypoint.position)
+                    self.retreat_alert_cost(&space, &waypoint.position) + zone_penalty
                 } else {
-                    oa_penalty
+                    oa_penalty + zone_penalty
                 },
                 behaviour_consistency: self.move_consistency(&waypoint),
                 movement_cost: f64::from(waypoint.cost.max(0)) / 5.0,
@@ -980,10 +1003,15 @@ impl<'a> Planner<'a> {
             }
             if self.action_legal_at(action, target, &waypoint.position) {
                 approaches.push(waypoint.clone());
+                if self.state.zones.is_empty() && approaches.len() >= 2 {
+                    break;
+                }
             }
-            if approaches.len() >= 2 {
-                break;
-            }
+        }
+        if !self.state.zones.is_empty() {
+            approaches
+                .sort_by_key(|wp| engine::zone_threat_at(self.state, &wp.position, self.actor));
+            approaches.truncate(2);
         }
         if approaches.is_empty() {
             if !legal_here {
@@ -1115,6 +1143,9 @@ impl<'a> Planner<'a> {
             0.0
         };
         let mut ally_risk_reduction = outcome.defense.max(0.0) + outcome.buff.max(0.0);
+        if !hostile && action.role == AiRole::Buff {
+            ally_risk_reduction += outcome.control.max(0.0);
+        }
         if hostile && expected_damage > 0.0 && hp > 0 {
             // Focus fire: wounding or finishing a damaged hostile removes its future turns.
             let max_hp = f64::from(target_combatant.max_hp.max(1));
@@ -1126,6 +1157,14 @@ impl<'a> Planner<'a> {
         }
         if action.role == AiRole::Control {
             ally_risk_reduction += control * 0.2;
+        }
+        if !matches!(action.role, AiRole::Defense)
+            && expected_damage <= 0.0
+            && healing <= 0.0
+            && control <= 0.0
+            && ally_risk_reduction <= 0.0
+        {
+            return UtilityTerms::default();
         }
         let resource_opportunity_cost = if is_sustaining(state, actor, action) {
             0.0
@@ -1160,7 +1199,11 @@ impl<'a> Planner<'a> {
                     .unwrap_or(0.0)
             })
             .unwrap_or(0.0);
-        let mut retreat_alert_cost = 0.0;
+        let (zone_penalty, zone_relief) = waypoint
+            .map(|wp| zone_threat_delta(state, actor, &current, &wp.position))
+            .unwrap_or((0.0, 0.0));
+        ally_risk_reduction += zone_relief;
+        let mut retreat_alert_cost = zone_penalty;
         if let (Some(waypoint), Some(space)) = (waypoint, state.space().as_ref()) {
             let min_enemy_at = |pos: &Position| -> i32 {
                 (0..state.combatants.len())

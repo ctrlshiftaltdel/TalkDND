@@ -163,7 +163,7 @@ impl Strategy {
 
     fn prepare(self, state: &EncounterState, config: &SearchConfig) -> Ai {
         match self {
-            Self::Legacy => Ai::prepare(state),
+            Self::Legacy => Ai::prepare_with(state, AiStrategy::LegacyHeuristic),
             Self::Utility => Ai::prepare_with(state, AiStrategy::Utility),
             Self::Search => Ai::prepare_with_search(state, config.clone()),
         }

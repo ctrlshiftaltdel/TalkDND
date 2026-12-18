@@ -527,7 +527,7 @@ pub(in crate::ai::tactics) fn action_consistency(
             RangePreference::Any => 0.0,
         };
     }
-    if profile.opening.iter().any(|id| id == &action.id) {
+    if !state.combatants[actor].opening_used && profile.opening.iter().any(|id| id == &action.id) {
         value += 2.0;
     }
     if profile.heal_downed && action.role == AiRole::Heal && state.combatants[target].hp <= 0 {

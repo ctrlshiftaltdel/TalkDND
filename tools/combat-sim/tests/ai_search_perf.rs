@@ -17,7 +17,7 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
-use combat_sim::ai::Ai;
+use combat_sim::ai::{Ai, AiStrategy};
 use combat_sim::content::schema::{Ability, AiTemplate, Creature, Encounter, Scene};
 use combat_sim::content::{ContentRegistry, ContentSource};
 use combat_sim::dice::{self, DiceRng};
@@ -480,7 +480,7 @@ fn build(
     let mut rng = dice::seeded_rng(SEED ^ 0x1000);
     engine::init(&mut state, &[(actor_index, 100)], &mut rng, &mut NullSink)
         .expect("synthetic initiative should initialize");
-    let ai = Ai::prepare(&state);
+    let ai = Ai::prepare_with(&state, AiStrategy::LegacyHeuristic);
     Scenario {
         key,
         description,
@@ -945,7 +945,7 @@ fn ai_search_perf_spike() {
     )
     .expect("synthetic rollout encounter should build");
     rollout_state.log.clear();
-    let rollout_ai = Ai::prepare(&rollout_state);
+    let rollout_ai = Ai::prepare_with(&rollout_state, AiStrategy::LegacyHeuristic);
     let (rollout, mut rounds) = measure_rollout(&rollout_state, &rollout_ai);
     rounds.sort_unstable();
     let median_rounds = rounds.get(rounds.len() / 2).copied().unwrap_or(0);

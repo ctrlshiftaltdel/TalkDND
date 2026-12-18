@@ -185,8 +185,8 @@ pub struct SearchDecision {
     pub failures: Vec<SearchFailure>,
 }
 
-/// Bounded search over P6 candidates. Default-off: only
-/// [`Ai::prepare_with_search`] or `AiStrategy::Search` enables it.
+/// Bounded search over P6 candidates (default via [`Ai::prepare`] and
+/// [`AiStrategy::Search`], with automatic fallback to `Utility` and `LegacyHeuristic`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchPlanner {
     pub(in crate::ai::tactics) config: SearchConfig,

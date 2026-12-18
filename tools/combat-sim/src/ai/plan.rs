@@ -952,7 +952,7 @@ pub(super) fn best_option(
 // P6 tactical utility planner
 // ---------------------------------------------------------------------------
 //
-// The planner is deliberately opt-in (`AiStrategy::Utility`). `Ai::prepare`
-// keeps the legacy heuristic as the default and the legacy code stays the
-// fallback when a utility candidate cannot be executed. Everything below is
-// private except the structures the tests and P7 need to inspect.
+// The planner underlies the default `AiStrategy::Search` and `AiStrategy::Utility`,
+// while the legacy heuristic remains explicitly selectable and acts as the
+// execution fallback when no tactical candidate can execute. Everything below
+// is private except the structures the tests and P7 need to inspect.
