@@ -1461,3 +1461,152 @@ fn k1_airborne_ranged_keeps_altitude_during_reposition() {
         "airborne ranged unit must not drop to ground cover/reposition waypoint: {log:?}"
     );
 }
+
+#[test]
+fn k1_dash_at_is_fail_closed_with_zero_side_effects() {
+    // 1. action_used == true -> Err, action_used & speed_left unchanged.
+    {
+        let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+        begin(&mut state, "Striker X");
+        let striker = index(&state, "Striker X");
+        state.combatants[striker].action_used = true;
+        let speed_before = state.combatants[striker].speed_left;
+        let mut log = Vec::new();
+        let err = combat_sim::engine::dash_at(&mut state, striker, &mut log)
+            .expect_err("dash_at must fail when action is already used");
+        assert!(
+            err.to_string().contains("action"),
+            "unexpected error: {err}"
+        );
+        assert!(state.combatants[striker].action_used);
+        assert_eq!(state.combatants[striker].speed_left, speed_before);
+    }
+
+    // 2. effective_speed <= 0 (speed_zero condition) -> Err, action_used & speed_left unchanged.
+    {
+        let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+        apply_synthetic_condition(
+            &mut state,
+            "Striker X",
+            "synth-rooted",
+            json!({
+                "id": "synth-rooted",
+                "flags": ["speed_zero"]
+            }),
+        );
+        begin(&mut state, "Striker X");
+        let striker = index(&state, "Striker X");
+        let speed_before = state.combatants[striker].speed_left;
+        let mut log = Vec::new();
+        let err = combat_sim::engine::dash_at(&mut state, striker, &mut log)
+            .expect_err("dash_at must fail when effective_speed <= 0");
+        assert!(
+            err.to_string().contains("0 speed"),
+            "unexpected error: {err}"
+        );
+        assert!(!state.combatants[striker].action_used);
+        assert_eq!(state.combatants[striker].speed_left, speed_before);
+    }
+
+    // 3. Incapacitated -> Err, action_used & speed_left unchanged.
+    {
+        let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+        apply_synthetic_condition(
+            &mut state,
+            "Striker X",
+            "synth-incap",
+            json!({
+                "id": "synth-incap",
+                "flags": ["incapacitated"]
+            }),
+        );
+        begin(&mut state, "Striker X");
+        let striker = index(&state, "Striker X");
+        let speed_before = state.combatants[striker].speed_left;
+        let mut log = Vec::new();
+        let err = combat_sim::engine::dash_at(&mut state, striker, &mut log)
+            .expect_err("dash_at must fail when incapacitated");
+        assert!(
+            err.to_string().to_lowercase().contains("incapacitated")
+                || err.to_string().to_lowercase().contains("cannot act"),
+            "unexpected error: {err}"
+        );
+        assert!(!state.combatants[striker].action_used);
+        assert_eq!(state.combatants[striker].speed_left, speed_before);
+    }
+}
+
+#[test]
+fn k1_melee_does_not_waste_action_on_dash_when_blocked_by_wall() {
+    // Wall along x=5 completely seals the left room from the right room.
+    // Striker X starts at (1,2) and walks up to (4,2) next to the wall, where
+    // no further Approach move exists; Utility must not burn its Action on Dash.
+    let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+    install_scene(
+        &mut state,
+        grid_scene(&[
+            "###########",
+            "#....#....#",
+            "#....#....#",
+            "#....#....#",
+            "###########",
+        ]),
+    );
+    set_cell(&mut state, "Striker X", 1, 2);
+    set_cell(&mut state, "Dummy X", 8, 2);
+    begin(&mut state, "Striker X");
+
+    let ai = Ai::prepare_with(&state, AiStrategy::Utility);
+    let mut rng = dice::seeded_rng(55);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("blocked melee turn should succeed without panicking");
+
+    let striker = index(&state, "Striker X");
+    assert!(
+        !log.iter().any(|line| line.to_lowercase().contains("dash")),
+        "blocked melee actor must not burn Action on Dash when no follow-up approach exists: {log:?}"
+    );
+    assert!(
+        !state.combatants[striker].action_used,
+        "Action must remain unspent when Dash has no executable follow-up approach: {log:?}"
+    );
+}
+
+#[test]
+fn k1_reach_weapon_already_within_10ft_does_not_erroneously_dash() {
+    let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+    install_scene(
+        &mut state,
+        grid_scene(&[
+            "#############",
+            "#...........#",
+            "#...........#",
+            "#...........#",
+            "#############",
+        ]),
+    );
+    set_cell(&mut state, "Striker X", 1, 2);
+    set_cell(&mut state, "Dummy X", 9, 2); // 40 ft away; 30 ft walk reaches (7,2) = 10 ft away!
+    let striker = index(&state, "Striker X");
+    {
+        let creature = Arc::make_mut(&mut state.combatants[striker].creature);
+        if let Some(attacks) = creature.attacks.as_mut() {
+            for atk in attacks.iter_mut() {
+                atk.reach = Some(10);
+            }
+        }
+    }
+    begin(&mut state, "Striker X");
+
+    let ai = Ai::prepare_with(&state, AiStrategy::Utility);
+    let mut rng = dice::seeded_rng(56);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("10-ft reach turn should succeed");
+
+    assert!(
+        !log.iter().any(|line| line.to_lowercase().contains("dash")),
+        "10-ft reach polearm already within 10 ft after walk must not trigger Dash: {log:?}"
+    );
+}

@@ -15,7 +15,7 @@
 | --- | --- | --- |
 | `cargo fmt --all --check` | PASS | 全工作区格式合规 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS | 零警告 |
-| `cargo test --workspace --no-fail-fast` | PASS | **2,057 passed / 0 failed / 11 ignored**（129 suites，含 `no_prod_unwrap` 零生产 `.unwrap()`） |
+| `cargo test --workspace --no-fail-fast` | PASS | **2,060 passed / 0 failed / 11 ignored**（129 suites，含 `no_prod_unwrap` 零生产 `.unwrap()`） |
 | `talkdnd-dev check-leaks` & `check-letsplay` | PASS | 退出码 0；离线相对 Markdown 链接检查 `broken=0` |
 | `combat-sim --rules 2014\|2024 content check` | PASS | 双版均 **0 error(s)**（2014: **4 warning**；2024: **6 warning**） |
 | `pdf2md` pytest（`LetsPlay/tools/pdf2md/tests`） | PASS | **101 passed** |
@@ -78,11 +78,11 @@
 > **目标**：攻克 [2026-12-18-phase-j2-tactical-ai-benchmark.md](decisions/2026-12-18-phase-j2-tactical-ai-benchmark.md) 留存的不对称短板，并补齐基于真实 B5–B15 结构化法术原语的战术 AI 基准组。
 
 - **`K1.1` 修复不对称对局（`cover` / `ranged_kiting`）与 `search` 借机损失（✅）**
-  - 在 `tools/combat-sim/src/engine/actions.rs` 与 `tools/combat-sim/src/ai/tactics/{planner,execute,ai_impl}.rs` 新增扣费前 fail-closed `engine::dash_at`、移动+多重攻击组合规划与执行、近战 Dash 追击、`toward_positions` 侧切、OA 安全风筝与空中高度保持；在 `tools/combat-sim/tests/ai_tactics.rs` 新增 4 项回归测试并全部通过。
+  - 在 `tools/combat-sim/src/engine/actions.rs` 与 `tools/combat-sim/src/ai/tactics/{planner,execute,ai_impl}.rs` 新增扣费前 fail-closed `engine::dash_at`、移动+多重攻击组合规划与执行、预演校验与按最大近战 `reach` 门控的近战 Dash 追击（排除 `cannot_target_others`）、`toward_positions` 侧切、OA 安全风筝与空中高度保持；在 `tools/combat-sim/tests/ai_tactics.rs` 新增 7 项回归测试（含 `dash_at` fail-closed 零副作用、墙阻挡不误 Dash 与 10 ft reach 不误 Dash）并全部通过。
 - **`K1.2` 增补真实法术原语战术基准组（✅）**
-  - 保持既有 `phase_d1_tactical_benchmark` 的 6 场景评分口径完全不变；在 `tools/combat-sim/tests/ai_tactics_bench.rs` 新增基于真实 2014 内容层的 5 场景结构化法术基准组（`misty_step_escape`、`silence_avoidance`、`globe_barrier_bypass`、`temp_hp_non_stacking`、`sustained_reactivation`）及确定性冒烟测试 `all_five_structured_spell_scenarios_run_cleanly_and_deterministically`。
+  - 保持既有 `phase_d1_tactical_benchmark` 的 6 场景评分口径完全不变；在 `tools/combat-sim/tests/ai_tactics_bench.rs` 新增基于真实 2014 内容层（含真实 `spell-slot-1`/`spell-slot-2` 与 `Spellcasting`）的 5 场景结构化法术基准组（`misty_step_escape`、`silence_avoidance`、`globe_barrier_bypass`、`temp_hp_non_stacking`、`sustained_reactivation`）及含逐场景规则行为断言的确定性冒烟测试 `all_five_structured_spell_scenarios_run_cleanly_and_deterministically`。
 - **`K1.3` Release 复跑与默认 AI 再评估（✅ · 默认仍保持 `LegacyHeuristic`）**
-  - 已在 `--release` 模式下复跑全部两组基准并写入 [2026-12-18-phase-k1-tactical-ai-benchmark.md](decisions/2026-12-18-phase-k1-tactical-ai-benchmark.md)（全部 `0 err / 0 to / 0 fb`，`p95 <= 1.36 ms`）：`legacy_vs_utility` 由 `72/96 (75.0%)` 降至 `58/96 (60.4%)`（与 `utility_vs_legacy` 持平，`cover` `9/16 → 1/16`、`ranged_kiting` `6/16 → 2/16`），`search_vs_legacy` 达 `62/96 (64.6%)`（`oa_avoidance` `16/16`）。默认 AI 仍保持 `LegacyHeuristic`。
+  - 已在 `--release` 模式下复跑全部两组基准并写入 [2026-12-18-phase-k1-tactical-ai-benchmark.md](decisions/2026-12-18-phase-k1-tactical-ai-benchmark.md)（全部 `0 err / 0 to / 0 fb`，`p95 <= 1.35 ms`）：`phase_d1_tactical_benchmark` 中 `legacy_vs_utility` 由 `72/96 (75.0%)` 降至 `58/96 (60.4%)`（与 `utility_vs_legacy` 持平，`cover` `9/16 → 1/16`、`ranged_kiting` `6/16 → 2/16`），`search_vs_legacy` 达 `62/96 (64.6%)`（`oa_avoidance` `16/16`）；`phase_k1_structured_spell_benchmark` 中 `search_vs_legacy` 达 `39/80 (48.8%)`、`search_vs_search` 达 `38/80 (47.5%)`（均高于 `legacy_vs_legacy` `37/80 (46.2%)`），`utility_vs_utility`/`legacy_vs_utility` 均为 `37/80 (46.2%)`、`utility_vs_legacy` `36/80 (45.0%)`。默认 AI 仍保持 `LegacyHeuristic`。
 
 ---
 
@@ -92,9 +92,9 @@
 
 - **`K2.1` 预防性拆分下一批近 2,000 行生产文件（✅）**
   - 全部拆后单文件均 ≤ 698 行（零 `pub` API 变化、零生产 `.unwrap()`，工作区最大生产 `.rs` 文件降至 `tools/combat-sim/src/content/loader.rs` 1,752 行）：
-    1. `tools/talkdnd/src/settings.rs`（2,014 → `123` + 6 个子模块 `222–619` 行）
-    2. `tools/combat-sim/src/space/movement.rs`（1,976 → `698` + `stepping.rs` `697` + `planning.rs` `593`，已恢复 `chmod a-w`）
-    3. `tools/talkdnd/src/advancement_recovery.rs`（1,949 → `565` + 4 个子模块 `176–602` 行）
+    1. `tools/talkdnd/src/settings.rs`（2,014 → `123` + 6 个子模块 `221–619` 行）
+    2. `tools/combat-sim/src/space/movement.rs`（1,976 → `698` + `stepping.rs` `695` + `planning.rs` `592`，已恢复 `chmod a-w`）
+    3. `tools/talkdnd/src/advancement_recovery.rs`（1,949 → `565` + 4 个子模块 `177–601` 行）
 - **`K2.2` 扩展双版 Walkthrough v2 CLI 联动回归（✅）**
   - 保持 `tools/talkdnd-dev/tests/acceptance.rs` 53 条评分口径零改动；在 `tools/talkdnd/tests/walkthrough_v2_e2e.rs` 新增双版真实 `combat-sim` CLI 子进程联动测试（`walkthrough_v2_cli_spell_reaction_linkage_2014`、`walkthrough_v2_cli_spell_reaction_linkage_2024`），覆盖 `darkness`→`daylight` 驱散、`flaming-sphere` 当回合禁移与次回合 `zone move` 撞击、`bestow-curse --option 4`→`remove-curse` 含 `bestow-curse-rider` 清理、`counterspell` 反应挂起与 `reaction <ID> pass|take` 确认及 `--state` 跨步续档。
 - **`K2.3` 稳态维护与按需发版（⏸ 待所有者决定发版时机）**

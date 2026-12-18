@@ -89,38 +89,71 @@ pub(in crate::ai) fn take_utility_turn(
                 }
             )
         });
-        if should_dash
-            && should_dash_toward_enemy(state, actor)
-            && engine::dash_at(state, actor, log).is_ok()
-        {
-            let follow_up = Planner::new(ai, state, actor, plan).build();
-            let approach_only: Vec<CandidateEvaluation> = follow_up
-                .candidates
-                .into_iter()
-                .filter(|candidate| {
-                    matches!(
-                        candidate.kind,
-                        CandidateKind::Move {
-                            purpose: MovePurpose::Approach,
-                            ..
-                        }
-                    )
-                })
-                .collect();
-            let _ = execute_candidates(ai, state, actor, &approach_only, rng, log)?;
+        if should_dash && should_dash_toward_enemy(state, actor, plan) {
+            let mut probe = state.clone();
+            probe.log.clear();
+            let mut null_log = NullSink;
+            let can_follow_up = engine::dash_at(&mut probe, actor, &mut null_log).is_ok()
+                && Planner::new(ai, &probe, actor, plan)
+                    .build()
+                    .candidates
+                    .iter()
+                    .any(|candidate| {
+                        matches!(
+                            candidate.kind,
+                            CandidateKind::Move {
+                                purpose: MovePurpose::Approach,
+                                ..
+                            }
+                        ) && validate_candidate(ai, &probe, actor, candidate).is_ok()
+                    });
+            if can_follow_up && engine::dash_at(state, actor, log).is_ok() {
+                let follow_up = Planner::new(ai, state, actor, plan).build();
+                let approach_only: Vec<CandidateEvaluation> = follow_up
+                    .candidates
+                    .into_iter()
+                    .filter(|candidate| {
+                        matches!(
+                            candidate.kind,
+                            CandidateKind::Move {
+                                purpose: MovePurpose::Approach,
+                                ..
+                            }
+                        )
+                    })
+                    .collect();
+                let _ = execute_candidates(ai, state, actor, &approach_only, rng, log)?;
+            }
         }
     }
     Ok(executed)
 }
 
-fn should_dash_toward_enemy(state: &EncounterState, actor: usize) -> bool {
-    let Some(space) = state.space() else {
+fn max_melee_reach(plan: &CombatantPlan) -> i32 {
+    plan.actions
+        .iter()
+        .chain(plan.multiattack.iter())
+        .filter(|action| {
+            matches!(
+                action.attack_kind,
+                Some(AttackKind::Melee | AttackKind::MeleeOrRanged)
+            )
+        })
+        .map(|action| action.reach)
+        .max()
+        .unwrap_or(5)
+        .max(5)
+}
+
+fn should_dash_toward_enemy(state: &EncounterState, actor: usize, plan: &CombatantPlan) -> bool {
+    if state.space().is_none() || engine::actor_cannot_target_others(state, actor) {
         return false;
-    };
+    }
     let pos = state.combatants[actor].position();
     let Some((ax, ay)) = pos.cell_coords() else {
         return false;
     };
+    let reach = max_melee_reach(plan);
     let mut min_horiz_ft = i32::MAX;
     for (idx, c) in state.combatants.iter().enumerate() {
         if idx == actor
@@ -138,6 +171,5 @@ fn should_dash_toward_enemy(state: &EncounterState, actor: usize) -> bool {
             min_horiz_ft = min_horiz_ft.min(horiz);
         }
     }
-    let _ = space;
-    min_horiz_ft > 5 && min_horiz_ft < i32::MAX
+    min_horiz_ft > reach && min_horiz_ft < i32::MAX
 }

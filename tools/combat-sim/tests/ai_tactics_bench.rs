@@ -22,7 +22,9 @@ use std::time::Instant;
 use serde_json::json;
 
 use combat_sim::ai::{Ai, AiStrategy, SearchConfig};
-use combat_sim::content::schema::{AbilityAi, AbilityEntry, AbilityRef, AiRole, Recharge, ZoneTag};
+use combat_sim::content::schema::{
+    AbilityAi, AbilityEntry, AbilityName, AbilityRef, AiRole, Recharge, Spellcasting, ZoneTag,
+};
 use combat_sim::content::{ContentRegistry, ContentSource, ContentSources};
 use combat_sim::dice;
 use combat_sim::engine;
@@ -569,6 +571,15 @@ fn grant_spell_ref(state: &mut EncounterState, actor: usize, spell_id: &str) {
         .push(spell_ref(spell_id));
 }
 
+fn grant_spellcasting(state: &mut EncounterState, actor: usize) {
+    let creature = Arc::make_mut(&mut state.combatants[actor].creature);
+    creature.spellcasting = Some(Spellcasting {
+        ability: AbilityName::Int,
+        attack: Some(6),
+        dc: Some(14),
+    });
+}
+
 fn set_slot(state: &mut EncounterState, actor: usize, slot_name: &str, current: i32, max: i32) {
     state.combatants[actor].resources.insert(
         slot_name.to_string(),
@@ -579,6 +590,29 @@ fn set_slot(state: &mut EncounterState, actor: usize, slot_name: &str, current: 
             short_rest_regain: None,
         },
     );
+}
+
+fn run_single_party_turn(
+    template: &EncounterState,
+    strategy: AiStrategy,
+    seed: u64,
+) -> (EncounterState, Vec<String>) {
+    let mut state = template.clone();
+    state.log.clear();
+    state.initiative = vec![0, 1];
+    state.turn = 0;
+    state.round = 1;
+    state.outcome = None;
+    let speed = state.combatants[0].base_speed();
+    state.combatants[0].action_used = false;
+    state.combatants[0].bonus_action_used = false;
+    state.combatants[0].speed_left = speed;
+    let ai = prepare_ai(&state, strategy);
+    let mut rng = dice::seeded_rng(seed);
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut rng, &mut log)
+        .expect("party turn should execute cleanly");
+    (state, log)
 }
 
 fn structured_spell_scenarios() -> Vec<TacticalScenario> {
@@ -594,7 +628,8 @@ fn structured_spell_scenarios() -> Vec<TacticalScenario> {
         let creature = Arc::make_mut(&mut misty.combatants[0].creature);
         creature.actions = Some(vec![spell_ref("misty-step")]);
     }
-    set_slot(&mut misty, 0, "slot-2", 2, 2);
+    grant_spellcasting(&mut misty, 0);
+    set_slot(&mut misty, 0, "spell-slot-2", 2, 2);
 
     // 2. Silence avoidance: caster starts inside a real `silence` zone with
     //    verbal spells (`fire-bolt`, `magic-missile`) and bow fallback.
@@ -602,9 +637,10 @@ fn structured_spell_scenarios() -> Vec<TacticalScenario> {
     install_scene(&mut silence, open_grid_scene("k1-silence-grid"));
     place(&mut silence, 0, 1, 2, 0, "west");
     place(&mut silence, 1, 7, 2, 0, "east");
+    grant_spellcasting(&mut silence, 0);
     grant_spell_ref(&mut silence, 0, "fire-bolt");
     grant_spell_ref(&mut silence, 0, "magic-missile");
-    set_slot(&mut silence, 0, "slot-1", 2, 2);
+    set_slot(&mut silence, 0, "spell-slot-1", 2, 2);
     silence.zones.push(ActiveZone {
         id: "k1-silence-1".to_string(),
         ability: "silence".to_string(),
@@ -641,10 +677,11 @@ fn structured_spell_scenarios() -> Vec<TacticalScenario> {
     install_scene(&mut globe, open_grid_scene("k1-globe-grid"));
     place(&mut globe, 0, 2, 2, 0, "west");
     place(&mut globe, 1, 6, 2, 0, "east");
+    grant_spellcasting(&mut globe, 0);
     grant_spell_ref(&mut globe, 0, "magic-missile");
     grant_spell_ref(&mut globe, 0, "scorching-ray");
-    set_slot(&mut globe, 0, "slot-1", 2, 2);
-    set_slot(&mut globe, 0, "slot-2", 2, 2);
+    set_slot(&mut globe, 0, "spell-slot-1", 2, 2);
+    set_slot(&mut globe, 0, "spell-slot-2", 2, 2);
     globe.zones.push(ActiveZone {
         id: "k1-globe-1".to_string(),
         ability: "globe-of-invulnerability".to_string(),
@@ -680,8 +717,9 @@ fn structured_spell_scenarios() -> Vec<TacticalScenario> {
     install_scene(&mut temp_hp, open_grid_scene("k1-temphp-grid"));
     place(&mut temp_hp, 0, 3, 2, 0, "west");
     place(&mut temp_hp, 1, 5, 2, 0, "east");
+    grant_spellcasting(&mut temp_hp, 0);
     grant_spell_ref(&mut temp_hp, 0, "false-life");
-    set_slot(&mut temp_hp, 0, "slot-1", 2, 2);
+    set_slot(&mut temp_hp, 0, "spell-slot-1", 2, 2);
     temp_hp.combatants[0].temp_hp = 8;
 
     // 5. Sustained reactivation: ranged caster concentrates on real `heat-metal`
@@ -690,8 +728,9 @@ fn structured_spell_scenarios() -> Vec<TacticalScenario> {
     install_scene(&mut sustain, open_grid_scene("k1-sustain-grid"));
     place(&mut sustain, 0, 1, 2, 0, "west");
     place(&mut sustain, 1, 6, 2, 0, "east");
+    grant_spellcasting(&mut sustain, 0);
     grant_spell_ref(&mut sustain, 0, "heat-metal");
-    set_slot(&mut sustain, 0, "slot-2", 0, 2);
+    set_slot(&mut sustain, 0, "spell-slot-2", 0, 2);
     let caster_name = sustain.combatants[0].name.clone();
     sustain.concentration.insert(
         caster_name,
@@ -765,6 +804,89 @@ fn all_five_structured_spell_scenarios_run_cleanly_and_deterministically() {
                 scenario.key, label
             );
         }
+    }
+
+    // Explicit per-scenario behavioral assertions so real 2014 spell rules
+    // cannot silently no-op due to mismatched slot keys or missing spellcasting.
+    let by_key = |key: &str| {
+        scenarios
+            .iter()
+            .find(|s| s.key == key)
+            .expect("scenario exists")
+    };
+
+    // 1. misty_step_escape: at least one non-legacy strategy actually casts
+    //    `misty-step` and spends `spell-slot-2`.
+    let misty_cast = [AiStrategy::Utility, AiStrategy::Search].iter().any(|&s| {
+        let (st, log) = run_single_party_turn(&by_key("misty_step_escape").state, s, 42);
+        let spent = st.combatants[0]
+            .resources
+            .get("spell-slot-2")
+            .is_some_and(|r| r.current < 2);
+        spent
+            && log
+                .iter()
+                .any(|line| line.to_lowercase().contains("misty step"))
+    });
+    assert!(
+        misty_cast,
+        "misty_step_escape: Utility or Search must actually cast misty-step and spend spell-slot-2"
+    );
+
+    // 2. silence_avoidance: silenced caster with V-component spells must not
+    //    error or waste `spell-slot-1` while silenced; switches to bow or exits.
+    for strategy in [AiStrategy::Utility, AiStrategy::Search] {
+        let (st, log) = run_single_party_turn(&by_key("silence_avoidance").state, strategy, 42);
+        assert!(
+            !log.iter()
+                .any(|line| line.to_lowercase().contains("fallback")
+                    || line.to_lowercase().contains("failed")),
+            "silence_avoidance ({strategy:?}) must not error/fallback: {log:?}"
+        );
+        assert_eq!(
+            st.combatants[0].resources["spell-slot-1"].current, 2,
+            "silence_avoidance ({strategy:?}) must not waste spell-slot-1 while silenced: {log:?}"
+        );
+    }
+
+    // 3. globe_barrier_bypass: must not waste blocked L1/L2 spells against a
+    //    target inside `globe-of-invulnerability`.
+    for strategy in [AiStrategy::Utility, AiStrategy::Search] {
+        let (st, log) = run_single_party_turn(&by_key("globe_barrier_bypass").state, strategy, 42);
+        assert_eq!(
+            st.combatants[0].resources["spell-slot-1"].current, 2,
+            "globe_barrier_bypass ({strategy:?}) must not waste spell-slot-1 into the globe: {log:?}"
+        );
+        assert_eq!(
+            st.combatants[0].resources["spell-slot-2"].current, 2,
+            "globe_barrier_bypass ({strategy:?}) must not waste spell-slot-2 into the globe: {log:?}"
+        );
+    }
+
+    // 4. temp_hp_non_stacking: already holding 8 temp HP must not waste
+    //    `spell-slot-1` re-casting `false-life` (1d4+4).
+    for strategy in [AiStrategy::Utility, AiStrategy::Search] {
+        let (st, log) = run_single_party_turn(&by_key("temp_hp_non_stacking").state, strategy, 42);
+        assert_eq!(
+            st.combatants[0].resources["spell-slot-1"].current, 2,
+            "temp_hp_non_stacking ({strategy:?}) must not waste spell-slot-1 on false-life with 8 temp HP: {log:?}"
+        );
+    }
+
+    // 5. sustained_reactivation: with `spell-slot-2` at 0 and concentrating on
+    //    `heat-metal`, must reactivate via `--sustain` and deal fire damage.
+    for strategy in [AiStrategy::Utility, AiStrategy::Search] {
+        let (st, log) =
+            run_single_party_turn(&by_key("sustained_reactivation").state, strategy, 42);
+        assert_eq!(
+            st.combatants[0].resources["spell-slot-2"].current, 0,
+            "sustained_reactivation ({strategy:?}) spell-slot-2 stays 0"
+        );
+        assert!(
+            log.iter().any(|line| line.to_lowercase().contains("heat metal"))
+                && log.iter().any(|line| line.to_lowercase().contains("fire")),
+            "sustained_reactivation ({strategy:?}) must reactivate heat-metal and deal fire damage: {log:?}"
+        );
     }
 }
 
