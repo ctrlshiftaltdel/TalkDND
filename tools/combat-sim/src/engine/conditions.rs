@@ -186,6 +186,40 @@ pub(super) fn apply_condition_internal(
             detail.push_str("; hidden from sight");
         }
     }
+    let unique_per_source = state
+        .content
+        .conditions
+        .get(condition_id)
+        .is_some_and(|def| def.unique_per_source);
+    if unique_per_source {
+        let new_target_name = state.combatants[target].name.clone();
+        let to_clear: Vec<usize> = state
+            .combatants
+            .iter()
+            .enumerate()
+            .filter(|(idx, c)| {
+                c.conditions.iter().any(|existing| {
+                    existing.condition.eq_ignore_ascii_case(condition_id)
+                        && (*idx == target
+                            || source_name.as_deref().is_some_and(|src| {
+                                existing
+                                    .source
+                                    .as_deref()
+                                    .is_some_and(|es| es.eq_ignore_ascii_case(src))
+                                    || c.name.eq_ignore_ascii_case(src)
+                            })
+                            || existing
+                                .source
+                                .as_deref()
+                                .is_some_and(|es| es.eq_ignore_ascii_case(&new_target_name)))
+                })
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+        for idx in to_clear {
+            remove_condition_from(state, idx, condition_id, "bond recast", log);
+        }
+    }
     let initial_charges = state
         .content
         .conditions
@@ -288,6 +322,54 @@ pub(super) fn handle_condition_removed(
         rng,
         log,
     );
+}
+
+/// Removes any active condition whose `ConditionDef.max_source_distance_ft`
+/// is exceeded between the holder and the condition's `source` combatant
+/// (e.g. Warding Bond > 60 ft).
+pub(super) fn enforce_max_source_distance(state: &mut EncounterState, log: &mut dyn LogSink) {
+    let Some(space) = state.space() else {
+        return;
+    };
+    let mut expired: Vec<(usize, String, i32, i32)> = Vec::new();
+    for (holder_idx, holder) in state.combatants.iter().enumerate() {
+        for active in &holder.conditions {
+            let Some(max_ft) = state
+                .content
+                .conditions
+                .get(&active.condition)
+                .and_then(|def| def.max_source_distance_ft)
+            else {
+                continue;
+            };
+            let Some(source_name) = active.source.as_deref() else {
+                continue;
+            };
+            let Some(source_idx) = state
+                .combatants
+                .iter()
+                .position(|c| c.name.eq_ignore_ascii_case(source_name))
+            else {
+                continue;
+            };
+            let dist = space
+                .distance(&holder.position(), &state.combatants[source_idx].position())
+                .unwrap_or(i32::MAX);
+            if dist > max_ft {
+                expired.push((holder_idx, active.condition.clone(), dist, max_ft));
+            }
+        }
+    }
+    drop(space);
+    for (holder_idx, cond_id, dist, max_ft) in expired {
+        remove_condition_from(
+            state,
+            holder_idx,
+            &cond_id,
+            &format!("separated by {dist} ft (max {max_ft} ft)"),
+            log,
+        );
+    }
 }
 
 pub(super) fn remove_condition_from(

@@ -101,6 +101,30 @@ pub struct ConditionDef {
     /// Optional illusory duplicate pool intercepting incoming attacks (e.g. Mirror Image).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_duplicates: Option<MirrorDuplicatesSpec>,
+    /// When true, falling while holding this condition deals 0 fall damage, lands
+    /// safely without Prone, and ends this condition (e.g. Feather Fall).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub negate_fall_damage: bool,
+    /// When true, the holder gains a Climb Speed equal to its walking Speed (e.g. Spider Climb).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub climb_speed_equals_walk: bool,
+    /// When true, whenever the holder takes damage, the condition's `source` creature
+    /// takes an equal amount of damage, and the condition ends if `source` drops to 0 HP
+    /// (e.g. Warding Bond).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub share_damage_with_source: bool,
+    /// Optional maximum distance (in feet) between the holder and the condition's `source`
+    /// before the condition automatically ends (e.g. Warding Bond: 60 ft).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_source_distance_ft: Option<i32>,
+    /// When true, applying this condition ends any prior instance of the same condition
+    /// involving either the new caster or the new target (e.g. Warding Bond).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub unique_per_source: bool,
+    /// When true, the holder is removed from the battlefield and cannot be targeted
+    /// by attacks, spells, or area effects (e.g. Banishment).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub untargetable: bool,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

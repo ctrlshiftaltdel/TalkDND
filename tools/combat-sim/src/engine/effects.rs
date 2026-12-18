@@ -486,6 +486,7 @@ fn apply_teleport_effect(
         rng,
         log,
     )?;
+    enforce_max_source_distance(state, log);
     Ok(())
 }
 

@@ -814,6 +814,52 @@ pub(crate) fn combatant_in_silenced_zone(state: &EncounterState, subject: usize)
     })
 }
 
+pub(crate) fn spell_blocked_by_barrier(
+    state: &EncounterState,
+    caster: usize,
+    target: usize,
+    spell_level: u8,
+) -> Option<(String, u8)> {
+    let caster_pos = state.combatants[caster].position();
+    let caster_z = combatant_z_ft(state, caster);
+    let target_pos = state.combatants[target].position();
+    let target_z = combatant_z_ft(state, target);
+    for zone in &state.zones {
+        let Some(ability) = state.content.abilities.get(&zone.ability) else {
+            continue;
+        };
+        let Some(spec) = ability.zone.as_ref() else {
+            continue;
+        };
+        let Some(base_max) = spec.blocks_spells_up_to_level else {
+            continue;
+        };
+        let max_level = if spec.blocks_spells_scale_with_slot {
+            let spell_base = ability.slot_level.unwrap_or(0).max(0) as u8;
+            let cast_lvl = zone.cast_level.unwrap_or(u32::from(spell_base)) as u8;
+            base_max.saturating_add(cast_lvl.saturating_sub(spell_base))
+        } else {
+            base_max
+        };
+        if spell_level > max_level {
+            continue;
+        }
+        let target_inside =
+            position_in_zone_with_origin(state, zone, &target_pos, target_z, Some(target), None)
+                .unwrap_or(false);
+        if !target_inside {
+            continue;
+        }
+        let caster_inside =
+            position_in_zone_with_origin(state, zone, &caster_pos, caster_z, Some(caster), None)
+                .unwrap_or(false);
+        if !caster_inside {
+            return Some((ability.display_name().to_string(), max_level));
+        }
+    }
+    None
+}
+
 pub(super) fn combatant_z_ft(state: &EncounterState, index: usize) -> i32 {
     state.combatants[index]
         .pose

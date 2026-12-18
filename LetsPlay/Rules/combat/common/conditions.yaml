@@ -465,3 +465,26 @@ conditions:
       count: 3
       mode: {kind: on_hit_d6, min_die: 3}
     manual: "3 illusory duplicates; on a hit, roll 1d6 per remaining duplicate and redirect/destroy one on any 3+; blindsight/truesight/blinded attackers unaffected."
+  - id: feather-fall
+    name: Feather Fall
+    negate_fall_damage: true
+    manual: "Descends at 60 feet per round; takes no falling damage and lands safely on its feet, ending the effect."
+  - id: spider-climb
+    name: Spider Climb
+    climb_speed_equals_walk: true
+    manual: "Gains a Climb Speed equal to walking Speed and can move across vertical surfaces and ceilings hands-free."
+  - id: warding-bond
+    name: Warding Bond
+    share_damage_with_source: true
+    max_source_distance_ft: 60
+    unique_per_source: true
+    modifiers:
+      - {applies: ac, effect: bonus, value: 1}
+      - {applies: save, effect: bonus, value: 1}
+      - {applies: damage_taken, effect: resistance}
+    manual: "+1 AC, +1 saving throws, and Resistance to all damage while within 60 ft of caster; caster takes equal damage whenever holder takes damage."
+  - id: banished
+    name: Banished
+    implies: [incapacitated]
+    untargetable: true
+    manual: "Removed to a harmless demiplane (or home plane) for the duration: Incapacitated and untargetable until the spell ends."

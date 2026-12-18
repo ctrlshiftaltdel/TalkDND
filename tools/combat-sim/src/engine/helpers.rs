@@ -453,6 +453,16 @@ pub(super) fn ensure_can_act(state: &EncounterState, index: usize) -> Result<()>
     Ok(())
 }
 
+pub(super) fn is_untargetable(state: &EncounterState, index: usize) -> bool {
+    state.combatants[index].conditions.iter().any(|active| {
+        state
+            .content
+            .conditions
+            .get(&active.condition)
+            .is_some_and(|def| def.untargetable)
+    })
+}
+
 pub(super) fn ensure_targetable(state: &EncounterState, index: usize) -> Result<()> {
     let combatant = &state.combatants[index];
     if combatant.dormant {
@@ -463,6 +473,12 @@ pub(super) fn ensure_targetable(state: &EncounterState, index: usize) -> Result<
     }
     if combatant.is_dead() {
         bail!("`{}` is already dead", combatant.name);
+    }
+    if is_untargetable(state, index) {
+        bail!(
+            "`{}` is untargetable (banished or removed from the battlefield)",
+            combatant.name
+        );
     }
     Ok(())
 }
