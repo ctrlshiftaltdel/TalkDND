@@ -86,7 +86,10 @@ pub(super) fn resolve_attack_inner(
         // Caller already spent the action (multiattack / ability effect).
     }
     ensure_can_act(state, attacker)?;
+    ensure_can_target_other(state, attacker, target)?;
     ensure_targetable(state, target)?;
+    let enchanted = apply_weapon_enchant(state, attacker, profile);
+    let profile = enchanted.as_ref();
 
     let attacker_name = state.combatants[attacker].name.clone();
     let target_name = state.combatants[target].name.clone();
@@ -645,6 +648,77 @@ pub(super) fn resolve_attack_inner(
         );
     }
     Ok(())
+}
+
+/// Applies any active `ConditionDef.weapon_enchant` (e.g. Shillelagh) to a
+/// matching melee weapon attack profile.
+fn apply_weapon_enchant<'a>(
+    state: &EncounterState,
+    attacker: usize,
+    profile: &'a AttackProfile,
+) -> std::borrow::Cow<'a, AttackProfile> {
+    if profile.kind != AttackKind::Melee
+        || profile.tags.iter().any(|t| t.eq_ignore_ascii_case("spell"))
+    {
+        return std::borrow::Cow::Borrowed(profile);
+    }
+    let combatant = &state.combatants[attacker];
+    let spec = combatant.conditions.iter().find_map(|active| {
+        let def = state.content.conditions.get(&active.condition)?;
+        let spec = def.weapon_enchant.as_ref()?;
+        let matches = spec.weapons.is_empty()
+            || spec.weapons.iter().any(|w| {
+                let needle = w.to_ascii_lowercase();
+                profile.id.to_ascii_lowercase().contains(&needle)
+                    || profile.name.to_ascii_lowercase().contains(&needle)
+            });
+        matches.then_some(spec)
+    });
+    let Some(spec) = spec else {
+        return std::borrow::Cow::Borrowed(profile);
+    };
+    let mut updated = profile.clone();
+    let spell_mod = combatant
+        .creature
+        .spellcasting
+        .as_ref()
+        .map(|sc| combatant.creature.ability_modifier(sc.ability));
+    if spec.use_spellcasting_ability {
+        if let Some(mod_val) = spell_mod {
+            let prof = combatant.creature.prof.unwrap_or(0);
+            updated.to_hit = ExprValue::Number(i64::from(mod_val + prof));
+        }
+    }
+    let level = combatant
+        .creature
+        .level
+        .unwrap_or(1)
+        .clamp(1, i32::from(u8::MAX)) as u8;
+    let scaled_die = spec
+        .dice_by_character_level
+        .iter()
+        .rev()
+        .find(|(&tier, _)| level >= tier)
+        .map(|(_, die)| die.as_str())
+        .or(spec.damage_die.as_deref());
+    if let Some(first) = updated.damage.first_mut() {
+        if let Some(die) = scaled_die {
+            let bonus = if spec.use_spellcasting_ability {
+                spell_mod.unwrap_or(0)
+            } else {
+                0
+            };
+            first.dice = if bonus == 0 {
+                ExprValue::Text(die.to_string())
+            } else {
+                ExprValue::Text(format!("{die}{bonus:+}"))
+            };
+        }
+        if let Some(dtype) = &spec.damage_type {
+            first.damage_type = crate::content::schema::DamageType(dtype.clone());
+        }
+    }
+    std::borrow::Cow::Owned(updated)
 }
 
 /// True when `attacker` is immune to illusory duplicates on `target` (blinded,

@@ -69,6 +69,8 @@ fn condition(id: &str, flags: Vec<ConditionFlag>) -> ConditionDef {
         max_source_distance_ft: None,
         unique_per_source: false,
         untargetable: false,
+        cannot_target_others: false,
+        weapon_enchant: None,
         modifiers: Vec::new(),
         triggers: Vec::new(),
         duration_default: None,

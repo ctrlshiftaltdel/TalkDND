@@ -967,7 +967,7 @@ fn has_main_dice_effect(effects: &[Effect]) -> bool {
             .iter()
             .any(|nested| matches!(nested, Effect::Damage(_))),
         Effect::Heal(heal) => heal.dice.is_some(),
-        Effect::TempHp(_) => true,
+        Effect::Damage(_) | Effect::TempHp(_) => true,
         _ => false,
     })
 }

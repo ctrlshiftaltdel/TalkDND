@@ -562,6 +562,7 @@ pub(in crate::engine) fn plan_spell_cast(
                 .zone
                 .as_ref()
                 .is_some_and(zones::zone_has_scalable_main_dice)
+            && !effects_have_weapon_enchant_scaling(state, &ability.effects)
         {
             bail!(
                 "`{}` has no main damage or heal effect to scale with `{dice}`",
@@ -570,6 +571,28 @@ pub(in crate::engine) fn plan_spell_cast(
         }
     }
     Ok(plan)
+}
+
+pub(super) fn effects_have_weapon_enchant_scaling(
+    state: &EncounterState,
+    effects: &[Effect],
+) -> bool {
+    effects.iter().any(|effect| match effect {
+        Effect::ApplyCondition(apply) => state
+            .content
+            .conditions
+            .get(&apply.condition)
+            .and_then(|def| def.weapon_enchant.as_ref())
+            .is_some_and(|w| !w.dice_by_character_level.is_empty()),
+        Effect::Choice(branches) => branches
+            .iter()
+            .any(|branch| effects_have_weapon_enchant_scaling(state, branch)),
+        Effect::If(branch) => {
+            effects_have_weapon_enchant_scaling(state, &branch.then)
+                || effects_have_weapon_enchant_scaling(state, &branch.otherwise)
+        }
+        _ => false,
+    })
 }
 
 /// Replaces the main damage/heal dice of the first matching effect
@@ -599,6 +622,13 @@ pub(in crate::engine) fn replace_main_dice(effects: &[Effect], dice: &str) -> Op
                     damage.dice = ExprValue::Text(dice.to_string());
                 }
                 patched[index] = Effect::Save(save);
+                return Some(patched);
+            }
+            Effect::Damage(damage) => {
+                let mut patched = effects.to_vec();
+                let mut damage = damage.clone();
+                damage.dice = ExprValue::Text(dice.to_string());
+                patched[index] = Effect::Damage(damage);
                 return Some(patched);
             }
             Effect::Heal(heal) if heal.dice.is_some() => {

@@ -186,6 +186,10 @@ pub struct UpcastSpec {
     /// Additional creature targets granted per slot level above the spell's base level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extra_targets_per_level: Option<u32>,
+    /// Additional area radius (in feet) granted per slot level above the spell's base level
+    /// (e.g. Confusion: +5 ft per slot level above 4th).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_radius_ft_per_level: Option<i32>,
 }
 
 /// Cantrip growth: display text plus a character-level to dice or attack-count
@@ -443,6 +447,10 @@ pub struct Ability {
     pub sustained_action: Option<SustainedActionSpec>,
     #[serde(default)]
     pub concentration: bool,
+    /// Optional slot level at or above which this ability no longer requires
+    /// concentration (e.g. Bestow Curse at slot 5+).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_concentration_at_slot: Option<u8>,
     #[serde(default)]
     pub duration: Option<Duration>,
     #[serde(default)]

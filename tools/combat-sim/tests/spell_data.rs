@@ -1973,6 +1973,79 @@ const EXPECTED_2014: &[Expectation] = &[
         range_text: "Self",
         duration_text: "Up to 1 minute",
     },
+    Expectation {
+        id: "shillelagh",
+        level: 0,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "Mistletoe, a shamrock leaf, and a club or quarterstaff.",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "Touch",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "heat-metal",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("A piece of iron and a flame.", None, false)),
+        ritual: false,
+        classes: &["bard", "druid"],
+        range_text: "60 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "bestow-curse",
+        level: 3,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["bard", "cleric", "wizard"],
+        range_text: "Touch",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "confusion",
+        level: 4,
+        school: ENCHANTMENT,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("Three walnut shells.", None, false)),
+        ritual: false,
+        classes: BARD_DRUID_SORCERER_WIZARD,
+        range_text: "90 feet",
+        duration_text: "Up to 1 minute",
+    },
+    Expectation {
+        id: "resilient-sphere",
+        level: 4,
+        school: EVOCATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some((
+            "A hemispherical piece of clear crystal and a matching hemispherical piece of gum arabic.",
+            None,
+            false,
+        )),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "30 feet",
+        duration_text: "Up to 1 minute",
+    },
 ];
 
 const EXPECTED_2024: &[Expectation] = &[
@@ -3746,6 +3819,71 @@ const EXPECTED_2024: &[Expectation] = &[
         range_text: "Self",
         duration_text: "up to 1 minute",
     },
+    Expectation {
+        id: "shillelagh",
+        level: 0,
+        school: TRANSMUTATION,
+        unit: BONUS_ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("mistletoe", None, false)),
+        ritual: false,
+        classes: DRUID_ONLY,
+        range_text: "Self",
+        duration_text: "1 minute",
+    },
+    Expectation {
+        id: "heat-metal",
+        level: 2,
+        school: TRANSMUTATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a piece of iron and a flame", None, false)),
+        ritual: false,
+        classes: &["bard", "druid"],
+        range_text: "60 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "bestow-curse",
+        level: 3,
+        school: NECROMANCY,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: None,
+        ritual: false,
+        classes: &["bard", "cleric", "wizard"],
+        range_text: "Touch",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "confusion",
+        level: 4,
+        school: ENCHANTMENT,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("three nut shells", None, false)),
+        ritual: false,
+        classes: BARD_DRUID_SORCERER_WIZARD,
+        range_text: "90 feet",
+        duration_text: "up to 1 minute",
+    },
+    Expectation {
+        id: "resilient-sphere",
+        level: 4,
+        school: ABJURATION,
+        unit: ACTION,
+        verbal: true,
+        somatic: true,
+        material: Some(("a glass sphere", None, false)),
+        ritual: false,
+        classes: &["wizard"],
+        range_text: "30 feet",
+        duration_text: "up to 1 minute",
+    },
 ];
 
 #[test]
@@ -4848,8 +4986,8 @@ fn wave_b11_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 133);
-    assert_eq!(EXPECTED_2024.len(), 134);
+    assert_eq!(EXPECTED_2014.len(), 138);
+    assert_eq!(EXPECTED_2024.len(), 139);
 
     // Misty Step uses Effect::Teleport in both editions.
     for reg in [&y2014, &y2024] {
@@ -4898,8 +5036,8 @@ fn wave_b12_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 133);
-    assert_eq!(EXPECTED_2024.len(), 134);
+    assert_eq!(EXPECTED_2014.len(), 138);
+    assert_eq!(EXPECTED_2024.len(), 139);
 
     // Lesser Restoration: 2014 Action (5 options) vs 2024 Bonus Action (4 options).
     assert_eq!(
@@ -4963,8 +5101,8 @@ fn wave_b13_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 133);
-    assert_eq!(EXPECTED_2024.len(), 134);
+    assert_eq!(EXPECTED_2014.len(), 138);
+    assert_eq!(EXPECTED_2024.len(), 139);
 
     // Jump: 2014 Action (no upcast) vs 2024 Bonus Action (+1 target/level upcast).
     assert_eq!(ability(&y2014, "jump").activation, Activation::Action);
@@ -5033,8 +5171,8 @@ fn wave_b14_structured_spells_and_edition_differences() {
     let y2014 = load(RULES_2014);
     let y2024 = load(RULES_2024);
 
-    assert_eq!(EXPECTED_2014.len(), 133);
-    assert_eq!(EXPECTED_2024.len(), 134);
+    assert_eq!(EXPECTED_2014.len(), 138);
+    assert_eq!(EXPECTED_2024.len(), 139);
 
     // Spider Climb: 2014 single target vs 2024 +1 target per slot level above 2.
     assert!(spell(&y2014, "spider-climb").upcast.is_none());
@@ -5074,4 +5212,63 @@ fn wave_b14_structured_spells_and_edition_differences() {
         assert_eq!(z.blocks_spells_up_to_level, Some(5));
         assert!(z.blocks_spells_scale_with_slot);
     }
+}
+
+#[test]
+fn wave_b15_structured_spells_and_edition_differences() {
+    use combat_sim::content::schema::ConditionFlag;
+
+    let y2014 = load(RULES_2014);
+    let y2024 = load(RULES_2024);
+
+    assert_eq!(EXPECTED_2014.len(), 138);
+    assert_eq!(EXPECTED_2024.len(), 139);
+
+    // Shillelagh: 2014 Touch no cantrip scaling vs 2024 Self + scaling 1d10/1d12/2d6 + Force choice.
+    assert!(spell(&y2014, "shillelagh").cantrip_scaling.is_none());
+    assert_eq!(
+        spell(&y2024, "shillelagh")
+            .cantrip_scaling
+            .as_ref()
+            .unwrap()
+            .dice_by_character_level
+            .get(&17)
+            .map(String::as_str),
+        Some("2d6")
+    );
+
+    // Bestow Curse: drops concentration at slot 5+ in both editions.
+    for reg in [&y2014, &y2024] {
+        assert_eq!(
+            ability(reg, "bestow-curse").no_concentration_at_slot,
+            Some(5)
+        );
+        assert_eq!(
+            spell(reg, "confusion")
+                .upcast
+                .as_ref()
+                .and_then(|u| u.extra_radius_ft_per_level),
+            Some(5)
+        );
+    }
+
+    // Confusion: 2014 blocks reactions only; 2024 blocks reactions and bonus actions.
+    assert!(!y2014
+        .conditions
+        .get("confused-2014")
+        .unwrap()
+        .flags
+        .contains(&ConditionFlag::NoBonusActions));
+    assert!(y2024
+        .conditions
+        .get("confused-2024")
+        .unwrap()
+        .flags
+        .contains(&ConditionFlag::NoBonusActions));
+
+    // Resilient Sphere: 2014 Evocation vs 2024 Abjuration; untargetable + cannot_target_others.
+    assert_eq!(spell(&y2014, "resilient-sphere").school, Some(EVOCATION));
+    assert_eq!(spell(&y2024, "resilient-sphere").school, Some(ABJURATION));
+    let rs = y2014.conditions.get("resilient-sphere").unwrap();
+    assert!(rs.untargetable && rs.cannot_target_others);
 }

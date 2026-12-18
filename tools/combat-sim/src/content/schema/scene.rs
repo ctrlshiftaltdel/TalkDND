@@ -15,6 +15,8 @@ pub enum ConditionFlag {
     Incapacitated,
     SpeedZero,
     NoReactions,
+    /// Holder cannot take Bonus Actions (e.g. 2024 Confusion).
+    NoBonusActions,
     NoOpportunityAttacks,
     NoOpportunityAttacksAgainst,
     StandUpHalfSpeed,
@@ -51,6 +53,29 @@ pub enum MirrorDuplicatesMode {
     /// After an attack hits the defender: roll `remaining` d6s; if any die is
     /// `>= min_die`, redirect the hit to a duplicate and destroy it.
     OnHitD6 { min_die: u32 },
+}
+
+/// Data-driven weapon enchantment applied by a condition (e.g. Shillelagh).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WeaponEnchantSpec {
+    /// Use the holder's spellcasting ability modifier (plus proficiency) for
+    /// matching melee weapon attacks and damage rolls.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub use_spellcasting_ability: bool,
+    /// Base replacement damage die (e.g. `"1d8"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_die: Option<String>,
+    /// Optional character-level scaling table overriding `damage_die`
+    /// (e.g. 2024 Shillelagh: `5 -> 1d10`, `11 -> 1d12`, `17 -> 2d6`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dice_by_character_level: BTreeMap<u8, String>,
+    /// Optional replacement damage type (e.g. `"force"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_type: Option<String>,
+    /// Optional weapon ID/name substring filters (empty matches any melee weapon).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weapons: Vec<String>,
 }
 
 fn is_zero_i8(value: &i8) -> bool {
@@ -125,6 +150,13 @@ pub struct ConditionDef {
     /// by attacks, spells, or area effects (e.g. Banishment).
     #[serde(default, skip_serializing_if = "is_false")]
     pub untargetable: bool,
+    /// When true, the holder cannot attack or target other creatures outside its
+    /// own enclosure (e.g. Resilient Sphere).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cannot_target_others: bool,
+    /// Optional weapon enchantment modifying matching melee weapon attacks (e.g. Shillelagh).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weapon_enchant: Option<WeaponEnchantSpec>,
     #[serde(default)]
     pub modifiers: Vec<Modifier>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -488,3 +488,80 @@ conditions:
     implies: [incapacitated]
     untargetable: true
     manual: "Removed to a harmless demiplane (or home plane) for the duration: Incapacitated and untargetable until the spell ends."
+  - id: shillelagh-2014
+    name: Shillelagh (2014)
+    weapon_enchant:
+      use_spellcasting_ability: true
+      damage_die: "1d8"
+      weapons: [club, quarterstaff]
+    manual: "Club or quarterstaff uses spellcasting ability for melee attack/damage rolls, deals 1d8 magical bludgeoning damage."
+  - id: shillelagh-2024
+    name: Shillelagh (2024)
+    weapon_enchant:
+      use_spellcasting_ability: true
+      damage_die: "1d8"
+      dice_by_character_level: {5: "1d10", 11: "1d12", 17: "2d6"}
+      weapons: [club, quarterstaff]
+    manual: "Club or quarterstaff uses spellcasting ability for melee attack/damage rolls, scaling 1d8/1d10/1d12/2d6."
+  - id: shillelagh-2024-force
+    name: Shillelagh (2024, Force)
+    weapon_enchant:
+      use_spellcasting_ability: true
+      damage_die: "1d8"
+      dice_by_character_level: {5: "1d10", 11: "1d12", 17: "2d6"}
+      damage_type: force
+      weapons: [club, quarterstaff]
+    manual: "Club or quarterstaff uses spellcasting ability for melee attack/damage rolls, dealing scaling 1d8/1d10/1d12/2d6 Force damage."
+  - id: heat-metal-disadv
+    name: Heat Metal (Disadvantage)
+    modifiers:
+      - {applies: attack_roll, effect: disadvantage}
+      - {applies: check, effect: disadvantage}
+    manual: "Disadvantage on attack rolls and ability checks until the start of the caster's next turn."
+  - id: bestow-curse-attack
+    name: Bestow Curse (Attacks)
+    modifiers:
+      - {applies: attack_roll, effect: disadvantage}
+    manual: "Disadvantage on attack rolls against the caster while cursed."
+  - id: bestow-curse-checks-saves
+    name: Bestow Curse (Checks & Saves)
+    modifiers:
+      - {applies: check, effect: disadvantage}
+      - {applies: save, effect: disadvantage}
+    manual: "Disadvantage on ability checks and saving throws for the chosen ability while cursed."
+  - id: bestow-curse-turn
+    name: Bestow Curse (Wasted Action)
+    triggers:
+      - on: start_of_turn
+        effects: [{note: "Bestow Curse: make a Wisdom saving throw or waste this turn's action (2014: do nothing; 2024: forced to take Dodge)."}]
+    manual: "At the start of each turn, must succeed on a WIS save or lose the turn's action (2014) / take Dodge (2024)."
+  - id: bestow-curse-necrotic
+    name: Bestow Curse (Necrotic)
+    manual: "Caster's attacks and spells deal an extra 1d8 necrotic damage to this target while cursed."
+  - id: bestow-curse-rider
+    name: Bestow Curse (Caster Rider)
+    triggers:
+      - on: on_hit
+        when: {linked_is_target: true}
+        effects: [{damage: {dice: "1d8", type: necrotic}}]
+    manual: "Deals an extra 1d8 necrotic damage on hits against the cursed target."
+  - id: confused-2014
+    name: Confused (2014)
+    flags: [no_reactions]
+    triggers:
+      - on: start_of_turn
+        effects: [{note: "Confusion (2014): roll 1d10 (1: random move + no action; 2-6: no move/action; 7-8: melee attack random adjacent; 9-10: act normally)."}]
+    manual: "Cannot take reactions; rolls 1d10 at start of turn for behavior; repeats WIS save at end of turn."
+  - id: confused-2024
+    name: Confused (2024)
+    flags: [no_reactions, no_bonus_actions]
+    triggers:
+      - on: start_of_turn
+        effects: [{note: "Confusion (2024): roll 1d10 (1: random d4 move + no action; 2-6: no move/action; 7-8: melee attack random in reach; 9-10: choose behavior)."}]
+    manual: "Cannot take Bonus Actions or Reactions; rolls 1d10 at start of turn for behavior; repeats WIS save at end of turn."
+  - id: resilient-sphere
+    name: Resilient Sphere
+    flags: [speed_halved]
+    untargetable: true
+    cannot_target_others: true
+    manual: "Enclosed in an impervious force sphere: untargetable from outside, cannot harm/target creatures outside, moves at half speed; destroyed by Disintegrate."

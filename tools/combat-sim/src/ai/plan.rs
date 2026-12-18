@@ -515,6 +515,7 @@ pub(super) fn condition_def_value(definition: &ConditionDef) -> f64 {
             ConditionFlag::Incapacitated => 1.2,
             ConditionFlag::SpeedZero => 0.5,
             ConditionFlag::NoReactions => 0.25,
+            ConditionFlag::NoBonusActions => 0.15,
             ConditionFlag::NoOpportunityAttacks => 0.2,
             ConditionFlag::NoOpportunityAttacksAgainst => 0.15,
             ConditionFlag::StandUpHalfSpeed => 0.1,

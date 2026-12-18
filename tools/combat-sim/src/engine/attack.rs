@@ -1332,6 +1332,12 @@ pub(super) fn spend_action(
             state.combatants[index].action_used = true;
         }
         Activation::Bonus => {
+            if has_flag(state, index, ConditionFlag::NoBonusActions) {
+                bail!(
+                    "`{}` cannot take bonus actions right now",
+                    state.combatants[index].name
+                );
+            }
             if state.combatants[index].bonus_action_used {
                 bail!(
                     "`{}` has already used a bonus action this turn",

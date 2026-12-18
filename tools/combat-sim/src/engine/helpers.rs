@@ -463,6 +463,30 @@ pub(super) fn is_untargetable(state: &EncounterState, index: usize) -> bool {
     })
 }
 
+pub(super) fn ensure_can_target_other(
+    state: &EncounterState,
+    actor: usize,
+    target: usize,
+) -> Result<()> {
+    if actor == target {
+        return Ok(());
+    }
+    let blocked = state.combatants[actor].conditions.iter().any(|active| {
+        state
+            .content
+            .conditions
+            .get(&active.condition)
+            .is_some_and(|def| def.cannot_target_others)
+    });
+    if blocked {
+        bail!(
+            "`{}` cannot target or affect creatures outside its enclosure",
+            state.combatants[actor].name
+        );
+    }
+    Ok(())
+}
+
 pub(super) fn ensure_targetable(state: &EncounterState, index: usize) -> Result<()> {
     let combatant = &state.combatants[index];
     if combatant.dormant {

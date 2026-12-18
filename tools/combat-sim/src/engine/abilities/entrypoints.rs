@@ -143,6 +143,7 @@ fn prepare_ability_use(
     if !is_self_source_area(&resolved.ability) {
         let damaging = effects_have_damage(&resolved.ability.effects);
         for target in &targets {
+            ensure_can_target_other(state, actor, *target)?;
             ensure_not_charmed_target(state, actor, *target, damaging)?;
         }
     }

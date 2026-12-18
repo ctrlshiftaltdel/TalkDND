@@ -117,18 +117,35 @@ pub(in crate::engine) fn use_resolved_ability(
                     }
                 }
             }
+            let scaled_area = ability.area.as_ref().map(|spec| {
+                let extra = ability
+                    .spell
+                    .as_ref()
+                    .and_then(|s| s.upcast.as_ref())
+                    .and_then(|u| u.extra_radius_ft_per_level)
+                    .unwrap_or(0);
+                let base_slot = ability.slot_level.unwrap_or(0);
+                let steps = cast.slot_level.map_or(0, |s| (s - base_slot).max(0));
+                if extra > 0 && steps > 0 {
+                    let mut cloned = spec.clone();
+                    cloned.radius = cloned.radius.saturating_add(extra.saturating_mul(steps));
+                    cloned
+                } else {
+                    spec.clone()
+                }
+            });
             let facing = zone_area_facing(
                 state,
                 actor,
                 &center_position,
                 center.creature,
-                ability.area.as_ref(),
+                scaled_area.as_ref(),
             );
             effective_targets = area_targets(
                 state,
                 &center_position,
                 center.creature,
-                ability.area.as_ref(),
+                scaled_area.as_ref(),
                 facing,
             )?;
         }
@@ -524,13 +541,23 @@ pub(in crate::engine) fn use_resolved_ability(
     if manual_confirmed {
         log.log(format_args!("MANUAL CONFIRMED: {}", ability.display_name()));
     }
-    if ability.concentration && !settlement.concentration_started {
+    for &target in &effective_targets {
+        ensure_can_target_other(state, actor, target)?;
+    }
+    let requires_concentration = ability.concentration
+        && !ability
+            .no_concentration_at_slot
+            .is_some_and(|min| slot_level.is_some_and(|s| s >= i32::from(min)));
+    if requires_concentration && !settlement.concentration_started {
         begin_concentration_with_rng(state, actor, ability, cast_level, rng, log);
     }
     if let Some(manual) = &ability.manual {
         log.log(format_args!("MANUAL: {manual}"));
     }
     let mut effect_source = source.clone();
+    if !requires_concentration {
+        effect_source.concentration = false;
+    }
     if let Some(slot_level) = slot_level {
         effect_source.slot_level = Some(slot_level);
     }
@@ -605,7 +632,8 @@ pub(in crate::engine) fn use_resolved_ability(
                 None if ability
                     .zone
                     .as_ref()
-                    .is_some_and(zones::zone_has_scalable_main_dice) =>
+                    .is_some_and(zones::zone_has_scalable_main_dice)
+                    || casting::effects_have_weapon_enchant_scaling(state, &ability.effects) =>
                 {
                     std::borrow::Cow::Borrowed(&ability.effects)
                 }
