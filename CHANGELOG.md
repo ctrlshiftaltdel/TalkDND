@@ -4,6 +4,37 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.26.0 — 2026-12-19
+
+### 新功能
+
+- **Phase L3.1：2024 DMG 堡垒系统（PR #597）**：
+  - 新增 `talkdnd bastion init|facility|turn` 及独立版本化 sidecar `Saves/<slot>/bastion.yaml`（自动纳入 `integrity.yaml` 与 `checkpoint snapshot/restore`，`5e-*` 2014 存档默认拒绝除非经 `house-rules` 显式授权）：按 5/9/13/17 级校验特殊设施上限、支持 7 天世界时钟触发 Bastion Turn 与 `Maintain` d100 堡垒事件表。
+- **Phase L3.2：DMG 宝藏堆生成、充能魔法物品与法术卷轴（PR #597）**：
+  - 新增 `talkdnd treasure roll --cr ... --kind individual|hoard [--edition auto] [--into-loot] [--seed N]`：严格隔离 2014（表 A–I）与 2024（Arcana/Armaments/Implements/Relics）随机表并遵守 SRD/已解锁 FULL 版权边界，全部掷骰走统一 RNG 并写入 `rolls.log`。
+  - 角色卡物品项支持可选 `charges`（`char <who> item charge|recharge`，归零触发 `d20=1` 损毁检定）；新增 `combat-sim cast <who> <spell> --scroll` 校验卷轴消耗、职业法术表资格与超环 `DC = 10 + 环级` 检定。
+- **Phase L3.3：变形叠加层、模板召唤、骑乘、水下与动态光源（PR #598）**：
+  - 新增 `combat-sim form`（`FormOverlay` 统一覆盖 Wild Shape 与 Polymorph：2014 替换野兽 HP 池并精确结算归零溢出伤害回本体 vs 2024 保留本体 HP 并授予 Temp HP）、`combat-sim summon`（专注绑定模板召唤物，破专注/死亡/到期自动退场清理）、`combat-sim mount|dismount`、`terrain: underwater` 水下环境规则、附着实体的 `LightSource` 动态光源、2024 攻击动作免费拔/收武器与可选 `OptionalRule::Encumbrance`（默认关闭）。
+- **Phase L3.4：非战斗危机子系统（PR #598）**：
+  - 扩展 `talkdnd travel` 荒野探索循环（`--forage --navigate --weather --encounter-check` 与强制行军批量 CON 豁免）、新增 DMG 追逐战 `talkdnd chase`（相对距离、免费冲刺池 `3 + CON`、并发症表与脱视逃脱）及技能挑战/复杂陷阱 `talkdnd challenge`（复用 `clocks.yaml` 进度与先攻 20 触发节点）。
+- **Phase L3.5：AI DM 专属体验工具与跨版纠偏（PR #598）**：
+  - 新增只读不对称感官简报 `talkdnd perception-brief`（聚合光照/遮蔽、感官、被动检定与语言）、长战役导演简报 `talkdnd director brief`（DM-only：沉睡任务、临满时钟、NPC 声线/诉求、残血压力与聚光灯均衡）、`entity voice` 声线/诉求扩展，以及 `5.5e-*` 存档 `start` 摘要中的 2024 高频易错差异提示。
+- **Phase L3.6：跨平台轻量成长提交设计 RFC（PR #598）**：
+  - 新增只读设计文档 `docs/decisions/2026-12-19-cross-platform-advancement-rfc.md`，在不触动 Linux ext4 D 协议、不解冻 Phase J3 的前提下评估 Windows/macOS 轻量单机成长提交方案。
+
+### 变更
+
+- 同步更新 `LetsPlay/docs/{combat,travel,entities,layout,character-data,spellcasting}.md` 与 `docs/PROJECT-CHARTER.md` Decision Log；`LetsPlay/AGENTS.md` 保持 150 行上限，工作区零新增第三方依赖，`tools/combat-sim/src` 维持只读（`0` 可写文件）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.26.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变。
+- 四 crate 版本同步从 `1.25.0` 升至 `1.26.0`。
+
+### 已知限制
+
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界（跨平台轻量方案仅产出只读 RFC 待所有者审阅）。
+
 ## v1.25.0 — 2026-12-19
 
 ### 新功能
