@@ -46,7 +46,8 @@ pub fn query_entities(save_dir: &Path, include_dm: bool) -> Result<Vec<EntityRow
 }
 
 /// Query structured `clocks` rows directly from SQLite.
-pub fn query_clocks(save_dir: &Path) -> Result<Vec<ClockRow>> {
+/// Hides `dm_only` entries unless `include_dm` is true.
+pub fn query_clocks(save_dir: &Path, include_dm: bool) -> Result<Vec<ClockRow>> {
     let conn = open_ro(&db_path(save_dir))?;
     let mut stmt = conn
         .prepare("SELECT id, title, kind, segments, progress, state, payload_json FROM clocks ORDER BY id")
@@ -66,13 +67,17 @@ pub fn query_clocks(save_dir: &Path) -> Result<Vec<ClockRow>> {
         .context("execute clocks query")?;
     let mut out = Vec::new();
     for r in rows {
-        out.push(r?);
+        let row = r?;
+        if include_dm || player_row(&row.payload_json, false) {
+            out.push(row);
+        }
     }
     Ok(out)
 }
 
 /// Query structured `memory_entries` rows directly from SQLite.
-pub fn query_memory(save_dir: &Path) -> Result<Vec<MemoryRow>> {
+/// Hides non-`player-confirmed` / `dm_only` entries unless `include_dm` is true.
+pub fn query_memory(save_dir: &Path, include_dm: bool) -> Result<Vec<MemoryRow>> {
     let conn = open_ro(&db_path(save_dir))?;
     let mut stmt = conn
         .prepare("SELECT id, kind, summary, payload_json FROM memory_entries ORDER BY id")
@@ -89,7 +94,10 @@ pub fn query_memory(save_dir: &Path) -> Result<Vec<MemoryRow>> {
         .context("execute memory_entries query")?;
     let mut out = Vec::new();
     for r in rows {
-        out.push(r?);
+        let row = r?;
+        if include_dm || player_row(&row.payload_json, true) {
+            out.push(row);
+        }
     }
     Ok(out)
 }
@@ -133,20 +141,8 @@ fn player_row(payload: &str, memory: bool) -> bool {
 pub fn query_table(save_dir: &Path, table: QueryTable, include_dm: bool) -> Result<QueryResult> {
     match table {
         QueryTable::Entities => Ok(QueryResult::Entities(query_entities(save_dir, include_dm)?)),
-        QueryTable::Clocks => {
-            let mut rows = query_clocks(save_dir)?;
-            if !include_dm {
-                rows.retain(|row| player_row(&row.payload_json, false));
-            }
-            Ok(QueryResult::Clocks(rows))
-        }
-        QueryTable::Memory => {
-            let mut rows = query_memory(save_dir)?;
-            if !include_dm {
-                rows.retain(|row| player_row(&row.payload_json, true));
-            }
-            Ok(QueryResult::Memory(rows))
-        }
+        QueryTable::Clocks => Ok(QueryResult::Clocks(query_clocks(save_dir, include_dm)?)),
+        QueryTable::Memory => Ok(QueryResult::Memory(query_memory(save_dir, include_dm)?)),
         QueryTable::Sandbox => Ok(QueryResult::Sandbox(query_sandbox_pois(save_dir)?)),
     }
 }

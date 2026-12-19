@@ -453,6 +453,7 @@ pub(super) struct SimCombatantSummary {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_simulate(
     sources: &ContentSources,
+    ruleset: Option<&str>,
     state_name: Option<&Path>,
     seed: Option<u64>,
     json: bool,
@@ -474,7 +475,7 @@ pub(super) fn run_simulate(
         return Err(anyhow!("--max-rounds must be at least 1"));
     }
     let state = if let Some(encounter) = encounter {
-        let content = load_content(sources)?;
+        let content = load_content_with_ruleset(sources, ruleset)?;
         let party = resolve_party(sources, party)?;
         let options = NewEncounter {
             encounter,

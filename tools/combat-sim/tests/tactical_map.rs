@@ -540,6 +540,7 @@ fn explicit_rules_persist_for_new_and_quick_with_layered_library() {
         let state = combat_sim::state::EncounterState::load(&path).unwrap();
         assert_eq!(state.content.ruleset, "2014");
     }
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -575,6 +576,7 @@ fn balance_distinguishes_defeat_from_party_death() {
         report["enemy_win_pct"].as_f64().unwrap() > report["tpk_pct"].as_f64().unwrap(),
         "{out}"
     );
+    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -604,4 +606,44 @@ fn combat_manual_form_summon_light_and_swap_examples_run() {
         let (ok, out, err) = run_sim(&args);
         assert!(ok, "{command}: {out} {err}");
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn explicit_rules_apply_to_simulate_and_content_pack_list() {
+    let dir = temp_dir("rules-sim-pack");
+    let (adv, _) = write_grid_fixture(&dir);
+    let lib = rules_lib();
+    let (ok, out, err) = run_sim(&[
+        "--lib",
+        lib.to_str().unwrap(),
+        "--adventure",
+        adv.to_str().unwrap(),
+        "--rules",
+        "2014",
+        "--seed",
+        "5",
+        "simulate",
+        "--encounter",
+        "cavern-fight",
+        "--party",
+        "hero",
+        "--runs",
+        "1",
+        "--json",
+    ]);
+    assert!(ok, "{out} {err}");
+
+    let (ok, out, err) = run_sim(&[
+        "--lib",
+        lib.to_str().unwrap(),
+        "--rules",
+        "2014",
+        "content",
+        "pack",
+        "list",
+    ]);
+    assert!(ok, "{out} {err}");
+    assert!(out.contains("2014") && !out.contains("2024"), "{out}");
+    let _ = fs::remove_dir_all(&dir);
 }

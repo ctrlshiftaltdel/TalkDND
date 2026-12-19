@@ -542,9 +542,12 @@ pub fn mount_creature(
     let space = state
         .space()
         .ok_or_else(|| anyhow!("mounting requires a scene"))?;
+    let cover = spatial_cover_result(state, rider_idx, mount_idx)
+        .map(|result| result.degree)
+        .unwrap_or_else(|| space.cover(&rider_pos, &mount_pos));
     if !spatial_can_reach(state, rider_idx, mount_idx, 5)
         .unwrap_or_else(|| space.can_reach(&rider_pos, &mount_pos, 5))
-        || space.cover(&rider_pos, &mount_pos) == Cover::Total
+        || cover == Cover::Total
     {
         bail!("mount must be reachable within 5 feet");
     }

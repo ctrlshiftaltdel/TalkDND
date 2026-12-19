@@ -296,7 +296,7 @@ pub fn resolve_session(save: &Path, input: &str) -> String {
 }
 
 /// Append one line to the newest session log (skipped when there is none).
-fn entity_log(save: &Path, dm_only: bool, line: &str) -> Result<()> {
+pub(crate) fn dm_log_line(save: &Path, dm_only: bool, line: &str) -> Result<()> {
     let mark = if dm_only { "［DM］" } else { "" };
     log_line(save, &format!("{mark}{}", line.replace(['\r', '\n'], " ")))
 }
@@ -528,7 +528,7 @@ pub fn add_with_attitude(
             entities,
         },
     )?;
-    entity_log(
+    dm_log_line(
         save,
         dm_only,
         &format!("实体 {id} 登记：{kind}「{name}」（首见 {first_seen}）"),
@@ -663,7 +663,7 @@ pub fn rename(save: &Path, key: &str, new_name: &str) -> Result<String> {
     }
     e.name = new_name.to_string();
     store(save, &ledger)?;
-    entity_log(
+    dm_log_line(
         save,
         ledger.entities[pos].dm_only,
         &format!("实体 {id} 改名：{old_name} → {new_name}（旧名保留为别名）"),
@@ -689,7 +689,7 @@ pub fn retire(save: &Path, key: &str) -> Result<String> {
         .context("entity vanished mid-retire")?;
     ledger.entities[pos].status = "retired".into();
     store(save, &ledger)?;
-    entity_log(
+    dm_log_line(
         save,
         ledger.entities[pos].dm_only,
         &format!("实体 {id}（{name}）退役；记录保留"),
@@ -733,7 +733,7 @@ pub fn set_attitude(save: &Path, key: &str, value: &str) -> Result<String> {
         Some(att) => format!("态度设为 {att}"),
         None => "态度已清除".to_string(),
     };
-    entity_log(
+    dm_log_line(
         save,
         ledger.entities[pos].dm_only,
         &format!("实体 {id}（{name}）{desc}"),
@@ -803,7 +803,7 @@ pub fn set_voice(
         parts.join("，")
     };
     // Never echo DM-only agenda text into the player-readable session log.
-    entity_log(
+    dm_log_line(
         save,
         ledger.entities[pos].dm_only,
         &format!("实体 {id}（{name}）{desc}"),

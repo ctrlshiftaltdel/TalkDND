@@ -442,7 +442,7 @@ pub fn fly(
     let index = state
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
-    ensure_can_act(state, index)?;
+    ensure_mobile_actor(state, index)?;
     let scene = state
         .scene
         .as_deref()

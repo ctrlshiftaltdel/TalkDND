@@ -407,7 +407,7 @@ fn sql_queries_return_structured_rows_and_filter_dm_only_entities() {
         .any(|e| e.id == "item-obsidian-key" && e.visibility == "dm_only"));
 
     // Clocks
-    let clocks = query_clocks(&dir).unwrap();
+    let clocks = query_clocks(&dir, false).unwrap();
     assert_eq!(clocks.len(), 1);
     assert_eq!(clocks[0].id, "clk-ritual");
     assert_eq!(clocks[0].title, "Blood Moon Ritual");
@@ -417,11 +417,14 @@ fn sql_queries_return_structured_rows_and_filter_dm_only_entities() {
     assert_eq!(clocks[0].state, "active");
 
     // Memory
-    let memories = query_memory(&dir).unwrap();
-    assert_eq!(memories.len(), 2);
-    assert_eq!(memories[0].id, "M-001");
-    assert_eq!(memories[0].kind, "player-confirmed");
-    assert!(memories[0].summary.contains("Willowbrook"));
+    let pub_memories = query_memory(&dir, false).unwrap();
+    assert_eq!(pub_memories.len(), 1);
+    assert_eq!(pub_memories[0].id, "M-001");
+    assert_eq!(pub_memories[0].kind, "player-confirmed");
+    assert!(pub_memories[0].summary.contains("Willowbrook"));
+
+    let all_memories = query_memory(&dir, true).unwrap();
+    assert_eq!(all_memories.len(), 2);
 
     // Sandbox POIs
     let pois = query_sandbox_pois(&dir).unwrap();

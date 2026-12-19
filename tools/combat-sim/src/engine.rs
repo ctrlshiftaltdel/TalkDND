@@ -342,12 +342,14 @@ pub use abilities::*;
 pub(crate) use abilities::is_self_source_area;
 pub use actions::*;
 pub use attack::*;
+pub(crate) use attack::{is_spell_attack, simple_attack_forecast_with_ability};
 pub use concentration::*;
 pub use conditions::*;
 pub use damage::*;
 use effects::*;
 pub use flight::*;
 pub use forms_env::*;
+pub(crate) use helpers::ability_name_from_attack_kind;
 pub use helpers::*;
 pub use map::*;
 use modifiers::*;
@@ -362,7 +364,7 @@ pub use saves::*;
 pub use senses::*;
 use spatial::*;
 pub(crate) use spatial::{
-    spatial_body_distance, spatial_can_reach, spatial_can_reach_from_position,
+    effective_speed, spatial_body_distance, spatial_can_reach, spatial_can_reach_from_position,
     spatial_distance_from_position, spatial_query_enabled,
 };
 pub use standard_actions::*;

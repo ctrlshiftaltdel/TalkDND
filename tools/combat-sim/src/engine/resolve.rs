@@ -116,9 +116,7 @@ pub(super) fn resolve_attack_inner(
     let fast_path = source.is_none()
         && !has_modifier_sources(state, attacker)
         && !has_modifier_sources(state, target);
-    let attack_ability = profile
-        .ability
-        .or_else(|| ability_name_from_attack_kind(profile.kind, &state.combatants[attacker]));
+    let attack_ability = profile.effective_ability(&state.combatants[attacker]);
     if heavy_encumbrance(state, attacker, attack_ability) {
         has_disadvantage = true;
         disadvantage_sources.push("heavy encumbrance".to_string());

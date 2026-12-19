@@ -1688,6 +1688,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             ai,
         } => run_simulate(
             &sources,
+            rules.as_deref(),
             state.as_deref(),
             seed,
             json,

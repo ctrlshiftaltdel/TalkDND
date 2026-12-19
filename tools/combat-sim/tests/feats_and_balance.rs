@@ -781,6 +781,13 @@ fn balance_fails_closed_on_invalid_inputs_and_reflects_wounded_party_state() {
     assert!(wounded_report.enemy_win_pct >= 10.0);
     assert_eq!(wounded_report.tpk_pct, 0.0);
     assert!(!wounded_report.tpk_alert);
+    assert!(
+        matches!(wounded_report.risk_band.as_str(), "high" | "deadly"),
+        "expected high/deadly risk band, got {}",
+        wounded_report.risk_band
+    );
+    assert_eq!(wounded_report.suggestions[0].action, "remove");
+    assert!(format_balance_report(&wounded_report).contains("[HIGH DEFEAT RISK]"));
     let lethal_report = evaluate_balance(
         &registry,
         &BalanceRequest {

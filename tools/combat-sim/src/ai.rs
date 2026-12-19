@@ -503,10 +503,16 @@ impl Ai {
             }
         }
         if engine::is_controlled_mount(state, actor) {
-            let mount = &state.combatants[actor];
-            if !mount.action_used && mount.speed_left > 0 {
-                let name = mount.name.clone();
-                engine::dodge(state, &name, false, rng, log)?;
+            if !state.combatants[actor].action_used
+                && engine::effective_speed(state, actor) > 0
+                && !engine::has_condition_flag(
+                    state,
+                    actor,
+                    crate::content::schema::ConditionFlag::SpeedZero,
+                )
+            {
+                let name = state.combatants[actor].name.clone();
+                let _ = engine::dodge(state, &name, false, rng, log);
             }
             return Ok(());
         }
@@ -915,12 +921,31 @@ impl Ai {
                 {
                     engine::forecast_attack(state, actor, target, attack)
                 } else {
-                    engine::simple_attack_forecast(
+                    let attack_ability = attack.ability.or_else(|| {
+                        if attack
+                            .to_hit
+                            .as_ref()
+                            .is_some_and(|v| engine::is_spell_attack(&action.tags, v))
+                        {
+                            state.combatants[actor]
+                                .creature
+                                .spellcasting
+                                .as_ref()
+                                .map(|sc| sc.ability)
+                        } else {
+                            engine::ability_name_from_attack_kind(
+                                attack.kind,
+                                &state.combatants[actor],
+                            )
+                        }
+                    });
+                    engine::simple_attack_forecast_with_ability(
                         state,
                         actor,
                         target,
                         action.to_hit,
                         attack.kind,
+                        attack_ability,
                         action.reach,
                         attack.range,
                     )
@@ -1051,12 +1076,22 @@ impl Ai {
                 let forecast = if !engine::combatant_has_modifier_sources(state, actor)
                     && !engine::combatant_has_modifier_sources(state, target)
                 {
-                    engine::simple_attack_forecast(
+                    let attack_ability = if engine::is_spell_attack(tags, &effect.to_hit) {
+                        state.combatants[actor]
+                            .creature
+                            .spellcasting
+                            .as_ref()
+                            .map(|sc| sc.ability)
+                    } else {
+                        engine::ability_name_from_attack_kind(effect.kind, &state.combatants[actor])
+                    };
+                    engine::simple_attack_forecast_with_ability(
                         state,
                         actor,
                         target,
                         *to_hit,
                         effect.kind,
+                        attack_ability,
                         5,
                         range.map(|range| [range, range]),
                     )

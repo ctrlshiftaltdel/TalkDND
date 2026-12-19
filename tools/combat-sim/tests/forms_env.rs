@@ -559,3 +559,215 @@ fn variant_encumbrance_imports_weight_and_uses_strict_thresholds() {
     .unwrap();
     assert!(log.join(" ").contains("heavy encumbrance"), "{log:?}");
 }
+
+#[test]
+fn heavy_encumbrance_skips_mental_attacks_and_applies_to_initiative() {
+    let yaml = base_yaml("", "bright")
+        .replace(
+            "abilities: {str: 10, dex: 14, con: 12, int: 10, wis: 14, cha: 10}",
+            "carried_weight_lb: 100.5\n    spellcasting: {ability: int, attack: 6, dc: 14}\n    abilities: {str: 10, dex: 14, con: 12, int: 16, wis: 14, cha: 16}",
+        )
+        .replace(
+            "      - id: dagger",
+            "      - id: hexblade\n        name: Hexblade\n        kind: melee\n        ability: cha\n        to_hit: \"+6\"\n        damage: [{dice: \"1d8+3\", type: slashing}]\n      - id: dagger",
+        )
+        + r#"
+abilities:
+  - id: arcane-bolt
+    name: Arcane Bolt
+    tags: [spell, cantrip]
+    activation: action
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: ranged
+          damage: [{dice: "1d10", type: force}]
+"#;
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    st.encounter_options.encumbrance = true;
+    let hero = st.find_index("Hero").unwrap();
+    let foe = st.find_index("Foe").unwrap();
+    st.combatants[hero].creature = {
+        let mut c = (*st.combatants[hero].creature).clone();
+        c.actions = Some(vec![combat_sim::content::schema::AbilityEntry::Ref(
+            combat_sim::content::schema::AbilityRef {
+                reference: "arcane-bolt".into(),
+                params: Default::default(),
+                cost: None,
+                name: None,
+            },
+        )]);
+        std::sync::Arc::new(c)
+    };
+    let mut rng = seeded_rng(5);
+    let mut log = Vec::new();
+    engine::init(&mut st, &[], &mut rng, &mut log).unwrap();
+    let hero_init_line = log
+        .iter()
+        .find(|line| line.starts_with("Initiative Hero:"))
+        .expect("Hero initiative log");
+    assert!(
+        hero_init_line.contains("dis→"),
+        "heavily encumbered Hero should roll initiative with disadvantage: {hero_init_line}"
+    );
+
+    log.clear();
+    let bolt_effect = combat_sim::content::schema::AttackEffect {
+        to_hit: combat_sim::content::schema::ExprValue::Text("{spell_attack}".into()),
+        kind: combat_sim::content::schema::AttackKind::Ranged,
+        damage: vec![],
+        half_on_miss: false,
+        on_hit: vec![],
+        on_miss: vec![],
+        properties: vec![],
+        mastery: None,
+    };
+    let forecast = engine::forecast_attack_effect(
+        &st,
+        hero,
+        foe,
+        &bolt_effect,
+        &["spell".into()],
+        &Default::default(),
+        None,
+        Some(60),
+    );
+    assert!(
+        !forecast.disadvantage,
+        "INT spell attack should not suffer heavy encumbrance disadvantage: {forecast:?}"
+    );
+
+    engine::use_ability(
+        &mut st,
+        "Hero",
+        "arcane-bolt",
+        &engine::UseOptions {
+            targets: vec!["Foe".into()],
+            ..Default::default()
+        },
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        !log.join(" ").contains("heavy encumbrance"),
+        "INT spell attack resolution should not suffer heavy encumbrance: {log:?}"
+    );
+
+    log.clear();
+    st.combatants[hero].action_used = false;
+    st.combatants[foe].set_cell(1, 1, "start");
+    engine::attack(
+        &mut st,
+        "Hero",
+        "Foe",
+        "hexblade",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        !log.join(" ").contains("heavy encumbrance"),
+        "CHA weapon attack should not suffer heavy encumbrance: {log:?}"
+    );
+}
+
+#[test]
+fn controlled_mount_ai_flying_rider_drop_and_large_cover() {
+    let yaml = base_yaml("", "bright")
+        .replace(
+            "speed: {walk: 60}",
+            "size: large\n    speed: {walk: 60, fly: 60}\n    attacks:\n      - id: hooves\n        name: Hooves\n        kind: melee\n        to_hit: \"+5\"\n        damage: [{dice: \"2d6+3\", type: bludgeoning}]",
+        )
+        .replace("a.....b", "a...#.b")
+        .replace("legend:", "legend:\n        \"#\": {wall: true}");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let hero = st.find_index("Hero").unwrap();
+    let horse = st.find_index("Warhorse").unwrap();
+    let foe = st.find_index("Foe").unwrap();
+    // Place Large (2x2) Warhorse at (2,0)-(3,1) and Hero adjacent at (1,1);
+    // wall at (4,0) is elsewhere so mount_creature succeeds via spatial footprint checks.
+    st.combatants[horse].set_cell(2, 0, "start");
+    st.combatants[hero].set_cell(1, 1, "start");
+    st.combatants[foe].set_cell(6, 0, "far");
+
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(17);
+    mount_creature(&mut st, "Hero", "Warhorse", false, &mut log).unwrap();
+
+    // Wall fully blocking line between Hero and Warhorse must still fail.
+    let mut blocked = load_ruleset_state(
+        "real-2024.yaml",
+        &base_yaml("", "bright")
+            .replace("a.....b", "a.#...b")
+            .replace("legend:", "legend:\n        \"#\": {wall: true}"),
+    );
+    let bh = blocked.find_index("Hero").unwrap();
+    let bm = blocked.find_index("Warhorse").unwrap();
+    blocked.combatants[bh].set_cell(1, 0, "start");
+    blocked.combatants[bm].set_cell(3, 0, "start");
+    assert!(mount_creature(&mut blocked, "Hero", "Warhorse", false, &mut log).is_err());
+
+    // Controlled flying mount can take off and land cleanly.
+    engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 0, &mut log).unwrap();
+
+    // Controlled mount AI takes Dodge even when speed_left == 0 (effective_speed > 0).
+    engine::init(
+        &mut st,
+        &[(horse, 20), (hero, 15), (foe, 10)],
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    st.combatants[horse].speed_left = 0;
+    let ai = combat_sim::ai::Ai::prepare(&st);
+    log.clear();
+    ai.take_turn(&mut st, &mut rng, &mut log).unwrap();
+    assert!(
+        log.iter().any(|l| l.contains("takes the Dodge action")),
+        "controlled mount with speed_left=0 should still Dodge: {log:?}"
+    );
+
+    // Controlled mount with SpeedZero (e.g. grappled) and speed_left > 0 does not error in AI.
+    st.combatants[horse].action_used = false;
+    st.combatants[horse].speed_left = 30;
+    engine::add_condition(
+        &mut st,
+        "Warhorse",
+        "grappled",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    ai.take_turn(&mut st, &mut rng, &mut log).unwrap();
+
+    // Dropping the rider to 0 HP releases controlled-mount restrictions.
+    damage(
+        &mut st,
+        "Hero",
+        "50",
+        Some("bludgeoning"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(st.combatants[hero].hp == 0);
+    st.combatants[horse].action_used = false;
+    st.combatants[foe].set_cell(3, 1, "start");
+    engine::attack(
+        &mut st,
+        "Warhorse",
+        "Foe",
+        "hooves",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+}

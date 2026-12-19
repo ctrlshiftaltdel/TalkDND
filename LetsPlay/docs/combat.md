@@ -94,7 +94,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - `$CS --state <名字> step-ai --until-pc [--ai ...]`：连续跑完当前连续的非 PC 回合，直到轮到存活 PC 或战斗结束。
   - 硬约束：`step-ai` **绝不**代操任何 PC（轮到 PC 时直接 fail-closed 报错且零状态变更）；执行途中一旦触发合法的玩家反应窗口（如借机攻击、`Shield`、`Counterspell`），立即暂停并打印反应 ID，待玩家 `reaction <id> take|pass` 后可再次执行。
 - `batch "<cmd1>; <cmd2>; ..."` 用于单进程顺序跑完同一回合的多步命令（如 `"move Aria 3,2; attack Aria Goblin longsword; next"`）：执行前会先对所有子命令做语法与白名单校验（禁止嵌套 `batch` 与修改全局参数），校验失败零状态变更；运行中若某步触发玩家反应窗口，立即安全暂停并保留已完成前缀，后续无需重跑已完成步骤。
-- `turn-brief [WHO] [--json]` 为 DM 专用只读简报，玩家请用 `--player map`。简报，汇总指定生物（默认当前行动者）的动作/附赠/反应/剩余移动、剩余额外攻击次数、专注与剩余轮数、已装备武器精通、关键资源池及所处/影响自身或己方施放的持续区域。
+- `turn-brief [WHO] [--json]` 为 DM 专用只读简报，玩家请用 `--player map`；汇总指定生物（默认当前行动者）的动作/附赠/反应/剩余移动、剩余额外攻击次数、专注与剩余轮数、已装备武器精通、关键资源池及所处/影响自身或己方施放的持续区域。
 - 想先预览而不修改真实 state，仍可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai search|utility|legacy]`（默认 `search`，内置 `search → utility → legacy` 自动回退；`--runs 2000` 大批量推演如需更高吞吐可显式切 `--ai utility` 或 `--ai legacy`）。玩家角色永远由玩家决定。
 
 ## 临时遭遇与剧场思维：`combat-sim quick`、`combat-sim aoe` 与可选规则

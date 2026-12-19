@@ -219,6 +219,21 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             for line in render_plan(&plan) {
                 println!("{line}");
             }
+            if !plan.by_days
+                && plan.seconds <= EIGHT_HOURS_SECONDS
+                && committed > EIGHT_HOURS_SECONDS
+            {
+                let extra_hours = (committed - EIGHT_HOURS_SECONDS).div_ceil(3600);
+                let max_dc = 10 + extra_hours;
+                println!(
+                    "- 提示：含迷航延迟后行程超过 8 小时（超出 {extra_hours} 小时），每多 1 小时须做体质豁免（DC = 10 + 超出小时数，最高 DC {max_dc}），失败获得 1 级力竭（由 DM 裁定，程序不自动掷骰/加力竭）"
+                );
+            }
+            if !plan.by_days && plan.seconds < SECONDS_PER_DAY && committed >= SECONDS_PER_DAY {
+                println!(
+                    "- 提示：如跨日请用 `talkdnd time set --date <新日期>` 更新日期标签（程序不做历法算术）"
+                );
+            }
             for line in &exploration {
                 println!("- 探索：{line}");
             }
@@ -631,8 +646,8 @@ fn run_exploration_rolls(plan: &TravelPlan, args: &CommitArgs) -> Exploration {
         ));
     }
     if args.forced_march {
-        let extra_hours = plan
-            .seconds
+        let total_seconds = plan.seconds.saturating_add(result.delay_seconds);
+        let extra_hours = total_seconds
             .saturating_sub(EIGHT_HOURS_SECONDS)
             .div_ceil(3600)
             .max(1);

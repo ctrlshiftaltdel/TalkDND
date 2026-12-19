@@ -85,7 +85,7 @@ pub(super) fn roll_value(
     Ok((formula, record))
 }
 
-pub(super) fn ability_name_from_attack_kind(
+pub(crate) fn ability_name_from_attack_kind(
     kind: AttackKind,
     creature: &CombatantState,
 ) -> Option<AbilityName> {
@@ -437,14 +437,20 @@ pub(super) fn effects_have_damage(effects: &[Effect]) -> bool {
 }
 
 pub(crate) fn is_controlled_mount(state: &EncounterState, index: usize) -> bool {
-    state.combatants.iter().any(|rider| {
-        rider.mount.as_ref().is_some_and(|link| {
-            link.controlled
-                && link
-                    .mount_name
-                    .eq_ignore_ascii_case(&state.combatants[index].name)
+    let mount_name = &state.combatants[index].name;
+    state
+        .combatants
+        .iter()
+        .enumerate()
+        .any(|(rider_idx, rider)| {
+            !rider.dormant
+                && !rider.is_dead()
+                && rider.hp > 0
+                && !is_incapacitated(state, rider_idx)
+                && rider.mount.as_ref().is_some_and(|link| {
+                    link.controlled && link.mount_name.eq_ignore_ascii_case(mount_name)
+                })
         })
-    })
 }
 
 pub(super) fn ensure_can_act(state: &EncounterState, index: usize) -> Result<()> {

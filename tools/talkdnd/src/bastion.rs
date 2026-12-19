@@ -634,7 +634,7 @@ fn check_edition_gate(save: &Path, allow_house_rule: bool) -> Result<()> {
     if edition == "2014" && !allow_house_rule && !house_rules_authorizes_bastion(save) {
         bail!(
             "当前存档为 2014 规则集（5e），堡垒（Bastion）属于 2024 DMG 规则；\
-             如需作为房规启用，请在 `house-rules.md` 单独写一行 `bastion: enabled`或传入 `--allow-house-rule`（未写入任何文件）"
+             如需作为房规启用，请在 `house-rules.md` 单独写一行 `bastion: enabled`（或 `堡垒：启用`），或传入 `--allow-house-rule`（未写入任何文件）"
         );
     }
     Ok(())

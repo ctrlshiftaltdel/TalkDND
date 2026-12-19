@@ -262,10 +262,16 @@ pub fn evaluate_balance(
     };
 
     let tpk_alert = tpk_pct >= TPK_ALERT_THRESHOLD_PCT;
-    let risk_band = classify_risk_band(party_win_pct, tpk_pct, avg_party_hp_remaining_pct);
+    let risk_band = classify_risk_band(
+        party_win_pct,
+        enemy_win_pct,
+        tpk_pct,
+        avg_party_hp_remaining_pct,
+    );
     let suggestions = build_suggestions(
         &monster_specs,
         party_win_pct,
+        enemy_win_pct,
         tpk_pct,
         avg_party_hp_remaining_pct,
         request.target_tier.as_deref(),
@@ -296,12 +302,14 @@ pub fn evaluate_balance(
 
 fn classify_risk_band(
     party_win_pct: f64,
+    enemy_win_pct: f64,
     tpk_pct: f64,
     avg_party_hp_remaining_pct: f64,
 ) -> &'static str {
-    if tpk_pct >= 25.0 || party_win_pct < 60.0 {
+    let wipe_pct = enemy_win_pct.max(tpk_pct);
+    if wipe_pct >= 25.0 || party_win_pct < 60.0 {
         "deadly"
-    } else if tpk_pct >= TPK_ALERT_THRESHOLD_PCT || avg_party_hp_remaining_pct < 35.0 {
+    } else if wipe_pct >= TPK_ALERT_THRESHOLD_PCT || avg_party_hp_remaining_pct < 35.0 {
         "high"
     } else if avg_party_hp_remaining_pct < 65.0 || party_win_pct < 95.0 {
         "moderate"
@@ -326,17 +334,29 @@ fn target_band_rank(tier: &str) -> Option<u8> {
 fn build_suggestions(
     foes: &[MonsterSpec],
     party_win_pct: f64,
+    enemy_win_pct: f64,
     tpk_pct: f64,
     avg_party_hp_remaining_pct: f64,
     target_tier: Option<&str>,
 ) -> Vec<BalanceAdjustment> {
-    let actual_band = classify_risk_band(party_win_pct, tpk_pct, avg_party_hp_remaining_pct);
+    let actual_band = classify_risk_band(
+        party_win_pct,
+        enemy_win_pct,
+        tpk_pct,
+        avg_party_hp_remaining_pct,
+    );
     let actual_rank = target_band_rank(actual_band).unwrap_or(2);
     let desired_rank = target_tier.and_then(target_band_rank).unwrap_or(2);
 
     let primary_foe = foes.iter().max_by_key(|f| f.count);
+    let wipe_pct = enemy_win_pct.max(tpk_pct);
 
-    if tpk_pct >= TPK_ALERT_THRESHOLD_PCT && actual_rank > desired_rank {
+    if wipe_pct >= TPK_ALERT_THRESHOLD_PCT && actual_rank > desired_rank {
+        let risk_label = if tpk_pct >= TPK_ALERT_THRESHOLD_PCT {
+            format!("TPK risk is {tpk_pct:.1}% (>= {TPK_ALERT_THRESHOLD_PCT:.0}%)")
+        } else {
+            format!("Enemy win rate is {enemy_win_pct:.1}% (>= {TPK_ALERT_THRESHOLD_PCT:.0}%)")
+        };
         if let Some(foe) = primary_foe {
             if foe.count > 1 {
                 return vec![BalanceAdjustment {
@@ -344,7 +364,7 @@ fn build_suggestions(
                     creature_id: Some(foe.id.clone()),
                     delta: -1,
                     summary: format!(
-                        "TPK risk is {tpk_pct:.1}% (>= {TPK_ALERT_THRESHOLD_PCT:.0}%); try removing 1 `{}` ({} -> {})",
+                        "{risk_label}; try removing 1 `{}` ({} -> {})",
                         foe.id,
                         foe.count,
                         foe.count - 1
@@ -356,7 +376,7 @@ fn build_suggestions(
                 creature_id: Some(foe.id.clone()),
                 delta: 0,
                 summary: format!(
-                    "TPK risk is {tpk_pct:.1}% (>= {TPK_ALERT_THRESHOLD_PCT:.0}%) against a single `{}`; consider reducing its HP, giving the party a short rest first, or adding an ally",
+                    "{risk_label} against a single `{}`; consider reducing its HP, giving the party a short rest first, or adding an ally",
                     foe.id
                 ),
             }];
@@ -378,6 +398,15 @@ fn build_suggestions(
                     ),
                 }];
             }
+            return vec![BalanceAdjustment {
+                action: "weaken".to_string(),
+                creature_id: Some(foe.id.clone()),
+                delta: 0,
+                summary: format!(
+                    "Encounter reads `{actual_band}` (harder than target) against a single `{}`; consider reducing its HP, giving the party a short rest first, or adding an ally",
+                    foe.id
+                ),
+            }];
         }
     }
 
@@ -402,7 +431,7 @@ fn build_suggestions(
         creature_id: None,
         delta: 0,
         summary: format!(
-            "Encounter reads `{actual_band}` (party win {party_win_pct:.1}%, TPK {tpk_pct:.1}%, avg party HP left {avg_party_hp_remaining_pct:.1}%); composition fits target"
+            "Encounter reads `{actual_band}` (party win {party_win_pct:.1}%, enemy win {enemy_win_pct:.1}%, TPK {tpk_pct:.1}%, avg party HP left {avg_party_hp_remaining_pct:.1}%); composition fits target"
         ),
     }]
 }
@@ -445,7 +474,13 @@ pub fn format_balance_report(report: &BalanceReport) -> String {
         report.median_rounds,
         report.avg_party_hp_remaining_pct,
         report.risk_band,
-        if report.tpk_alert { " [TPK ALERT]" } else { "" }
+        if report.tpk_alert {
+            " [TPK ALERT]"
+        } else if report.enemy_win_pct >= TPK_ALERT_THRESHOLD_PCT {
+            " [HIGH DEFEAT RISK]"
+        } else {
+            ""
+        }
     ));
     lines.push("Party:".to_string());
     for member in &report.party_members {
@@ -467,4 +502,26 @@ pub fn format_balance_report(report: &BalanceReport) -> String {
         }
     }
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn risk_band_and_suggestions_account_for_enemy_wins_without_full_death() {
+        assert_eq!(classify_risk_band(65.0, 35.0, 0.0, 40.0), "deadly");
+        assert_eq!(classify_risk_band(85.0, 15.0, 0.0, 45.0), "high");
+        let boss = vec![MonsterSpec {
+            id: "ogre-boss".to_string(),
+            count: 1,
+        }];
+        let suggestions = build_suggestions(&boss, 65.0, 35.0, 0.0, 40.0, Some("moderate"));
+        assert_eq!(suggestions[0].action, "weaken");
+        assert!(
+            suggestions[0].summary.contains("Enemy win rate is 35.0%"),
+            "{}",
+            suggestions[0].summary
+        );
+    }
 }

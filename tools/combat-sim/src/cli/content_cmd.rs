@@ -271,7 +271,7 @@ pub(super) fn run_content(
                 }
                 _ => {}
             }
-            let registry = load_content(sources)?;
+            let registry = load_content_with_ruleset(sources, ruleset)?;
             match command {
                 PackCommand::List => {
                     if registry.packs.is_empty() {

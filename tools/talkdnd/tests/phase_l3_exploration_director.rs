@@ -420,3 +420,96 @@ fn failed_navigation_commits_travel_and_delay_once() {
     assert!(ok_text(&root, &["time", "show"]).contains("已过秒数：21600"));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn failed_navigation_delay_raises_forced_march_dc_and_reminder() {
+    let (root, save) = temp_root("lost-march");
+    ok_text(&root, &["time", "enable"]);
+    let out = ok_text(
+        &root,
+        &[
+            "travel",
+            "commit",
+            "--pace",
+            "normal",
+            "--miles",
+            "18",
+            "--navigate",
+            "--forced-march",
+            "--check-mod",
+            "-20",
+            "--seed",
+            "9",
+        ],
+    );
+    assert!(
+        out.contains("迷航损失 4 小时") && out.contains("最高 DC 12"),
+        "{out}"
+    );
+    let rolls = fs::read_to_string(save.join("rolls.log")).unwrap();
+    assert!(
+        rolls.contains("travel forced-march CON save:") && rolls.contains("vs DC 12"),
+        "{rolls}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn dm_only_relation_logs_stay_out_of_player_search() {
+    let (root, _save) = temp_root("dm-rel");
+    ok_text(
+        &root,
+        &["entity", "add", "--type", "npc", "--name", "Alice"],
+    );
+    ok_text(&root, &["entity", "add", "--type", "npc", "--name", "Bob"]);
+    ok_text(
+        &root,
+        &[
+            "relation",
+            "add",
+            "--type",
+            "ally",
+            "--from",
+            "Alice",
+            "--to",
+            "Bob",
+            "--dm-only",
+        ],
+    );
+    ok_text(
+        &root,
+        &[
+            "relation",
+            "end",
+            "R-001",
+            "--note",
+            "line1\nSECRET_REL_END_TOKEN",
+        ],
+    );
+    ok_text(&root, &["db", "rebuild"]);
+    let pub_db = ok_text(&root, &["db", "search", "SECRET_REL_END_TOKEN", "--json"]);
+    assert!(!pub_db.contains("SECRET_REL_END_TOKEN"), "{pub_db}");
+    let pub_know = ok_text(
+        &root,
+        &[
+            "knowledge",
+            "search",
+            "--scope",
+            "save",
+            "SECRET_REL_END_TOKEN",
+        ],
+    );
+    assert!(!pub_know.contains("SECRET_REL_END_TOKEN"), "{pub_know}");
+    let dm_db = ok_text(
+        &root,
+        &[
+            "db",
+            "search",
+            "SECRET_REL_END_TOKEN",
+            "--include-dm",
+            "--json",
+        ],
+    );
+    assert!(dm_db.contains("SECRET_REL_END_TOKEN"), "{dm_db}");
+    fs::remove_dir_all(root).unwrap();
+}

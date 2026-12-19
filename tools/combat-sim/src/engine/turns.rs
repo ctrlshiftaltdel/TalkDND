@@ -54,6 +54,9 @@ pub fn init_with_modes(
         let mut has_disadvantage = modes
             .iter()
             .any(|(target, mode)| *target == index && *mode == RollMode::Disadvantage);
+        if heavy_encumbrance(state, index, Some(AbilityName::Dex)) {
+            has_disadvantage = true;
+        }
         let mut extra_bonus = 0i32;
         if has_modifier_sources(state, index) {
             let context = PredicateContext::for_owner(index);
