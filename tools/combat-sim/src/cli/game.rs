@@ -246,6 +246,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             options_from,
         } => new_state(
             &sources,
+            rules.as_deref(),
             save.as_deref(),
             state.as_deref(),
             encounter,
@@ -277,6 +278,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             options_from,
         } => quick_state(
             &sources,
+            rules.as_deref(),
             save.as_deref(),
             state.as_deref(),
             &foes,
@@ -1419,6 +1421,9 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
         }
         Command::Batch { .. } => unreachable!("batch is dispatched before lock preflight"),
         Command::TurnBrief { who } => {
+            if player {
+                anyhow::bail!("turn-brief is DM-only. Use --player map for a player view.");
+            }
             print_turn_brief(&state_path(&sources, state.as_deref()), who, json)
         }
         Command::Log { tail, hide_dc } => print_log(

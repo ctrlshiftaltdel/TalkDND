@@ -94,7 +94,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - `$CS --state <名字> step-ai --until-pc [--ai ...]`：连续跑完当前连续的非 PC 回合，直到轮到存活 PC 或战斗结束。
   - 硬约束：`step-ai` **绝不**代操任何 PC（轮到 PC 时直接 fail-closed 报错且零状态变更）；执行途中一旦触发合法的玩家反应窗口（如借机攻击、`Shield`、`Counterspell`），立即暂停并打印反应 ID，待玩家 `reaction <id> take|pass` 后可再次执行。
 - `batch "<cmd1>; <cmd2>; ..."` 用于单进程顺序跑完同一回合的多步命令（如 `"move Aria 3,2; attack Aria Goblin longsword; next"`）：执行前会先对所有子命令做语法与白名单校验（禁止嵌套 `batch` 与修改全局参数），校验失败零状态变更；运行中若某步触发玩家反应窗口，立即安全暂停并保留已完成前缀，后续无需重跑已完成步骤。
-- `turn-brief [WHO] [--json]` 为只读单屏行动简报，汇总指定生物（默认当前行动者）的动作/附赠/反应/剩余移动、剩余额外攻击次数、专注与剩余轮数、已装备武器精通、关键资源池及所处/影响自身或己方施放的持续区域。
+- `turn-brief [WHO] [--json]` 为 DM 专用只读简报，玩家请用 `--player map`。简报，汇总指定生物（默认当前行动者）的动作/附赠/反应/剩余移动、剩余额外攻击次数、专注与剩余轮数、已装备武器精通、关键资源池及所处/影响自身或己方施放的持续区域。
 - 想先预览而不修改真实 state，仍可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai search|utility|legacy]`（默认 `search`，内置 `search → utility → legacy` 自动回退；`--runs 2000` 大批量推演如需更高吞吐可显式切 `--ai utility` 或 `--ai legacy`）。玩家角色永远由玩家决定。
 
 ## 临时遭遇与剧场思维：`combat-sim quick`、`combat-sim aoe` 与可选规则
@@ -109,13 +109,13 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - **巨额伤害（`massive_damage`）**：单次 HP 伤害 `>= 50% 最大 HP` 且未归零时触发 `CON DC 15` 豁免与系统休克 d10 表（即死溢出优先）。
   - **混合士气（`morale`）**：普通 NPC 在首次重伤 / 领袖倒地 / 己方半数倒下时做 `WIS DC 10` 豁免，失败获得 `morale-broken` 并驱动 AI 撤退；Boss（带传奇抗性/传奇动作或 `boss`/`elite` 标签）仅输出 `[MORALE]` DM 建议行、不强制溃逃；PC 与 `undead`/`construct`/`morale-immune` 免疫。
   - **法术点数（`spell_points`）**：启用后 `talkdnd level-up` / `char set subclass` 生成 `spell-points` 与 `spell-points-high-6..9`（6–9 环各 1/长休），战斗施法按 DMG 环位点数表扣减；契约魔法与秘法奥义保持独立。
-  - **变体负重（`encumbrance`，默认关闭）**：通过 `talkdnd settings optional-rules set encumbrance on` 或 `combat-sim new|quick --encumbrance` 启用；按 `STR × 5`（轻载，速度 -10 ft）与 `STR × 10`（重载，速度 -20 ft 且 STR/DEX/CON 攻击、检定、豁免劣势）自动结算，零负重数据时零额外开销。
+  - **变体负重（`encumbrance`，默认关闭）**：通过 `talkdnd settings optional-rules set encumbrance on` 或 `combat-sim new|quick --encumbrance` 启用。在生物定义中填入总重量 `carried_weight_lb`（磅）。超过 `STR × 5` 时速度减少 10 ft，超过 `STR × 10` 时速度共减少 20 ft，且 STR/DEX/CON 攻击、检定、豁免劣势。
 - **形态变换、召唤、骑乘、光源与换装（L3.3）**：
-  - `$CS --state <名字> form shift <生物> <野兽/形态id> [--temp-hp-only] [--retain-mental]` / `form revert <生物>`：变形（Wild Shape / Polymorph）自动保存原本体并按新形态替换 HP/AC/攻击；2014 溢出伤害转回本体，2024 `--temp-hp-only` 将形态 HP 作为临时 HP 保留本体 HP，0 HP 或专注中断自动还原。
-  - `$CS --state <名字> summon <施法者> <模板id> [--count N] [--at X,Y] [--conc]`：以独立战斗者入场，默认排在施法者之后且与施法者专注绑定（专注中断自动消散），受单方数量上限保护。
-  - `$CS --state <名字> mount <骑手> <坐骑> [--independent]` / `dismount <骑手>`：骑乘跟随移动、受控坐骑限 Dash/Disengage/Dodge、坐骑倒地/被推触发骑手 DEX DC 10 豁免防坠马。
-  - `$CS --state <名字> light <生物> <光源id|off>`：动态附着光源（`torch`、`lantern`、`light-cantrip` 等）实时参与 `can_see` 视野计算。
-  - `$CS --state <名字> swap <生物> <主手武器> [--offhand <副手>] [--shield on|off]`：免费物体交互换装（每回合限 1 次；2024 攻击前/后各可自由拔收 1 次）。
+  - 使用 `$CS --state <名字> form Hero goblin-sneak --mode wild-shape --temp-hp 8` 变形，模式也可选 `polymorph`。2014 的溢出伤害转入本体，2024 保留本体 HP，可用 `--temp-hp` 指定临时 HP。用 `form Hero --revert` 还原。
+  - 使用 `$CS --state <名字> summon Hero goblin-sneak --cell 4,1 --concentration summon-beast` 召唤一个生物。网格须选可用格，区域地图改用 `--zone <区域id>`。可选 `--alias <名字>`、`--level N`、`--duration <轮数>`。绑定专注后，专注中断时召唤物消散。
+  - 使用 `$CS --state <名字> mount <骑手> <坐骑> [--independent]` 骑乘 5 英尺内可触及的同阵营坐骑。受控坐骑只能疾走、撤离或闪避，独立坐骑可自主行动。用 `dismount <骑手>` 下马。
+  - 使用 `$CS --state <名字> light Hero --label torch --bright 20 --dim 20` 携带光源，用 `light Hero --off` 熄灭。
+  - 使用 `$CS --state <名字> swap Hero sword` 切换到角色已有的武器攻击。示例中的生物、武器和格位请按本场数据替换。
   - **水下战斗**：场景或单元格标记 `underwater: true` 时自动执行水下近战劣势（非短剑/长矛/三叉戟/匕首/标枪且无游泳速度）、远程超正常射程自动落空与火焰伤害抗性。
 - **剧场思维范围法术估算（`combat-sim aoe`，只读）**：按 2014 DMG p.249 规则估算无格战下的范围法术波及目标数：`$CS aoe --shape sphere --size 20 [--density normal|clustered|spread] [--json]`（支持 `cone` / `cube` / `cylinder` / `line` / `sphere`）。
 - 2014 存档可直接用 `Rules/combat/2014/srd/srd-5.1-monsters.pack.json`（334 种 SRD 5.1 怪物，原冗余 `srd-monsters.yaml` 已退役），2024 存档可直接用 `Rules/combat/2024/srd/srd-5.2.1-monsters.pack.json`（341 种 SRD 5.2.1 怪物）（`content list --kind creature`）。两版 SRD 怪物包已结构化悬停/掘洞、集群战术、魔法抗性、再生与抑止、亡灵坚韧（归零豁免）、充能吐息（`recharge 5-6`）、传奇抗性/传奇动作与施法位/法术引用，战斗引擎自动按版本结算。
@@ -132,7 +132,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - 2014 按每名 PC 的 `Easy`/`Medium`/`Hard`/`Deadly` 阈值累计，并根据怪物总数与队伍人数乘数（`<3` 人升一档上限 `×4.0`，`>=6` 人降一档下限 `×0.5`）评为 `Trivial`/`Easy`/`Medium`/`Hard`/`Deadly`；2024 无数量乘数，直接累加原始 XP 对比 `Low`/`Moderate`/`High` 预算，输出 `Below Low`/`Low`/`Moderate`/`High`/`Above High` 与剩余预算空间。
 - **动态遭遇平衡（`combat-sim balance`，只读）**：在静态 XP 预算之外直接跑蒙特卡洛推演（默认 200 局），结合队伍真实残血与资源消耗评估胜率与灭团风险，只给 DM 参考、不写任何文件：
   - 示例：`$CS balance --foe goblin:4,bugbear:1 --from-party-state --target-tier moderate --json`。
-  - `--from-party-state` 自动读取 `<存档>/combat/party-state.yaml`（缺失时报错拒绝，不静默退回满血）；输出包含 `party_win_pct`、`tpk_pct`、`avg_rounds`、`avg_party_hp_remaining_pct`、`tpk_alert`（TPK ≥ 10% 预警）及具体增减怪物数量建议（`suggestions`）。
+  - `--from-party-state` 自动读取 `<存档>/combat/party-state.yaml`（缺失时报错拒绝，不静默退回满血）；输出包含 `party_win_pct`、`enemy_win_pct`（敌方胜率）、`tpk_pct`（结束时全队死亡的场次占比，倒地但存活不计）、`avg_rounds`、`avg_party_hp_remaining_pct`、`tpk_alert`（TPK ≥ 10% 预警）及具体增减怪物数量建议（`suggestions`）。
 - **高频专长机械化（Top 15）**：`Rules/combat/{2014,2024}/features.yaml` 已按版本内置 15 项核心专长（Alert、Tough、Lucky、Savage Attacker、Tavern Brawler、War Caster、Great Weapon Master、Sharpshooter、Sentinel、Polearm Master、Resilient、Heavy Armor Master、Spell Sniper，以及 2014 Mobile / 2024 Speedy & Musician），由 `talkdnd char <名字> features sync` 自动写入角色卡 combat 块（Lucky 同步发放 `luck-points` 资源池）。
 
 ## 登记与结束遭遇

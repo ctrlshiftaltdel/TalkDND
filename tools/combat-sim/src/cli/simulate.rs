@@ -279,6 +279,7 @@ fn merge_encounter_options(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn quick_state(
     sources: &ContentSources,
+    ruleset: Option<&str>,
     save: Option<&Path>,
     requested: Option<&Path>,
     foes: &[String],
@@ -317,6 +318,7 @@ pub(super) fn quick_state(
     sources.adventures.push(file);
     let result = new_state(
         &sources,
+        ruleset,
         save,
         requested,
         "quick".into(),
@@ -333,6 +335,7 @@ pub(super) fn quick_state(
 #[allow(clippy::too_many_arguments)]
 pub(super) fn new_state(
     sources: &ContentSources,
+    ruleset: Option<&str>,
     save: Option<&Path>,
     requested: Option<&Path>,
     encounter: String,
@@ -344,7 +347,7 @@ pub(super) fn new_state(
 ) -> Result<()> {
     let sidecar = resolve_options_sidecar(sources, save, option_overrides.options_from.as_deref())?;
     let encounter_options = merge_encounter_options(sidecar.as_ref(), &option_overrides);
-    let content = load_content(sources)?;
+    let content = load_content_with_ruleset(sources, ruleset)?;
     let party = resolve_party(sources, party).unwrap_or_else(|error| {
         eprintln!("warning: {error}");
         Vec::new()
