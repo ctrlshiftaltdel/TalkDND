@@ -513,18 +513,31 @@ fn visibility_by_id(
 
 impl SessionVisibility {
     fn private_record(&self, text: &str) -> bool {
-        for (prefix, ids) in [("关系 ", &self.relations), ("实体 ", &self.entities)] {
+        for (prefix, id_prefix, ids) in [
+            ("关系 ", "R-", &self.relations),
+            ("实体 ", "E-", &self.entities),
+        ] {
             if let Some(id) = text
                 .strip_prefix(prefix)
                 .and_then(|s| s.split([' ', '（']).next())
             {
-                if id.starts_with("R-") || id.starts_with("E-") {
+                if id.starts_with(id_prefix) {
                     return ids.get(id) != Some(&true);
                 }
             }
         }
         false
     }
+}
+
+fn is_hh_mm(stamp: &str) -> bool {
+    let bytes = stamp.as_bytes();
+    bytes.len() == 5
+        && bytes[0].is_ascii_digit()
+        && bytes[1].is_ascii_digit()
+        && bytes[2] == b':'
+        && bytes[3].is_ascii_digit()
+        && bytes[4].is_ascii_digit()
 }
 
 fn index_session(text: &str, rel: &str, visibility: &SessionVisibility, docs: &mut Vec<IndexDoc>) {
@@ -535,21 +548,24 @@ fn index_session(text: &str, rel: &str, visibility: &SessionVisibility, docs: &m
     let mut private_record = false;
     for line in text.lines() {
         // Old notes could contain line breaks. Keep continuations with their
-        // originating record until the next timestamped log entry.
+        // originating record until a blank line, heading, new top-level bullet,
+        // or the next timestamped log entry.
         let trimmed = line.trim_start();
+        let line_dm = line.contains("［DM］") || line.contains("[DM]");
         let entry = trimmed
             .strip_prefix("- [")
             .and_then(|s| s.split_once("] "))
-            .filter(|(stamp, _)| stamp.len() == 5 && stamp.as_bytes()[2] == b':');
+            .filter(|(stamp, _)| is_hh_mm(stamp));
         if let Some((_, body)) = entry {
-            private_record = visibility.private_record(body.trim_start());
-        } else if visibility.private_record(trimmed.trim_start_matches("- ")) {
+            private_record = line_dm || visibility.private_record(body.trim_start());
+        } else if trimmed.is_empty() || trimmed.starts_with('#') {
+            private_record = false;
+        } else if let Some(body) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+            private_record = line_dm || visibility.private_record(body.trim_start());
+        } else if line_dm || visibility.private_record(trimmed) {
             private_record = true;
         }
-        if line.contains("［DM］") || line.contains("[DM]") {
-            private_record = true;
-        }
-        let dest = if private_record {
+        let dest = if private_record || line_dm {
             &mut private
         } else {
             &mut public

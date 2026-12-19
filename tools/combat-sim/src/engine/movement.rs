@@ -140,6 +140,12 @@ pub fn move_to_at(
     if combatant.is_dead() || combatant.hp <= 0 {
         bail!("`{}` cannot move", combatant.name);
     }
+    if combatant.vertical_state().flight == FlightState::Falling {
+        bail!(
+            "`{}` is falling and cannot move; resolve `fall` first",
+            combatant.name
+        );
+    }
     // F1: reject before any path-specific work so the move has zero side effects.
     if movement_forbidden(state, index) || effective_speed(state, index) <= 0 {
         bail!(
@@ -147,24 +153,19 @@ pub fn move_to_at(
             combatant.name
         );
     }
-    // An airborne rider is supported by the mount, not a second flyer with
-    // its own movement budget and a potentially smaller footprint.
+    // A rider on a controlled mount moves via the mount's speed and footprint
+    // whether grounded or airborne.
     if let Some(link) = &combatant.mount {
         if !link.controlled {
             bail!("move the independent mount or dismount first");
         }
-        if matches!(
-            combatant.vertical_state().flight,
-            FlightState::Flying | FlightState::Hovering
-        ) {
-            let mount = state
-                .find_index(&link.mount_name)
-                .map_err(|err| anyhow!(err.to_string()))?;
-            if state.combatants[mount].mount.is_some() {
-                bail!("invalid nested mounts");
-            }
-            return move_to_at(state, mount, target, no_oa, rng, log);
+        let mount = state
+            .find_index(&link.mount_name)
+            .map_err(|err| anyhow!(err.to_string()))?;
+        if state.combatants[mount].mount.is_some() {
+            bail!("invalid nested mounts");
         }
+        return move_to_at(state, mount, target, no_oa, rng, log);
     }
     if spatial_query_enabled(state)
         && state
@@ -929,6 +930,12 @@ pub(super) fn spatial_forced_move(
         if state.combatants[target].is_dead()
             || state.combatants[target].hp <= 0
             || state.combatants[target].position() != Position::cell(x, y)
+            || state.combatants[target].pose.map(|p| p.cell.z) != Some(step.to.cell.z)
+            || (flying
+                && !matches!(
+                    state.combatants[target].vertical_state().flight,
+                    FlightState::Flying | FlightState::Hovering
+                ))
         {
             break;
         }

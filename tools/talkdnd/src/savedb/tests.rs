@@ -805,3 +805,86 @@ fn previous_projection_is_stale_and_cannot_serve_unfiltered_sessions() {
         .is_empty());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn session_dm_lines_and_private_records_do_not_swallow_following_public_content() {
+    let dir = temp_save("session-public-reset");
+    fs::write(
+        dir.join("entities.yaml"),
+        "entities:
+  - {id: E-001, name: Alice}
+  - {id: E-002, name: Bob, dm_only: true}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("relations.yaml"),
+        "relations:
+  - {id: R-001, from: E-001, to: E-002}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Sessions/dm-first.md"),
+        "# DM First\n- ［DM］NightPlot\n- daytime\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Sessions/checkpoint-after-private.md"),
+        "# Session 02
+- [12:07] 关系 R-001 结束于昨天；PrivateMemo
+HiddenContinuation
+
+## 存档点（2030-01-02）
+PublicNarrative paragraph after checkpoint.
+- PublicBullet item
+## ［DM］SecretHeading
+AfterHeadingPublic narrative
+",
+    )
+    .unwrap();
+    rebuild_shadow_index(&dir).unwrap();
+
+    for secret in [
+        "NightPlot",
+        "PrivateMemo",
+        "HiddenContinuation",
+        "SecretHeading",
+    ] {
+        assert!(
+            search_shadow_index(&dir, secret, false, 10)
+                .unwrap()
+                .is_empty(),
+            "secret `{secret}` must stay hidden from player search"
+        );
+        assert!(
+            !search_shadow_index(&dir, secret, true, 10)
+                .unwrap()
+                .is_empty(),
+            "secret `{secret}` must remain searchable with --include-dm"
+        );
+    }
+
+    for public in [
+        "daytime",
+        "存档点",
+        "PublicNarrative",
+        "PublicBullet",
+        "AfterHeadingPublic",
+    ] {
+        let hits = search_shadow_index(&dir, public, false, 10).unwrap();
+        assert!(
+            !hits.is_empty(),
+            "public text `{public}` must remain visible to players"
+        );
+        assert!(
+            hits.iter().all(|h| {
+                !h.snippet.contains("NightPlot")
+                    && !h.snippet.contains("PrivateMemo")
+                    && !h.snippet.contains("HiddenContinuation")
+                    && !h.snippet.contains("SecretHeading")
+            }),
+            "public snippet for `{public}` leaked private text: {hits:?}"
+        );
+    }
+
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -77,11 +77,16 @@ pub fn flight_check(state: &EncounterState, who: &str) -> Result<FlightCheck> {
         });
     }
     if let Some(link) = &combatant.mount {
-        if state
-            .combatants
-            .iter()
-            .any(|mount| mount.name.eq_ignore_ascii_case(&link.mount_name))
-        {
+        if state.combatants.iter().any(|mount| {
+            mount.name.eq_ignore_ascii_case(&link.mount_name)
+                && !mount.dormant
+                && !mount.is_dead()
+                && mount.hp > 0
+                && matches!(
+                    mount.vertical_state().flight,
+                    FlightState::Flying | FlightState::Hovering
+                )
+        }) {
             return Ok(FlightCheck {
                 edition: rules.edition,
                 falls: false,
