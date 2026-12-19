@@ -442,6 +442,10 @@ fn sql_queries_return_structured_rows_and_filter_dm_only_entities() {
     ));
     assert!(matches!(
         query_table(&dir, QueryTable::Memory, false).unwrap(),
+        QueryResult::Memory(rows) if rows.len() == 1 && rows[0].id == "M-001"
+    ));
+    assert!(matches!(
+        query_table(&dir, QueryTable::Memory, true).unwrap(),
         QueryResult::Memory(rows) if rows.len() == 2
     ));
     assert!(matches!(
@@ -568,4 +572,109 @@ fn verify_reports_missing_synced_yaml_ahead_db_only_and_corrupt() {
     assert_eq!(r4.status, "corrupt");
 
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn public_projection_filters_session_lines_agendas_and_private_rows() {
+    let dir = temp_save("projection");
+    seed_sample_save(&dir);
+    fs::write(
+        dir.join("Sessions/extra.md"),
+        "# Public\n- daytime\n- ［DM］NightPlot\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("entities.yaml"),
+        "entities: [{id: E-001, name: Mira, type: npc, voice: calm, agenda: SpyPlot}]",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("clocks.yaml"),
+        "clocks: [{id: CLK-001, name: NightPlot, dm_only: true}]",
+    )
+    .unwrap();
+    import_yaml_ledgers(&dir).unwrap();
+    for term in ["NightPlot", "SpyPlot"] {
+        assert!(search_shadow_index(&dir, term, false, 10)
+            .unwrap()
+            .is_empty());
+        assert!(!search_shadow_index(&dir, term, true, 10)
+            .unwrap()
+            .is_empty());
+    }
+    for term in ["daytime", "calm"] {
+        let hits = search_shadow_index(&dir, term, false, 10).unwrap();
+        assert!(!hits.is_empty());
+        assert!(hits.iter().all(|hit| !hit.snippet.contains("Plot")));
+    }
+    for (table, secret) in [
+        (QueryTable::Clocks, "NightPlot"),
+        (QueryTable::Memory, "infiltration"),
+        (QueryTable::Entities, "SpyPlot"),
+    ] {
+        for include in [false, true] {
+            let rows = query_table(&dir, table, include).unwrap();
+            assert_eq!(
+                serde_json::to_string(&rows).unwrap().contains(secret),
+                include
+            );
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn invalid_yaml_never_replaces_an_existing_public_index() {
+    for name in [
+        "entities.yaml",
+        "clocks.yaml",
+        "memory.yaml",
+        "sandbox.yaml",
+    ] {
+        let dir = temp_save("broken");
+        seed_sample_save(&dir);
+        import_yaml_ledgers(&dir).unwrap();
+        fs::write(dir.join(name), "secret: PrivateMemo\nbroken: [").unwrap();
+        assert!(import_yaml_ledgers(&dir)
+            .unwrap_err()
+            .to_string()
+            .contains(name));
+        assert!(search_shadow_index(&dir, "PrivateMemo", false, 10)
+            .unwrap()
+            .is_empty());
+        assert_eq!(status(&dir).unwrap().freshness, Freshness::Stale);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn legacy_index_is_rebuilt_even_when_source_files_have_not_changed() {
+    let dir = temp_save("old-projection");
+    seed_sample_save(&dir);
+    rebuild_shadow_index(&dir).unwrap();
+    // Reproduce the v1.26.0 fingerprint, which had no projection version.
+    let mut bytes = Vec::new();
+    for (path, content) in super::extract::collect_source_files(&dir).unwrap() {
+        bytes.extend_from_slice(path.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&(content.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&content);
+        bytes.push(b'\n');
+    }
+    {
+        let conn = open_rw(&db_path(&dir)).unwrap();
+        conn.execute(
+            "UPDATE meta SET value=?1 WHERE key='source_fingerprint'",
+            [sha256_hex(&bytes)],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO docs(source_kind,source_id,visibility,title,body) VALUES ('session','legacy','public','Legacy','ObsoleteSecret')",[]).unwrap();
+    }
+    assert_eq!(status(&dir).unwrap().freshness, Freshness::Stale);
+    assert!(refresh_if_present(&dir).unwrap());
+    assert_eq!(status(&dir).unwrap().freshness, Freshness::Fresh);
+    assert!(search_shadow_index(&dir, "ObsoleteSecret", false, 10)
+        .unwrap()
+        .is_empty());
+    fs::remove_dir_all(dir).unwrap();
 }

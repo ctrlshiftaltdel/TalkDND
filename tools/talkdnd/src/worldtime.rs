@@ -258,6 +258,7 @@ fn parse_amount(name: &str, raw: Option<String>) -> Result<u32> {
 
 /// One line into the newest session log (skipped when there is none).
 fn log_line(save: &Path, line: &str) -> Result<()> {
+    let line = line.replace(['\r', '\n'], " ");
     if let Some(log) = crate::save::latest_log(save) {
         crate::save::append(
             &log,
@@ -798,13 +799,15 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             }
             EventCmd::Done { id } => {
                 let e = set_status(save, &id, DONE)?;
-                let line = format!("世界时间：事件 {} 标记完成（{}）", e.id, e.title);
+                let mark = if e.dm_only { "［DM］" } else { "" };
+                let line = format!("世界时间：事件 {}{mark} 标记完成（{}）", e.id, e.title);
                 log_line(save, &line)?;
                 println!("事件 {} 已标记 done：{}", e.id, e.title);
             }
             EventCmd::Skip { id } => {
                 let e = set_status(save, &id, SKIPPED)?;
-                let line = format!("世界时间：事件 {} 跳过（{}）", e.id, e.title);
+                let mark = if e.dm_only { "［DM］" } else { "" };
+                let line = format!("世界时间：事件 {}{mark} 跳过（{}）", e.id, e.title);
                 log_line(save, &line)?;
                 println!("事件 {} 已标记 skipped：{}", e.id, e.title);
             }

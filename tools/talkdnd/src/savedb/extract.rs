@@ -73,6 +73,8 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 
 pub(super) fn fingerprint_from_files(files: &[(String, Vec<u8>)]) -> String {
     let mut hasher = Sha256::new();
+    // Rebuild old shadow indexes even when no source files changed.
+    hasher.update(b"talkdnd-public-projection-v2\0");
     for (rel, bytes) in files {
         hasher.update(rel.as_bytes());
         hasher.update([0u8]);
@@ -207,21 +209,30 @@ fn flatten_yaml_text(val: &YamlValue, out: &mut Vec<String>) {
     }
 }
 
-fn index_entities_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
-    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
-        if !raw.trim().is_empty() {
-            docs.push(IndexDoc {
-                source_kind: "entity".to_string(),
-                source_id: "entities.yaml".to_string(),
-                visibility: "public".to_string(),
-                title: "entities.yaml".to_string(),
-                body: raw.trim().to_string(),
-            });
-        }
-        return;
-    };
+// New entity fields must opt in to the player view.
+pub(super) fn public_entity_field(key: &str) -> bool {
+    matches!(
+        key,
+        "id" | "type"
+            | "kind"
+            | "name"
+            | "aliases"
+            | "first_seen"
+            | "status"
+            | "dm_only"
+            | "attitude"
+            | "voice"
+            | "visibility"
+    )
+}
 
-    let items: Option<&Vec<YamlValue>> = match &val {
+pub(super) fn player_row(map: &serde_norway::Mapping, memory: bool) -> bool {
+    !is_dm_only_mapping(map)
+        && (!memory || yaml_str(map, "source").as_deref() == Some("player-confirmed"))
+}
+
+fn index_entities_yaml(val: &YamlValue, docs: &mut Vec<IndexDoc>) {
+    let items: Option<&Vec<YamlValue>> = match val {
         YamlValue::Mapping(m) => m
             .get(YamlValue::String("entities".to_string()))
             .and_then(YamlValue::as_sequence),
@@ -247,7 +258,22 @@ fn index_entities_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
             "public"
         };
         let mut parts = Vec::new();
-        flatten_yaml_text(item, &mut parts);
+        if visibility == "public" {
+            let mut public = map.clone();
+            public.retain(|k, _| k.as_str().is_some_and(public_entity_field));
+            flatten_yaml_text(&YamlValue::Mapping(public), &mut parts);
+            if let Some(agenda) = yaml_str(map, "agenda") {
+                docs.push(IndexDoc {
+                    source_kind: "entity".to_string(),
+                    source_id: source_id.clone(),
+                    visibility: "dm_only".to_string(),
+                    title: name.clone(),
+                    body: agenda,
+                });
+            }
+        } else {
+            flatten_yaml_text(item, &mut parts);
+        }
         docs.push(IndexDoc {
             source_kind: "entity".to_string(),
             source_id,
@@ -258,21 +284,8 @@ fn index_entities_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
     }
 }
 
-fn index_memory_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
-    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
-        if !raw.trim().is_empty() {
-            docs.push(IndexDoc {
-                source_kind: "memory".to_string(),
-                source_id: "memory.yaml".to_string(),
-                visibility: "public".to_string(),
-                title: "memory.yaml".to_string(),
-                body: raw.trim().to_string(),
-            });
-        }
-        return;
-    };
-
-    let items: Option<&Vec<YamlValue>> = match &val {
+fn index_memory_yaml(val: &YamlValue, docs: &mut Vec<IndexDoc>) {
+    let items: Option<&Vec<YamlValue>> = match val {
         YamlValue::Mapping(m) => m
             .get(YamlValue::String("entries".to_string()))
             .or_else(|| m.get(YamlValue::String("memories".to_string())))
@@ -291,12 +304,7 @@ fn index_memory_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
         };
         let source_id = yaml_str(map, "id").unwrap_or_else(|| format!("memory-{}", idx + 1));
         let source = yaml_str(map, "source").unwrap_or_default();
-        let dm_by_source = !source.is_empty()
-            && !matches!(
-                source.to_ascii_lowercase().as_str(),
-                "player-confirmed" | "public" | "player"
-            );
-        let visibility = if is_dm_only_mapping(map) || dm_by_source {
+        let visibility = if !player_row(map, true) {
             "dm_only"
         } else {
             "public"
@@ -334,20 +342,7 @@ fn index_memory_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
     }
 }
 
-fn index_sandbox_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
-    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
-        if !raw.trim().is_empty() {
-            docs.push(IndexDoc {
-                source_kind: "sandbox".to_string(),
-                source_id: "sandbox.yaml".to_string(),
-                visibility: "public".to_string(),
-                title: "sandbox.yaml".to_string(),
-                body: raw.trim().to_string(),
-            });
-        }
-        return;
-    };
-
+fn index_sandbox_yaml(val: &YamlValue, docs: &mut Vec<IndexDoc>) {
     let Some(root) = val.as_mapping() else {
         return;
     };
@@ -432,21 +427,8 @@ fn index_sandbox_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
     }
 }
 
-fn index_clocks_yaml(raw: &str, docs: &mut Vec<IndexDoc>) {
-    let Ok(val) = serde_norway::from_str::<YamlValue>(raw) else {
-        if !raw.trim().is_empty() {
-            docs.push(IndexDoc {
-                source_kind: "clock".to_string(),
-                source_id: "clocks.yaml".to_string(),
-                visibility: "public".to_string(),
-                title: "clocks.yaml".to_string(),
-                body: raw.trim().to_string(),
-            });
-        }
-        return;
-    };
-
-    let items: Option<&Vec<YamlValue>> = match &val {
+fn index_clocks_yaml(val: &YamlValue, docs: &mut Vec<IndexDoc>) {
+    let items: Option<&Vec<YamlValue>> = match val {
         YamlValue::Mapping(m) => m
             .get(YamlValue::String("clocks".to_string()))
             .and_then(YamlValue::as_sequence),
@@ -494,15 +476,47 @@ fn markdown_title(content: &str, fallback: &str) -> String {
     fallback.to_string()
 }
 
-pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Vec<IndexDoc> {
+fn index_session(text: &str, rel: &str, docs: &mut Vec<IndexDoc>) {
+    // Split before tokenization: even a public hit must not quote a DM
+    // line in its surrounding snippet. Keep those lines for --include-dm.
+    let mut public = String::new();
+    let mut private = String::new();
+    for line in text.lines() {
+        let dest = if line.contains("［DM］") || line.contains("[DM]") {
+            &mut private
+        } else {
+            &mut public
+        };
+        dest.push_str(line);
+        dest.push('\n');
+    }
+    for (visibility, body) in [("public", public), ("dm_only", private)] {
+        if !body.trim().is_empty() {
+            docs.push(IndexDoc {
+                source_kind: "session".to_string(),
+                source_id: rel.to_string(),
+                visibility: visibility.to_string(),
+                title: markdown_title(&body, rel.trim_start_matches("Sessions/")),
+                body: body.trim().to_string(),
+            });
+        }
+    }
+}
+
+pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Result<Vec<IndexDoc>> {
     let mut docs = Vec::new();
     for (rel, bytes) in files {
         let text = String::from_utf8_lossy(bytes);
+        // An unparseable ledger has unknown visibility. Never index its raw text.
+        let parse = || {
+            serde_norway::from_slice::<YamlValue>(bytes)
+                .map_err(|_| anyhow::anyhow!("无法解析 {rel}，索引未更新"))
+        };
         match rel.as_str() {
-            "entities.yaml" => index_entities_yaml(&text, &mut docs),
-            "memory.yaml" => index_memory_yaml(&text, &mut docs),
-            "sandbox.yaml" => index_sandbox_yaml(&text, &mut docs),
-            "clocks.yaml" => index_clocks_yaml(&text, &mut docs),
+            "entities.yaml" => index_entities_yaml(&parse()?, &mut docs),
+            "memory.yaml" => index_memory_yaml(&parse()?, &mut docs),
+            "sandbox.yaml" => index_sandbox_yaml(&parse()?, &mut docs),
+            "clocks.yaml" => index_clocks_yaml(&parse()?, &mut docs),
             "canon.md" => {
                 if !text.trim().is_empty() {
                     docs.push(IndexDoc {
@@ -530,19 +544,12 @@ pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Vec<IndexDoc> {
                     && other.ends_with(".md")
                     && !text.trim().is_empty() =>
             {
-                let filename = other.strip_prefix("Sessions/").unwrap_or(other);
-                docs.push(IndexDoc {
-                    source_kind: "session".to_string(),
-                    source_id: other.to_string(),
-                    visibility: "public".to_string(),
-                    title: markdown_title(&text, filename),
-                    body: text.trim().to_string(),
-                });
+                index_session(&text, other, &mut docs);
             }
             _ => {}
         }
     }
-    docs
+    Ok(docs)
 }
 
 pub(super) fn extract_entity_rows(raw: &str) -> Vec<EntityRow> {
