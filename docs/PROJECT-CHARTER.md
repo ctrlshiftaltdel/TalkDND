@@ -231,6 +231,12 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-19 — Phase L1.1: Tactical ASCII / ToTM battle map (`combat-sim map`) with `--player` fog of war
+
+- Delivered read-only `combat-sim --state <NAME> [--player] map [--radius <N>] [--center <WHO|X,Y>] [--json]` (`tools/combat-sim/src/engine/map.rs`, `cli.rs`, `cli/{locks,report,game}.rs`) supporting both `SceneMode::Grid` (walls `##`, 3/4 cover `**`, half cover `++`, difficult terrain `~~`, scene objects `O#`, active persistent zones `Z#`, Large/Huge/Gargantuan multi-cell footprints, `@altitude_ft`, viewport slicing via `--radius`/`--center`) and `SceneMode::Zones` (ToTM distance bands, edges, zones, objects).
+- `--player` fog of war computes visibility from the union of `can_see()` and `locates_by_tremorsense()` across living PCs (falling back to living `party` combatants): unseen enemies are omitted completely, visible unidentified enemies render as `M1..` with `PlayerMask` appearance and zero real name/ID/HP leakage, and `--center <WHO>` targeting an unseen enemy fails closed to prevent fog-of-war probing.
+- Verified with `tools/combat-sim/tests/tactical_map.rs` (3 integration tests covering Grid terrain/zones/objects/footprints/altitude/viewport/JSON/fail-closed read-only, `--player` wall/invisibility/identification/no-oracle checks, and ToTM darkness vs. darkvision) and synced `LetsPlay/docs/combat.md`. `STATE_SCHEMA_VERSION` stays `1`, save schema stays `10`, `LetsPlay/AGENTS.md` stays 150 lines, zero new crate dependencies, and Phase J3 remains frozen.
+
 ### 2026-12-19 — Phase L roadmap (5e/5.5e rule depth & AI DM experience) and Phase L0 repository cleanup
 
 - Published `v1.23.0` (`PR #589`, merge commit `dcedec4`, tag `v1.23.0`), archived the completed `v1.22.0`–`v1.23.0` execution plan to `docs/archive/V1.22-V1.23-EXECUTION-PLAN.md`, and authored the Phase L (`L0 → L1 → L2 → L3`, targeting `v1.24.0`–`v1.26.0`) design & implementation plan in `docs/EXECUTION-PLAN.md` (with `docs/EXECUTION-PROMPT.md`, `AGENTS.md`, `docs/PLAN.md`, and `LetsPlay/Rules/combat/README.md` pointers updated).

@@ -867,7 +867,7 @@ pub(super) fn combatant_z_ft(state: &EncounterState, index: usize) -> i32 {
         .unwrap_or_else(|| state.combatants[index].vertical_state().altitude_ft)
 }
 
-pub(super) fn zone_grid_cells(
+pub(in crate::engine) fn zone_grid_cells(
     state: &EncounterState,
     zone: &ActiveZone,
 ) -> Result<BTreeSet<(i32, i32)>> {
