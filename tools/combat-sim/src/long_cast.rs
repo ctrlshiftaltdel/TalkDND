@@ -404,6 +404,8 @@ mod tests {
             cost: Some(AbilityCost {
                 resource: "spell-slot-1".into(),
                 amount: 1,
+                variable: false,
+                min_amount: None,
             }),
             material: None,
         }

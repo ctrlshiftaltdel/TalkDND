@@ -38,10 +38,32 @@ pub fn combatant_has_modifier_sources(state: &EncounterState, owner: usize) -> b
 pub(super) fn has_modifier_sources(state: &EncounterState, owner: usize) -> bool {
     if !state.combatants[owner].conditions.is_empty()
         || state.combatants[owner].exhaustion_level > 0
+        || state.has_static_modifier_sources(owner)
     {
         return true;
     }
-    state.has_static_modifier_sources(owner)
+    for (bearer_idx, bearer) in state.combatants.iter().enumerate() {
+        let actions = bearer.creature.actions.as_deref().unwrap_or(&[]);
+        let features = bearer.creature.features.as_deref().unwrap_or(&[]);
+        for entry in actions.iter().chain(features.iter()) {
+            let ability = match entry {
+                AbilityEntry::Inline(ability) => Some(ability.as_ref()),
+                AbilityEntry::Ref(reference) => state.content.abilities.get(&reference.reference),
+            };
+            if let Some(ability) = ability {
+                if ability.activation == Activation::Passive {
+                    if let Some(aura) = &ability.aura {
+                        if !aura.modifiers.is_empty()
+                            && aura_matches_recipient(state, bearer_idx, owner, aura)
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 /// Resolves only the owned abilities that declare a trigger for `when`.
@@ -122,7 +144,8 @@ pub(super) fn try_defensive_reaction(
             if cost.is_some_and(|cost| !can_afford(state, target, cost)) {
                 continue;
             }
-            let Ok(cast_marker) = check_spell_turn(state, target, &resolved.ability, cost) else {
+            let Ok(cast_marker) = check_spell_turn(state, target, &resolved.ability, cost, false)
+            else {
                 continue;
             };
 
@@ -231,6 +254,8 @@ fn counterspell_cost(
                 let candidate = AbilityCost {
                     resource: format!("spell-slot-{level}"),
                     amount: base.amount,
+                    variable: false,
+                    min_amount: None,
                 };
                 if can_afford(state, observer, &candidate) {
                     return Some((Some(candidate), Some(level)));
@@ -441,9 +466,13 @@ pub(super) fn try_spell_cast_reactions(
                 ) else {
                     continue;
                 };
-                let Ok(cast_marker) =
-                    check_spell_turn(state, obs, &resolved.ability, effective_cost.as_ref())
-                else {
+                let Ok(cast_marker) = check_spell_turn(
+                    state,
+                    obs,
+                    &resolved.ability,
+                    effective_cost.as_ref(),
+                    false,
+                ) else {
                     continue;
                 };
                 let mut predicate = PredicateContext::for_owner(obs);
@@ -600,11 +629,15 @@ pub fn spend_spell_slot(
         AbilityCost {
             resource: "spell-points".to_string(),
             amount: pts,
+            variable: false,
+            min_amount: None,
         }
     } else {
         AbilityCost {
             resource: format!("spell-slot-{level}"),
             amount: 1,
+            variable: false,
+            min_amount: None,
         }
     };
     let extra_cost = if use_points && level >= 6 {
@@ -613,6 +646,8 @@ pub fn spend_spell_slot(
             let c = AbilityCost {
                 resource: high_res,
                 amount: 1,
+                variable: false,
+                min_amount: None,
             };
             if !can_afford(state, owner, &c) {
                 bail!(
@@ -806,13 +841,15 @@ pub(super) fn apply_attack_damage_parts(
         .as_ref()
         .map(|source| source.tags.clone())
         .unwrap_or_default();
-    apply_damage_rolls(
+    let attack_kind = context.attack.as_ref().map(|attack| attack.kind);
+    apply_attack_damage_rolls(
         state,
         target,
         context.actor,
         rolls,
         &tags,
         context.crit,
+        attack_kind,
         rng,
         log,
     )
@@ -857,6 +894,8 @@ pub(super) fn run_mastery_triggers(
             name: mastery.display_name().to_string(),
             tags: Vec::new(),
             slot_level: None,
+            amount: None,
+            empowered_rerolls: None,
             concentration: false,
             params: BTreeMap::new(),
             duration: None,
@@ -1148,6 +1187,8 @@ pub(super) fn run_condition_triggers_for(
                     name: def.display_name().to_string(),
                     tags: Vec::new(),
                     slot_level,
+                    amount: None,
+                    empowered_rerolls: None,
                     concentration: false,
                     params: BTreeMap::new(),
                     duration: None,
@@ -1246,6 +1287,8 @@ pub(super) fn run_condition_triggers(
                 name: def.display_name().to_string(),
                 tags: Vec::new(),
                 slot_level,
+                amount: None,
+                empowered_rerolls: None,
                 concentration: false,
                 params: BTreeMap::new(),
                 duration: None,

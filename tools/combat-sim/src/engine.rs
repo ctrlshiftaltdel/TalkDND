@@ -17,11 +17,11 @@ use crate::content::schema::{
     Ability, AbilityCost, AbilityEntry, AbilityName, ActionResolution, Activation, Attack,
     AttackEffect, AttackKind, AttackProperty, BasicAction, CastingUnit, CheckEffect, CheckWho,
     ConditionFlag, Cover, CritMode, DamageEffect, DamagePart, DamageType, Direction, Duration,
-    DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule, LairActionsSpec,
-    LegendaryResistancePolicy, Light, Modifier, ModifierApplies, ModifierEffect, ModifierFilter,
-    Obscurement, OncePer, Predicate, Recharge, SaveEffect, SaveEndsAt, SceneMode, ShoveRule, Size,
-    TargetRef, TargetSide, TargetType, ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule,
-    UnarmedStrikeRule, ZoneSide,
+    DurationUntil, Effect, EndsOn, ExprValue, ForcedMoveEffect, GrappleRule, InspirationMode,
+    LairActionsSpec, LegendaryResistancePolicy, Light, MetamagicKind, Modifier, ModifierApplies,
+    ModifierEffect, ModifierFilter, Obscurement, OncePer, PassiveAura, Predicate, Recharge,
+    SaveEffect, SaveEndsAt, SceneMode, ShoveRule, Size, TargetRef, TargetSide, TargetType,
+    ToggleTriggerEffect, Trigger, TriggerWhen, TwoWeaponRule, UnarmedStrikeRule, ZoneSide,
 };
 use crate::content::{ContentRegistry, ResolvedAbility};
 use crate::dice::{seeded_rng, D20Roll, DiceExpr, DiceRng, RollMode, RollRecord};
@@ -86,6 +86,10 @@ pub struct AttackOptions {
     pub no_reactions: bool,
     /// Knock the target out instead of killing it if this melee attack drops it to 0 HP.
     pub nonlethal: bool,
+    /// Spend a stored bonus die (e.g. Bardic Inspiration) on this attack roll.
+    pub use_bi: bool,
+    /// Spend Inspiration (2014 Advantage / 2024 Heroic Inspiration reroll) on this attack roll.
+    pub use_inspiration: bool,
 }
 
 /// Unarmed Strike options (the attack itself, not the 2024 grapple/shove
@@ -99,6 +103,10 @@ pub struct UnarmedOptions {
     /// Resolve exactly one Unarmed Strike and leave the remaining Attack action
     /// slots open.
     pub one: bool,
+    /// Spend a stored bonus die on this attack roll.
+    pub use_bi: bool,
+    /// Spend Inspiration on this attack roll.
+    pub use_inspiration: bool,
 }
 
 /// Ready action setup. The response is stored as structured state and later
@@ -224,6 +232,10 @@ pub struct UseOptions {
     pub use_legendary_resist: bool,
     /// Reactivate an ongoing concentration ability (`sustained_action`) without spending a slot.
     pub sustain: bool,
+    /// Variable resource spend for `cost.variable: true` abilities (e.g. Lay on Hands `--amount N`).
+    pub amount: Option<u32>,
+    /// Optional Metamagic option applied to a cast spell (`quickened`, `subtle`, `empowered`).
+    pub metamagic: Option<MetamagicKind>,
 }
 
 /// Saving throw command options.
@@ -236,6 +248,10 @@ pub struct SaveOptions {
     pub use_legendary_resist: bool,
     /// Voluntarily fail the saving throw (never triggers Legendary Resistance).
     pub voluntary_fail: bool,
+    /// Spend a stored bonus die on this saving throw.
+    pub use_bi: bool,
+    /// Spend Inspiration on this saving throw.
+    pub use_inspiration: bool,
 }
 
 /// Spell-cast parameters carried into the shared executor
@@ -252,6 +268,10 @@ pub struct CastParams {
     pub zone: ZoneCastOptions,
     /// Reactivate an ongoing concentration ability without spending a slot.
     pub sustain: bool,
+    /// Variable resource spend for `cost.variable: true` abilities.
+    pub amount: Option<u32>,
+    /// Optional Metamagic option applied to a cast spell.
+    pub metamagic: Option<MetamagicKind>,
 }
 
 /// A character's condition-duration override supplied by the CLI.

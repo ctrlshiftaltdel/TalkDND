@@ -88,6 +88,12 @@ pub(super) fn resolve_attack_inner(
     ensure_can_act(state, attacker)?;
     ensure_can_target_other(state, attacker, target)?;
     ensure_targetable(state, target)?;
+    if options.use_bi {
+        ensure_bonus_die_available(state, attacker)?;
+    }
+    if options.use_inspiration {
+        ensure_inspiration_available(state, attacker)?;
+    }
     let enchanted = apply_weapon_enchant(state, attacker, profile);
     let profile = enchanted.as_ref();
 
@@ -372,6 +378,22 @@ pub(super) fn resolve_attack_inner(
         log,
     );
 
+    if options.use_bi {
+        let term = consume_bonus_die(state, attacker, rng, log)?;
+        bonuses.push(term);
+    }
+    let mut pending_heroic_reroll = false;
+    if options.use_inspiration {
+        match consume_inspiration(state, attacker, log)? {
+            crate::content::schema::InspirationMode::PreRollAdvantage => {
+                has_advantage = true;
+                advantage_sources.push("inspiration".to_string());
+            }
+            crate::content::schema::InspirationMode::PostRollReroll => {
+                pending_heroic_reroll = true;
+            }
+        }
+    }
     let (base_ac, ac_terms) = effective_ac(state, target, Some(attacker), &facts)?;
     let attack_mod = profile.attack_modifier(&state.combatants[attacker]);
     let context = source_context(state, attacker, source, Some(attack_mod), None);
@@ -387,7 +409,7 @@ pub(super) fn resolve_attack_inner(
             + bonus_total
     };
     let mode = RollMode::from_flags(has_advantage, has_disadvantage);
-    let result = if log.enabled() {
+    let mut result = if log.enabled() {
         roll_d20(
             state,
             attacker,
@@ -409,6 +431,12 @@ pub(super) fn resolve_attack_inner(
             rng,
         )
     };
+    if pending_heroic_reroll {
+        let initial_hit = result.nat20 || (!result.nat1 && result.total >= base_ac);
+        if !initial_hit {
+            apply_heroic_reroll(&mut result, &attacker_name, rng, log);
+        }
+    }
     if try_mirror_image_pre_roll(
         state, attacker, target, distance, profile, &result, rng, log,
     ) {

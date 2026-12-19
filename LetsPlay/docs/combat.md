@@ -25,7 +25,7 @@ $CS --state v13 cast <施法者> <区域技能> --unanchored               # 未
 $CS --state v13 cast <施法者> <区域技能> [目标] --facing north|east|south|west --side near|far --ring  # 直线墙区域（如 wall-of-fire / wall-of-force / wall-of-stone / blade-barrier / wall-of-ice / wall-of-thorns）
 $CS --state v13 scene                               # 区域、距离、高度、可交互物
 $CS --state v13 [--player] map [--radius N] [--center WHO|X,Y] [--json]  # 战术 ASCII 地图（网格/ToTM；--player 按队伍感官启用战争迷雾并遮蔽未识别敌人）
-$CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal]
+$CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal] [--use-bi] [--use-inspiration]
 $CS --state v13 dodge|disengage|dash Will [--bonus] # 标准防御/撤离/疾走（--bonus 适配迅捷动作等附赠动作特性）
 $CS --state v13 hide Rina [--stealth N] [--bonus] [--force]  # 躲藏（2014 对抗最高敌方被动察觉；2024 固定 DC 15 + 遮蔽校验，--force 供 DM 裁定）
 $CS --state v13 help Will "Guard 1" [--kind attack|check] [--skill SKILL] [--bonus]  # 协助（2024 check 需熟练 --skill）
@@ -34,7 +34,7 @@ $CS --state v13 study Milo [目标] --skill arcana|history|investigation|nature|
 $CS --state v13 drop|stand Will                     # 主动倒地（免费）/ 起身（耗半速向上取整至 5 尺；倒地爬行移动双倍消耗）
 $CS --state v13 stabilize Sera Will [--kit]         # 稳定 0 HP 濒死目标（医药 DC 10 或 --kit 耗 healers-kit）
 $CS --state v13 potion Will [--target 目标] [--item healing-potion|greater|superior|supreme]  # 喝/喂治疗药水（2014 动作；2024 附赠动作）
-$CS --state v13 cast Sera cure-wounds Sera [--slot N]  # 施法自动扣法术位；--slot 升环
+$CS --state v13 cast Sera cure-wounds Sera [--slot N] [--amount N] [--metamagic quickened|subtle|empowered]  # 施法自动扣法术位；--slot 升环；--amount 可变资源池；--metamagic 超魔
 $CS --state v13 cast Sera bestow-curse "Guard 1" --option 1  # 多分支法术选分支（1 起编号）
 $CS --state v13 cast Sera heat-metal "Guard 1" --sustain     # 持续动作/附赠动作法术免槽重放
 $CS --state v13 cast Sera misty-step 8,5            # 传送法术直接指定落点坐标 x,y
@@ -42,10 +42,10 @@ $CS --state v13 cast Milo sleep "Museum Guard 3"    # 新专注自动结束旧�
 $CS --state v13 cast Milo <带区域的技能> --exempt "Milo"  # 区域内不受影响的生物（可重复）
 $CS --state v13 move Will tables                    # 高度差自动加攀爬消耗
 $CS --state v13 condition add Will carrying --permanent   # 扛人：速度减半
-$CS --state v13 save "Museum Guard 3" wis 13 [--no-legendary-resist|--use-legendary-resist]
+$CS --state v13 save "Museum Guard 3" wis 13 [--no-legendary-resist|--use-legendary-resist] [--use-bi] [--use-inspiration]
 $CS --state v13 legendary "Adult Red Dragon" tail-attack Will  # 回合外传奇动作（可用 --pos/--aim）
 $CS --state v13 lair magma-eruption --pos 4,3                  # 先攻 20 巢穴动作
-$CS --state v13 check Rina stealth 12
+$CS --state v13 check Rina stealth 12 [--use-bi] [--use-inspiration]
 $CS --state v13 damage "Museum Guard 2" 6 --nonlethal
 $CS --state v13 heal Will 1d10+1                    # 第二阵风等非法术治疗
 $CS --state v13 next                                # 结束当前回合

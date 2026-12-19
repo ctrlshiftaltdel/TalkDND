@@ -23,6 +23,7 @@ pub(in crate::engine) fn check_spell_turn(
     actor: usize,
     ability: &Ability,
     cost: Option<&AbilityCost>,
+    bonus_override: bool,
 ) -> Result<Option<&'static str>> {
     let has_tag = |name: &str| {
         ability
@@ -43,21 +44,23 @@ pub(in crate::engine) fn check_spell_turn(
     if edition != "2014" {
         return Ok(None);
     }
-    let bonus = ability
-        .spell
-        .as_ref()
-        .map_or(ability.activation == Activation::Bonus, |spell| {
-            spell.casting_time.unit == CastingUnit::BonusAction
-        });
-    let action_cantrip = ability.spell.as_ref().map_or(
-        ability.activation == Activation::Action
-            && (ability.slot_level == Some(0) || has_tag("cantrip")),
-        |spell| {
-            spell.level == 0
-                && spell.casting_time.unit == CastingUnit::Action
-                && spell.casting_time.amount.unwrap_or(1) == 1
-        },
-    );
+    let bonus = bonus_override
+        || ability
+            .spell
+            .as_ref()
+            .map_or(ability.activation == Activation::Bonus, |spell| {
+                spell.casting_time.unit == CastingUnit::BonusAction
+            });
+    let action_cantrip = !bonus_override
+        && ability.spell.as_ref().map_or(
+            ability.activation == Activation::Action
+                && (ability.slot_level == Some(0) || has_tag("cantrip")),
+            |spell| {
+                spell.level == 0
+                    && spell.casting_time.unit == CastingUnit::Action
+                    && spell.casting_time.amount.unwrap_or(1) == 1
+            },
+        );
     if action_cantrip {
         return Ok(None);
     }
@@ -354,6 +357,8 @@ pub(in crate::engine) fn plan_spell_cast(
         plan.cost = Some(AbilityCost {
             resource: format!("spell-slot-{requested}"),
             amount,
+            variable: false,
+            min_amount: None,
         });
         plan.slot_level = Some(requested);
     } else {
@@ -380,6 +385,8 @@ pub(in crate::engine) fn plan_spell_cast(
                     plan.cost = Some(AbilityCost {
                         resource: "spell-points".to_string(),
                         amount: total_pts,
+                        variable: false,
+                        min_amount: None,
                     });
                     if level >= 6 {
                         let high_res = format!("spell-points-high-{level}");
@@ -387,6 +394,8 @@ pub(in crate::engine) fn plan_spell_cast(
                             plan.extra_cost = Some(AbilityCost {
                                 resource: high_res,
                                 amount: 1,
+                                variable: false,
+                                min_amount: None,
                             });
                         } else {
                             let once_key = format!("long_rest:spell-points-high-{level}");
@@ -471,8 +480,10 @@ pub(in crate::engine) fn plan_spell_cast(
     }
 
     // Silence / verbal-component suppression (Wave B12): fail closed before
-    // spending action or spell slot unless the DM passes --ignore-components.
-    if spell.components.verbal && !cast.ignore_components {
+    // spending action or spell slot unless the DM passes --ignore-components
+    // or Subtle Metamagic removes Verbal/Somatic components.
+    let subtle = cast.metamagic == Some(crate::content::schema::MetamagicKind::Subtle);
+    if spell.components.verbal && !cast.ignore_components && !subtle {
         let silenced_by_condition = state.combatants[actor].conditions.iter().any(|active| {
             state
                 .content

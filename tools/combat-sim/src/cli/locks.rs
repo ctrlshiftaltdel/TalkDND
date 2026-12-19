@@ -263,6 +263,8 @@ mod tests {
             adjacent: false,
             one: false,
             force: false,
+            use_bi: false,
+            use_inspiration: false,
         };
         assert_eq!(gate_entry(&attack), "combat-sim:state-write");
         assert_eq!(

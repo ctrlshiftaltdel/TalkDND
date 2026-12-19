@@ -130,6 +130,8 @@ fn attack_request() -> AttackRequest {
         adjacent: false,
         one: false,
         force: false,
+        use_bi: false,
+        use_inspiration: false,
     }
 }
 
@@ -178,6 +180,8 @@ fn request_json_matches_the_cli_reaction_protocol() {
         adjacent: request.adjacent,
         one: request.one,
         force: request.force,
+        use_bi: request.use_bi,
+        use_inspiration: request.use_inspiration,
     };
     assert_eq!(
         request.to_command_json(),
@@ -207,6 +211,8 @@ fn request_json_matches_the_cli_reaction_protocol() {
         no_legendary_resist: false,
         use_legendary_resist: false,
         sustain: false,
+        amount: None,
+        metamagic: None,
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -230,6 +236,8 @@ fn request_json_matches_the_cli_reaction_protocol() {
         no_legendary_resist: cast.no_legendary_resist,
         use_legendary_resist: cast.use_legendary_resist,
         sustain: cast.sustain,
+        amount: cast.amount,
+        metamagic: None,
     };
     assert_eq!(
         cast.to_command_json(),
@@ -487,6 +495,8 @@ fn cast_goes_through_the_service_layer() {
             no_legendary_resist: false,
             use_legendary_resist: false,
             sustain: false,
+            amount: None,
+            metamagic: None,
         },
     )
     .expect("cast resolves");

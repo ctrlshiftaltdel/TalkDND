@@ -10,6 +10,43 @@ pub(super) struct CollectedModifier {
     pub(super) label: String,
     pub(super) key: String,
     pub(super) origin_condition: Option<String>,
+    pub(super) expr_owner: Option<usize>,
+}
+
+pub(super) fn aura_matches_recipient(
+    state: &EncounterState,
+    bearer: usize,
+    recipient: usize,
+    aura: &PassiveAura,
+) -> bool {
+    let bearer_state = &state.combatants[bearer];
+    if !bearer_state.is_active() {
+        return false;
+    }
+    if aura.active_while_conscious && (bearer_state.hp <= 0 || is_incapacitated(state, bearer)) {
+        return false;
+    }
+    if bearer == recipient {
+        return aura.include_self;
+    }
+    match aura.side {
+        Some(TargetSide::Ally) => {
+            if bearer_state.side != state.combatants[recipient].side {
+                return false;
+            }
+        }
+        Some(TargetSide::Enemy) => {
+            if bearer_state.side == state.combatants[recipient].side {
+                return false;
+            }
+        }
+        Some(TargetSide::Any) | None => {}
+    }
+    if state.space().is_none() {
+        return true;
+    }
+    distance_between(state, Some(bearer), Some(recipient))
+        .is_some_and(|distance| distance <= aura.radius_ft)
 }
 
 pub(super) fn modifier_filter_matches(filter: &ModifierFilter, context: &PredicateContext) -> bool {
@@ -127,6 +164,7 @@ pub(super) fn collect_modifiers(
                     label: def.display_name().to_string(),
                     key,
                     origin_condition: Some(instance.condition.clone()),
+                    expr_owner: None,
                 });
             }
         }
@@ -171,9 +209,78 @@ pub(super) fn collect_modifiers(
                 label: ability.display_name().to_string(),
                 key,
                 origin_condition: None,
+                expr_owner: None,
             });
         }
     }
+
+    // Scan passive auras from all active bearers in range (same-id auras do not stack;
+    // highest CHA modifier bearer wins when multiple overlap).
+    let mut best_auras: BTreeMap<(String, usize), (i32, CollectedModifier)> = BTreeMap::new();
+    for (bearer_idx, bearer) in state.combatants.iter().enumerate() {
+        let b_actions = bearer.creature.actions.as_deref().unwrap_or(&[]);
+        let b_features = bearer.creature.features.as_deref().unwrap_or(&[]);
+        for entry in b_actions.iter().chain(b_features.iter()) {
+            let ability: &Ability = match entry {
+                AbilityEntry::Inline(ability) => ability,
+                AbilityEntry::Ref(reference) => {
+                    let Some(ability) = state.content.abilities.get(&reference.reference) else {
+                        continue;
+                    };
+                    ability
+                }
+            };
+            if ability.activation != Activation::Passive {
+                continue;
+            }
+            let Some(aura) = &ability.aura else {
+                continue;
+            };
+            if aura.modifiers.is_empty() || !aura_matches_recipient(state, bearer_idx, owner, aura)
+            {
+                continue;
+            }
+            let rank = bearer.creature.ability_modifier(AbilityName::Cha);
+            for (modifier_index, modifier) in aura.modifiers.iter().enumerate() {
+                if modifier.applies != applies {
+                    continue;
+                }
+                if !modifier_filter_matches_opt(&modifier.filter, context) {
+                    continue;
+                }
+                if let Some(when) = &modifier.when {
+                    if !eval_predicate(state, when, context) {
+                        continue;
+                    }
+                }
+                let key = format!(
+                    "aura:{}:bearer:{bearer_idx}:mod:{modifier_index}",
+                    ability.id
+                );
+                if !modifier_once_available(state, owner, &key, modifier.once_per) {
+                    continue;
+                }
+                let collected = CollectedModifier {
+                    modifier: modifier.clone(),
+                    label: format!("{} ({})", ability.display_name(), bearer.name),
+                    key,
+                    origin_condition: None,
+                    expr_owner: Some(bearer_idx),
+                };
+                let dedup_key = (ability.id.clone(), modifier_index);
+                match best_auras.get(&dedup_key) {
+                    Some((prev_rank, _)) if *prev_rank >= rank => {}
+                    _ => {
+                        best_auras.insert(dedup_key, (rank, collected));
+                    }
+                }
+            }
+        }
+    }
+    for (_, (_, collected)) in best_auras {
+        out.push(collected);
+    }
+
     if let Some(source) = source {
         for (modifier_index, modifier) in source.modifiers.iter().enumerate() {
             if modifier.applies != applies {
@@ -196,6 +303,7 @@ pub(super) fn collect_modifiers(
                 label: source.name.clone(),
                 key,
                 origin_condition: None,
+                expr_owner: None,
             });
         }
     }
@@ -348,7 +456,7 @@ pub(super) fn roll_bonus_terms(
     modifiers: &[CollectedModifier],
     rng: &mut dyn DiceRng,
 ) -> Result<Vec<BonusTerm>> {
-    let context = score_context(&state.combatants[owner]);
+    let default_context = score_context(&state.combatants[owner]);
     let mut terms = Vec::new();
     for collected in modifiers {
         let modifier = &collected.modifier;
@@ -356,8 +464,21 @@ pub(super) fn roll_bonus_terms(
             .value
             .as_ref()
             .ok_or_else(|| anyhow!("modifier from `{}` has no value", collected.label))?;
-        let (_, expression) = evaluate_value(&context, value)?;
+        let owned_ctx;
+        let context = if let Some(expr_owner) = collected.expr_owner {
+            owned_ctx = score_context(&state.combatants[expr_owner]);
+            &owned_ctx
+        } else {
+            &default_context
+        };
+        let (_, expression) = evaluate_value(context, value)?;
         let mut record = expression.roll(rng);
+        if let Some(min_val) = modifier.min_value {
+            if record.total < min_val {
+                record.total = min_val;
+                record.text = min_val.to_string();
+            }
+        }
         if modifier.effect == ModifierEffect::Penalty {
             record = negate_roll_record(record);
         }
@@ -417,9 +538,20 @@ pub(super) fn damage_roll_modifiers(
                     1
                 };
                 if let Some(value) = &collected.modifier.value {
-                    let (_, expression) = evaluate_value(&context_expr, value)?;
+                    let owned_ctx;
+                    let eval_ctx = if let Some(expr_owner) = collected.expr_owner {
+                        owned_ctx = score_context(&state.combatants[expr_owner]);
+                        &owned_ctx
+                    } else {
+                        &context_expr
+                    };
+                    let (_, expression) = evaluate_value(eval_ctx, value)?;
                     let record = expression.roll(rng);
-                    let delta = sign * record.total;
+                    let mut raw = record.total;
+                    if let Some(min_val) = collected.modifier.min_value {
+                        raw = raw.max(min_val);
+                    }
+                    let delta = sign * raw;
                     total += delta;
                     labels.push(format!("{delta:+}[{}]", collected.label));
                 }

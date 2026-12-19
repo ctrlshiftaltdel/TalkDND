@@ -225,6 +225,9 @@ pub(super) fn start_turn(
         let combatant = &mut state.combatants[index];
         combatant.action_used = false;
         combatant.bonus_action_used = false;
+        combatant.extra_actions = 0;
+        combatant.extra_action_exclude_tags.clear();
+        combatant.extra_unarmed_strikes = 0;
         combatant.reaction_round = None;
         combatant.legendary_after_turn_token = None;
         combatant.speed_left = speed;
@@ -294,6 +297,7 @@ pub(super) fn end_turn(
     zones::fire_turn_end(state, index, rng, log)?;
     expire_conditions(state, index, rng, log)?;
     expire_subject_conditions(state, index, UntilPhase::End, log);
+    expire_bonus_dice(state, index, log);
     state.turn_token = state.turn_token.saturating_add(1);
     let ended_name = state.combatants[index].name.clone();
     let available: Vec<String> = (0..state.combatants.len())
@@ -540,6 +544,26 @@ pub(super) fn expire_start_phases(state: &mut EncounterState, index: usize, log:
             handle_condition_removed(state, index, &cond_id, &mut rng, log);
         }
     }
+}
+
+fn expire_bonus_dice(state: &mut EncounterState, index: usize, log: &mut dyn LogSink) {
+    if state.combatants[index].bonus_dice.is_empty() {
+        return;
+    }
+    let name = state.combatants[index].name.clone();
+    let mut keep = Vec::new();
+    for mut entry in std::mem::take(&mut state.combatants[index].bonus_dice) {
+        entry.remaining_rounds = entry.remaining_rounds.saturating_sub(1);
+        if entry.remaining_rounds == 0 {
+            log.log(format_args!(
+                "{name}'s bonus die {} ({}) expires",
+                entry.id, entry.die
+            ));
+        } else {
+            keep.push(entry);
+        }
+    }
+    state.combatants[index].bonus_dice = keep;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

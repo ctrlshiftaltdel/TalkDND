@@ -681,7 +681,7 @@ mod combatant;
 mod encounter;
 pub use combatant::{
     ability_from_text, find_creature_ability, ActiveCondition, ActiveDuration, ActiveSaveEnds,
-    AddSpec, CombatantState, DeathSaves, LookupError, NewEncounter, ResourceState,
+    AddSpec, BonusDieState, CombatantState, DeathSaves, LookupError, NewEncounter, ResourceState,
 };
 
 /// Turns a content [`Duration`] into runtime form.

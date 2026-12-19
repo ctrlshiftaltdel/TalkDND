@@ -91,6 +91,8 @@ pub(super) fn apply_effect(
                 name: "attack".to_string(),
                 tags: Vec::new(),
                 slot_level: None,
+                amount: None,
+                empowered_rerolls: None,
                 concentration: false,
                 params: BTreeMap::new(),
                 duration: None,
@@ -106,6 +108,8 @@ pub(super) fn apply_effect(
                 multi: false,
                 no_reactions: false,
                 nonlethal: state.nonlethal_request,
+                use_bi: false,
+                use_inspiration: false,
             };
             resolve_attack(
                 state,
@@ -337,7 +341,118 @@ pub(super) fn apply_effect(
         Effect::Kill(kill) => apply_kill_effect(state, context, kill, log),
         Effect::Teleport(tp) => apply_teleport_effect(state, context, tp, rng, log),
         Effect::Stabilize(stab) => apply_stabilize_effect(state, context, stab, log),
+        Effect::GrantAction(grant) => apply_grant_action_effect(state, context, grant, log),
+        Effect::ReduceDamage(_) => Ok(()),
+        Effect::GrantBonusDie(grant) => apply_grant_bonus_die_effect(state, context, grant, log),
     }
+}
+
+fn apply_grant_action_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::GrantActionEffect,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let actor = context.actor;
+    if effect.require_attack_action
+        && attack_slots_used(state, actor) == 0
+        && !state.combatants[actor]
+            .once_used
+            .contains_key(&turn_key("attack_action_taken"))
+    {
+        bail!(
+            "`{}` must take the Attack action on this turn before using this feature",
+            state.combatants[actor].name
+        );
+    }
+    let level = state.combatants[actor]
+        .creature
+        .level
+        .unwrap_or(1)
+        .clamp(1, i32::from(u8::MAX)) as u8;
+    let count = effect
+        .count_at_level
+        .iter()
+        .rev()
+        .find(|(&tier, _)| level >= tier)
+        .map(|(_, &c)| c)
+        .unwrap_or(effect.count);
+    let name = state.combatants[actor].name.clone();
+    match effect.resource {
+        crate::content::schema::GrantActionResource::Action => {
+            state.combatants[actor].extra_actions =
+                state.combatants[actor].extra_actions.saturating_add(count);
+            if !effect.exclude_tags.is_empty() {
+                state.combatants[actor].extra_action_exclude_tags = effect.exclude_tags.clone();
+                log.log(format_args!(
+                    "{name} gains {count} extra action(s) this turn (excluding tags: {})",
+                    effect.exclude_tags.join(", ")
+                ));
+            } else {
+                log.log(format_args!(
+                    "{name} gains {count} extra action(s) this turn"
+                ));
+            }
+        }
+        crate::content::schema::GrantActionResource::BonusAction => {
+            state.combatants[actor].bonus_action_used = false;
+            log.log(format_args!("{name} regains a bonus action this turn"));
+        }
+        crate::content::schema::GrantActionResource::UnarmedStrike => {
+            state.combatants[actor].extra_unarmed_strikes = state.combatants[actor]
+                .extra_unarmed_strikes
+                .saturating_add(count);
+            log.log(format_args!(
+                "{name} may make {count} extra Unarmed Strike(s) this turn"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn apply_grant_bonus_die_effect(
+    state: &mut EncounterState,
+    context: &EffectContext,
+    effect: &crate::content::schema::GrantBonusDieEffect,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let target = match effect.to {
+        TargetRef::SelfTarget => context.actor,
+        TargetRef::Target => context
+            .target
+            .ok_or_else(|| anyhow!("grant_bonus_die needs a target"))?,
+    };
+    let level = state.combatants[context.actor]
+        .creature
+        .level
+        .unwrap_or(1)
+        .clamp(1, i32::from(u8::MAX)) as u8;
+    let die = effect
+        .die_by_level
+        .iter()
+        .rev()
+        .find(|(&tier, _)| level >= tier)
+        .map(|(_, d)| d.clone())
+        .unwrap_or_else(|| effect.die.clone());
+    let remaining_rounds = effect.duration_minutes.saturating_mul(10).max(1);
+    let source_name = state.combatants[context.actor].name.clone();
+    let target_name = state.combatants[target].name.clone();
+    state.combatants[target]
+        .bonus_dice
+        .retain(|existing| !existing.id.eq_ignore_ascii_case(&effect.id));
+    state.combatants[target]
+        .bonus_dice
+        .push(crate::state::BonusDieState {
+            id: effect.id.clone(),
+            die: die.clone(),
+            source: Some(source_name),
+            remaining_rounds,
+        });
+    log.log(format_args!(
+        "{target_name} gains bonus die {} ({die}, {remaining_rounds} rounds)",
+        effect.id
+    ));
+    Ok(())
 }
 
 fn apply_stabilize_effect(
@@ -593,6 +708,9 @@ impl AttackProfile {
             spell: None,
             spell_catalog: None,
             zone: None,
+            slot_scale: None,
+            aura: None,
+            metamagic: None,
             sustained_action: None,
         }
     }
@@ -728,7 +846,6 @@ pub(super) fn save_modifiers(
     _expr_context: &ExprContext,
     rng: &mut dyn DiceRng,
 ) -> Result<(RollMode, Vec<BonusTerm>, Vec<String>, Vec<String>, bool)> {
-    let combatant = &state.combatants[target];
     let context = PredicateContext {
         self_idx: target,
         actor: target,
@@ -769,7 +886,8 @@ pub(super) fn save_modifiers(
             }
             ModifierEffect::AutoFail => auto_fail = true,
             ModifierEffect::Bonus | ModifierEffect::Penalty => {
-                let expr_context = score_context(combatant);
+                let expr_owner = collected.expr_owner.unwrap_or(target);
+                let expr_context = score_context(&state.combatants[expr_owner]);
                 let value = collected
                     .modifier
                     .value
@@ -777,6 +895,12 @@ pub(super) fn save_modifiers(
                     .ok_or_else(|| anyhow!("save modifier has no value"))?;
                 let (_, expression) = evaluate_value(&expr_context, value)?;
                 let mut record = expression.roll(rng);
+                if let Some(min_val) = collected.modifier.min_value {
+                    if record.total < min_val {
+                        record.total = min_val;
+                        record.text = min_val.to_string();
+                    }
+                }
                 if collected.modifier.effect == ModifierEffect::Penalty {
                     record = negate_roll_record(record);
                 }
@@ -830,10 +954,19 @@ pub(super) fn apply_damage_effect(
             .map(|part| part.damage_type.as_str().to_string())
             .unwrap_or_else(|| "untyped".to_string());
     }
+    let empowered_rerolls = context
+        .source
+        .as_ref()
+        .and_then(|source| source.empowered_rerolls);
     let mut rolls = Vec::new();
     for _ in 0..effect.repeat.max(1) {
-        if log.enabled() {
-            let (_, record) = roll_value(&expr_context, &effect.dice, crit, rng)?;
+        if log.enabled() || empowered_rerolls.is_some() {
+            let record = if let Some(max_rerolls) = empowered_rerolls {
+                let (_, expression) = evaluate_value(&expr_context, &effect.dice)?;
+                expression.roll_empowered(max_rerolls, crit, rng)
+            } else {
+                roll_value(&expr_context, &effect.dice, crit, rng)?.1
+            };
             let damage = ((record.total as f64) * context.damage_scale).floor() as i32;
             let text = if (context.damage_scale - 1.0).abs() > f64::EPSILON {
                 format!("{} x{}", record.text, context.damage_scale)
@@ -841,6 +974,9 @@ pub(super) fn apply_damage_effect(
                 record.text.clone()
             };
             let mut text = text;
+            if empowered_rerolls.is_some() {
+                text.push_str(" [empowered]");
+            }
             if let Some(source) = &context.source {
                 text.push_str(&format!(" [{}]", source.name));
             }

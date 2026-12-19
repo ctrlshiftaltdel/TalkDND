@@ -955,6 +955,8 @@ fn cast_request(
         no_legendary_resist: false,
         use_legendary_resist: false,
         sustain: false,
+        amount: None,
+        metamagic: None,
     }
 }
 

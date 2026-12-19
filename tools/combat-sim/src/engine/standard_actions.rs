@@ -1092,6 +1092,8 @@ pub fn drink_potion(
             name: label.to_string(),
             tags: vec!["potion".to_string()],
             slot_level: None,
+            amount: None,
+            empowered_rerolls: None,
             concentration: false,
             params: BTreeMap::new(),
             duration: None,

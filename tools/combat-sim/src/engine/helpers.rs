@@ -51,6 +51,9 @@ pub(super) fn source_context(
         if let Some(slot) = slot_level.or(source.slot_level) {
             context = context.with_slot_level(slot);
         }
+        if let Some(amount) = source.amount {
+            context = context.with_amount(amount);
+        }
     } else if let Some(slot) = slot_level {
         context = context.with_slot_level(slot);
     }

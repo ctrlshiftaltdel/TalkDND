@@ -336,6 +336,10 @@ pub(super) fn combatant_from_creature(
         knocked_out: false,
         ready: None,
         legendary_after_turn_token: None,
+        extra_actions: 0,
+        extra_action_exclude_tags: Vec::new(),
+        extra_unarmed_strikes: 0,
+        bonus_dice: Vec::new(),
     }
 }
 

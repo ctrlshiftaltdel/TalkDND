@@ -75,7 +75,7 @@ abilities:
     activation: free
     cost: {resource: action-surge, amount: 1}
     target: {type: self}
-    effects: [{note: "Action Surge (2014): gain one additional action on your turn (once per short/long rest; twice from L17)."}]
+    effects: [{grant_action: {resource: action, count: 1}}]
     ai: {role: buff}
     source: "SRD 5.1 Fighter L2: on your turn, take one additional action on top of your regular action and a possible bonus action"
   - id: divine-smite
@@ -83,29 +83,86 @@ abilities:
     tags: [paladin]
     activation: free
     cost: {resource: spell-slot-1, amount: 1}
+    slot_level: 1
+    slot_scale: {per_level_dice: 1d8, max_slot_level: 4}
     target: {type: creature, side: enemy}
-    effects: [{damage: {dice: "2d8", type: radiant}}]
+    effects:
+      - damage: {dice: "2d8", type: radiant}
+      - if:
+          when: {target_creature_type: [undead, fiend]}
+          then: [{damage: {dice: "1d8", type: radiant}}]
     ai: {role: damage}
     source: "SRD 5.1 Paladin L2: on melee weapon hit, spend a spell slot for 2d8 radiant (+1d8 per slot above 1st, max 5d8; +1d8 vs undead/fiend)"
   - id: lay-on-hands
     name: Lay on Hands
     tags: [paladin, heal]
     activation: action
-    cost: {resource: lay-on-hands, amount: 5}
+    cost: {resource: lay-on-hands, amount: 5, variable: true, min_amount: 1}
     range: 5
     target: {type: creature, side: ally}
-    effects: [{heal: {dice: "5"}}]
+    effects:
+      - choice:
+          - [{heal: {dice: "{amount}"}}]
+          - [{remove_condition: {condition: poisoned, from: target}}]
     ai: {role: heal}
     source: "SRD 5.1 Paladin L1: action, touch a creature to restore HP from your healing pool (5 x Paladin level) or spend 5 HP to cure one disease/poison"
+  - id: aura-of-protection
+    name: Aura of Protection
+    tags: [paladin, aura]
+    activation: passive
+    aura:
+      radius_ft: 10
+      include_self: true
+      side: ally
+      active_while_conscious: true
+      modifiers:
+        - {applies: save, effect: bonus, value: "{cha}", min_value: 1}
+    source: "SRD 5.1 Paladin L6: you and friendly creatures within 10 ft add your CHA modifier (minimum +1) to saving throws while you are conscious"
+  - id: aura-of-courage
+    name: Aura of Courage
+    tags: [paladin, aura]
+    activation: passive
+    aura:
+      radius_ft: 10
+      include_self: true
+      side: ally
+      active_while_conscious: true
+      condition_immunities: [frightened]
+    source: "SRD 5.1 Paladin L10: you and friendly creatures within 10 ft cannot be frightened while you are conscious"
   - id: flurry-of-blows
     name: Flurry of Blows
     tags: [monk]
     activation: bonus
     cost: {resource: ki, amount: 1}
     target: {type: self}
-    effects: [{note: "Flurry of Blows (2014): immediately after taking the Attack action, make two unarmed strikes as a bonus action."}]
+    effects: [{grant_action: {resource: unarmed_strike, count: 2, require_attack_action: true}}]
     ai: {role: damage}
     source: "SRD 5.1 Monk L2: spend 1 ki point immediately after taking the Attack action to make two unarmed strikes as a bonus action"
+  - id: deflect-missiles
+    name: Deflect Missiles
+    tags: [monk]
+    activation: reaction
+    target: {type: self}
+    triggers:
+      - on: on_damage_taken
+        reaction: true
+        effects: [{reduce_damage: {dice: "1d10+{dex}+{level}", ranged_only: true, attack_only: true}}]
+    source: "SRD 5.1 Monk L3: reaction when hit by a ranged weapon attack to reduce the damage by 1d10 + DEX modifier + monk level"
+  - id: stunning-strike
+    name: Stunning Strike
+    tags: [monk]
+    activation: free
+    cost: {resource: ki, amount: 1}
+    range: 5
+    target: {type: creature, side: enemy}
+    effects:
+      - save:
+          ability: con
+          dc: "8+{wis}+{prof}"
+          on_fail:
+            - apply_condition: {condition: stunned, to: target, duration: {until: end_of_source_next_turn}}
+    ai: {role: control}
+    source: "SRD 5.1 Monk L5: spend 1 ki on melee weapon hit; target makes CON save or is stunned until end of your next turn"
   - id: patient-defense
     name: Patient Defense
     tags: [monk]
@@ -133,16 +190,30 @@ abilities:
     triggers:
       - on: on_damage_taken
         reaction: true
-        effects: [{note: "Uncanny Dodge: halve the attack's damage against you from an attacker you can see."}]
+        when: {can_see_attacker: true}
+        effects: [{reduce_damage: {half: true, attack_only: true}}]
     source: "SRD 5.1 Rogue L5: reaction when an attacker you can see hits you with an attack to halve the attack's damage"
   - id: metamagic-quickened-spell
     name: "Metamagic: Quickened Spell"
-    tags: [sorcerer]
-    activation: free
+    tags: [sorcerer, metamagic]
+    activation: passive
     cost: {resource: sorcery-points, amount: 2}
-    target: {type: self}
-    effects: [{note: "Quickened Spell (2014): spend 2 sorcery points to change a spell's casting time from 1 action to 1 bonus action."}]
+    metamagic: quickened
     source: "SRD 5.1 Sorcerer L3: spend 2 sorcery points to change a spell with casting time of 1 action to 1 bonus action"
+  - id: metamagic-subtle-spell
+    name: "Metamagic: Subtle Spell"
+    tags: [sorcerer, metamagic]
+    activation: passive
+    cost: {resource: sorcery-points, amount: 1}
+    metamagic: subtle
+    source: "SRD 5.1 Sorcerer L3: spend 1 sorcery point to cast a spell without any somatic or verbal components"
+  - id: metamagic-empowered-spell
+    name: "Metamagic: Empowered Spell"
+    tags: [sorcerer, metamagic]
+    activation: passive
+    cost: {resource: sorcery-points, amount: 1}
+    metamagic: empowered
+    source: "SRD 5.1 Sorcerer L3: spend 1 sorcery point to reroll up to CHA modifier (minimum 1) damage dice"
   - id: bardic-inspiration
     name: Bardic Inspiration
     tags: [bard]
@@ -150,7 +221,13 @@ abilities:
     cost: {resource: bardic-inspiration, amount: 1}
     range: 60
     target: {type: creature, side: ally}
-    effects: [{note: "Bardic Inspiration (2014): target gains one Bardic Inspiration die (d6, d8 at L5, d10 at L10, d12 at L15) usable within 10 minutes."}]
+    effects:
+      - grant_bonus_die:
+          id: bardic-inspiration
+          die: 1d6
+          die_by_level: {1: 1d6, 5: 1d8, 10: 1d10, 15: 1d12}
+          to: target
+          duration_minutes: 10
     ai: {role: buff}
     source: "SRD 5.1 Bard L1: bonus action, one creature within 60 ft gains a Bardic Inspiration die usable within 10 minutes"
   # Extra Attack is a passive feat: the engine takes the maximum `extra_attacks`

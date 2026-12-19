@@ -210,6 +210,28 @@ pub(super) fn eval_predicate(
                 types,
             )
         }),
+        Predicate::TargetCreatureType(types) => context.target.is_some_and(|target| {
+            creature_type_matches(
+                state.combatants[target].creature.creature_type.as_deref(),
+                types,
+            )
+        }),
+        Predicate::CanSeeAttacker(flag) => {
+            let visible = match (context.attacker, context.target) {
+                (Some(attacker), Some(target)) => {
+                    source_is_visible(state, target, &state.combatants[attacker].name)
+                }
+                _ => true,
+            };
+            visible == flag.get()
+        }
+        Predicate::AttackActionTaken(flag) => {
+            let taken = attack_slots_used(state, context.actor) > 0
+                || state.combatants[context.actor]
+                    .once_used
+                    .contains_key(&turn_key("attack_action_taken"));
+            taken == flag.get()
+        }
     }
 }
 

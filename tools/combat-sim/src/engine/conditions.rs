@@ -72,7 +72,7 @@ pub(super) fn condition_granted_typed_immunity(
     None
 }
 
-/// Returns the active condition id granting immunity to `condition_id` on `target`, if any.
+/// Returns the active condition id or passive aura name granting immunity to `condition_id` on `target`, if any.
 pub(super) fn condition_granted_immunity(
     state: &EncounterState,
     target: usize,
@@ -91,6 +91,39 @@ pub(super) fn condition_granted_immunity(
                 {
                     return Some(active.condition.clone());
                 }
+            }
+        }
+    }
+    for (bearer_idx, bearer) in state.combatants.iter().enumerate() {
+        let actions = bearer.creature.actions.as_deref().unwrap_or(&[]);
+        let features = bearer.creature.features.as_deref().unwrap_or(&[]);
+        for entry in actions.iter().chain(features.iter()) {
+            let ability: &Ability = match entry {
+                AbilityEntry::Inline(ability) => ability,
+                AbilityEntry::Ref(reference) => {
+                    let Some(ability) = state.content.abilities.get(&reference.reference) else {
+                        continue;
+                    };
+                    ability
+                }
+            };
+            if ability.activation != Activation::Passive {
+                continue;
+            }
+            let Some(aura) = &ability.aura else {
+                continue;
+            };
+            if aura.condition_immunities.is_empty()
+                || !aura_matches_recipient(state, bearer_idx, target, aura)
+            {
+                continue;
+            }
+            if aura
+                .condition_immunities
+                .iter()
+                .any(|immune| immune.eq_ignore_ascii_case(condition_id))
+            {
+                return Some(format!("{} ({})", ability.display_name(), bearer.name));
             }
         }
     }
