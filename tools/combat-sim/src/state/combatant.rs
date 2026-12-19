@@ -242,6 +242,10 @@ impl CombatantState {
 
     pub fn set_cell(&mut self, x: i32, y: i32, zone: impl Into<String>) {
         self.pos = Some(Position::Cell { x, y });
+        if let Some(pose) = &mut self.pose {
+            pose.cell.x = x;
+            pose.cell.y = y;
+        }
         self.zone = zone.into();
     }
 

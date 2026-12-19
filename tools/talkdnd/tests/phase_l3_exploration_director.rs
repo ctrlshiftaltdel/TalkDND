@@ -513,3 +513,169 @@ fn dm_only_relation_logs_stay_out_of_player_search() {
     assert!(dm_db.contains("SECRET_REL_END_TOKEN"), "{dm_db}");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn legacy_dm_relation_stays_private_after_rebuild() {
+    let (root, save) = temp_root("legacy-dm-rel");
+    for name in ["Alice", "Bob"] {
+        ok_text(&root, &["entity", "add", "--type", "npc", "--name", name]);
+    }
+    ok_text(
+        &root,
+        &[
+            "relation",
+            "add",
+            "--type",
+            "ally",
+            "--from",
+            "Alice",
+            "--to",
+            "Bob",
+            "--dm-only",
+        ],
+    );
+    ok_text(
+        &root,
+        &["relation", "end", "R-001", "--note", "LegacyHiddenNote"],
+    );
+    // Session lines produced by the v1.26.0 writer, before relation logs carried DM markers.
+    fs::write(
+        save.join("Sessions/2030-06-01-session-01.md"),
+        "# Session 1\n- [21:12] 关系 R-001 登记：ally  Alice（E-001）→ Bob（E-002），自 2030-06-01-session-01.md\n- [21:12] 关系 R-001 结束于 2030-06-01-session-01.md（记录保留）；LegacyHiddenNote\n",
+    ).unwrap();
+    ok_text(&root, &["db", "rebuild"]);
+    let db = ok_text(&root, &["db", "search", "LegacyHiddenNote", "--json"]);
+    let knowledge = ok_text(
+        &root,
+        &["knowledge", "search", "--scope", "save", "LegacyHiddenNote"],
+    );
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        !db.contains("LegacyHiddenNote") && !knowledge.contains("LegacyHiddenNote"),
+        "{db} {knowledge}"
+    );
+}
+
+#[test]
+fn navigation_delay_updates_already_overlong_travel_reminder() {
+    let (root, save) = temp_root("already-overlong");
+    let preview = ok_text(
+        &root,
+        &["travel", "plan", "--pace", "normal", "--miles", "27"],
+    );
+    assert!(preview.contains("最高 DC 11") && preview.contains("32400 秒"));
+    ok_text(&root, &["time", "enable"]);
+    let out = ok_text(
+        &root,
+        &[
+            "travel",
+            "commit",
+            "--pace",
+            "normal",
+            "--miles",
+            "27",
+            "--navigate",
+            "--forced-march",
+            "--check-mod",
+            "-20",
+            "--seed",
+            "9",
+        ],
+    );
+    assert!(
+        out.contains("耗时：46800 秒") && !out.contains("程序不自动掷骰"),
+        "{out}"
+    );
+    assert_eq!(out.matches("最高 DC").count(), 1);
+    let rolls = fs::read_to_string(save.join("rolls.log")).unwrap();
+    let session = fs::read_to_string(save.join("Sessions/2030-06-01-session-01.md")).unwrap();
+    assert!(
+        session.contains("+46800 秒") && session.contains("vs DC 15"),
+        "{session}"
+    );
+    assert!(rolls.contains("vs DC 15"), "{rolls}");
+    assert!(ok_text(&root, &["time", "show"]).contains("已过秒数：46800"));
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        out.contains("迷航损失 4 小时") && out.contains("vs DC 15"),
+        "{out}"
+    );
+    assert!(
+        out.contains("最高 DC 15") && !out.contains("最高 DC 11"),
+        "{out}"
+    );
+}
+
+#[test]
+fn travel_delay_respects_thresholds_and_rejects_overlong_legs_before_writes() {
+    let (root, save) = temp_root("delay-limits");
+    ok_text(&root, &["time", "enable"]);
+    let commit = |unit: &str, amount: &str| {
+        ok_text(
+            &root,
+            &[
+                "travel",
+                "commit",
+                "--pace",
+                "normal",
+                unit,
+                amount,
+                "--navigate",
+                "--forced-march",
+                "--check-mod",
+                "-20",
+                "--seed",
+                "9",
+            ],
+        )
+    };
+    let eight = commit("--miles", "12");
+    assert!(
+        eight.contains("28800 秒") && !eight.contains("最高 DC") && !eight.contains("vs DC 11"),
+        "{eight}"
+    );
+    let over = commit("--miles", "12.5");
+    assert!(
+        over.contains("最高 DC 11") && over.contains("vs DC 11"),
+        "{over}"
+    );
+    let day = commit("--miles", "60");
+    assert_eq!(day.matches("如跨日").count(), 1);
+    assert!(
+        day.contains("最高 DC 26") && day.contains("vs DC 26"),
+        "{day}"
+    );
+    let daily = commit("--days", "1");
+    assert!(
+        !daily.contains("最高 DC") && daily.contains("由 DM 裁定"),
+        "{daily}"
+    );
+    let snapshot = || {
+        [
+            "world-time.yaml",
+            "rolls.log",
+            "Sessions/2030-06-01-session-01.md",
+        ]
+        .map(|rel| fs::read(save.join(rel)).unwrap())
+    };
+    let before = snapshot();
+    let rejected = run_cli(
+        &root,
+        &[
+            "travel",
+            "commit",
+            "--pace",
+            "normal",
+            "--days",
+            "7",
+            "--navigate",
+            "--check-mod",
+            "-20",
+            "--seed",
+            "9",
+        ],
+    );
+    assert!(!rejected.status.success());
+    assert_eq!(snapshot(), before);
+    fs::remove_dir_all(root).unwrap();
+}

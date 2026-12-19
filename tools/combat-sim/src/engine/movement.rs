@@ -147,6 +147,25 @@ pub fn move_to_at(
             combatant.name
         );
     }
+    // An airborne rider is supported by the mount, not a second flyer with
+    // its own movement budget and a potentially smaller footprint.
+    if let Some(link) = &combatant.mount {
+        if !link.controlled {
+            bail!("move the independent mount or dismount first");
+        }
+        if matches!(
+            combatant.vertical_state().flight,
+            FlightState::Flying | FlightState::Hovering
+        ) {
+            let mount = state
+                .find_index(&link.mount_name)
+                .map_err(|err| anyhow!(err.to_string()))?;
+            if state.combatants[mount].mount.is_some() {
+                bail!("invalid nested mounts");
+            }
+            return move_to_at(state, mount, target, no_oa, rng, log);
+        }
+    }
     if spatial_query_enabled(state)
         && state
             .space()
@@ -530,24 +549,7 @@ pub(crate) fn spatial_route_query(
         footprint: start_pose.footprint,
         facing: start_pose.facing,
     };
-    let mover_side = state.combatants[index].side.clone();
-    let occupants: Vec<TraversalCreature> = state
-        .combatants
-        .iter()
-        .enumerate()
-        .filter(|(other, combatant)| {
-            *other != index && !combatant.dormant && !combatant.is_dead() && combatant.hp > 0
-        })
-        .filter_map(|(other, combatant)| {
-            spatial_body_for(state, other).map(|body| {
-                TraversalCreature::new(
-                    body,
-                    combatant.side == mover_side,
-                    is_incapacitated(state, other),
-                )
-            })
-        })
-        .collect();
+    let occupants = movement_occupants(state, index);
     let crawling = !flying && has_flag(state, index, ConditionFlag::StandUpHalfSpeed);
     let map = spatial_movement_map(state, &grid, index, start_z, flying).ok()?;
     Some(SpatialRouteQuery {
@@ -644,24 +646,7 @@ pub(super) fn spatial_move_to_at(
         footprint: start_pose.footprint,
         facing: start_pose.facing,
     };
-    let mover_side = state.combatants[index].side.clone();
-    let occupants: Vec<TraversalCreature> = state
-        .combatants
-        .iter()
-        .enumerate()
-        .filter(|(other, combatant)| {
-            *other != index && !combatant.dormant && !combatant.is_dead() && combatant.hp > 0
-        })
-        .filter_map(|(other, combatant)| {
-            spatial_body_for(state, other).map(|body| {
-                TraversalCreature::new(
-                    body,
-                    combatant.side == mover_side,
-                    is_incapacitated(state, other),
-                )
-            })
-        })
-        .collect();
+    let occupants = movement_occupants(state, index);
     let map = spatial_movement_map(state, &grid, index, start_z, flying)?;
     let planner = MovementPlanner::new(&map, &profile, &mover).with_occupants(&occupants);
     let budget = state.combatants[index].speed_left.max(0);
@@ -760,7 +745,6 @@ pub(super) fn spatial_move_to_at(
         let zone = grid.zone_at(x, y).unwrap_or_else(|| OPEN_ZONE.to_string());
         state.combatants[index].set_cell(x, y, zone.clone());
         state.combatants[index].pose = Some(step.to);
-        forms_env::sync_mounted_position(state, index);
         let floor = grid
             .cell_at(x, y)
             .map(|cell| cell.elevation.unwrap_or(0))
@@ -774,6 +758,7 @@ pub(super) fn spatial_move_to_at(
             .validate()
             .map_err(|error| anyhow!(error.to_string()))?;
         state.combatants[index].vertical = Some(vertical);
+        forms_env::sync_mounted_position(state, index);
         state.combatants[index].speed_left -= step.cost_ft + step_crawl_extra;
         if crawling {
             log.log(format_args!(
@@ -876,23 +861,7 @@ pub(super) fn spatial_forced_move(
     let vertical = state.combatants[target].vertical_state();
     let flying = matches!(vertical.flight, FlightState::Flying | FlightState::Hovering);
     let map = spatial_movement_map(state, &grid, target, mover_body.pose.cell.z, flying)?;
-    let occupants: Vec<TraversalCreature> = state
-        .combatants
-        .iter()
-        .enumerate()
-        .filter(|(other, combatant)| {
-            *other != target && !combatant.dormant && !combatant.is_dead() && combatant.hp > 0
-        })
-        .filter_map(|(other, combatant)| {
-            spatial_body_for(state, other).map(|body| {
-                TraversalCreature::new(
-                    body,
-                    combatant.side == state.combatants[target].side,
-                    is_incapacitated(state, other),
-                )
-            })
-        })
-        .collect();
+    let occupants = movement_occupants(state, target);
     let planner = MovementPlanner::new(&map, &profile, &mover_body).with_occupants(&occupants);
     let plan = planner
         .forced_move((dx, dy), effect.distance.max(0))
@@ -909,6 +878,7 @@ pub(super) fn spatial_forced_move(
         .unwrap_or_else(|| OPEN_ZONE.to_string());
     let mut zone_move_accum = BTreeMap::new();
     let mut prev_z_ft = mover_body.pose.cell.z;
+    let mut unseated = false;
     for step in plan.steps {
         // S-a: a lethal area hook or a readied response ends the push.
         if state.combatants[target].is_dead() || state.combatants[target].hp <= 0 {
@@ -933,6 +903,10 @@ pub(super) fn spatial_forced_move(
             .validate()
             .map_err(|error| anyhow!(error.to_string()))?;
         state.combatants[target].vertical = Some(vertical);
+        // Detach on the first actual step, then resolve a single fall at
+        // the end. Later steps still carry the original airborne elevation.
+        unseated |= state.combatants[target].mount.take().is_some();
+        state.sync_riders(target);
         log.log(format_args!("{name} is moved to {zone}"));
         if zone != previous_zone {
             fire_enter_triggers(state, target, &Position::cell(x, y), rng, log)?;
@@ -958,6 +932,9 @@ pub(super) fn spatial_forced_move(
         {
             break;
         }
+    }
+    if unseated {
+        maybe_fall_after_condition(state, target, rng, log)?;
     }
     if let Some(reason) = plan.stopped_by {
         log.log(format_args!(
@@ -1286,4 +1263,38 @@ pub(super) fn fire_enter_triggers(
         state.set_trigger_fired(&key);
     }
     Ok(())
+}
+
+// Path previews, voluntary movement and forced moves must agree that a
+// mount and its rider may share their starting space.
+fn movement_occupants(state: &EncounterState, index: usize) -> Vec<TraversalCreature> {
+    let mover = &state.combatants[index];
+    state
+        .combatants
+        .iter()
+        .enumerate()
+        .filter(|(other, combatant)| {
+            *other != index
+                && !combatant.dormant
+                && !combatant.is_dead()
+                && combatant.hp > 0
+                && !combatant
+                    .mount
+                    .as_ref()
+                    .is_some_and(|link| link.mount_name.eq_ignore_ascii_case(&mover.name))
+                && !mover
+                    .mount
+                    .as_ref()
+                    .is_some_and(|link| link.mount_name.eq_ignore_ascii_case(&combatant.name))
+        })
+        .filter_map(|(other, combatant)| {
+            spatial_body_for(state, other).map(|body| {
+                TraversalCreature::new(
+                    body,
+                    combatant.side == mover.side,
+                    is_incapacitated(state, other),
+                )
+            })
+        })
+        .collect()
 }

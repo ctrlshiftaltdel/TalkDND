@@ -74,6 +74,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
             meta_stmt.execute(params!["schema_version", SCHEMA_VERSION])?;
             meta_stmt.execute(params!["built_at", &timestamp])?;
             meta_stmt.execute(params!["source_fingerprint", &source_fingerprint])?;
+            meta_stmt.execute(params!["projection", super::extract::PROJECTION])?;
         }
 
         {

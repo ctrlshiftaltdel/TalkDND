@@ -585,6 +585,7 @@ fn apply_teleport_effect(
             zone.clone()
         }
     };
+    forms_env::after_displacement(state, target, rng, log)?;
     log.log(format_args!(
         "{name} teleports {from_label} -> {dest_display} ({distance} ft)"
     ));
@@ -1424,6 +1425,7 @@ pub(super) fn apply_forced_move(
             Position::Cell { x, y } => state.combatants[target].set_cell(*x, *y, display.clone()),
             Position::Zone { zone } => state.combatants[target].set_zone(zone.clone()),
         }
+        forms_env::after_displacement(state, target, rng, log)?;
         let name = state.combatants[target].name.clone();
         log.log(format_args!("{name} is moved to {display}"));
         fire_enter_triggers(state, target, &position, rng, log)?;

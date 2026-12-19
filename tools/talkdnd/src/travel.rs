@@ -112,7 +112,7 @@ pub struct CommitArgs {
     /// Roll random encounter check (1d20 >= 18 triggers an encounter)
     #[arg(long)]
     pub encounter_check: bool,
-    /// Roll forced-march CON save (DC 10 + extra hours beyond 8h)
+    /// Roll one forced-march CON save for a mileage leg over 8h (DC 10 + extra hours)
     #[arg(long)]
     pub forced_march: bool,
     /// Ability/skill modifier used for exploration rolls (default: 0)
@@ -145,7 +145,43 @@ struct TravelPlan {
     by_days: bool,
     distance_miles: f64,
     seconds: u64,
-    reminders: Vec<String>,
+}
+
+impl TravelPlan {
+    // Only the hourly pace column represents a continuous march. A day on
+    // the daily pace table includes rest and is not 24 hours of walking.
+    fn extra_hours(&self) -> u64 {
+        if self.by_days {
+            return 0;
+        }
+        self.seconds
+            .saturating_sub(EIGHT_HOURS_SECONDS)
+            .div_ceil(3600)
+    }
+
+    fn forced_march_dc(&self) -> Option<i32> {
+        let hours = self.extra_hours();
+        (hours > 0).then_some(10 + hours as i32)
+    }
+
+    fn reminders(&self, rolled: bool) -> Vec<String> {
+        let mut reminders = Vec::new();
+        if let Some(max_dc) = self.forced_march_dc() {
+            let extra_hours = self.extra_hours();
+            let ruling = if rolled {
+                "本次已按上述难度掷骰一次，其余豁免与力竭由 DM 裁定"
+            } else {
+                "由 DM 裁定，程序不自动掷骰/加力竭"
+            };
+            reminders.push(format!(
+                "提示：行程超过 8 小时（超出 {extra_hours} 小时），每多 1 小时须做体质豁免（DC = 10 + 超出小时数，最高 DC {max_dc}），失败获得 1 级力竭（{ruling}）"
+            ));
+        }
+        if self.by_days || self.seconds >= SECONDS_PER_DAY {
+            reminders.push("提示：如跨日请用 `talkdnd time set --date <新日期>` 更新日期标签（程序不做历法算术）".to_string());
+        }
+        reminders
+    }
 }
 
 pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
@@ -160,13 +196,13 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
                 args.terrain.as_deref(),
                 args.good_road,
             )?;
-            for line in render_plan(&plan) {
+            for line in render_plan(&plan, false) {
                 println!("{line}");
             }
             Ok(())
         }
         Cmd::Commit(args) => {
-            let plan = compute_plan(
+            let mut plan = compute_plan(
                 save,
                 args.pace,
                 args.miles.as_deref(),
@@ -183,13 +219,8 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             let Exploration {
                 lines: exploration,
                 rolls,
-                delay_seconds,
-            } = run_exploration_rolls(&plan, &args);
-            let committed = plan
-                .seconds
-                .checked_add(delay_seconds)
-                .ok_or_else(|| anyhow::anyhow!("旅行时间溢出"))?;
-            wt.advance_seconds(committed)?;
+            } = run_exploration_rolls(&mut plan, &args)?;
+            wt.advance_seconds(plan.seconds)?;
             let total_seconds = wt
                 .clock
                 .as_ref()
@@ -200,7 +231,6 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             append_roll_log(save, &rolls)?;
             let mut log_entry = format_log_entry(
                 &plan,
-                committed,
                 total_seconds,
                 args.from.as_deref(),
                 args.to.as_deref(),
@@ -216,31 +246,16 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
                 )?;
             }
 
-            for line in render_plan(&plan) {
+            for line in render_plan(&plan, args.forced_march) {
                 println!("{line}");
-            }
-            if !plan.by_days
-                && plan.seconds <= EIGHT_HOURS_SECONDS
-                && committed > EIGHT_HOURS_SECONDS
-            {
-                let extra_hours = (committed - EIGHT_HOURS_SECONDS).div_ceil(3600);
-                let max_dc = 10 + extra_hours;
-                println!(
-                    "- 提示：含迷航延迟后行程超过 8 小时（超出 {extra_hours} 小时），每多 1 小时须做体质豁免（DC = 10 + 超出小时数，最高 DC {max_dc}），失败获得 1 级力竭（由 DM 裁定，程序不自动掷骰/加力竭）"
-                );
-            }
-            if !plan.by_days && plan.seconds < SECONDS_PER_DAY && committed >= SECONDS_PER_DAY {
-                println!(
-                    "- 提示：如跨日请用 `talkdnd time set --date <新日期>` 更新日期标签（程序不做历法算术）"
-                );
             }
             for line in &exploration {
                 println!("- 探索：{line}");
             }
             println!(
                 "已提交旅行：+{} 秒（{}），提交后总秒数 {}",
-                committed,
-                fmt_hms(committed),
+                plan.seconds,
+                fmt_hms(plan.seconds),
                 total_seconds
             );
             Ok(())
@@ -406,21 +421,6 @@ fn compute_plan(
         );
     }
 
-    let mut reminders = Vec::new();
-    if !by_days && seconds > EIGHT_HOURS_SECONDS {
-        let extra_hours = (seconds - EIGHT_HOURS_SECONDS).div_ceil(3600);
-        let max_dc = 10 + extra_hours;
-        reminders.push(format!(
-            "提示：行程超过 8 小时（超出 {extra_hours} 小时），每多 1 小时须做体质豁免（DC = 10 + 超出小时数，最高 DC {max_dc}），失败获得 1 级力竭（由 DM 裁定，程序不自动掷骰/加力竭）"
-        ));
-    }
-    if by_days || seconds >= SECONDS_PER_DAY {
-        reminders.push(
-            "提示：如跨日请用 `talkdnd time set --date <新日期>` 更新日期标签（程序不做历法算术）"
-                .to_string(),
-        );
-    }
-
     Ok(TravelPlan {
         edition,
         chosen,
@@ -432,11 +432,10 @@ fn compute_plan(
         by_days,
         distance_miles,
         seconds,
-        reminders,
     })
 }
 
-fn render_plan(plan: &TravelPlan) -> Vec<String> {
+fn render_plan(plan: &TravelPlan, rolled: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let pace_line = if plan.chosen != plan.effective {
         format!(
@@ -478,7 +477,7 @@ fn render_plan(plan: &TravelPlan) -> Vec<String> {
         fmt_hms(plan.seconds)
     ));
     lines.push(format!("- 步速效果：{}", plan.effect_text));
-    for r in &plan.reminders {
+    for r in plan.reminders(rolled) {
         lines.push(format!("- {r}"));
     }
     lines
@@ -486,7 +485,6 @@ fn render_plan(plan: &TravelPlan) -> Vec<String> {
 
 fn format_log_entry(
     plan: &TravelPlan,
-    committed: u64,
     total_seconds: u64,
     from: Option<&str>,
     to: Option<&str>,
@@ -519,8 +517,8 @@ fn format_log_entry(
     format!(
         "旅行步速：{route}{} 英里，{pace_text}，+{} 秒（{}），总秒数 {total_seconds}{note_suffix}",
         fmt_num(plan.distance_miles),
-        committed,
-        fmt_hms(committed)
+        plan.seconds,
+        fmt_hms(plan.seconds)
     )
 }
 
@@ -545,14 +543,13 @@ fn append_roll_log(save: &Path, lines: &[String]) -> Result<()> {
 struct Exploration {
     lines: Vec<String>,
     rolls: Vec<String>,
-    delay_seconds: u64,
 }
 
-fn run_exploration_rolls(plan: &TravelPlan, args: &CommitArgs) -> Exploration {
+fn run_exploration_rolls(plan: &mut TravelPlan, args: &CommitArgs) -> Result<Exploration> {
     let mut result = Exploration::default();
     if !(args.forage || args.navigate || args.weather || args.encounter_check || args.forced_march)
     {
-        return result;
+        return Ok(result);
     }
     let mut rng: Box<dyn DiceRng> = match args.seed {
         Some(s) => Box::new(seeded_rng(s)),
@@ -596,7 +593,11 @@ fn run_exploration_rolls(plan: &TravelPlan, args: &CommitArgs) -> Exploration {
             out.push(format!("导航 PASS（{total} vs DC {dc}，路线准确）"));
         } else {
             let lost_h = rng.roll_die(6);
-            result.delay_seconds = u64::from(lost_h) * 3600;
+            // Finalize duration before the forced march roll, reminders, logs or clock.
+            plan.seconds += u64::from(lost_h) * 3600;
+            if plan.seconds > MAX_LEG_SECONDS {
+                bail!("含迷航延迟后超过单段 7 天上限，请拆段后重试；存档未改动");
+            }
             result.rolls.push(format!(
                 "travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} FAIL -> lost 1d6({lost_h})h"
             ));
@@ -646,12 +647,14 @@ fn run_exploration_rolls(plan: &TravelPlan, args: &CommitArgs) -> Exploration {
         ));
     }
     if args.forced_march {
-        let total_seconds = plan.seconds.saturating_add(result.delay_seconds);
-        let extra_hours = total_seconds
-            .saturating_sub(EIGHT_HOURS_SECONDS)
-            .div_ceil(3600)
-            .max(1);
-        let dc = 10 + extra_hours as i32;
+        let Some(dc) = plan.forced_march_dc() else {
+            out.push(if plan.by_days {
+                "按天旅行不推算连续行军时长，强行军豁免由 DM 裁定".to_string()
+            } else {
+                "行程未超过 8 小时，无需强行军豁免".to_string()
+            });
+            return Ok(result);
+        };
         let d20 = rng.roll_die(20) as i32;
         let total = d20 + m;
         let pass = total >= dc;
@@ -668,7 +671,7 @@ fn run_exploration_rolls(plan: &TravelPlan, args: &CommitArgs) -> Exploration {
             }
         ));
     }
-    result
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -726,7 +729,7 @@ mod tests {
         assert_eq!(clamped.chosen, Pace::Fast);
         assert_eq!(clamped.effective, Pace::Slow);
         assert_eq!(clamped.seconds, 10800);
-        let rendered = render_plan(&clamped).join("\n");
+        let rendered = render_plan(&clamped, false).join("\n");
         assert!(rendered.contains("玩家选择 fast → 实际步速 slow"));
 
         let boosted =
@@ -750,7 +753,7 @@ mod tests {
 
         let forced = compute_plan(&save, Pace::Fast, Some("40"), None, None, false).unwrap();
         assert!(forced
-            .reminders
+            .reminders(false)
             .iter()
             .any(|r| r.contains("DC = 10 + 超出小时数")));
         let _ = fs::remove_dir_all(&save);
