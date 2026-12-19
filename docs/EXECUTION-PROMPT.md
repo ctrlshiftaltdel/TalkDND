@@ -1,10 +1,11 @@
-# TalkDND 稳态维护指令说明（`v1.23.0` 起生效）
+# TalkDND Phase L 执行提示词（`v1.24.0+`）
 
-> Phase J0–J2（`v1.22.0`，PR `#586`）与 Phase K0–K2（`v1.23.0`，PR `#587`、`PR #588`）已全部交付结项。仓库现已进入**低债稳态维护期**；当前基线、红线门禁与验证命令详见 [EXECUTION-PLAN.md](EXECUTION-PLAN.md)。
+请严格按照 [docs/EXECUTION-PLAN.md](EXECUTION-PLAN.md) 与 [AGENTS.md](../AGENTS.md) 推进 TalkDND 下一阶段工作：
 
-## 稳态维护默认原则
-
-1. **只按真实跑团反馈或明确缺陷需求立项**：严禁重开批量结构化法术波次（2014: 145 / 2024: 150 保持封板）；探索、召唤、变形与大型幻术继续由 `spell_catalog` + DM `M3` 裁定。
-2. **既有运行与兼容性边界**：`STATE_SCHEMA_VERSION` 保持 `1`，主存档 schema 保持 `10`（受准入 Linux ext4 保持 `11`）；默认战斗 AI 保持 `Search`（保留 `--ai utility|legacy` 与 `Search → Utility → LegacyHeuristic` 自动回退）；`LetsPlay/AGENTS.md` ≤ `150` 行；`tools/combat-sim/src` 维持全部只读；零生产 `.unwrap()`；零新增未批第三方 crate；严禁污染 `LetsPlay/Saves/` 或泄露本地规则书/FULL pack。
-3. **Phase J3 冻结边界**：未经项目所有者单独决策，继续冻结 SQLite Phase F3、兼职 Schema-12 D 协议派生、跨平台受保护成长提交（Windows/macOS）、`#264` checkpoint 锁竞争根因调查与 `#343` macOS `worker.lock` 调查。
-4. **任何后续功能 PR 均须走特性分支 + CI 全绿合入**：严格遵守 [EXECUTION-PLAN.md](EXECUTION-PLAN.md) §二「四件套 + 文档零幻觉」门禁与 §四全量验证命令，不得直接向 `main` 裸推提交。
+1. **按子里程碑分阶段落地**：从 `main` 创建特性分支，依次实施 `Phase L1`（`v1.24.0`：`L1.1` `combat-sim map` 战争迷雾小地图 → `L1.2` `step-ai` / `batch` / `turn-brief` → `L1.3` 标准动作 CLI 闭环）→ `Phase L2`（`v1.25.0`：核心职业特性去 `note` 化、怪物施法/特质管线与退役 `2014/srd/srd-monsters.yaml`、Top 15 专长、残血感知 `balance`）→ `Phase L3`（`v1.26.0`：2024 `bastion`、宝藏堆与充能卷轴、变形/召唤/骑乘/水下、荒野/追逐/技能挑战、`perception-brief`/`director brief` 与跨平台轻量成长 RFC）。每个独立可交付子项走特性分支 + 全绿 CI PR 合入 `main`，到达阶段目标后按标准流程发版并复跑隔离 53-EU 验收。
+2. **严守硬约束与四件套门禁**：
+   - `tools/combat-sim/src` 改前 `chmod u+w`、验后 `chmod a-w`；`LetsPlay/AGENTS.md` ≤ `150` 行；`STATE_SCHEMA_VERSION` 保持 `1`；零生产 `.unwrap()`；零未批第三方 crate；严禁泄露本地规则书/FULL pack/存档。
+   - 每个功能 PR 严格落实「扣费前 fail-closed 断言 + `content check` 静态校验闭环 + `LetsPlay/docs/*.md` 同步与零幻觉核对 + `docs/PROJECT-CHARTER.md` Decision Log 同步」。
+   - `step-ai` 绝不允许代操作 PC；遇合法玩家反应窗口必须立即挂起交由玩家决策。
+   - 保持刻意克制与冻结边界：不重开批量法术波次（2014: 145 / 2024: 150），默认不做强约束微观负重；**Phase J3（SQLite Phase F3、兼职 Schema-12 D 协议派生、Windows/macOS POSIX 模拟、`#264`、`#343`）继续严格冻结**。
+3. **每次合入与发版前**：跑通 [docs/EXECUTION-PLAN.md](EXECUTION-PLAN.md) §八全部验证命令并确认零错误、零破链后提交。

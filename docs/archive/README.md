@@ -2,11 +2,12 @@
 
 本目录存放已完成交付、已被后续方案替代或仅作历史参考的规划、审计与任务归档文档。现行产品方向、设计与执行方案请以顶层活跃文档为准。
 
-> 注：原 `docs/superpowers/` 目录（含 `2026-11-10-character-advancement-design.md`）已于 `2026-12-09` 删除，其有效结论已合并至 [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[ADVANCEMENT-LOCK-DESIGN.md](../ADVANCEMENT-LOCK-DESIGN.md) 与 [ADVANCEMENT-IDENTITY-CONTRACT.md](../ADVANCEMENT-IDENTITY-CONTRACT.md)。
+> 注：原 `docs/superpowers/` 目录（含 `2026-11-10-character-advancement-design.md`）已于 `2026-12-09` 删除，其有效结论已合并至 [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[ADVANCEMENT-LOCK-DESIGN.md](../ADVANCEMENT-LOCK-DESIGN.md) 与 [ADVANCEMENT-IDENTITY-CONTRACT.md](../ADVANCEMENT-IDENTITY-CONTRACT.md)；`2026-12-19` 在 `Phase L0` 清理了 10 份零入链的 `v1.9.0` 前期 CLI 专项排查微记录 / `v1.12.1` 中间验收快照及重复的 `tools/combat-sim/.gitignore`。
 
 | 归档文档 | 原路径 | 定位与结项原因 | 现行替代 / 权威文档 |
 | --- | --- | --- | --- |
-| [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) | `docs/POST-V1.12-EXECUTION-PLAN.md` | `v1.12.0` 之后的 Phase H0–H3 执行方案；已随 `v1.13.0`–`v1.14.0` 全部交付结项 | [EXECUTION-PLAN.md](../EXECUTION-PLAN.md)、[PLAN.md](../PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
+| [V1.22-V1.23-EXECUTION-PLAN.md](V1.22-V1.23-EXECUTION-PLAN.md) | `docs/EXECUTION-PLAN.md` | `v1.22.0`（Phase J0–J2，PR `#586`）与 `v1.23.0`（Phase K0–K2，PR `#587`–`#589`）的执行方案；已全部交付结项 | [EXECUTION-PLAN.md](../EXECUTION-PLAN.md)（Phase L）、[PLAN.md](../PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
+| [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) | `docs/POST-V1.12-EXECUTION-PLAN.md` | `v1.12.0` 之后的 Phase H0–H3 执行方案；已随 `v1.13.0`–`v1.14.0` 全部交付结项 | [V1.22-V1.23-EXECUTION-PLAN.md](V1.22-V1.23-EXECUTION-PLAN.md)、[EXECUTION-PLAN.md](../EXECUTION-PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
 | [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) | `docs/POST-V1.9-ROADMAP.md` | `v1.9.0` 之后的 Phase A–G 演进路线图；已随 `v1.9.1`–`v1.12.0` 全部交付结项 | [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) |
 | [MONSTER-BOSS-DESIGN.md](MONSTER-BOSS-DESIGN.md) | `docs/MONSTER-BOSS-DESIGN.md` | Phase C（C0–C4：传奇抗性、传奇/巢穴动作、高 CR SRD 怪物、遭遇预算）设计文档；已随 `v1.11.0` 全部交付 | [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[LetsPlay/docs/combat.md](../../LetsPlay/docs/combat.md) |
 | [ADVANCEMENT-PHASE-1-PLAN.md](ADVANCEMENT-PHASE-1-PLAN.md) | `docs/ADVANCEMENT-PHASE-1-PLAN.md` | 单职业成长首阶段（schema 11 + D 协议）实施计划；Linux ext4 路径已交付，Windows/macOS 按决定冻结 | [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[ADVANCEMENT-LOCK-DESIGN.md](../ADVANCEMENT-LOCK-DESIGN.md) |
