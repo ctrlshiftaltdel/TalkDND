@@ -228,7 +228,7 @@ pub fn evaluate_balance(
         .sum();
     let party_win_pct = ((party_wins as f64) / runs_f) * 100.0;
     let enemy_win_pct = ((enemy_wins as f64) / runs_f) * 100.0;
-    let tpk_pct = enemy_win_pct;
+    let tpk_pct = sim_report.party_deaths as f64 * 100.0 / runs_f;
     let draw_pct = ((sim_report.draws as f64) / runs_f) * 100.0;
     let timeout_pct = ((sim_report.timeouts as f64) / runs_f) * 100.0;
 
@@ -432,8 +432,12 @@ pub fn format_balance_report(report: &BalanceReport) -> String {
         ));
     }
     lines.push(format!(
-        "Outcomes: party win {:.1}% | TPK {:.1}% | draw {:.1}% | timeout {:.1}%",
-        report.party_win_pct, report.tpk_pct, report.draw_pct, report.timeout_pct
+        "Outcomes: party win {:.1}% | enemy win {:.1}% | TPK {:.1}% | draw {:.1}% | timeout {:.1}%",
+        report.party_win_pct,
+        report.enemy_win_pct,
+        report.tpk_pct,
+        report.draw_pct,
+        report.timeout_pct
     ));
     lines.push(format!(
         "Pacing: avg {:.1} rounds (median {:.0}) | avg party HP remaining {:.1}% | risk: {}{}",

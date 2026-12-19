@@ -673,6 +673,15 @@ fn balance_fails_closed_on_invalid_inputs_and_reflects_wounded_party_state() {
     }));
     registry.creatures.insert(foe.id.clone(), foe, source());
 
+    let lethal: Creature = from_value(json!({
+        "id":"lethal-test", "name":"Executioner","kind":"monster","side":"enemy",
+        "hp":40,"ac":16,"speed":{"walk":30},
+        "attacks":[{"id":"axe","name":"Axe","kind":"melee","to_hit":"+15","reach":5,
+        "damage":[{"dice":"1d6+70","type":"slashing"}]}]
+    }));
+    registry
+        .creatures
+        .insert(lethal.id.clone(), lethal, source());
     let zero_runs_err = evaluate_balance(
         &registry,
         &BalanceRequest {
@@ -743,24 +752,22 @@ fn balance_fails_closed_on_invalid_inputs_and_reflects_wounded_party_state() {
             },
         );
     }
-    let wounded_report = evaluate_balance(
-        &registry,
-        &BalanceRequest {
-            foes: vec!["bandit-test:3".to_string()],
-            party: vec!["hero-1".to_string(), "hero-2".to_string()],
-            party_state: Some(ps),
-            runs: 40,
-            max_rounds: 12,
-            target_tier: Some("moderate".to_string()),
-            distance: 20,
-            light: "bright".to_string(),
-            in_lair: false,
-            ai_strategy: AiStrategy::LegacyHeuristic,
-            threads: Some(1),
-            seed: Some(12345),
-        },
-    )
-    .expect("wounded balance succeeds");
+    let wounded_request = BalanceRequest {
+        foes: vec!["bandit-test:3".to_string()],
+        party: vec!["hero-1".to_string(), "hero-2".to_string()],
+        party_state: Some(ps),
+        runs: 40,
+        max_rounds: 12,
+        target_tier: Some("moderate".to_string()),
+        distance: 20,
+        light: "bright".to_string(),
+        in_lair: false,
+        ai_strategy: AiStrategy::LegacyHeuristic,
+        threads: Some(1),
+        seed: Some(12345),
+    };
+    let wounded_report =
+        evaluate_balance(&registry, &wounded_request).expect("wounded balance succeeds");
     assert!(wounded_report.from_party_state);
     assert!(
         wounded_report.party_win_pct < full_report.party_win_pct
@@ -771,11 +778,23 @@ fn balance_fails_closed_on_invalid_inputs_and_reflects_wounded_party_state() {
         full_report.party_win_pct,
         full_report.tpk_pct
     );
-    assert!(
-        wounded_report.tpk_alert,
-        "severely wounded party vs 3 bandits should raise tpk_alert (tpk={:.1}%)",
-        wounded_report.tpk_pct
-    );
+    assert!(wounded_report.enemy_win_pct >= 10.0);
+    assert_eq!(wounded_report.tpk_pct, 0.0);
+    assert!(!wounded_report.tpk_alert);
+    let lethal_report = evaluate_balance(
+        &registry,
+        &BalanceRequest {
+            foes: vec!["lethal-test:3".into()],
+            threads: Some(2),
+            ..wounded_request
+        },
+    )
+    .unwrap();
+    assert!(lethal_report.tpk_alert && lethal_report.tpk_pct >= 10.0);
+    assert!(lethal_report
+        .party_members
+        .iter()
+        .all(|m| m.dead_pct >= lethal_report.tpk_pct));
 }
 
 #[test]

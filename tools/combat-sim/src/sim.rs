@@ -134,6 +134,8 @@ pub struct SimulationReport {
     pub elapsed_secs: f64,
     pub runs_per_sec: f64,
     pub wins: BTreeMap<String, u64>,
+    /// Runs where every original party member was dead at combat end.
+    pub party_deaths: u64,
     pub draws: u64,
     pub timeouts: u64,
     pub errors: u64,
@@ -149,6 +151,7 @@ pub struct SimulationReport {
 struct Stats {
     runs: u64,
     wins: Vec<u64>,
+    party_deaths: u64,
     draws: u64,
     timeouts: u64,
     errors: u64,
@@ -165,6 +168,7 @@ impl Stats {
         Self {
             runs: 0,
             wins: vec![0; sides],
+            party_deaths: 0,
             draws: 0,
             timeouts: 0,
             errors: 0,
@@ -200,6 +204,8 @@ impl Stats {
                 }
             }
         }
+        let mut has_party = false;
+        let mut all_party_dead = true;
         let mut side_hp: Vec<i32> = vec![0; self.side_hp.len()];
         for (index, combatant) in state.combatants.iter().enumerate() {
             let hp = outcome.hp.get(index).copied().unwrap_or(0).max(0);
@@ -207,13 +213,19 @@ impl Stats {
             if outcome.down.get(index).copied().unwrap_or(false) {
                 self.down[index] += 1;
             }
-            if outcome.dead.get(index).copied().unwrap_or(false) {
+            let dead = outcome.dead.get(index).copied().unwrap_or(false);
+            if combatant.side.as_str() == "party" {
+                has_party = true;
+                all_party_dead &= dead;
+            }
+            if dead {
                 self.dead[index] += 1;
             }
             if let Some(side) = side_index.get(combatant.side.as_str()) {
                 side_hp[*side] += hp;
             }
         }
+        self.party_deaths += u64::from(has_party && all_party_dead);
         for (index, hp) in side_hp.into_iter().enumerate() {
             self.side_hp[index] += i64::from(hp);
         }
@@ -221,6 +233,7 @@ impl Stats {
 
     fn merge(&mut self, other: Stats) {
         self.runs += other.runs;
+        self.party_deaths += other.party_deaths;
         for (a, b) in self.wins.iter_mut().zip(other.wins) {
             *a += b;
         }
@@ -357,6 +370,7 @@ pub fn monte_carlo(
         elapsed_secs: elapsed,
         runs_per_sec: f64::from(config.runs) / elapsed.max(f64::EPSILON),
         wins,
+        party_deaths: stats.party_deaths,
         draws: stats.draws,
         timeouts: stats.timeouts,
         errors: stats.errors,
