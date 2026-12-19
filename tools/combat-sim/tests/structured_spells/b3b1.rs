@@ -962,6 +962,7 @@ fn cast_request(
         sustain: false,
         amount: None,
         metamagic: None,
+        scroll: false,
     }
 }
 

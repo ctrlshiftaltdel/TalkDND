@@ -1,8 +1,8 @@
 //! Clap CLI definitions for `talkdnd`.
 
 use crate::{
-    bookindex, charsheet, checkpoint, clocks, diff, entity, graph, knowledge, memory, oracle,
-    progress, sandbox, savedb, settings, supplies, travel, worldtime,
+    bastion, bookindex, charsheet, checkpoint, clocks, diff, entity, graph, knowledge, memory,
+    oracle, progress, sandbox, savedb, settings, supplies, travel, treasure, worldtime,
 };
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
@@ -408,6 +408,20 @@ pub(crate) enum Cmd {
     Downtime {
         #[command(subcommand)]
         cmd: supplies::DowntimeCmd,
+    },
+    /// 2024 DMG Bastion ledger (`Saves/<slot>/bastion.yaml`, level 5+ required)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Bastion {
+        #[command(subcommand)]
+        cmd: bastion::Cmd,
+    },
+    /// DMG treasure generator (2014 Tables A-I / 2024 Arcana-Armaments-Implements-Relics, SRD-safe)
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Treasure {
+        #[command(subcommand)]
+        cmd: treasure::Cmd,
     },
     /// Embedded SQLite + FTS5 shadow read-only index (`Saves/<slot>/save.db`)
     ///

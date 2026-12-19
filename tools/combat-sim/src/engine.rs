@@ -236,6 +236,8 @@ pub struct UseOptions {
     pub amount: Option<u32>,
     /// Optional Metamagic option applied to a cast spell (`quickened`, `subtle`, `empowered`).
     pub metamagic: Option<MetamagicKind>,
+    /// Cast from a Spell Scroll (no spell slot spent; class list & DC 10+level check).
+    pub scroll: bool,
 }
 
 /// Saving throw command options.
@@ -272,6 +274,8 @@ pub struct CastParams {
     pub amount: Option<u32>,
     /// Optional Metamagic option applied to a cast spell.
     pub metamagic: Option<MetamagicKind>,
+    /// Cast from a Spell Scroll.
+    pub scroll: bool,
 }
 
 /// A character's condition-duration override supplied by the CLI.

@@ -673,6 +673,36 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:bastion-read",
+        "talkdnd bastion show|facility list",
+        "lib.rs::dispatch Cmd::Bastion; bastion.rs::run Show/FacilityList",
+        "none",
+        ReadOnly,
+        "loads bastion.yaml only; uninitialized saves remain read-only (no SAVE lock)",
+        &["bastion", "show"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:bastion-write",
+        "talkdnd bastion init|facility add|facility upgrade|turn",
+        "lib.rs::dispatch Cmd::Bastion; bastion.rs::run; bastion.rs::store",
+        "bastion.yaml, rolls.log, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing targets; fails closed and writes nothing when the lock is unavailable",
+        &["bastion", "turn", "--order", "maintain"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:treasure-roll",
+        "talkdnd treasure roll --cr <CR> --kind individual|hoard [--into-loot]",
+        "lib.rs::dispatch Cmd::Treasure; treasure.rs::run",
+        "rolls.log, progress.yaml, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): logs treasure rolls to rolls.log and optionally deposits into progress.yaml under SAVE lock; fails closed when lock is unavailable",
+        &["treasure", "roll", "--cr", "0-4", "--kind", "individual"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:db-rebuild",
         "talkdnd db rebuild",
         "lib.rs::dispatch Cmd::Db; savedb.rs::run Rebuild; savedb.rs::rebuild_shadow_index",

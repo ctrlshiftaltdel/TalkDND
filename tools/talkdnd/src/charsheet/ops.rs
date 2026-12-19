@@ -100,7 +100,8 @@ pub enum Op {
         reason: Option<String>,
     },
     /// Inventory: `item add "rope (50 ft)" --qty 1`, `item equip longsword`,
-    /// `item remove torch --qty 2`, `item attune "ring of protection"`.
+    /// `item remove torch --qty 2`, `item attune "ring of protection"`,
+    /// `item charge "wand of magic missiles" --qty 2`, `item recharge "wand of magic missiles"`.
     /// Names outside the weapon/armor/common-gear data need `--canon` or
     /// `--original O-xxx` (a registered original item)
     ///
@@ -118,6 +119,15 @@ pub enum Op {
         ac_bonus: Option<i32>,
         #[arg(long)]
         ammo: bool,
+        /// Maximum charges for a charged magic item (with `item add`).
+        #[arg(long)]
+        charges_max: Option<i32>,
+        /// Recharge dice expression (e.g. `1d6+1`) for a charged magic item.
+        #[arg(long)]
+        recharge_dice: Option<String>,
+        /// When set, reaching 0 charges rolls d20; on 1 the item breaks.
+        #[arg(long)]
+        break_on_zero: bool,
         /// The DM checked the book: accept a name that is not in the weapon,
         /// armor or common-gear data
         #[arg(long)]
@@ -973,6 +983,9 @@ pub(super) fn apply_with_rolls(
             bonus,
             ac_bonus,
             ammo,
+            charges_max,
+            recharge_dice,
+            break_on_zero,
             canon,
             original,
         } => {
@@ -1003,6 +1016,23 @@ pub(super) fn apply_with_rolls(
                     it.bonus = bonus.unwrap_or(0);
                     it.ac_bonus = ac_bonus.unwrap_or(0);
                     it.ammo |= ammo;
+                    if let Some(max_c) = charges_max {
+                        if max_c <= 0 {
+                            bail!("--charges-max 必须为正整数");
+                        }
+                        if let Some(expr) = recharge_dice.as_deref() {
+                            expr.parse::<combat_sim::dice::DiceExpr>()
+                                .map_err(|e| anyhow!("invalid --recharge-dice `{expr}`: {e}"))?;
+                        }
+                        it.charges = Some(ItemCharges {
+                            current: max_c,
+                            max: max_c,
+                            recharge_dice: recharge_dice.clone(),
+                            break_on_zero,
+                        });
+                    } else if recharge_dice.is_some() || break_on_zero {
+                        bail!("--recharge-dice / --break-on-zero 需要同时指定 --charges-max");
+                    }
                     let label = format!("{} ×{}", it.name, it.qty);
                     match cf
                         .inventory
@@ -1020,14 +1050,21 @@ pub(super) fn apply_with_rolls(
                                 }
                             }
                             cf.inventory[i].qty += it.qty;
+                            if let Some(ch) = it.charges {
+                                cf.inventory[i].charges = Some(ch);
+                            }
                         }
                         None => cf.inventory.push(it),
                     }
                     format!(
-                        "获得物品 {label}{}{}",
+                        "获得物品 {label}{}{}{}",
                         if equip { "（已装备）" } else { "" },
                         match &original {
                             Some(id) => format!("（原创 {id}）"),
+                            None => String::new(),
+                        },
+                        match charges_max {
+                            Some(m) => format!("（充能 {m}/{m}）"),
                             None => String::new(),
                         }
                     )
@@ -1082,7 +1119,77 @@ pub(super) fn apply_with_rolls(
                         cf.inventory[i].name
                     )
                 }
-                _ => bail!("item add|remove|equip|unequip|attune|unattune <name>"),
+                "charge" | "spend" => {
+                    let i = cf.find_item(&name)?;
+                    let spend = qty.unwrap_or(1);
+                    if spend <= 0 {
+                        bail!("--qty 必须为正整数");
+                    }
+                    if cf.inventory[i].broken {
+                        bail!("{} 已损坏，无法消耗充能", cf.inventory[i].name);
+                    }
+                    let item_name = cf.inventory[i].name.clone();
+                    let ch = cf.inventory[i]
+                        .charges
+                        .as_mut()
+                        .ok_or_else(|| anyhow!("{item_name} 没有充能记录"))?;
+                    if ch.current < spend {
+                        bail!("{item_name} 充能不足：仅剩 {}/{}", ch.current, ch.max);
+                    }
+                    ch.current -= spend;
+                    let left = ch.current;
+                    let max = ch.max;
+                    let should_check_break = left == 0 && ch.break_on_zero;
+                    let mut extra = String::new();
+                    if should_check_break {
+                        let d = rng.roll_die(20);
+                        let entry = format!("{item_name} 归零损坏检定：d20={d}");
+                        rolls.push(("充能物品损坏检定", entry));
+                        if d == 1 {
+                            cf.inventory[i].broken = true;
+                            extra = "；归零检定 d20=1，物品损坏！".into();
+                        } else {
+                            extra = format!("；归零检定 d20={d}，完好");
+                        }
+                    }
+                    format!("消耗 {item_name} 充能 ×{spend}（剩 {left}/{max}）{extra}")
+                }
+                "recharge" => {
+                    let i = cf.find_item(&name)?;
+                    if cf.inventory[i].broken {
+                        bail!("{} 已损坏，无法充能", cf.inventory[i].name);
+                    }
+                    let item_name = cf.inventory[i].name.clone();
+                    let ch = cf.inventory[i]
+                        .charges
+                        .as_mut()
+                        .ok_or_else(|| anyhow!("{item_name} 没有充能记录"))?;
+                    let before = ch.current;
+                    let (gain, detail) = if let Some(q) = qty {
+                        if q <= 0 {
+                            bail!("--qty 必须为正整数");
+                        }
+                        (q, format!("+{q}"))
+                    } else if let Some(expr_str) =
+                        recharge_dice.as_deref().or(ch.recharge_dice.as_deref())
+                    {
+                        let expr = expr_str
+                            .parse::<combat_sim::dice::DiceExpr>()
+                            .map_err(|e| anyhow!("invalid recharge dice `{expr_str}`: {e}"))?;
+                        let r = expr.roll(rng);
+                        let entry = format!("{item_name} 充能 {expr_str}: {}", r.total);
+                        rolls.push(("充能物品恢复", entry));
+                        (r.total.max(0), format!("{expr_str} → +{}", r.total.max(0)))
+                    } else {
+                        (ch.max - ch.current, "满充能".into())
+                    };
+                    ch.current = (ch.current + gain).min(ch.max);
+                    format!(
+                        "恢复 {item_name} 充能（{detail}，{before}→{}/{}）",
+                        ch.current, ch.max
+                    )
+                }
+                _ => bail!("item add|remove|equip|unequip|attune|unattune|charge|recharge <name>"),
             };
             recompute(cf, book);
             res

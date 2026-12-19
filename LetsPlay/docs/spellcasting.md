@@ -31,6 +31,7 @@ $CS use  <谁> <法术> [目标...]            # 同参数；reaction/触发类�
 - 升环自动覆盖主伤害/治疗骰、多光束/多飞弹（Magic Missile、Scorching Ray）、多目标上限（Bless、Bane、Command、Hold Person/Monster、Fly、Invisibility、Banishment、Enhance Ability、Heroism 等）、临时 HP（False Life）与区域半径扩展（如 Confusion）。其余未建模升环效果（如睡眠池）由 DM 用 `--confirm-manual` 确认后扣槽并结算基础效果。主要效果已自动结算、仅带未自动化子句的法术直接施放，日志用 `MANUAL: …` 提醒 DM。
 - 戏法不能 `--slot`；伤害戏法（Fire Bolt、Shocking Grasp、Sacred Flame、Eldritch Blast 多光束等）按角色等级 5/11/17 自动换骰或增加光束数。
 - 契约施法者（Warlock）的 ref 已被 `spells sync` 覆盖为契约环，`--slot` 会被拒绝；Mystic Arcanum 消耗 `arcanum-N`，同样拒绝 `--slot`。兼职把普通施法与邪术师组合时，普通法术位按当前版本的有效施法者等级（ECL：2014 半施法向下取整，2024 SRD 5.2.1 半施法向上取整；若启用 `optional_rules.spell_points` 则转为法术点数）合并计算，契约魔法独立记在 `pact-slot` 中；多职业管理各职业法术列表时在 `talkdnd char <名字> spells|prepare|unprepare|learn|scribe|ritual` 上加 `--class <职业>`。
+- **法术卷轴（`cast --scroll`，L3.2）**：`$CS cast <谁> <法术> [目标...] --scroll` 直接从法术卷轴施法，不消耗法术位或法术点数；引擎按数据驱动校验职业法术表与施法资格，消耗对应卷轴资源（`scroll-<id>` 或 `spell-scroll`）与动作；若法术环级高于角色可施放的最高环级，自动执行 `DC = 10 + 法术环级` 施法属性检定（失败记录 `SCROLL FIZZLED`、消耗卷轴与动作且不结算效果；非施法者或跨职业法术表在扣动作前失败关闭）。
 - 分钟或小时级的法术走下文的长施法流程。
 
 ## 材料与成分（声明制）

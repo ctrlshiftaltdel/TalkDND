@@ -30,7 +30,11 @@ pub(crate) fn use_ability_with_manual_confirmation(
         .find_index(actor_name)
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_can_act(state, actor)?;
-    let resolved = state.combatants[actor].find_owned_ability(&state.content, ability_name)?;
+    let resolved = if options.scroll {
+        resolve_scroll_ability(state, actor, ability_name)?
+    } else {
+        state.combatants[actor].find_owned_ability(&state.content, ability_name)?
+    };
     if resolved.ability.activation == Activation::Legendary {
         bail!(
             "`{}` is a legendary action; use `legendary {} {}`",
@@ -71,6 +75,7 @@ pub(crate) fn use_ability_with_manual_confirmation(
             sustain: options.sustain,
             amount: options.amount,
             metamagic: options.metamagic,
+            scroll: options.scroll,
         },
         AbilitySettlement {
             action_spent: false,
@@ -84,6 +89,58 @@ pub(crate) fn use_ability_with_manual_confirmation(
     result?;
     log_outcome(state, log);
     Ok(())
+}
+
+fn resolve_scroll_ability(
+    state: &EncounterState,
+    actor: usize,
+    ability_name: &str,
+) -> Result<ResolvedAbility> {
+    if let Ok(owned) = state.combatants[actor].find_owned_ability(&state.content, ability_name) {
+        if owned.ability.spell.is_none() {
+            bail!(
+                "`{}` is not a spell and cannot be cast from a scroll",
+                owned.ability.display_name()
+            );
+        }
+        return Ok(owned);
+    }
+    let needle = ability_name.trim().to_ascii_lowercase();
+    if needle.is_empty() {
+        bail!("spell name cannot be empty");
+    }
+    let mut exact = Vec::new();
+    let mut prefix = Vec::new();
+    for (_, ability) in state.content.abilities.iter() {
+        if ability.spell.is_none() {
+            continue;
+        }
+        let id = &ability.id;
+        let name = ability.display_name();
+        if id.eq_ignore_ascii_case(&needle) || name.eq_ignore_ascii_case(&needle) {
+            exact.push(ability.clone());
+        } else if id.to_ascii_lowercase().starts_with(&needle)
+            || name.to_ascii_lowercase().starts_with(&needle)
+        {
+            prefix.push(ability.clone());
+        }
+    }
+    let mut matches = if !exact.is_empty() { exact } else { prefix };
+    match matches.len() {
+        1 => Ok(ResolvedAbility {
+            ability: matches.remove(0),
+            params: BTreeMap::new(),
+        }),
+        0 => bail!("no spell matches `{ability_name}` for scroll casting"),
+        _ => bail!(
+            "scroll spell `{ability_name}` is ambiguous; matches: {}",
+            matches
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
 }
 
 struct PreparedAbilityUse {
@@ -292,6 +349,7 @@ pub(crate) fn use_legendary_action_with_manual_confirmation(
             sustain: false,
             amount: options.amount,
             metamagic: options.metamagic,
+            scroll: false,
         },
         AbilitySettlement {
             action_spent: true,
@@ -448,6 +506,7 @@ pub(crate) fn use_lair_action_with_manual_confirmation(
             sustain: false,
             amount: options.amount,
             metamagic: options.metamagic,
+            scroll: false,
         },
         AbilitySettlement {
             action_spent: true,
