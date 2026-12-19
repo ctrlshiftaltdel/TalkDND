@@ -6,7 +6,8 @@
 
 | 归档文档 | 原路径 | 定位与结项原因 | 现行替代 / 权威文档 |
 | --- | --- | --- | --- |
-| [V1.22-V1.23-EXECUTION-PLAN.md](V1.22-V1.23-EXECUTION-PLAN.md) | `docs/EXECUTION-PLAN.md` | `v1.22.0`（Phase J0–J2，PR `#586`）与 `v1.23.0`（Phase K0–K2，PR `#587`–`#589`）的执行方案；已全部交付结项 | [EXECUTION-PLAN.md](../EXECUTION-PLAN.md)（Phase L）、[PLAN.md](../PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
+| [V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md](V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md) | `docs/EXECUTION-PLAN.md` | `v1.24.0`–`v1.26.0`（Phase L0–L3，PR `#590`–`#601`）及审后修复补丁 `v1.26.1`（PR `#602` / `ec468d5`）的执行方案；已全部交付结项 | [EXECUTION-PLAN.md](../EXECUTION-PLAN.md)、[PLAN.md](../PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
+| [V1.22-V1.23-EXECUTION-PLAN.md](V1.22-V1.23-EXECUTION-PLAN.md) | `docs/EXECUTION-PLAN.md` | `v1.22.0`（Phase J0–J2，PR `#586`）与 `v1.23.0`（Phase K0–K2，PR `#587`–`#589`）的执行方案；已全部交付结项 | [V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md](V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md)、[EXECUTION-PLAN.md](../EXECUTION-PLAN.md) |
 | [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) | `docs/POST-V1.12-EXECUTION-PLAN.md` | `v1.12.0` 之后的 Phase H0–H3 执行方案；已随 `v1.13.0`–`v1.14.0` 全部交付结项 | [V1.22-V1.23-EXECUTION-PLAN.md](V1.22-V1.23-EXECUTION-PLAN.md)、[EXECUTION-PLAN.md](../EXECUTION-PLAN.md)、[PROJECT-CHARTER.md](../PROJECT-CHARTER.md) |
 | [POST-V1.9-ROADMAP.md](POST-V1.9-ROADMAP.md) | `docs/POST-V1.9-ROADMAP.md` | `v1.9.0` 之后的 Phase A–G 演进路线图；已随 `v1.9.1`–`v1.12.0` 全部交付结项 | [POST-V1.12-EXECUTION-PLAN.md](POST-V1.12-EXECUTION-PLAN.md) |
 | [MONSTER-BOSS-DESIGN.md](MONSTER-BOSS-DESIGN.md) | `docs/MONSTER-BOSS-DESIGN.md` | Phase C（C0–C4：传奇抗性、传奇/巢穴动作、高 CR SRD 怪物、遭遇预算）设计文档；已随 `v1.11.0` 全部交付 | [PROJECT-CHARTER.md](../PROJECT-CHARTER.md)、[LetsPlay/docs/combat.md](../../LetsPlay/docs/combat.md) |
