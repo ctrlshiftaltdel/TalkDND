@@ -372,6 +372,30 @@ impl<'a> Walker<'a> {
                 }
             }
         }
+        if let Some(spec) = &ability.drop_to_zero_save {
+            if ability.activation != Activation::Passive {
+                self.error(format!(
+                    "ability `{}` `drop_to_zero_save` requires `activation: passive`",
+                    ability.id
+                ));
+            }
+            if spec.dc_base <= 0 {
+                self.error(format!(
+                    "ability `{}` `drop_to_zero_save.dc_base` must be positive (got {})",
+                    ability.id, spec.dc_base
+                ));
+            }
+            if spec
+                .exclude_damage_types
+                .iter()
+                .any(|dt| dt.trim().is_empty())
+            {
+                self.error(format!(
+                    "ability `{}` `drop_to_zero_save.exclude_damage_types` must not contain empty entries",
+                    ability.id
+                ));
+            }
+        }
         let prev_ability = self.current_ability.replace(ability);
         self.effects(&ability.effects);
         if let Some(zone) = &ability.zone {

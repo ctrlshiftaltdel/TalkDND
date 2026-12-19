@@ -875,7 +875,9 @@ impl<'a> Planner<'a> {
     }
 
     fn targets_for(&self, action: &PlannedAction) -> Vec<usize> {
-        if action.target_type == TargetType::SelfTarget || action.role == AiRole::SelfHeal {
+        if (action.target_type == TargetType::SelfTarget && !action.self_source_area)
+            || action.role == AiRole::SelfHeal
+        {
             return vec![self.actor];
         }
         let allies = if action.role == AiRole::Heal

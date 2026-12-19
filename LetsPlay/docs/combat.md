@@ -109,7 +109,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - **混合士气（`morale`）**：普通 NPC 在首次重伤 / 领袖倒地 / 己方半数倒下时做 `WIS DC 10` 豁免，失败获得 `morale-broken` 并驱动 AI 撤退；Boss（带传奇抗性/传奇动作或 `boss`/`elite` 标签）仅输出 `[MORALE]` DM 建议行、不强制溃逃；PC 与 `undead`/`construct`/`morale-immune` 免疫。
   - **法术点数（`spell_points`）**：启用后 `talkdnd level-up` / `char set subclass` 生成 `spell-points` 与 `spell-points-high-6..9`（6–9 环各 1/长休），战斗施法按 DMG 环位点数表扣减；契约魔法与秘法奥义保持独立。
 - **剧场思维范围法术估算（`combat-sim aoe`，只读）**：按 2014 DMG p.249 规则估算无格战下的范围法术波及目标数：`$CS aoe --shape sphere --size 20 [--density normal|clustered|spread] [--json]`（支持 `cone` / `cube` / `cylinder` / `line` / `sphere`）。
-- 2014 存档可直接用 `Rules/combat/2014/srd/` 里的全部 SRD 5.1 怪物和法术（`content list --kind creature`）。
+- 2014 存档可直接用 `Rules/combat/2014/srd/srd-5.1-monsters.pack.json`（334 种 SRD 5.1 怪物，原冗余 `srd-monsters.yaml` 已退役），2024 存档可直接用 `Rules/combat/2024/srd/srd-5.2.1-monsters.pack.json`（341 种 SRD 5.2.1 怪物）（`content list --kind creature`）。两版 SRD 怪物包已结构化悬停/掘洞、集群战术、魔法抗性、再生与抑止、亡灵坚韧（归零豁免）、充能吐息（`recharge 5-6`）、传奇抗性/传奇动作与施法位/法术引用，战斗引擎自动按版本结算。
 
 ## Boss 机制与遭遇预算
 
