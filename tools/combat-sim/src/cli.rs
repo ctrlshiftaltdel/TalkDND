@@ -1139,6 +1139,46 @@ pub enum Command {
         cr: Vec<String>,
     },
 
+    /// Assess dynamic encounter balance via static XP budget + Monte Carlo simulation (read-only).
+    Balance {
+        /// Foes: `id[:count][@zone]` (comma-separated or repeatable), e.g. `goblin:4`.
+        #[arg(long = "foe", value_name = "ID[:N][@ZONE]", required = true)]
+        foes: Vec<String>,
+        /// Comma-separated party creature ids (default: the campaign party).
+        #[arg(long, value_name = "A,B,C")]
+        party: Option<String>,
+        /// Apply current wounded HP, depleted slots/resources, and conditions from `party-state.yaml`.
+        #[arg(long)]
+        #[serde(default)]
+        from_party_state: bool,
+        /// Number of Monte Carlo runs (default: 200).
+        #[arg(long, default_value_t = 200)]
+        runs: u32,
+        /// Round limit per simulated run (default: 50).
+        #[arg(long = "max-rounds", default_value_t = 50)]
+        max_rounds: u32,
+        /// Target difficulty tier (`low`, `moderate`, `high`, `easy`, `medium`, `hard`, `deadly`).
+        #[arg(long, value_name = "TIER")]
+        target_tier: Option<String>,
+        /// Starting distance in feet between party and foes (default: 30).
+        #[arg(long, default_value_t = 30)]
+        distance: i32,
+        /// Lighting: bright, dim, or dark.
+        #[arg(long, default_value = "bright")]
+        light: String,
+        /// Fight inside a boss creature's lair.
+        #[arg(long)]
+        #[serde(default)]
+        in_lair: bool,
+        /// AI strategy (`search` default, or `utility` / `legacy`).
+        #[arg(long, value_enum, default_value_t = AiStrategyArg::Search)]
+        #[serde(default)]
+        ai: AiStrategyArg,
+        /// Worker threads for Monte Carlo (default: all cores).
+        #[arg(long)]
+        threads: Option<usize>,
+    },
+
     /// Estimate Theater of the Mind AoE target count using 2014 DMG p.249 rules (read-only).
     Aoe {
         /// Area shape: cone, cube, cylinder, line, or sphere.

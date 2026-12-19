@@ -32,3 +32,19 @@ conditions:
       - on: end_of_turn
         effects:
           - damage: {dice: "{slot_level}d4", type: acid}
+  - id: gwm-power-attack
+    modifiers:
+      - {applies: attack_roll, effect: penalty, value: 5, when: {all: [{attack_kind: melee}, {attack_has_property: [heavy]}]}}
+      - {applies: damage_roll, effect: bonus, value: 10, when: {all: [{attack_kind: melee}, {attack_has_property: [heavy]}]}}
+    duration_default: {until: start_of_source_next_turn}
+    manual: "2014 Great Weapon Master (-5 to hit, +10 damage with a heavy melee weapon)."
+  - id: ss-power-shot
+    modifiers:
+      - {applies: attack_roll, effect: penalty, value: 5, filter: {attack_kind: [ranged]}}
+      - {applies: damage_roll, effect: bonus, value: 10, filter: {attack_kind: [ranged]}}
+    duration_default: {until: start_of_source_next_turn}
+    manual: "2014 Sharpshooter (-5 to hit, +10 damage with a ranged weapon)."
+  - id: sentinel-halted
+    flags: [speed_zero]
+    duration_default: {until: end_of_target_next_turn}
+    manual: "Sentinel opportunity attack hit: target's speed becomes 0 for the rest of the turn."

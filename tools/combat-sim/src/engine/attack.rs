@@ -349,6 +349,40 @@ pub(super) fn ensure_cover_allows(
     Ok(())
 }
 
+fn attacker_ignores_cover(
+    state: &EncounterState,
+    attacker: usize,
+    target: usize,
+    attack: &AttackFacts,
+) -> bool {
+    if !has_modifier_sources(state, attacker) {
+        return false;
+    }
+    let context = PredicateContext {
+        self_idx: attacker,
+        actor: attacker,
+        target: Some(target),
+        attacker: Some(attacker),
+        linked: None,
+        source: None,
+        attack: attack.clone(),
+        has_advantage: false,
+        has_disadvantage: false,
+        damage_dealt: 0,
+        slot_level: None,
+        current_attack_total: None,
+        current_ac: None,
+        ability: attack.ability,
+        skill: None,
+        damage_type: None,
+        source_tags: attack.tags.clone(),
+        source_has_any_component: false,
+    };
+    collect_modifiers(state, attacker, ModifierApplies::AttackRoll, &context, None)
+        .iter()
+        .any(|collected| collected.modifier.effect == ModifierEffect::IgnoreCover)
+}
+
 pub(super) fn effective_ac(
     state: &EncounterState,
     target: usize,
@@ -358,16 +392,20 @@ pub(super) fn effective_ac(
     let combatant = &state.combatants[target];
     let mut ac = combatant.creature.ac();
     let mut terms = Vec::new();
+    let ignore_partial_cover = attacker
+        .filter(|&a| a != target)
+        .is_some_and(|a| attacker_ignores_cover(state, a, target, attack));
     if !has_modifier_sources(state, target) {
         if let Some(attacker) = attacker {
             if attacker != target {
                 let cover = cover_between(state, attacker, target);
                 if cover != Cover::None {
                     match cover_bonus(cover, &state.content.rules) {
-                        Some(bonus) => {
+                        Some(bonus) if !ignore_partial_cover => {
                             ac += bonus;
                             terms.push((bonus, cover_label(cover).to_string()));
                         }
+                        Some(_) => {}
                         None => bail!(
                             "`{}` has total cover from `{}`",
                             combatant.name,
@@ -440,10 +478,11 @@ pub(super) fn effective_ac(
             let cover = cover_between(state, attacker, target);
             if cover != Cover::None {
                 match cover_bonus(cover, &state.content.rules) {
-                    Some(bonus) => {
+                    Some(bonus) if !ignore_partial_cover => {
                         ac += bonus;
                         terms.push((bonus, cover_label(cover).to_string()));
                     }
+                    Some(_) => {}
                     None => bail!(
                         "`{}` has total cover from `{}`",
                         combatant.name,

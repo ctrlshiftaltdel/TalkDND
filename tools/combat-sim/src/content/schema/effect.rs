@@ -802,6 +802,7 @@ pub enum ModifierApplies {
     Speed,
     HealingDone,
     HealingReceived,
+    Initiative,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -819,6 +820,7 @@ pub enum ModifierEffect {
     Minimum,
     Maximize,
     Half,
+    IgnoreCover,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

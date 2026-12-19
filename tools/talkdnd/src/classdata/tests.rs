@@ -674,3 +674,89 @@ fn class_data_combat_refs_exist_in_the_edition_features_file() {
         );
     }
 }
+
+#[test]
+fn sync_feat_combat_refs_maps_top_15_feats_idempotently_by_edition() {
+    // 2014: GWM -> actions, Sharpshooter -> features + actions, Mobile -> features, Lucky -> luck-points max 3.
+    let mut b14: serde_norway::Value = serde_norway::from_str("id: hero\n").unwrap();
+    let feats14 = vec![
+        "Alert".to_string(),
+        "Lucky".to_string(),
+        "Great Weapon Master".to_string(),
+        "Sharpshooter".to_string(),
+        "Mobile".to_string(),
+        "Speedy".to_string(), // 2024-only: ignored in 2014
+        "Resilient (CON)".to_string(),
+    ];
+    let lines14 = sync_feat_combat_refs(&mut b14, "2014", &feats14, 4).unwrap();
+    assert!(!lines14.is_empty());
+    assert_eq!(find_ref(&b14, "feat-alert").map(|x| x.0), Some("features"));
+    assert_eq!(find_ref(&b14, "feat-lucky").map(|x| x.0), Some("actions"));
+    assert_eq!(
+        find_ref(&b14, "feat-great-weapon-master").map(|x| x.0),
+        Some("actions")
+    );
+    assert_eq!(
+        find_ref(&b14, "feat-sharpshooter").map(|x| x.0),
+        Some("features")
+    );
+    assert_eq!(
+        find_ref(&b14, "feat-sharpshooter-power-shot").map(|x| x.0),
+        Some("actions")
+    );
+    assert_eq!(find_ref(&b14, "feat-mobile").map(|x| x.0), Some("features"));
+    assert!(find_ref(&b14, "feat-speedy").is_none());
+    assert_eq!(
+        find_ref(&b14, "feat-resilient").map(|x| x.0),
+        Some("features")
+    );
+    assert_eq!(
+        b14.get("resources")
+            .and_then(|r| r.get("luck-points"))
+            .and_then(|l| l.get("max"))
+            .and_then(|m| m.as_i64()),
+        Some(3)
+    );
+    // Idempotent second call makes zero changes.
+    assert!(sync_feat_combat_refs(&mut b14, "2014", &feats14, 4)
+        .unwrap()
+        .is_empty());
+
+    // 2024: GWM -> features, Sharpshooter -> features only, Speedy -> features, Musician -> features, Lucky -> max prof.
+    let mut b24: serde_norway::Value = serde_norway::from_str("id: hero\n").unwrap();
+    let feats24 = vec![
+        "Lucky".to_string(),
+        "Great Weapon Master".to_string(),
+        "Sharpshooter".to_string(),
+        "Speedy".to_string(),
+        "Musician".to_string(),
+        "Mobile".to_string(), // 2014-only: ignored in 2024
+    ];
+    let lines24 = sync_feat_combat_refs(&mut b24, "2024", &feats24, 4).unwrap();
+    assert!(!lines24.is_empty());
+    assert_eq!(
+        find_ref(&b24, "feat-great-weapon-master").map(|x| x.0),
+        Some("features")
+    );
+    assert_eq!(
+        find_ref(&b24, "feat-sharpshooter").map(|x| x.0),
+        Some("features")
+    );
+    assert!(find_ref(&b24, "feat-sharpshooter-power-shot").is_none());
+    assert_eq!(find_ref(&b24, "feat-speedy").map(|x| x.0), Some("features"));
+    assert_eq!(
+        find_ref(&b24, "feat-musician").map(|x| x.0),
+        Some("features")
+    );
+    assert!(find_ref(&b24, "feat-mobile").is_none());
+    assert_eq!(
+        b24.get("resources")
+            .and_then(|r| r.get("luck-points"))
+            .and_then(|l| l.get("max"))
+            .and_then(|m| m.as_i64()),
+        Some(4)
+    );
+    assert!(sync_feat_combat_refs(&mut b24, "2024", &feats24, 4)
+        .unwrap()
+        .is_empty());
+}

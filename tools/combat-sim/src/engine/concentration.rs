@@ -473,10 +473,12 @@ pub(super) fn concentration_damage_check(
         return Ok(());
     }
     let dc = 10.max(damage / 2);
-    let (mode, bonuses, advantages, disadvantages, auto_fail) = save_modifiers(
+    let conc_tags = vec!["concentration".to_string()];
+    let (mode, bonuses, advantages, disadvantages, auto_fail) = save_modifiers_with_tags(
         state,
         target,
         AbilityName::Con,
+        &conc_tags,
         &score_context(&state.combatants[target]),
         rng,
     )?;

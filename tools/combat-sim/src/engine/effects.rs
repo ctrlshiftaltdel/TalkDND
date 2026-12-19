@@ -844,6 +844,17 @@ pub(super) fn save_modifiers(
     state: &mut EncounterState,
     target: usize,
     ability: AbilityName,
+    expr_context: &ExprContext,
+    rng: &mut dyn DiceRng,
+) -> Result<(RollMode, Vec<BonusTerm>, Vec<String>, Vec<String>, bool)> {
+    save_modifiers_with_tags(state, target, ability, &[], expr_context, rng)
+}
+
+pub(super) fn save_modifiers_with_tags(
+    state: &mut EncounterState,
+    target: usize,
+    ability: AbilityName,
+    source_tags: &[String],
     _expr_context: &ExprContext,
     rng: &mut dyn DiceRng,
 ) -> Result<(RollMode, Vec<BonusTerm>, Vec<String>, Vec<String>, bool)> {
@@ -864,7 +875,7 @@ pub(super) fn save_modifiers(
         ability: Some(ability),
         skill: None,
         damage_type: None,
-        source_tags: Vec::new(),
+        source_tags: source_tags.to_vec(),
         source_has_any_component: false,
     };
     let mut has_advantage = false;
@@ -1011,10 +1022,12 @@ pub(super) fn apply_damage_effect(
         }
     }
     if context.source.is_some() || has_modifier_sources(state, context.actor) {
+        let attack_facts = context.attack.as_ref().map(AttackProfile::facts);
         let (bonus, halved_by, min_total) = damage_roll_modifiers(
             state,
             context.actor,
             context.source.as_ref(),
+            attack_facts.as_ref(),
             Some(&damage_type),
             None,
             rng,

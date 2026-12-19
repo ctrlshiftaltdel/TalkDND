@@ -127,6 +127,7 @@ fn validate_batch_subcommand(command: &Command, step_num: usize, raw: &str) -> R
         | Command::Content { .. }
         | Command::Party { .. }
         | Command::Budget { .. }
+        | Command::Balance { .. }
         | Command::Aoe { .. }
         | Command::Encounter { .. } => {
             bail!(

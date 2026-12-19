@@ -742,37 +742,111 @@ pub(super) fn apply_attack_damage_parts(
             .map(|n| (n, false))
             .or(attack.damage_die_min.map(|n| (n, true)))
     });
-    let mut rolls = Vec::new();
-    for part in parts {
-        let record = if let Some((n, floor)) = reroll {
-            let expression = evaluate_dice(&expr_context, &part.dice)?;
-            let mut record = if floor {
-                expression.roll_floored(n, context.crit, rng)
-            } else {
-                expression.roll_rerolling(n, context.crit, rng)
-            };
-            if !log.enabled() {
-                record.text.clear();
-            }
-            record
-        } else if log.enabled() {
-            roll_value(&expr_context, &part.dice, context.crit, rng)?.1
-        } else {
-            let expression = evaluate_dice(&expr_context, &part.dice)?;
-            let total = if context.crit {
-                expression.roll_doubled_total(rng)
-            } else {
-                expression.roll_total(rng)
-            };
-            RollRecord {
-                formula: String::new(),
-                dice: Vec::new(),
-                modifier: expression.modifier,
-                total,
-                text: String::new(),
-            }
+    let damage_advantage = if context.source.is_some() || has_modifier_sources(state, context.actor)
+    {
+        let facts = context
+            .attack
+            .as_ref()
+            .map(AttackProfile::facts)
+            .unwrap_or_default();
+        let pred_ctx = PredicateContext {
+            self_idx: context.actor,
+            actor: context.actor,
+            target: Some(target),
+            attacker: Some(context.actor),
+            linked: None,
+            source: None,
+            attack: facts,
+            has_advantage: context.has_advantage,
+            has_disadvantage: context.has_disadvantage,
+            damage_dealt: 0,
+            slot_level: context.source.as_ref().and_then(|s| s.slot_level),
+            current_attack_total: None,
+            current_ac: None,
+            ability: context.attack.as_ref().and_then(|a| a.ability),
+            skill: None,
+            damage_type: parts.first().map(|p| p.damage_type.as_str().to_string()),
+            source_tags: context
+                .source
+                .as_ref()
+                .map(|s| s.tags.clone())
+                .unwrap_or_default(),
+            source_has_any_component: false,
         };
-        rolls.push((record, part.damage_type.as_str().to_string()));
+        collect_modifiers(
+            state,
+            context.actor,
+            ModifierApplies::DamageRoll,
+            &pred_ctx,
+            context.source.as_ref(),
+        )
+        .into_iter()
+        .find(|collected| collected.modifier.effect == ModifierEffect::Advantage)
+    } else {
+        None
+    };
+    let roll_once = |rng: &mut dyn DiceRng| -> Result<Vec<(RollRecord, String)>> {
+        let mut out = Vec::new();
+        for part in parts {
+            let record = if let Some((n, floor)) = reroll {
+                let expression = evaluate_dice(&expr_context, &part.dice)?;
+                let mut record = if floor {
+                    expression.roll_floored(n, context.crit, rng)
+                } else {
+                    expression.roll_rerolling(n, context.crit, rng)
+                };
+                if !log.enabled() {
+                    record.text.clear();
+                }
+                record
+            } else if log.enabled() {
+                roll_value(&expr_context, &part.dice, context.crit, rng)?.1
+            } else {
+                let expression = evaluate_dice(&expr_context, &part.dice)?;
+                let total = if context.crit {
+                    expression.roll_doubled_total(rng)
+                } else {
+                    expression.roll_total(rng)
+                };
+                RollRecord {
+                    formula: String::new(),
+                    dice: Vec::new(),
+                    modifier: expression.modifier,
+                    total,
+                    text: String::new(),
+                }
+            };
+            out.push((record, part.damage_type.as_str().to_string()));
+        }
+        Ok(out)
+    };
+    let mut rolls = roll_once(rng)?;
+    if let Some(adv_mod) = damage_advantage {
+        let second = roll_once(rng)?;
+        let first_total: i32 = rolls.iter().map(|(r, _)| r.total).sum();
+        let second_total: i32 = second.iter().map(|(r, _)| r.total).sum();
+        if second_total > first_total {
+            rolls = second;
+        }
+        if log.enabled() {
+            if let Some((record, _)) = rolls.first_mut() {
+                record.text.push_str(&format!(
+                    " [{} adv {first_total}/{second_total}]",
+                    adv_mod.label
+                ));
+            }
+        }
+        if let Some(once_per) = adv_mod.modifier.once_per {
+            mark_once(
+                &mut state.combatants[context.actor],
+                &adv_mod.key,
+                Some(once_per),
+                state.round,
+            );
+        }
+        if adv_mod.modifier.consume {
+            consume_modifier_source(state, context.actor, &adv_mod, log);
+        }
     }
     if let Some(attack) = context.attack.as_ref() {
         if attack.damage_modifier != 0 {
@@ -797,10 +871,12 @@ pub(super) fn apply_attack_damage_parts(
                     ability_name_from_attack_kind(attack.kind, &state.combatants[context.actor])
                 })
             });
+            let attack_facts = context.attack.as_ref().map(AttackProfile::facts);
             let (bonus, halved_by, min_total) = damage_roll_modifiers(
                 state,
                 context.actor,
                 context.source.as_ref(),
+                attack_facts.as_ref(),
                 Some(first.damage_type.as_str()),
                 attack_ability,
                 rng,

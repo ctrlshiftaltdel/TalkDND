@@ -58,7 +58,7 @@ combat 块的 `actions:` / `features:` 除了法术 ref，还写职业按等级�
 - **只增不改**：sync 只会新增缺失的 ref；已有 ref（包括玩家/DM 手写的）绝不删除、不换列表、不覆盖手写参数。同一能力若已在另一个列表里，只提示、不复制。两个职业给同一 id（战士 5 + 圣武士 5 的 `extra-attack`）只保留一条。
 - **按等级缩放的值**：`sneak-attack` 的 `params.dice` 按游荡者职业等级为 `((等级+1)/2)d6`（1 级 `1d6`、5 级 `3d6`）。只有程序自己写过的 `Nd6` 会被刷新；手写值（如 `2d4`）原样保留并在输出里标为 hand-edited。
 - **额外攻击不叠加**：2014/2024 的 `extra-attack` / `two-extra-attacks` / `three-extra-attacks` 都是被动特性（`extra_attacks: 1/2/3`），引擎取所有被动特性中的最大值，所以战士/圣武士等兼职都拿 `extra-attack` 时仍然只多攻击一次。
-- `char <名字> features sync` 幂等：没有可补的 ref 时输出 `combat block: class features already in sync`，不改动任何内容。
+- `char <名字> features sync` 幂等：没有可补的 ref 时输出 `combat block: class features already in sync`，不改动任何内容；同时会按存档版本为角色已选的 Top-15 专长（`feats` 字段）补齐对应的 `feat-*` combat ref 与 `luck-points` 资源池（2014 上限 3，2024 上限为熟练加值且至少 2，只增不改）。
 
 ### 兼职（多职业，`CharFile.version = 2`）
 

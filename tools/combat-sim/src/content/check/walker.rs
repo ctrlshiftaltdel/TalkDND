@@ -752,6 +752,13 @@ impl<'a> Walker<'a> {
                     self.error("modifier effect `minimum` requires a numeric `value`");
                 }
             }
+            if modifier.effect == super::schema::ModifierEffect::IgnoreCover
+                && modifier.applies != super::schema::ModifierApplies::AttackRoll
+            {
+                self.error(
+                    "modifier effect `ignore_cover` is only supported with `applies: attack_roll`",
+                );
+            }
             if let Some(value) = &modifier.value {
                 self.expression(value, "modifier value");
             }
