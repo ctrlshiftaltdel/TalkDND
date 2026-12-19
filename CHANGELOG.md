@@ -4,6 +4,35 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.24.0 — 2026-12-19
+
+### 新功能
+
+- **Phase L1.1：文本战棋小地图与真实战争迷雾（PR #591）**：
+  - 新增只读子命令 `combat-sim --state <NAME> [--player] map [--radius <N>] [--center <角色|X,Y>] [--json]`，零新依赖渲染 ASCII/Unicode 战术网格（墙体 `#`、半/四分之三掩体 `+`/`*`、物件 `O`、困难地形/持续区域 `~` 与短号 `Z1..Zn`、多格体型包围盒与空中高度 `@N ft`）及 ToTM 三带分布视图。
+  - `--player` 视图复用 `engine::senses::can_see` 对全部存活 PC 计算可见性并集：处于 `Blocked` / `HeavilyObscured` / `Invisible` / `Hidden` 且不在特殊感官定位范围内的敌方不绘制，已见但未识别敌方仅显示匿名代号与外貌描述，不泄露真名与精确 HP。
+- **Phase L1.2：`step-ai`、`batch` 与 `turn-brief` 实战提速三件套（PR #592）**：
+  - 新增 `combat-sim step-ai [<生物>...] [--until-pc] [--ai search|utility|legacy]`：严格 fail-closed 仅控制敌方与 `controller: dm` 同伴（显式指定 PC 立即报错拒绝且零状态改动），遇任何合法玩家反应窗口或即将轮到 PC 时立即暂停并保留 `pending_reactions`，同步更新 `state`、`party-state.yaml` 与 `rolls.log`。
+  - 新增 `combat-sim batch "<cmd1>; <cmd2>; ..."` 按序执行单回合子命令串，遇校验错误或玩家反应窗口即停在断点并报告已执行前缀。
+  - 新增 `combat-sim turn-brief [<生物>] [--json]` 输出 3–5 行紧致回合简报（剩余动作/附赠/反应/移动力、Extra Attack 余量、正在维持的专注告警、已激活光环与 2024 武器精通/激励提示）。
+- **Phase L1.3：标准战斗动作一等 CLI 闭环（PR #593）**：
+  - 统一接入扣费前 fail-closed 动作经济的一等命令：`dodge`、`disengage`、`dash`、`hide [--stealth]`、`help <helper> <target> [--kind attack|check] [--skill <id>]`、`search [--skill perception|investigation]`、`study <who> <target>`、`stand`、`prone`、`stabilize`、`potion [<target>] [--item ...]`。
+  - 数据驱动严格区分 2014 vs 2024 规则差异（2024 `hide` 需隐蔽条件且 DC 15 获隐形态、2024 `help` 检定校验技能熟练、2024 新增 `study` 识破动作、2024 `potion` 附赠动作 vs 2014 主动作、2024/2014 `stand` 半速起身与 `prone` 爬行扣减）。
+
+### 变更
+
+- **Phase L0：仓库历史梳理与 Phase L 立项（PR #590）**：归档 `v1.22.0`–`v1.23.0` 执行计划至 `docs/archive/V1.22-V1.23-EXECUTION-PLAN.md`，移除重复 `tools/combat-sim/.gitignore` 与 10 份零入链历史过程微记录，修正 `LetsPlay/Rules/combat/README.md` 过时路径。
+- 同步更新 `LetsPlay/docs/{combat,combat-actions}.md` 与 `docs/PROJECT-CHARTER.md` Decision Log；`LetsPlay/AGENTS.md` 保持 150 行上限，工作区零新增第三方依赖，`tools/combat-sim/src` 维持只读（`0` 可写文件）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.24.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变。
+- 四 crate 版本同步从 `1.23.0` 升至 `1.24.0`。
+
+### 已知限制
+
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.23.0 — 2026-12-19
 
 ### 新功能
