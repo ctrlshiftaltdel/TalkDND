@@ -703,6 +703,66 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:chase-read",
+        "talkdnd chase status",
+        "lib.rs::dispatch Cmd::Chase; chase.rs::run Status",
+        "none",
+        ReadOnly,
+        "loads chase.yaml only; uninitialized saves remain read-only (no SAVE lock)",
+        &["chase", "status"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:chase-write",
+        "talkdnd chase start|dash|step|end",
+        "lib.rs::dispatch Cmd::Chase; chase.rs::run; chase.rs::store",
+        "chase.yaml, rolls.log, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing chase.yaml and logs; fails closed and writes nothing when the lock is unavailable",
+        &["chase", "end"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:challenge-read",
+        "talkdnd challenge status",
+        "lib.rs::dispatch Cmd::Challenge; challenge.rs::run Status",
+        "none",
+        ReadOnly,
+        "loads challenges.yaml only; uninitialized saves remain read-only (no SAVE lock)",
+        &["challenge", "status"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:challenge-write",
+        "talkdnd challenge start|check|tick|end",
+        "lib.rs::dispatch Cmd::Challenge; challenge.rs::run; challenge.rs::store",
+        "challenges.yaml, rolls.log, Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before writing challenges.yaml and logs; fails closed and writes nothing when the lock is unavailable",
+        &["challenge", "end", "probe"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:perception-brief",
+        "talkdnd perception-brief",
+        "lib.rs::dispatch Cmd::PerceptionBrief; director.rs::run_perception_brief",
+        "none",
+        ReadOnly,
+        "reads character sheets and scene context only; never writes",
+        &["perception-brief"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:director-brief",
+        "talkdnd director brief",
+        "lib.rs::dispatch Cmd::Director; director.rs::run_director",
+        "none",
+        ReadOnly,
+        "reads quests, clocks, entities, party state, and logs for DM pacing brief only; never writes",
+        &["director", "brief"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:db-rebuild",
         "talkdnd db rebuild",
         "lib.rs::dispatch Cmd::Db; savedb.rs::run Rebuild; savedb.rs::rebuild_shadow_index",

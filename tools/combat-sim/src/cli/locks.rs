@@ -42,7 +42,13 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         | Command::Batch { .. }
         | Command::Rest { .. }
         | Command::Activate { .. }
-        | Command::Add { .. } => "combat-sim:state-write",
+        | Command::Add { .. }
+        | Command::Form { .. }
+        | Command::Summon { .. }
+        | Command::Mount { .. }
+        | Command::Dismount { .. }
+        | Command::Light { .. }
+        | Command::Swap { .. } => "combat-sim:state-write",
         Command::LongCast {
             action: LongCastCmd::Status,
         }

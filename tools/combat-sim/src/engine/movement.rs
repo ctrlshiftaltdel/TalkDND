@@ -303,6 +303,7 @@ pub fn move_to_at(
             Position::Cell { x, y } => state.combatants[index].set_cell(*x, *y, to_label.clone()),
             Position::Zone { zone } => state.combatants[index].set_zone(zone.clone()),
         }
+        forms_env::sync_mounted_position(state, index);
         log.log(format_args!(
             "{name} moves {from_label} -> {to_label} ({step_cost} ft)",
         ));
@@ -759,6 +760,7 @@ pub(super) fn spatial_move_to_at(
         let zone = grid.zone_at(x, y).unwrap_or_else(|| OPEN_ZONE.to_string());
         state.combatants[index].set_cell(x, y, zone.clone());
         state.combatants[index].pose = Some(step.to);
+        forms_env::sync_mounted_position(state, index);
         let floor = grid
             .cell_at(x, y)
             .map(|cell| cell.elevation.unwrap_or(0))

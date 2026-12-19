@@ -52,6 +52,12 @@ pub struct Entity {
     pub dm_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attitude: Option<String>,
+    /// Optional roleplay voice cue (speech cadence / mannerism; public-safe).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
+    /// Optional DM-only secret agenda/motivation (NEVER shown in player views).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agenda: Option<String>,
 }
 
 /// `entities.yaml`, version 1.
@@ -120,6 +126,22 @@ pub enum Cmd {
         /// friendly | indifferent | hostile | clear
         value: String,
     },
+    /// Set or clear an NPC's voice cue and/or DM-only agenda
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Voice {
+        /// Entity id or name
+        id: String,
+        /// Public-safe roleplay voice/mannerism cue
+        #[arg(long)]
+        voice: Option<String>,
+        /// DM-only secret agenda (NEVER shown in player views)
+        #[arg(long)]
+        agenda: Option<String>,
+        /// Clear both voice and agenda
+        #[arg(long)]
+        clear: bool,
+    },
 }
 
 /// `entity add|list|show|rename|retire|attitude` (P04, TASK-0062).
@@ -147,6 +169,18 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Rename { id, name } => vec![rename(save, &id, &name)?],
         Cmd::Retire { id } => vec![retire(save, &id)?],
         Cmd::Attitude { id, value } => vec![set_attitude(save, &id, &value)?],
+        Cmd::Voice {
+            id,
+            voice,
+            agenda,
+            clear,
+        } => vec![set_voice(
+            save,
+            &id,
+            voice.as_deref(),
+            agenda.as_deref(),
+            clear,
+        )?],
     };
     for l in lines {
         println!("{l}");
@@ -475,6 +509,8 @@ pub fn add_with_attitude(
         status: "active".into(),
         dm_only,
         attitude,
+        voice: None,
+        agenda: None,
     };
     let line = entity_line(&entity, false);
     let id = entity.id.clone();
@@ -503,6 +539,12 @@ fn entity_line(e: &Entity, all: bool) -> String {
         line += &format!("  [态度: {att}]");
     }
     if all {
+        if let Some(v) = &e.voice {
+            line += &format!("  [声线: {v}]");
+        }
+        if let Some(a) = &e.agenda {
+            line += &format!("  [DM-议程: {a}]");
+        }
         if e.status == "retired" {
             line += "  [retired]";
         }
@@ -565,6 +607,10 @@ pub fn show(save: &Path, key: &str) -> Result<Vec<String>> {
     if let Some(att) = &e.attitude {
         out.push(format!("- 态度：{att}"));
     }
+    if let Some(v) = &e.voice {
+        out.push(format!("- 声线：{v}"));
+    }
+    // `agenda` is strictly DM-only and MUST NEVER appear in `entity show`.
     out.push(format!("- 生效关系：{active} 条"));
     Ok(out)
 }
@@ -676,6 +722,72 @@ pub fn set_attitude(save: &Path, key: &str, value: &str) -> Result<String> {
         Some(att) => format!("态度设为 {att}"),
         None => "态度已清除".to_string(),
     };
+    log_line(save, &format!("实体 {id}（{name}）{desc}"))?;
+    Ok(format!("{id}（{name}）{desc}"))
+}
+
+/// `entity voice`: set or clear an NPC's public voice cue and/or DM-only agenda.
+pub fn set_voice(
+    save: &Path,
+    key: &str,
+    voice: Option<&str>,
+    agenda: Option<&str>,
+    clear: bool,
+) -> Result<String> {
+    if !clear && voice.is_none() && agenda.is_none() {
+        bail!("需要 --voice、--agenda 或 --clear；存档未改动");
+    }
+    let mut ledger = load(save)?;
+    let e = resolve(&ledger, key)?;
+    if e.kind != "npc" {
+        bail!(
+            "{}（{}）类型是 {}，只有 npc 实体支持声线与议程记录；存档未改动",
+            e.id,
+            e.name,
+            e.kind
+        );
+    }
+    let (id, name) = (e.id.clone(), e.name.clone());
+    let pos = ledger
+        .entities
+        .iter()
+        .position(|x| x.id == id)
+        .context("entity vanished mid-voice")?;
+    if clear {
+        ledger.entities[pos].voice = None;
+        ledger.entities[pos].agenda = None;
+    } else {
+        if let Some(v) = voice {
+            let t = v.trim();
+            ledger.entities[pos].voice = if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            };
+        }
+        if let Some(a) = agenda {
+            let t = a.trim();
+            ledger.entities[pos].agenda = if t.is_empty() {
+                None
+            } else {
+                Some(t.to_string())
+            };
+        }
+    }
+    store(save, &ledger)?;
+    let desc = if clear {
+        "声线与 DM 议程已清除".to_string()
+    } else {
+        let mut parts = Vec::new();
+        if voice.is_some() {
+            parts.push("声线已更新");
+        }
+        if agenda.is_some() {
+            parts.push("DM-only 议程已更新");
+        }
+        parts.join("，")
+    };
+    // Never echo DM-only agenda text into the player-readable session log.
     log_line(save, &format!("实体 {id}（{name}）{desc}"))?;
     Ok(format!("{id}（{name}）{desc}"))
 }

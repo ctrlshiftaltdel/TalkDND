@@ -113,6 +113,7 @@ pub(super) fn on_death_with_rng(
     clear_ready_if_any(state, target, "dead", log);
     // End the dead creature's own concentration (and its conditions on others).
     break_concentration_with_rng(state, target, rng, log);
+    forms_env::dismiss_summons_for(state, &name, None, "summoner died", log);
     // Drop conditions the dead creature got from other creatures' concentration.
     let mut kept = Vec::new();
     for condition in state.combatants[target].conditions.drain(..) {
@@ -459,6 +460,13 @@ pub(super) fn break_concentration_with_rng(
         handle_condition_removed(state, idx, &cond_id, rng, log);
     }
     zones::end_concentration_zones_with_rng(state, &name, rng, log);
+    forms_env::dismiss_summons_for(
+        state,
+        &name,
+        previous.ability.as_deref(),
+        "concentration ended",
+        log,
+    );
 }
 
 pub(super) fn concentration_damage_check(

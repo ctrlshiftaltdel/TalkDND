@@ -131,6 +131,10 @@ pub enum Command {
         #[arg(long = "spell-points", num_args = 0..=1, default_missing_value = "true")]
         #[serde(default)]
         spell_points: Option<bool>,
+        /// Enable or disable Encumbrance optional rule (overrides combat/options.yaml; off by default).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        encumbrance: Option<bool>,
         /// Explicit combat/options.yaml sidecar path (overrides auto-discovery).
         #[arg(long = "options-from", value_name = "PATH")]
         #[serde(default)]
@@ -181,6 +185,10 @@ pub enum Command {
         #[arg(long = "spell-points", num_args = 0..=1, default_missing_value = "true")]
         #[serde(default)]
         spell_points: Option<bool>,
+        /// Enable or disable Encumbrance optional rule (overrides combat/options.yaml; off by default).
+        #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+        #[serde(default)]
+        encumbrance: Option<bool>,
         /// Explicit combat/options.yaml sidecar path (overrides auto-discovery).
         #[arg(long = "options-from", value_name = "PATH")]
         #[serde(default)]
@@ -1196,6 +1204,112 @@ pub enum Command {
         #[serde(default)]
         density: AoeDensityArg,
     },
+
+    /// Transform into or revert from a creature form overlay (Wild Shape / Polymorph).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁。
+    Form {
+        who: String,
+        /// Target creature id (omit when passing `--revert`).
+        #[arg(required_unless_present = "revert")]
+        creature: Option<String>,
+        /// Revert the active form overlay back to the base creature.
+        #[arg(long)]
+        #[serde(default)]
+        revert: bool,
+        /// Form mode: `wild_shape` (default) or `polymorph`.
+        #[arg(long, value_enum, default_value_t = FormModeArg::WildShape)]
+        #[serde(default)]
+        mode: FormModeArg,
+        /// Optional 2024 temporary HP override.
+        #[arg(long = "temp-hp", value_name = "N")]
+        #[serde(default)]
+        temp_hp: Option<i32>,
+    },
+
+    /// Conjure a concentration-linked template summon into the encounter.
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁。
+    Summon {
+        caster: String,
+        /// Template creature id in the content registry.
+        creature: String,
+        /// Custom combatant name for the summoned creature.
+        #[arg(long, value_name = "NAME")]
+        #[serde(default)]
+        alias: Option<String>,
+        /// Cast spell level for template scaling.
+        #[arg(long, value_name = "N")]
+        #[serde(default)]
+        level: Option<u32>,
+        /// Duration in rounds (auto-dismissed when expired).
+        #[arg(long, value_name = "ROUNDS")]
+        #[serde(default)]
+        duration: Option<u32>,
+        /// Linked concentration ability id (auto-dismissed if concentration breaks).
+        #[arg(long, value_name = "ABILITY")]
+        #[serde(default)]
+        concentration: Option<String>,
+        /// Placement zone override.
+        #[arg(long, value_name = "ZONE", conflicts_with = "cell")]
+        #[serde(default)]
+        zone: Option<String>,
+        /// Placement grid cell `X,Y` override.
+        #[arg(long, value_name = "X,Y")]
+        #[serde(default)]
+        cell: Option<String>,
+    },
+
+    /// Mount a creature (shares position; controlled by default).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁。
+    Mount {
+        rider: String,
+        mount: String,
+        /// Treat the mount as independent rather than controlled.
+        #[arg(long)]
+        #[serde(default)]
+        independent: bool,
+    },
+
+    /// Dismount from a mount (pass `--forced` to roll DEX DC 10).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁。
+    Dismount {
+        rider: String,
+        /// Forced dismount: requires a DEX DC 10 saving throw.
+        #[arg(long)]
+        #[serde(default)]
+        forced: bool,
+    },
+
+    /// Attach or extinguish a carried dynamic light source on a combatant.
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁。
+    Light {
+        who: String,
+        /// Bright light radius in feet (default: 20).
+        #[arg(long, default_value_t = 20)]
+        #[serde(default = "default_light_bright")]
+        bright: i32,
+        /// Additional dim light radius in feet beyond bright light (default: 20).
+        #[arg(long, default_value_t = 20)]
+        #[serde(default = "default_light_dim")]
+        dim: i32,
+        /// Optional label (e.g. `torch`, `lantern`, `light-cantrip`).
+        #[arg(long)]
+        #[serde(default)]
+        label: Option<String>,
+        /// Extinguish the carried light source.
+        #[arg(long)]
+        #[serde(default)]
+        off: bool,
+    },
+
+    /// Swap active weapon (2024: free draw/stow per attack; 2014: once per turn).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁。
+    Swap { who: String, weapon: String },
 }
 
 #[derive(Debug, Subcommand, Serialize, Deserialize)]
@@ -1450,6 +1564,31 @@ fn default_study_skill() -> String {
 
 fn default_potion_item() -> String {
     "healing-potion".to_string()
+}
+
+fn default_light_bright() -> i32 {
+    20
+}
+
+fn default_light_dim() -> i32 {
+    20
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormModeArg {
+    #[default]
+    WildShape,
+    Polymorph,
+}
+
+impl From<FormModeArg> for crate::state::FormMode {
+    fn from(value: FormModeArg) -> Self {
+        match value {
+            FormModeArg::WildShape => Self::WildShape,
+            FormModeArg::Polymorph => Self::Polymorph,
+        }
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]

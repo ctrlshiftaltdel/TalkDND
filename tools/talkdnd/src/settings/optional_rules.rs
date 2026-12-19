@@ -7,7 +7,7 @@ use std::path::Path;
 // DMG Optional Rules toggles (Phase G1: flanking, massive_damage, morale, spell_points)
 // ---------------------------------------------------------------------------
 
-/// `talkdnd settings optional-rules [--flanking on|off] [--massive-damage on|off] [--morale on|off] [--spell-points on|off] [--json]`.
+/// `talkdnd settings optional-rules [--flanking on|off] [--massive-damage on|off] [--morale on|off] [--spell-points on|off] [--encumbrance on|off] [--json]`.
 #[derive(clap::Args, Clone, Debug, Default)]
 pub struct OptionalRulesArgs {
     /// Flanking optional rule (`on` | `off`)
@@ -22,6 +22,9 @@ pub struct OptionalRulesArgs {
     /// Spell points optional rule (`on` | `off`)
     #[arg(long = "spell-points")]
     pub spell_points: Option<String>,
+    /// Encumbrance optional rule (`on` | `off`; off by default)
+    #[arg(long)]
+    pub encumbrance: Option<String>,
     /// Output machine-readable JSON
     #[arg(long)]
     pub json: bool,
@@ -33,6 +36,7 @@ impl OptionalRulesArgs {
             || self.massive_damage.is_some()
             || self.morale.is_some()
             || self.spell_points.is_some()
+            || self.encumbrance.is_some()
     }
 }
 
@@ -86,6 +90,7 @@ pub fn optional_rules_lines(rules: &OptionalRules) -> Vec<String> {
         ),
         format!("- morale（士气）：{}", on_off(rules.morale)),
         format!("- spell_points（法术点数）：{}", on_off(rules.spell_points)),
+        format!("- encumbrance（负重）：{}", on_off(rules.encumbrance)),
     ]
 }
 
@@ -114,6 +119,11 @@ pub fn set_optional_rules(
         .spell_points
         .as_deref()
         .map(|v| parse_toggle("--spell-points", v))
+        .transpose()?;
+    let encumbrance = args
+        .encumbrance
+        .as_deref()
+        .map(|v| parse_toggle("--encumbrance", v))
         .transpose()?;
 
     migrate::ensure(save_dir, root, false)?;
@@ -144,6 +154,11 @@ pub fn set_optional_rules(
         "spell_points",
         &mut meta.settings.optional_rules.spell_points,
         spell_points,
+    );
+    apply(
+        "encumbrance",
+        &mut meta.settings.optional_rules.encumbrance,
+        encumbrance,
     );
 
     if changes.is_empty() {
@@ -182,6 +197,7 @@ pub fn sync_combat_options(save_dir: &Path, settings: &Settings) -> Result<()> {
             massive_damage: settings.optional_rules.massive_damage,
             morale: settings.optional_rules.morale,
             spell_points: settings.optional_rules.spell_points,
+            encumbrance: settings.optional_rules.encumbrance,
         },
     };
     let path = combat_dir.join(combat_sim::state::COMBAT_OPTIONS_FILE);

@@ -340,6 +340,15 @@ pub(super) fn combatant_from_creature(
         extra_action_exclude_tags: Vec::new(),
         extra_unarmed_strikes: 0,
         bonus_dice: Vec::new(),
+        form: None,
+        summoner_id: None,
+        linked_concentration: None,
+        summon_remaining_rounds: None,
+        mount: None,
+        light_source: None,
+        weapon_swapped: false,
+        active_weapon: None,
+        carried_weight_lb: None,
     }
 }
 

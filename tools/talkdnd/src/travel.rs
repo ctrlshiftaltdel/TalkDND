@@ -8,6 +8,8 @@
 use anyhow::{bail, Result};
 use clap::{Subcommand, ValueEnum};
 use combat_sim::campaign_time::SECONDS_PER_DAY;
+use combat_sim::dice::{seeded_rng, step_rng, DiceRng};
+use combat_sim::fsutil::atomic_write;
 use std::path::Path;
 
 const MAX_LEG_SECONDS: u64 = 7 * SECONDS_PER_DAY;
@@ -98,6 +100,27 @@ pub struct CommitArgs {
     /// Optional note (for the session log)
     #[arg(long)]
     pub note: Option<String>,
+    /// Roll DMG foraging check (Survival vs DC 10/15/20; yields 1d6 + WIS lb food/water)
+    #[arg(long)]
+    pub forage: bool,
+    /// Roll DMG navigation check (Survival vs DC 10/15; failure loses 1d6 hours)
+    #[arg(long)]
+    pub navigate: bool,
+    /// Roll DMG weather table (temperature, wind, precipitation)
+    #[arg(long)]
+    pub weather: bool,
+    /// Roll random encounter check (1d20 >= 18 triggers an encounter)
+    #[arg(long)]
+    pub encounter_check: bool,
+    /// Roll forced-march CON save (DC 10 + extra hours beyond 8h)
+    #[arg(long)]
+    pub forced_march: bool,
+    /// Ability/skill modifier used for exploration rolls (default: 0)
+    #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
+    pub check_mod: i32,
+    /// Optional deterministic seed for exploration rolls (tests/replays)
+    #[arg(long)]
+    pub seed: Option<u64>,
 }
 
 #[derive(Subcommand, Clone)]
@@ -165,13 +188,17 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
                 .elapsed_seconds;
             wt.store(save)?;
 
-            let log_entry = format_log_entry(
+            let exploration = run_exploration_rolls(save, &plan, &args)?;
+            let mut log_entry = format_log_entry(
                 &plan,
                 total_seconds,
                 args.from.as_deref(),
                 args.to.as_deref(),
                 args.note.as_deref(),
             );
+            if !exploration.is_empty() {
+                log_entry.push_str(&format!("；探索检定：{}", exploration.join(" / ")));
+            }
             if let Some(log) = crate::save::latest_log(save) {
                 crate::save::append(
                     &log,
@@ -181,6 +208,9 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
 
             for line in render_plan(&plan) {
                 println!("{line}");
+            }
+            for line in &exploration {
+                println!("- 探索：{line}");
             }
             println!(
                 "已提交旅行：+{} 秒（{}），提交后总秒数 {}",
@@ -468,6 +498,151 @@ fn format_log_entry(
     )
 }
 
+fn append_roll_log(save: &Path, line: &str) -> Result<()> {
+    let p = save.join("rolls.log");
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    let entry = format!("[{ts}] {line}\n");
+    let mut existing = std::fs::read_to_string(&p).unwrap_or_default();
+    existing.push_str(&entry);
+    atomic_write(&p, existing.as_bytes())
+}
+
+fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> Result<Vec<String>> {
+    if !(args.forage || args.navigate || args.weather || args.encounter_check || args.forced_march)
+    {
+        return Ok(Vec::new());
+    }
+    let mut rng: Box<dyn DiceRng> = match args.seed {
+        Some(s) => Box::new(seeded_rng(s)),
+        None => Box::new(step_rng()),
+    };
+    let mut out = Vec::new();
+    let m = args.check_mod;
+    if args.forage {
+        let dc = match plan.terrain_label.as_str() {
+            t if t.contains("desert") || t.contains("arctic") || t.contains("underdark") => 20,
+            t if t.contains("forest") || t.contains("coastal") || t.contains("grassland") => 10,
+            _ => 15,
+        };
+        let d20 = rng.roll_die(20) as i32;
+        let total = d20 + m;
+        if total >= dc {
+            let yield_die = rng.roll_die(6) as i32;
+            let lb = (yield_die + m).max(1);
+            append_roll_log(
+                save,
+                &format!("travel forage: 1d20({d20}){m:+}={total} vs DC {dc} PASS -> 1d6({yield_die}){m:+}={lb} lb"),
+            )?;
+            out.push(format!(
+                "觅食 PASS（{total} vs DC {dc}，获得 {lb} 磅口粮/淡水）"
+            ));
+        } else {
+            append_roll_log(
+                save,
+                &format!("travel forage: 1d20({d20}){m:+}={total} vs DC {dc} FAIL"),
+            )?;
+            out.push(format!("觅食 FAIL（{total} vs DC {dc}，无收获）"));
+        }
+    }
+    if args.navigate {
+        let dc = match plan.terrain_label.as_str() {
+            t if t.contains("forest") || t.contains("swamp") || t.contains("underdark") => 15,
+            _ => 10,
+        };
+        let d20 = rng.roll_die(20) as i32;
+        let total = d20 + m;
+        if total >= dc {
+            append_roll_log(
+                save,
+                &format!("travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} PASS"),
+            )?;
+            out.push(format!("导航 PASS（{total} vs DC {dc}，路线准确）"));
+        } else {
+            let lost_h = rng.roll_die(6);
+            append_roll_log(
+                save,
+                &format!("travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} FAIL -> lost 1d6({lost_h})h"),
+            )?;
+            out.push(format!(
+                "导航 FAIL（{total} vs DC {dc}，迷航损失 {lost_h} 小时）"
+            ));
+        }
+    }
+    if args.weather {
+        let t_roll = rng.roll_die(20);
+        let w_roll = rng.roll_die(20);
+        let p_roll = rng.roll_die(20);
+        let temp = match t_roll {
+            1..=14 => "正常气温",
+            15..=17 => "严寒（-1d4×10°F）",
+            _ => "酷热（+1d4×10°F）",
+        };
+        let wind = match w_roll {
+            1..=12 => "无风",
+            13..=17 => "轻风",
+            _ => "强风（远程劣势，吹散雾气）",
+        };
+        let precip = match p_roll {
+            1..=12 => "无降水",
+            13..=17 => "小雨/小雪",
+            _ => "暴雨/暴雪（轻度遮蔽，感知劣势）",
+        };
+        append_roll_log(
+            save,
+            &format!(
+                "travel weather: temp=1d20({t_roll}), wind=1d20({w_roll}), precip=1d20({p_roll})"
+            ),
+        )?;
+        out.push(format!("天气：{temp} / {wind} / {precip}"));
+    }
+    if args.encounter_check {
+        let d20 = rng.roll_die(20);
+        let triggered = d20 >= 18;
+        append_roll_log(
+            save,
+            &format!(
+                "travel encounter-check: 1d20({d20}) -> {}",
+                if triggered { "ENCOUNTER" } else { "clear" }
+            ),
+        )?;
+        out.push(format!(
+            "随机遭遇检定：1d20={d20}（{}）",
+            if triggered {
+                "触发遭遇！"
+            } else {
+                "沿途平静"
+            }
+        ));
+    }
+    if args.forced_march {
+        let extra_hours = plan
+            .seconds
+            .saturating_sub(EIGHT_HOURS_SECONDS)
+            .div_ceil(3600)
+            .max(1);
+        let dc = 10 + extra_hours as i32;
+        let d20 = rng.roll_die(20) as i32;
+        let total = d20 + m;
+        let pass = total >= dc;
+        append_roll_log(
+            save,
+            &format!(
+                "travel forced-march CON save: 1d20({d20}){m:+}={total} vs DC {dc} {}",
+                if pass { "PASS" } else { "FAIL (+1 exhaustion)" }
+            ),
+        )?;
+        out.push(format!(
+            "强行军 CON 豁免：{total} vs DC {dc}（{}）",
+            if pass {
+                "PASS"
+            } else {
+                "FAIL，获得 1 级力竭"
+            }
+        ));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -568,6 +743,13 @@ mod tests {
                 from: Some("营地".into()),
                 to: Some("渡口".into()),
                 note: None,
+                forage: false,
+                navigate: false,
+                weather: false,
+                encounter_check: false,
+                forced_march: false,
+                check_mod: 0,
+                seed: None,
             })),
         )
         .unwrap_err();
@@ -592,6 +774,13 @@ mod tests {
                 from: Some("山脚".into()),
                 to: Some("山口".into()),
                 note: Some("风雪".into()),
+                forage: false,
+                navigate: false,
+                weather: false,
+                encounter_check: false,
+                forced_march: false,
+                check_mod: 0,
+                seed: None,
             })),
         )
         .unwrap();
