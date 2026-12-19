@@ -61,7 +61,7 @@
    - 将原 `docs/EXECUTION-PLAN.md`（`v1.22.0`–`v1.23.0`）归档至 [archive/V1.22-V1.23-EXECUTION-PLAN.md](archive/V1.22-V1.23-EXECUTION-PLAN.md) 并更新 [archive/README.md](archive/README.md)。
    - 修正 [LetsPlay/Rules/combat/README.md](../LetsPlay/Rules/combat/README.md) 中失效的 `LetsPlay/Rules/packs/srd-5.1-spells.pack.json` 路径及过时的“2024 SRD 规则文本暂缺”描述。
 4. **明确暂留项（排入 `L2.2` 收口退役）**：
-   - [LetsPlay/Rules/combat/2014/srd/srd-monsters.yaml](../LetsPlay/Rules/combat/2014/srd/srd-monsters.yaml)（939 KB，331 条怪物）与 `srd-5.1-monsters.pack.json`（334 条）存在双份并行，且当前 `pack.json` 中 `speed.hover`/`burrow` 为 `0` 条，`spatial_flight.rs` 仍直接依赖 `srd-monsters.yaml` 测试 2014 `hover`/`burrow`。**严禁盲删**，将在 **`L2.2`** 补全 2014 pack/overlay 空间字段并迁移测试后再正式退役。
+   - `LetsPlay/Rules/combat/2014/srd/srd-monsters.yaml`（939 KB，331 条怪物，已在 `L2.2` 退役）与 `srd-5.1-monsters.pack.json`（334 条）存在双份并行，且当前 `pack.json` 中 `speed.hover`/`burrow` 为 `0` 条，`spatial_flight.rs` 仍直接依赖 `srd-monsters.yaml` 测试 2014 `hover`/`burrow`。**严禁盲删**，将在 **`L2.2`** 补全 2014 pack/overlay 空间字段并迁移测试后再正式退役。
 
 ---
 
