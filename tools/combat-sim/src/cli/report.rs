@@ -100,3 +100,15 @@ pub(super) fn print_map(
     }
     Ok(())
 }
+
+pub(super) fn print_turn_brief(state_path: &Path, who: Option<String>, json: bool) -> Result<()> {
+    let state = EncounterState::load(state_path)
+        .with_context(|| format!("failed to load state {}", state_path.display()))?;
+    let report = engine::build_turn_brief(&state, who.as_deref())?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print_lines(&report.render_lines());
+    }
+    Ok(())
+}

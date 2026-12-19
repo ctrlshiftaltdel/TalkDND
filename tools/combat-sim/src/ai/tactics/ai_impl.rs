@@ -91,6 +91,7 @@ pub(in crate::ai) fn take_utility_turn(
         });
         if should_dash && should_dash_toward_enemy(state, actor, plan) {
             let mut probe = state.clone();
+            probe.reaction_replay = None;
             probe.log.clear();
             let mut null_log = NullSink;
             let can_follow_up = engine::dash_at(&mut probe, actor, &mut null_log).is_ok()

@@ -444,6 +444,14 @@ fn validate_height(label: &str, height_ft: i32) -> Result<()> {
 }
 
 impl EncounterState {
+    /// Returns true if a PC reaction window has opened during the current
+    /// command replay and execution should stop advancing further turns.
+    pub(crate) fn reaction_waiting(&self) -> bool {
+        self.reaction_replay
+            .as_ref()
+            .is_some_and(crate::reactions::ReactionReplay::is_waiting)
+    }
+
     /// Effective spatial profile: encounter override, then scene override, then
     /// rules data, then the ruleset default. A missing/unknown ruleset uses the
     /// project default (2024).

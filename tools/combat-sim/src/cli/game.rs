@@ -22,6 +22,60 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
         command,
     } = cli;
 
+    if let Command::Batch { commands } = command {
+        let steps = parse_and_validate_batch(&commands)?;
+        let total = steps.len();
+        for (idx, (raw_step, sub_cmd)) in steps.iter().enumerate() {
+            let step_cli = Cli {
+                state: state.clone(),
+                seed: seed.map(|s| s.wrapping_add(idx as u64)),
+                json,
+                lib: lib.clone(),
+                adventure: adventure.clone(),
+                chars: chars.clone(),
+                campaign: campaign.clone(),
+                rules: rules.clone(),
+                player,
+                save: save.clone(),
+                command: serde_json::from_value(serde_json::to_value(sub_cmd)?)?,
+            };
+            let mut sub_obs = ReactionObservation {
+                enabled: observation.enabled,
+                save: None,
+                answer: false,
+                waiting: false,
+            };
+            if let Err(err) = run_game(step_cli, &mut sub_obs) {
+                return Err(anyhow!(
+                    "batch stopped at step {}/{total} (`{raw_step}`): {err:#}",
+                    idx + 1
+                ));
+            }
+            if sub_obs.waiting {
+                observation.waiting = true;
+                let remaining: Vec<&str> = steps[idx + 1..]
+                    .iter()
+                    .map(|(raw, _)| raw.as_str())
+                    .collect();
+                if remaining.is_empty() {
+                    println!(
+                        "[batch] paused at step {}/{total} awaiting player reaction",
+                        idx + 1
+                    );
+                } else {
+                    println!(
+                        "[batch] paused at step {}/{total} awaiting player reaction; remaining {} step(s) not executed: {}",
+                        idx + 1,
+                        remaining.len(),
+                        remaining.join("; ")
+                    );
+                }
+                return Ok(());
+            }
+        }
+        return Ok(());
+    }
+
     let sources = ContentSources {
         libraries: lib,
         adventures: adventure,
@@ -1124,6 +1178,20 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 |state, rng, lines| engine::next_turn(state, rng, lines),
             )
         }
+        Command::StepAi { until_pc, ai } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| run_step_ai_action(state, until_pc, ai.into(), rng, lines),
+            )
+        }
+        Command::Batch { .. } => unreachable!("batch is dispatched before lock preflight"),
+        Command::TurnBrief { who } => {
+            print_turn_brief(&state_path(&sources, state.as_deref()), who, json)
+        }
         Command::Log { tail, hide_dc } => print_log(
             &state_path(&sources, state.as_deref()),
             tail,
@@ -1237,7 +1305,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
     } else {
         result
     };
-    observation.waiting = observation.enabled && invocation.waiting.get();
+    observation.waiting = invocation.waiting.get();
     drop(save_locks);
     result
 }
@@ -1408,7 +1476,7 @@ fn render_combat(response: &crate::service::CombatResponse, observation: &mut Re
     if let Some(prompt) = &response.pending_prompt {
         println!("{prompt}");
     }
-    observation.waiting = observation.enabled && response.waiting();
+    observation.waiting = response.waiting();
 }
 
 /// Keep the CLI's exit-code / playtest classification for service refusals.
