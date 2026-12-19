@@ -181,6 +181,8 @@ fn apply_damage_rolls_inner(
             }
         ));
     }
+    let overflow = hp_damage.saturating_sub(before.max(0));
+    let max_hp = effective_max_hp(state, target);
     if !was_at_zero && state.combatants[target].hp <= 0 {
         if let Some((cond_id, label)) = consume_prevent_drop_to_zero(state, target) {
             state.combatants[target].hp = 1;
@@ -189,6 +191,8 @@ fn apply_damage_rolls_inner(
                     "{name} drops to 1 HP instead of 0 HP ({label}); {name} is no longer {cond_id}"
                 ));
             }
+        } else if overflow < max_hp && !state.nonlethal_active {
+            try_drop_to_zero_save(state, target, total, &dealt_types, critical, rng, log)?;
         }
     }
     if state.combatants[target].hp <= 0 {
@@ -197,8 +201,6 @@ fn apply_damage_rolls_inner(
     }
 
     // Massive damage.
-    let overflow = hp_damage.saturating_sub(before.max(0));
-    let max_hp = effective_max_hp(state, target);
     if state.combatants[target].hp == 0 && !was_at_zero && state.nonlethal_active {
         // 2024 PHB "Knocking Out a Creature": Unconscious and stable instead.
         knock_out(state, target, source, log);
@@ -286,6 +288,105 @@ fn apply_damage_rolls_inner(
         apply_shared_bond_damage(state, target, total, rng, log)?;
     }
     Ok(total)
+}
+
+fn try_drop_to_zero_save(
+    state: &mut EncounterState,
+    target: usize,
+    total_damage: i32,
+    dealt_types: &[String],
+    critical: bool,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    let candidates: Vec<(String, crate::content::schema::DropToZeroSaveSpec)> = {
+        let combatant = &state.combatants[target];
+        let actions = combatant.creature.actions.as_deref().unwrap_or(&[]);
+        let features = combatant.creature.features.as_deref().unwrap_or(&[]);
+        actions
+            .iter()
+            .chain(features.iter())
+            .filter_map(|entry| {
+                let ability: &Ability = match entry {
+                    AbilityEntry::Inline(ability) => ability,
+                    AbilityEntry::Ref(reference) => {
+                        state.content.abilities.get(&reference.reference)?
+                    }
+                };
+                if ability.activation != Activation::Passive {
+                    return None;
+                }
+                let spec = ability.drop_to_zero_save.clone()?;
+                Some((ability.display_name().to_string(), spec))
+            })
+            .collect()
+    };
+
+    for (label, spec) in candidates {
+        if spec.exclude_crit && critical {
+            continue;
+        }
+        if !spec.exclude_damage_types.is_empty()
+            && dealt_types.iter().any(|dt| {
+                spec.exclude_damage_types
+                    .iter()
+                    .any(|ex| ex.eq_ignore_ascii_case(dt))
+            })
+        {
+            continue;
+        }
+        let dc = spec.dc_base.saturating_add(if spec.add_damage_to_dc {
+            total_damage
+        } else {
+            0
+        });
+        let (mode, bonuses, advantages, disadvantages, auto_fail) = save_modifiers(
+            state,
+            target,
+            spec.ability,
+            &score_context(&state.combatants[target]),
+            rng,
+        )?;
+        let name = state.combatants[target].name.clone();
+        if auto_fail {
+            if log.enabled() {
+                log.log(format_args!(
+                    "{name} automatically fails {label} {} save (DC {dc})",
+                    spec.ability.as_str().to_uppercase()
+                ));
+            }
+            continue;
+        }
+        let base = state.combatants[target].save_bonus(spec.ability);
+        let result = roll_d20(
+            state,
+            target,
+            base,
+            mode,
+            bonuses,
+            advantages,
+            disadvantages,
+            rng,
+        );
+        if result.total >= dc {
+            state.combatants[target].hp = 1;
+            if log.enabled() {
+                log.log(format_args!(
+                    "{name} succeeds on {label} {} save ({} vs DC {dc}) and drops to 1 HP instead of 0 HP",
+                    spec.ability.as_str().to_uppercase(),
+                    result.text()
+                ));
+            }
+            return Ok(());
+        } else if log.enabled() {
+            log.log(format_args!(
+                "{name} fails {label} {} save ({} vs DC {dc})",
+                spec.ability.as_str().to_uppercase(),
+                result.text()
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn end_sourced_damage_bonds(

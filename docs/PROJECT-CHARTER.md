@@ -231,6 +231,12 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-19 — Phase L2.2: SRD monster ecosystem mechanization (`DropToZeroSaveSpec`, structured traits, recharge & spellcasting)
+
+- Added the generic, edition-agnostic `DropToZeroSaveSpec` primitive (`Ability.drop_to_zero_save` in `content/schema/ability.rs`, static validation in `content/check/walker.rs`, and `try_drop_to_zero_save` in `engine/damage.rs`) for non-instant-death, non-nonlethal 0-HP survival saves (clamping HP to 1 on success while skipping crits and excluded damage types; zero hard-coded monster or trait names in `tools/combat-sim/src/`).
+- Deterministically enriched both tracked SRD monster packs (`LetsPlay/Rules/combat/2014/srd/srd-5.1-monsters.pack.json`, 334 entities; `LetsPlay/Rules/combat/2024/srd/srd-5.2.1-monsters.pack.json`, 341 entities) with structured `hover`, `burrow`, Pack Tactics (`ally_within_5ft`), Magic Resistance (`is_spell`), Regeneration (`start_of_turn` heal + `regeneration-suppressed` trigger), Undead Fortitude (`drop_to_zero_save`), Breath Weapon recharge (`recharge 5-6` AoE saves), Legendary Resistance / Legendary Actions, structured Spellcasting (`spell-slot-N` / `per_day` refs), and 2024 on-hit condition riders, with canonical FNV-1a `content_hash` recomputation.
+- Retired the redundant legacy `LetsPlay/Rules/combat/2014/srd/srd-monsters.yaml` (all `hover`/`burrow` fields migrated into `srd-5.1-monsters.pack.json`), updated `tools/combat-sim/tests/spatial_flight.rs` comments and `LetsPlay/Rules/combat/README.md`, added `tools/combat-sim/tests/monster_ecosystem.rs` covering both editions, and synced `LetsPlay/docs/combat.md`. Dual-edition `content check` passes with `0 error(s)` (2014: 4 warnings; 2024: 6 warnings). `STATE_SCHEMA_VERSION` stays `1`, save schema stays `10`, `LetsPlay/AGENTS.md` stays 150 lines, zero new crate dependencies, and Phase J3 remains frozen.
+
 ### 2026-12-19 — Phase L2.1: Core class features mechanization, generic engine primitives & dual-edition Inspiration
 
 - Replaced placeholder `{note}` class features across `LetsPlay/Rules/combat/{2014,2024}/features.yaml` and `rules.yaml` with data-driven, edition-isolated mechanics backed by generic engine primitives (zero hard-coded class or feature names in `tools/combat-sim/src/`):

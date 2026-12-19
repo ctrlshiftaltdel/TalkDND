@@ -1288,13 +1288,13 @@ fn legacy_grid_scene_stays_legacy_until_spatial_state_is_present() {
 }
 
 // ---------------------------------------------------------------------------
-// AC-8: real TASK-0094 hover/burrow data reaches the capability seam
+// AC-8: real TASK-0094 / Phase L2.2 hover/burrow data reaches the capability seam
 // ---------------------------------------------------------------------------
 //
-// The 2014 real data lives in the tracked `srd-monsters.yaml`; the generated
-// `.pack.json` is a separate artifact and is not used as the source of truth
-// here. Loading the real 2014 fixture registry matches the #178 test and keeps
-// this test independent of pack regeneration.
+// Both 2014 (`srd-5.1-monsters.pack.json`) and 2024 (`srd-5.2.1-monsters.pack.json`
+// + `2024/monsters/srd-spatial.yaml`) now supply structured `speed.hover` and
+// `speed.burrow` directly; the legacy `2014/srd/srd-monsters.yaml` was retired
+// in Phase L2.2.
 
 #[derive(serde::Deserialize)]
 struct SpatialOverlay {

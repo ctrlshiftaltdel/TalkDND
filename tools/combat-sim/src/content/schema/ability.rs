@@ -456,6 +456,20 @@ pub enum MetamagicKind {
     Empowered,
 }
 
+/// Passive saving throw that prevents dropping to 0 HP (clamps to 1 HP on success).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DropToZeroSaveSpec {
+    pub ability: AbilityName,
+    pub dc_base: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub add_damage_to_dc: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exclude_crit: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_damage_types: Vec<String>,
+}
+
 /// Slot-level scaling for non-spell slot-spending features.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -483,6 +497,8 @@ pub struct Ability {
     pub slot_level: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot_scale: Option<SlotScaleSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drop_to_zero_save: Option<DropToZeroSaveSpec>,
     #[serde(default)]
     pub range: Option<i32>,
     #[serde(default)]

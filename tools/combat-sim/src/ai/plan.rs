@@ -792,7 +792,8 @@ pub(super) fn action_in_range(
     action: &PlannedAction,
     target: usize,
 ) -> bool {
-    if action.target_type == TargetType::SelfTarget || target == actor {
+    if (action.target_type == TargetType::SelfTarget && !action.self_source_area) || target == actor
+    {
         return true;
     }
     let Some(space) = state.space() else {
@@ -829,9 +830,14 @@ pub(super) fn action_in_range(
                     .attack_range
                     .is_some_and(|[_, long]| distance <= long)
         }
-        None => action
-            .range
-            .is_none_or(|range| range <= 0 || distance <= range),
+        None => {
+            let limit = if action.self_source_area && action.area_radius > 0 {
+                Some(action.area_radius)
+            } else {
+                action.range
+            };
+            limit.is_none_or(|range| range <= 0 || distance <= range)
+        }
     }
 }
 

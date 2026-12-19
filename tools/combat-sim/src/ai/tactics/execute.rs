@@ -178,7 +178,8 @@ pub(in crate::ai::tactics) fn target_still_legal(
     let Some(target) = target else {
         return true;
     };
-    if target == actor || action.target_type == TargetType::SelfTarget {
+    if target == actor || (action.target_type == TargetType::SelfTarget && !action.self_source_area)
+    {
         return true;
     }
     if engine::actor_cannot_target_others(state, actor)
@@ -212,7 +213,8 @@ pub(in crate::ai::tactics) fn action_legal_at_state(
     let Some(target) = target else {
         return true;
     };
-    if target == actor || action.target_type == TargetType::SelfTarget {
+    if target == actor || (action.target_type == TargetType::SelfTarget && !action.self_source_area)
+    {
         return true;
     }
     if engine::actor_cannot_target_others(state, actor)
@@ -248,7 +250,14 @@ pub(in crate::ai::tactics) fn action_legal_at_state(
             Some(AttackKind::MeleeOrRanged) => {
                 can_reach_melee() || action.attack_range.is_some_and(|[_, long]| feet <= long)
             }
-            None => action.range.is_none_or(|range| range <= 0 || feet <= range),
+            None => {
+                let limit = if action.self_source_area && action.area_radius > 0 {
+                    Some(action.area_radius)
+                } else {
+                    action.range
+                };
+                limit.is_none_or(|range| range <= 0 || feet <= range)
+            }
         };
         if !in_range {
             return false;

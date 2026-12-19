@@ -709,6 +709,7 @@ impl AttackProfile {
             spell_catalog: None,
             zone: None,
             slot_scale: None,
+            drop_to_zero_save: None,
             aura: None,
             metamagic: None,
             sustained_action: None,
