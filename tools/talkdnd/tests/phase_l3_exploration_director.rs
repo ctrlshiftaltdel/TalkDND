@@ -513,3 +513,45 @@ fn dm_only_relation_logs_stay_out_of_player_search() {
     assert!(dm_db.contains("SECRET_REL_END_TOKEN"), "{dm_db}");
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn legacy_dm_relation_stays_private_after_rebuild() {
+    let (root, save) = temp_root("legacy-dm-rel");
+    for name in ["Alice", "Bob"] {
+        ok_text(&root, &["entity", "add", "--type", "npc", "--name", name]);
+    }
+    ok_text(
+        &root,
+        &[
+            "relation",
+            "add",
+            "--type",
+            "ally",
+            "--from",
+            "Alice",
+            "--to",
+            "Bob",
+            "--dm-only",
+        ],
+    );
+    ok_text(
+        &root,
+        &["relation", "end", "R-001", "--note", "LegacyHiddenNote"],
+    );
+    // Session lines produced by the v1.26.0 writer, before relation logs carried DM markers.
+    fs::write(
+        save.join("Sessions/2030-06-01-session-01.md"),
+        "# Session 1\n- [21:12] 关系 R-001 登记：ally  Alice（E-001）→ Bob（E-002），自 2030-06-01-session-01.md\n- [21:12] 关系 R-001 结束于 2030-06-01-session-01.md（记录保留）；LegacyHiddenNote\n",
+    ).unwrap();
+    ok_text(&root, &["db", "rebuild"]);
+    let db = ok_text(&root, &["db", "search", "LegacyHiddenNote", "--json"]);
+    let knowledge = ok_text(
+        &root,
+        &["knowledge", "search", "--scope", "save", "LegacyHiddenNote"],
+    );
+    fs::remove_dir_all(root).unwrap();
+    assert!(
+        !db.contains("LegacyHiddenNote") && !knowledge.contains("LegacyHiddenNote"),
+        "{db} {knowledge}"
+    );
+}

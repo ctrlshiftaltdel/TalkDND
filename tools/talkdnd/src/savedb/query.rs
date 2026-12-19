@@ -265,35 +265,38 @@ pub fn search_shadow_index(
 
     let conn = open_ro(&db_path(save_dir))?;
 
+    // CLI and knowledge readers check freshness first. Direct read-only
+    // callers may still open an older database with unredacted sessions.
+    let sessions_visible = include_dm
+        || conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meta WHERE key='projection' AND value=?1)",
+            [super::extract::PROJECTION],
+            |row| row.get::<_, bool>(0),
+        )?;
+
     if let Some(fts_query) = build_fts5_query(trimmed) {
-        let fts_sql = if include_dm {
-            "SELECT d.source_kind, d.source_id, d.visibility, d.title, \
+        let fts_sql = "SELECT d.source_kind, d.source_id, d.visibility, d.title, \
                     snippet(fts_knowledge, 4, '[', ']', '...', 16) AS snip \
              FROM fts_knowledge \
              JOIN docs d ON d.doc_id = fts_knowledge.rowid \
-             WHERE fts_knowledge MATCH ?1 \
+             WHERE fts_knowledge MATCH ?1 AND (?3 OR d.visibility = 'public') \
+               AND (?4 OR d.source_kind != 'session') \
              ORDER BY bm25(fts_knowledge), d.doc_id \
-             LIMIT ?2"
-        } else {
-            "SELECT d.source_kind, d.source_id, d.visibility, d.title, \
-                    snippet(fts_knowledge, 4, '[', ']', '...', 16) AS snip \
-             FROM fts_knowledge \
-             JOIN docs d ON d.doc_id = fts_knowledge.rowid \
-             WHERE fts_knowledge MATCH ?1 AND d.visibility = 'public' \
-             ORDER BY bm25(fts_knowledge), d.doc_id \
-             LIMIT ?2"
-        };
+             LIMIT ?2";
 
         if let Ok(mut stmt) = conn.prepare(fts_sql) {
-            if let Ok(rows) = stmt.query_map(params![&fts_query, effective_limit], |row| {
-                Ok(SearchHit {
-                    source_kind: row.get(0)?,
-                    source_id: row.get(1)?,
-                    visibility: row.get(2)?,
-                    title: row.get(3)?,
-                    snippet: row.get(4)?,
-                })
-            }) {
+            if let Ok(rows) = stmt.query_map(
+                params![&fts_query, effective_limit, include_dm, sessions_visible],
+                |row| {
+                    Ok(SearchHit {
+                        source_kind: row.get(0)?,
+                        source_id: row.get(1)?,
+                        visibility: row.get(2)?,
+                        title: row.get(3)?,
+                        snippet: row.get(4)?,
+                    })
+                },
+            ) {
                 let hits: Vec<SearchHit> = rows.filter_map(Result::ok).collect();
                 if !hits.is_empty() {
                     return Ok(hits);
@@ -304,39 +307,32 @@ pub fn search_shadow_index(
 
     // Fallback: case-insensitive substring LIKE over docs (supports CJK and punctuation).
     let pattern = escape_like_pattern(trimmed);
-    let like_sql = if include_dm {
-        "SELECT source_kind, source_id, visibility, title, body \
+    let like_sql = "SELECT source_kind, source_id, visibility, title, body \
          FROM docs \
-         WHERE LOWER(title) LIKE ?1 ESCAPE '\\' \
-            OR LOWER(body) LIKE ?1 ESCAPE '\\' \
-            OR LOWER(source_id) LIKE ?1 ESCAPE '\\' \
-         ORDER BY CASE WHEN LOWER(title) LIKE ?1 ESCAPE '\\' THEN 0 ELSE 1 END, doc_id \
-         LIMIT ?2"
-    } else {
-        "SELECT source_kind, source_id, visibility, title, body \
-         FROM docs \
-         WHERE visibility = 'public' \
+         WHERE (?3 OR visibility = 'public') AND (?4 OR source_kind != 'session') \
            AND (LOWER(title) LIKE ?1 ESCAPE '\\' \
                 OR LOWER(body) LIKE ?1 ESCAPE '\\' \
                 OR LOWER(source_id) LIKE ?1 ESCAPE '\\') \
          ORDER BY CASE WHEN LOWER(title) LIKE ?1 ESCAPE '\\' THEN 0 ELSE 1 END, doc_id \
-         LIMIT ?2"
-    };
+         LIMIT ?2";
 
     let mut stmt = conn
         .prepare(like_sql)
         .context("prepare LIKE fallback search")?;
     let rows = stmt
-        .query_map(params![&pattern, effective_limit], |row| {
-            let body: String = row.get(4)?;
-            Ok(SearchHit {
-                source_kind: row.get(0)?,
-                source_id: row.get(1)?,
-                visibility: row.get(2)?,
-                title: row.get(3)?,
-                snippet: make_snippet(&body, trimmed),
-            })
-        })
+        .query_map(
+            params![&pattern, effective_limit, include_dm, sessions_visible],
+            |row| {
+                let body: String = row.get(4)?;
+                Ok(SearchHit {
+                    source_kind: row.get(0)?,
+                    source_id: row.get(1)?,
+                    visibility: row.get(2)?,
+                    title: row.get(3)?,
+                    snippet: make_snippet(&body, trimmed),
+                })
+            },
+        )
         .context("execute LIKE fallback search")?;
 
     let mut hits = Vec::new();
