@@ -231,7 +231,12 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
-### 2026-12-18 — Phase K2.3: Default combat AI switched to bounded Search (`AiStrategy::Search`)
+### 2026-12-19 — v1.23.0 Phase K0–K2 milestone release
+
+- Bumped workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.22.0` to `1.23.0`, installed local `LetsPlay/bin/{talkdnd,combat-sim}` (`1.23.0`), and finalized `CHANGELOG.md` `v1.23.0` covering Phase K0–K2.2 (`PR #587`: tactical AI asymmetric melee/spell benchmarks, 3 near-2,000-line module splits, dual-edition CLI spell/reaction E2E, `v1.22.0` doc/branch reconciliation) and Phase K2.3 (`PR #588`: unified default `AiStrategy::Search` switch + `zone_threat_delta` / `opening_used` / `Buff` tactical hardening).
+- Re-ran the isolated clean-root 53-EU acceptance suite (`talkdnd 1.23.0`, `combat-sim 1.23.0`, unlocked FULL packs verified via `A9-04`): **total=53, fails=0, not_run=0, S=95.4738** (archived in [2026-12-19-v1-23-0-53eu-acceptance.md](decisions/2026-12-19-v1-23-0-53eu-acceptance.md)), then transitioned the repository to low-debt steady-state maintenance while keeping all Phase J3 items frozen.
+
+### 2026-12-18 — Phase K2.3: Default combat AI switched to bounded Search (`AiStrategy::Search`, PR #588)
 
 - **Owner approval & unified default switch**: Per owner decision (2026-12-18), switched both the library default (`AiStrategy::default`, `Ai::prepare` in `tools/combat-sim/src/ai.rs`) and CLI default (`AiStrategyArg::default`, `Command::Simulate.ai` in `tools/combat-sim/src/cli.rs`) to `AiStrategy::Search` (`Search → Utility → LegacyHeuristic` fallback preserved, `--ai utility|legacy` and `Ai::prepare_with` remain explicitly selectable). Updated `tools/combat-sim/src/ai/plan.rs`, `tools/combat-sim/src/ai/tactics/search.rs`, `LetsPlay/docs/combat.md`, and `tools/combat-sim/docs/AI-TACTICS.md`.
 - **Tactical planner hardening (`planner.rs`, `execute.rs`)**: added relative zone-threat scoring (`zone_threat_delta` via `engine::zone_threat_at`, zero overhead when `state.zones.is_empty()`) and zone-threat-ordered approach selection (`z49_*` hazardous-zone avoidance preserved under `Search`), gated `profile.opening` consistency bonus with `!state.combatants[actor].opening_used`, folded ally `AiRole::Buff` condition value (`outcome.control`) into `ally_risk_reduction`, and zeroed non-`Defense` candidates whose primary mechanical outcome is zero (`expected_damage`, `healing`, `control`, `ally_risk_reduction <= 0.0`).

@@ -1,26 +1,26 @@
-# TalkDND 最高优先级执行方案（Post-v1.22 · Phase K2.4 `v1.23.0` 发版与稳态收口）
+# TalkDND 最高优先级执行方案（`v1.23.0` · 稳态维护期）
 
-> **最高优先级定位声明**：本文档是 TalkDND 仓库当前**最高优先级活跃执行方案**，承接已随 `v1.22.0`（PR `#586`，合并提交 `83ceda2`，tag `v1.22.0`）全部合入结项的 Phase J0–J2、已随 PR `#587`（合并提交 `16bd2bb`）合入 `main` 的 Phase K0–K2.2、刚于 `feat/default-ai-search` 完成待合入的 Phase K2.3，以及已归档的 [archive/POST-V1.12-EXECUTION-PLAN.md](archive/POST-V1.12-EXECUTION-PLAN.md)，服从 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 的既有硬约束。未获项目所有者另行指示前，推进顺序为 **J0–J2（✅ 已随 `v1.22.0` / PR `#586` 发布）→ K0–K2.2（✅ 已随 PR `#587` 合入 `main` `16bd2bb`）→ K2.3（✅ 默认战斗 AI 统一切换为 `Search` 已交付，待合并入 `main`）→ K2.4（🚧 当前活跃：`v1.23.0` 里程碑发版、本地二进制刷新、53-EU 复跑与稳态维护收口）→ J3（⏸ 继续冻结）**。
+> **最高优先级定位声明**：本文档是 TalkDND 仓库当前**稳态维护基线与冻结边界说明**，承接已随 `v1.22.0`（PR `#586`，合并提交 `83ceda2`，tag `v1.22.0`）全部合入结项的 Phase J0–J2、已随 `v1.23.0`（PR `#587` `16bd2bb` 与 PR `#588` `2e775e0`）全部交付结项的 Phase K0–K2，以及已归档的 [archive/POST-V1.12-EXECUTION-PLAN.md](archive/POST-V1.12-EXECUTION-PLAN.md)，服从 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 的既有硬约束。目前里程碑序列已闭环：**J0–J2（✅ 已随 `v1.22.0` / PR `#586` 发布）→ K0–K2（✅ 已随 `v1.23.0` / PR `#587` + `#588` 发布）→ 低债稳态维护期（🚧 当前状态：按真实跑团反馈驱动个案修复）→ J3（⏸ 保持冻结，须所有者显式拍板）**。
 >
-> - **当前基线**：`2026-12-18`，分支 `feat/default-ai-search`（基于 `main` `16bd2bb` / PR `#587`；最近正式 tag `v1.22.0` / `83ceda2`；远端旧分支已清理）。
+> - **当前基线**：`2026-12-19`，`v1.23.0` 发版分支 `release/v1.23.0-phase-k`（基于 `main` `2e775e0`；合入并推送 `v1.23.0` tag 后转入稳态维护）。
 > - **设计对齐**：产品方向与边界以 [PROJECT-CHARTER.md](PROJECT-CHARTER.md) 与 [PLAN.md](PLAN.md) 为准。
 
 ---
 
 ## 一、实测现状与已收敛基线
 
-### 1.1 2026-12-18 实测基线（`K2.3` 默认 AI 切换为 `Search` 验收后）
+### 1.1 2026-12-19 实测基线（`v1.23.0` · Phase K0–K2 发版验收）
 
 | 检查项 | 结果 | 实测详情 |
 | --- | --- | --- |
 | `cargo fmt --all --check` | PASS | 全工作区格式合规 |
 | `cargo clippy --workspace --all-targets -- -D warnings` | PASS | 零警告 |
 | `cargo test --workspace --no-fail-fast` | PASS | **2,061 passed / 0 failed / 11 ignored**（129 suites，含 `no_prod_unwrap`、`tests/ai.rs` 15/15、`tests/zones_ai.rs` 2/2 与 CLI 默认 `Search` 回归） |
-| `talkdnd-dev check-leaks` & `check-letsplay` | PASS | 退出码 0；离线相对 Markdown 链接检查 `checked_md=135, broken=0` |
+| `talkdnd-dev check-leaks` & `check-letsplay` | PASS | 退出码 0；离线相对 Markdown 链接检查 `broken=0` |
 | `combat-sim --rules 2014\|2024 content check` | PASS | 双版均 **0 error(s)**（2014: **4 warning**；2024: **6 warning**） |
 | `pdf2md` pytest（`LetsPlay/tools/pdf2md/tests`） | PASS | **101 passed** |
 | `--release` 基准与 2,000 场吞吐 | PASS | `phase_d1`：`search_vs_legacy 62/96 (64.6%)`、`search_vs_search 61/96 (63.5%)` vs `legacy 60/96 (62.5%)`；`phase_k1`：`search_vs_search 40/80 (50.0%)`、`search_vs_legacy 39/80 (48.8%)` vs `legacy 37/80 (46.2%)`；`--runs 2000`（10 线程）：`search` `0.093s (21,542 runs/s)` / `utility` `0.025s (79,879 runs/s)` / `legacy` `0.014s (146,458 runs/s)` |
-| `LetsPlay/bin/` & 53-EU 复跑 | 待随 `K2.4` 刷新 | 当前本地 `LetsPlay/bin/{talkdnd,combat-sim}` 仍为 Phase K 前构建的 `1.22.0`；最近 53-EU 实跑见 [2026-12-18-v1-22-0-53eu-acceptance.md](decisions/2026-12-18-v1-22-0-53eu-acceptance.md)（`total=53, fails=0, not_run=0, S=95.4738`），将于 `K2.3` 合入后随 `K2.4` 升版 `1.23.0` 刷新二进制并重跑 |
+| `LetsPlay/bin/` & 53-EU 复跑 | PASS | `talkdnd 1.23.0` / `combat-sim 1.23.0`；隔离 Clean-Root 53-EU（[2026-12-19-v1-23-0-53eu-acceptance.md](decisions/2026-12-19-v1-23-0-53eu-acceptance.md)）`total=53, fails=0, not_run=0, S=95.4738` |
 | `tools/combat-sim/src` 只读约定 & 文件规模 | PASS | 0 可写源码文件；[LetsPlay/AGENTS.md](../LetsPlay/AGENTS.md) 恰好 **150 行**；最大生产 `.rs` 文件 [loader.rs](../tools/combat-sim/src/content/loader.rs) **1,752 行** |
 | 结构化法术覆盖度（已正式结项） | 已封板 | 2014：**145 / 319**；2024：**150 / 339**（外加 SRD pack `spell_catalog` 文本目录；不再排期批量法术波次） |
 
@@ -87,7 +87,7 @@
 
 ---
 
-### Phase K2（✅ K2.1–K2.2 已交付于 PR `#587` / `16bd2bb` · K2.3 已交付待合并 · K2.4 当前活跃 · 2026-12-18）
+### Phase K2（✅ 已交付于 PR `#587` & PR `#588` · `v1.23.0` 发版与稳态转段 · 2026-12-19）
 
 > **目标**：完成默认战斗 AI 向 `Search` 的统一切换与模块/E2E 治理后，打包 `v1.23.0` 并将代码库转入低债稳态维护期。
 
@@ -98,14 +98,14 @@
     3. `tools/talkdnd/src/advancement_recovery.rs`（1,949 → `565` + 4 个子模块 `177–601` 行）
 - **`K2.2` 扩展双版 Walkthrough v2 CLI 联动回归（✅）**
   - 保持 `tools/talkdnd-dev/tests/acceptance.rs` 53 条评分口径零改动；在 `tools/talkdnd/tests/walkthrough_v2_e2e.rs` 新增双版真实 `combat-sim` CLI 子进程联动测试（`walkthrough_v2_cli_spell_reaction_linkage_2014`、`walkthrough_v2_cli_spell_reaction_linkage_2024`），覆盖 `darkness`→`daylight` 驱散、`flaming-sphere` 当回合禁移与次回合 `zone move` 撞击、`bestow-curse --option 4`→`remove-curse` 含 `bestow-curse-rider` 清理、`counterspell` 反应挂起与 `reaction <ID> pass|take` 确认及 `--state` 跨步续档。
-- **`K2.3` 默认战斗 AI 统一切换为 `Search`（✅ 已交付于 `feat/default-ai-search` · 2026-12-18 所有者已批准）**
+- **`K2.3` 默认战斗 AI 统一切换为 `Search`（✅ 已交付 · PR `#588` / `2e775e0` · 2026-12-18）**
   1. **分支卫生与默认切换**：已清理远端旧追踪分支 `origin/feat/phase-k0-k2-tactical-ai-and-governance` 并切出 `feat/default-ai-search`；已完成 `tools/combat-sim/src/ai.rs`（`AiStrategy::default` / `Ai::prepare` → `Search`）与 `tools/combat-sim/src/cli.rs`（`AiStrategyArg::default` / `Command::Simulate.ai` → `Search`）统一切换，同步 `ai/plan.rs` 与 `ai/tactics/search.rs` 注释，保留 `--ai utility|legacy` 与 `Search → Utility → LegacyHeuristic` 自动回退。
   2. **规划器加固**：在 `tools/combat-sim/src/ai/tactics/planner.rs` 补齐基于相对增量的有害持续区域规避（`zone_threat_delta`）与按 `zone_threat_at` 稳定排序的接近落点筛选（`zones_ai.rs` `z49` 2/2 全过且推动 `phase_k1` `search_vs_search` 升至 `40/80 (50.0%)`）；在 `execute.rs` 为 `profile.opening` 补上 `!opening_used` 门控并在 `planner.rs` 把友方 `Buff` 的 `outcome.control` 纳入 `ally_risk_reduction` 及过滤零收益非防御动作（`tests/ai.rs` 15/15 全过）。
   3. **测试、文档与实测**：将显式旧基线对照（`ai_quality.rs`、`ai_tactics.rs`、`ai_search_perf.rs`）标明 `AiStrategy::LegacyHeuristic`，更新 `ai_search.rs` `default_ai_uses_bounded_search_with_shallow_defaults`，新增 `simulate_cli_defaults_to_search_without_ai_flag`，并同步 `LetsPlay/docs/combat.md`、`tools/combat-sim/docs/AI-TACTICS.md`、[PROJECT-CHARTER.md](PROJECT-CHARTER.md) 与本文档。
-- **`K2.4` `v1.23.0` 里程碑发版与稳态维护收口（🚧 当前活跃 · 待 `K2.3` 合入 `main` 后立即执行）**
-  1. **发布分支与版本同步**：从合入 `K2.3` 后的最新 `main` 新建发布分支（如 `release/v1.23.0-phase-k`），将根 [Cargo.toml](../Cargo.toml) `[workspace.package] version` 由 `1.22.0` 升至 `1.23.0`（更新 `Cargo.lock`）；在 [CHANGELOG.md](../CHANGELOG.md) 顶部撰写完整 `v1.23.0` 五段式小节（涵盖 PR `#587` Phase K0–K2.2 与 `K2.3` 默认 AI 切换为 `Search`）并用 `talkdnd-dev release-notes v1.23.0` 校验提取；同步更新 [AGENTS.md](../AGENTS.md)、[PLAN.md](PLAN.md)、[PROJECT-CHARTER.md](PROJECT-CHARTER.md)（新增 `v1.23.0` 发版 Decision Log）与本文档。
-  2. **本地二进制刷新与隔离 53-EU 复跑**：全量校验通过后运行 `cargo run --package talkdnd-dev -- install-local` 刷新 `LetsPlay/bin/{talkdnd,combat-sim}` 至 `1.23.0`；在隔离临时 Clean Play Root（如 `/tmp/talkdnd-accept-v1.23.0`，用后立即清理，严禁触碰真实 `LetsPlay/Saves/`）重跑 `acceptance_53eu`（须确认 `total=53, fails=0, not_run=0, S >= 90.00`），并归档验收记录至 `docs/decisions/<当日日期>-v1-23-0-53eu-acceptance.md`。
-  3. **PR 合入、打标发版与稳态转段**：发布分支经 CI 全绿合入 `main` 后删除发布分支，在 `main` 合并提交打 `v1.23.0` tag 并推送，核验 `.github/workflows/release.yml` 三平台资产、`.sha256` 与 Release Notes；此后仓库正式进入以真实跑团反馈驱动的低债稳态维护期。
+- **`K2.4` `v1.23.0` 里程碑发版与稳态维护收口（✅ 已交付 · 2026-12-19）**
+  1. 已同步根 [Cargo.toml](../Cargo.toml) 与 `Cargo.lock` 至 `1.23.0`，撰写 [CHANGELOG.md](../CHANGELOG.md) `v1.23.0` 小节并校验 `talkdnd-dev release-notes v1.23.0`，同步更新 [AGENTS.md](../AGENTS.md)、[PLAN.md](PLAN.md)、[PROJECT-CHARTER.md](PROJECT-CHARTER.md)、[EXECUTION-PROMPT.md](EXECUTION-PROMPT.md) 与本文档。
+  2. 已运行 `cargo run --package talkdnd-dev -- install-local` 刷新本地 `LetsPlay/bin/{talkdnd,combat-sim}` 至 `1.23.0`，并在隔离临时 Clean Play Root 完成 53-EU 复跑（[2026-12-19-v1-23-0-53eu-acceptance.md](decisions/2026-12-19-v1-23-0-53eu-acceptance.md)：`total=53, fails=0, not_run=0, S=95.4738`）。
+  3. 随本发版 PR 合入 `main` 并推送 `v1.23.0` tag 后，仓库正式进入以真实跑团反馈驱动的低债稳态维护期（Phase J3 继续冻结）。
 
 ---
 

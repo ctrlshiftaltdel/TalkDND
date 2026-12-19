@@ -4,7 +4,7 @@ If you are here to PLAY / run the game as DM: go to `LetsPlay/` and start your a
 
 TalkDND is a standalone CLI D&D play kit (`LetsPlay/` + Rust CLI tools). Web RPG development has moved to the independent `WebDND` project. No workflow-orchestration lock-in applies here: use whatever planning, subagent, or local workflow best fits the task and your tools.
 
-> **Active Execution Plan (`Post-v1.22 · Phase K0–K2`)**: Phase J0–J2 shipped in `v1.22.0` (`main` `83ceda2` / PR `#586`; structured spell batch waves closed at 2014: 145 / 2024: 150). Current active work follows [docs/EXECUTION-PLAN.md](docs/EXECUTION-PLAN.md) (`K0 → K1 → K2`), while Phase J3 remains frozen.
+> **Active Milestone (`v1.23.0` · Steady-State Maintenance)**: Phase J0–J2 shipped in `v1.22.0` (`main` `83ceda2` / PR `#586`; structured spell batch waves closed at 2014: 145 / 2024: 150), and Phase K0–K2 (tactical AI gap-closing, default `Search` AI, preventive module splits, and dual-edition CLI E2E) shipped in `v1.23.0` (PR `#587`, PR `#588`). Repository maintenance follows [docs/EXECUTION-PLAN.md](docs/EXECUTION-PLAN.md), while Phase J3 remains frozen.
 
 ## Repository Map
 
