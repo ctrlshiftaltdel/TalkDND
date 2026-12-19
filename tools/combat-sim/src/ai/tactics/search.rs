@@ -342,6 +342,7 @@ impl SearchRun<'_> {
                     return self.fallback(SearchFallbackReason::TimeLimit);
                 }
                 let mut clone = state.clone();
+                clone.reaction_replay = None;
                 clone.log.clear();
                 let mut rng = dice::seeded_rng(search_seed(self.config.seed, sample, 0));
                 let mut sink = NullSink;
@@ -440,6 +441,7 @@ impl SearchRun<'_> {
         sample: u32,
     ) -> std::result::Result<Option<f64>, SearchFallbackReason> {
         let mut probe = post_root.clone();
+        probe.reaction_replay = None;
         probe.log.clear();
         let mut turn_rng = dice::seeded_rng(search_seed(self.config.seed, sample, 1));
         let mut sink = NullSink;
@@ -480,6 +482,7 @@ impl SearchRun<'_> {
                         return Err(SearchFallbackReason::TimeLimit);
                     }
                     let mut leaf = probe.clone();
+                    leaf.reaction_replay = None;
                     leaf.log.clear();
                     let stream = 2u32.saturating_add(response_index as u32);
                     let mut rng = dice::seeded_rng(search_seed(self.config.seed, sample, stream));

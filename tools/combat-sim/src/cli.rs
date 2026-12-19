@@ -780,6 +780,36 @@ pub enum Command {
     /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
     Next,
 
+    /// Execute one non-PC turn (or consecutive non-PC turns with `--until-pc`) using the combat AI.
+    /// Refuses (fail-closed, zero mutation) if the active combatant is a PC, and pauses on any player reaction.
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    StepAi {
+        /// Keep stepping consecutive non-PC turns until a PC turn, a player reaction, or combat ends.
+        #[arg(long)]
+        #[serde(default)]
+        until_pc: bool,
+        /// AI strategy (`search` default, or `utility` / `legacy`).
+        #[arg(long, value_enum, default_value_t = AiStrategyArg::Search)]
+        #[serde(default)]
+        ai: AiStrategyArg,
+    },
+
+    /// Execute a semicolon-separated sequence of state commands in one invocation.
+    /// Parses and validates every sub-command before step 1 runs; stops on error or pending player reaction.
+    ///
+    /// 存档启用成长协议后，本命令的写步骤在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Batch {
+        /// Semicolon-separated sub-commands, e.g. `"move Aria near; attack Aria Goblin_1 longsword; next"`.
+        commands: String,
+    },
+
+    /// Print a single-screen turn brief for the active (or named) combatant (read-only).
+    TurnBrief {
+        /// Combatant name (defaults to the current active combatant).
+        who: Option<String>,
+    },
+
     /// Print the encounter log.
     Log {
         /// Print only the last N lines.
@@ -1349,6 +1379,7 @@ impl From<RestKindArg> for RestKind {
 /// be added without classifying it here.
 // Domain submodules. Public items are re-exported so the paths that existed on
 // the single-file module (`crate::cli::quick_yaml`, ...) keep working.
+mod batch;
 mod content_cmd;
 mod game;
 mod locks;
@@ -1359,6 +1390,7 @@ mod turn;
 
 pub use simulate::*;
 
+use batch::*;
 use content_cmd::*;
 use game::*;
 use locks::*;

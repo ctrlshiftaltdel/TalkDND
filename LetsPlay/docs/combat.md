@@ -41,6 +41,9 @@ $CS --state v13 check Rina stealth 12
 $CS --state v13 damage "Museum Guard 2" 6 --nonlethal
 $CS --state v13 heal Will 1d10+1                    # 第二阵风等非法术治疗
 $CS --state v13 next                                # 结束当前回合
+$CS --state v13 step-ai [--until-pc] [--ai search|utility|legacy]  # AI 代跑当前非 PC 回合（或连续跑至下一存活 PC）；遇 PC 反应立即暂停，绝不代操 PC
+$CS --state v13 batch "<cmd1>; <cmd2>; ..."         # 单进程顺序执行多条战斗命令（前置全量语法校验，遇 PC 反应暂停并保留已完成前缀）
+$CS --state v13 turn-brief [WHO] [--json]           # 只读单屏回合简报（行动经济、剩余额外攻击、专注、武器精通、关键资源、周边/自身区域）
 $CS --state v13 log --tail 30
 $CS --rules 2024 budget --party 5,5,5,5 --monsters troll:2,mage:1 [--cr 3:2] [--json]  # 只读遭遇难度评估
 $CS simulate --encounter v13-gemstone-guards --runs 2000 [--in-lair] [--ai search|utility|legacy]  # 胜率预估（默认 search；只给 DM 参考；大批量推演需更高吞吐可显式 --ai utility|legacy）
@@ -75,11 +78,15 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - `combat-sim party sync --from-state <名字>`：手动从某场战斗写回。
 - 升级或改角色卡后，maxHP 和资源上限以角色卡为准，当前值会被夹到新上限以内。
 
-## 怪物回合
+## 怪物回合与多步合批
 
-- 敌人的行动由 DM 执行：轮到敌人时，按怪物数据块用 `attack`、`cast`、`use`、`move` 下命令，然后 `next`。
-- 想让引擎按 AI 模板替敌人行动，可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai search|utility|legacy]` 看一遍推演，再照着执行（推演不改原 state；默认已启用 `search`，并内置 `search → utility → legacy` 自动回退；`--runs 2000` 大批量推演如需更高吞吐可显式切 `--ai utility` 或 `--ai legacy`）。
-- 敌人做什么由 DM 根据性格和战况决定，AI 推演只是参考；玩家角色永远由玩家决定。
+- 敌人的行动可由 DM 手动执行（`attack`、`cast`、`use`、`move`、`next`），也可直接用 `step-ai` 让引擎按真实战局状态执行当前非 PC 回合：
+  - `$CS --state <名字> step-ai [--ai search|utility|legacy]`：执行当前非 PC 生物回合（含巢穴/传奇动作）并推进到下一回合。
+  - `$CS --state <名字> step-ai --until-pc [--ai ...]`：连续跑完当前连续的非 PC 回合，直到轮到存活 PC 或战斗结束。
+  - 硬约束：`step-ai` **绝不**代操任何 PC（轮到 PC 时直接 fail-closed 报错且零状态变更）；执行途中一旦触发合法的玩家反应窗口（如借机攻击、`Shield`、`Counterspell`），立即暂停并打印反应 ID，待玩家 `reaction <id> take|pass` 后可再次执行。
+- `batch "<cmd1>; <cmd2>; ..."` 用于单进程顺序跑完同一回合的多步命令（如 `"move Aria 3,2; attack Aria Goblin longsword; next"`）：执行前会先对所有子命令做语法与白名单校验（禁止嵌套 `batch` 与修改全局参数），校验失败零状态变更；运行中若某步触发玩家反应窗口，立即安全暂停并保留已完成前缀，后续无需重跑已完成步骤。
+- `turn-brief [WHO] [--json]` 为只读单屏行动简报，汇总指定生物（默认当前行动者）的动作/附赠/反应/剩余移动、剩余额外攻击次数、专注与剩余轮数、已装备武器精通、关键资源池及所处/影响自身或己方施放的持续区域。
+- 想先预览而不修改真实 state，仍可用 `combat-sim simulate --from-state <名字> --runs 1 [--ai search|utility|legacy]`（默认 `search`，内置 `search → utility → legacy` 自动回退；`--runs 2000` 大批量推演如需更高吞吐可显式切 `--ai utility` 或 `--ai legacy`）。玩家角色永远由玩家决定。
 
 ## 临时遭遇与剧场思维：`combat-sim quick`、`combat-sim aoe` 与可选规则
 

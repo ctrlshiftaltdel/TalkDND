@@ -305,6 +305,7 @@ mod senses;
 mod spatial;
 mod status;
 mod triggers;
+mod turn_brief;
 mod turns;
 mod zones;
 mod zones_end;
@@ -339,6 +340,7 @@ pub(crate) use spatial::{
 };
 pub use status::*;
 pub use triggers::*;
+pub use turn_brief::*;
 pub use turns::*;
 pub use zones::{
     apply_escape_zone, apply_move_zone, plan_escape_zone, plan_move_zone, remove_zone,

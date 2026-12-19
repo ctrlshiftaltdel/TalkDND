@@ -27,6 +27,8 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         | Command::Interact { .. }
         | Command::Deathsave { .. }
         | Command::Next
+        | Command::StepAi { .. }
+        | Command::Batch { .. }
         | Command::Rest { .. }
         | Command::Activate { .. }
         | Command::Add { .. } => "combat-sim:state-write",
@@ -38,7 +40,7 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         } => "combat-sim:status",
         Command::LongCast { .. } | Command::Encounter { .. } => "combat-sim:state-write",
         Command::Roll { .. } => "combat-sim:roll",
-        Command::Status { .. } => "combat-sim:status",
+        Command::Status { .. } | Command::TurnBrief { .. } => "combat-sim:status",
         Command::Scene | Command::Map { .. } => "combat-sim:scene",
         Command::Log { .. } => "combat-sim:log",
         Command::Simulate { .. } => "combat-sim:simulate",

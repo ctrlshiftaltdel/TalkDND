@@ -97,6 +97,10 @@ impl ReactionReplay {
         ReplayDice::new(inner, prefix, seeded, Arc::clone(&self.roll_count))
     }
 
+    pub fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
     pub fn ask(&mut self, who: &str, reaction: &str, context: String) -> bool {
         if self.waiting.is_some() || self.diverged {
             return false;
