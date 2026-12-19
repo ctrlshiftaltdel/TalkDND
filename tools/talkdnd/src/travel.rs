@@ -180,7 +180,16 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
                     "世界时间未启用：先 `talkdnd time enable`（未启用时写命令被拒绝，存档未改动）"
                 );
             }
-            wt.advance_seconds(plan.seconds)?;
+            let Exploration {
+                lines: exploration,
+                rolls,
+                delay_seconds,
+            } = run_exploration_rolls(&plan, &args);
+            let committed = plan
+                .seconds
+                .checked_add(delay_seconds)
+                .ok_or_else(|| anyhow::anyhow!("旅行时间溢出"))?;
+            wt.advance_seconds(committed)?;
             let total_seconds = wt
                 .clock
                 .as_ref()
@@ -188,9 +197,10 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
                 .elapsed_seconds;
             wt.store(save)?;
 
-            let exploration = run_exploration_rolls(save, &plan, &args)?;
+            append_roll_log(save, &rolls)?;
             let mut log_entry = format_log_entry(
                 &plan,
+                committed,
                 total_seconds,
                 args.from.as_deref(),
                 args.to.as_deref(),
@@ -214,8 +224,8 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
             }
             println!(
                 "已提交旅行：+{} 秒（{}），提交后总秒数 {}",
-                plan.seconds,
-                fmt_hms(plan.seconds),
+                committed,
+                fmt_hms(committed),
                 total_seconds
             );
             Ok(())
@@ -461,6 +471,7 @@ fn render_plan(plan: &TravelPlan) -> Vec<String> {
 
 fn format_log_entry(
     plan: &TravelPlan,
+    committed: u64,
     total_seconds: u64,
     from: Option<&str>,
     to: Option<&str>,
@@ -493,30 +504,46 @@ fn format_log_entry(
     format!(
         "旅行步速：{route}{} 英里，{pace_text}，+{} 秒（{}），总秒数 {total_seconds}{note_suffix}",
         fmt_num(plan.distance_miles),
-        plan.seconds,
-        fmt_hms(plan.seconds)
+        committed,
+        fmt_hms(committed)
     )
 }
 
-fn append_roll_log(save: &Path, line: &str) -> Result<()> {
+fn append_roll_log(save: &Path, lines: &[String]) -> Result<()> {
+    if lines.is_empty() {
+        return Ok(());
+    }
     let p = save.join("rolls.log");
     let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
-    let entry = format!("[{ts}] {line}\n");
-    let mut existing = std::fs::read_to_string(&p).unwrap_or_default();
-    existing.push_str(&entry);
+    let mut existing = match std::fs::read_to_string(&p) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(err) => return Err(err.into()),
+    };
+    for line in lines {
+        existing.push_str(&format!("[{ts}] {line}\n"));
+    }
     atomic_write(&p, existing.as_bytes())
 }
 
-fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> Result<Vec<String>> {
+#[derive(Default)]
+struct Exploration {
+    lines: Vec<String>,
+    rolls: Vec<String>,
+    delay_seconds: u64,
+}
+
+fn run_exploration_rolls(plan: &TravelPlan, args: &CommitArgs) -> Exploration {
+    let mut result = Exploration::default();
     if !(args.forage || args.navigate || args.weather || args.encounter_check || args.forced_march)
     {
-        return Ok(Vec::new());
+        return result;
     }
     let mut rng: Box<dyn DiceRng> = match args.seed {
         Some(s) => Box::new(seeded_rng(s)),
         None => Box::new(step_rng()),
     };
-    let mut out = Vec::new();
+    let out = &mut result.lines;
     let m = args.check_mod;
     if args.forage {
         let dc = match plan.terrain_label.as_str() {
@@ -529,18 +556,14 @@ fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> R
         if total >= dc {
             let yield_die = rng.roll_die(6) as i32;
             let lb = (yield_die + m).max(1);
-            append_roll_log(
-                save,
-                &format!("travel forage: 1d20({d20}){m:+}={total} vs DC {dc} PASS -> 1d6({yield_die}){m:+}={lb} lb"),
-            )?;
+            result.rolls.push(format!("travel forage: 1d20({d20}){m:+}={total} vs DC {dc} PASS -> 1d6({yield_die}){m:+}={lb} lb"));
             out.push(format!(
                 "觅食 PASS（{total} vs DC {dc}，获得 {lb} 磅口粮/淡水）"
             ));
         } else {
-            append_roll_log(
-                save,
-                &format!("travel forage: 1d20({d20}){m:+}={total} vs DC {dc} FAIL"),
-            )?;
+            result.rolls.push(format!(
+                "travel forage: 1d20({d20}){m:+}={total} vs DC {dc} FAIL"
+            ));
             out.push(format!("觅食 FAIL（{total} vs DC {dc}，无收获）"));
         }
     }
@@ -552,17 +575,16 @@ fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> R
         let d20 = rng.roll_die(20) as i32;
         let total = d20 + m;
         if total >= dc {
-            append_roll_log(
-                save,
-                &format!("travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} PASS"),
-            )?;
+            result.rolls.push(format!(
+                "travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} PASS"
+            ));
             out.push(format!("导航 PASS（{total} vs DC {dc}，路线准确）"));
         } else {
             let lost_h = rng.roll_die(6);
-            append_roll_log(
-                save,
-                &format!("travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} FAIL -> lost 1d6({lost_h})h"),
-            )?;
+            result.delay_seconds = u64::from(lost_h) * 3600;
+            result.rolls.push(format!(
+                "travel navigate: 1d20({d20}){m:+}={total} vs DC {dc} FAIL -> lost 1d6({lost_h})h"
+            ));
             out.push(format!(
                 "导航 FAIL（{total} vs DC {dc}，迷航损失 {lost_h} 小时）"
             ));
@@ -587,24 +609,18 @@ fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> R
             13..=17 => "小雨/小雪",
             _ => "暴雨/暴雪（轻度遮蔽，感知劣势）",
         };
-        append_roll_log(
-            save,
-            &format!(
-                "travel weather: temp=1d20({t_roll}), wind=1d20({w_roll}), precip=1d20({p_roll})"
-            ),
-        )?;
+        result.rolls.push(format!(
+            "travel weather: temp=1d20({t_roll}), wind=1d20({w_roll}), precip=1d20({p_roll})"
+        ));
         out.push(format!("天气：{temp} / {wind} / {precip}"));
     }
     if args.encounter_check {
         let d20 = rng.roll_die(20);
         let triggered = d20 >= 18;
-        append_roll_log(
-            save,
-            &format!(
-                "travel encounter-check: 1d20({d20}) -> {}",
-                if triggered { "ENCOUNTER" } else { "clear" }
-            ),
-        )?;
+        result.rolls.push(format!(
+            "travel encounter-check: 1d20({d20}) -> {}",
+            if triggered { "ENCOUNTER" } else { "clear" }
+        ));
         out.push(format!(
             "随机遭遇检定：1d20={d20}（{}）",
             if triggered {
@@ -624,13 +640,10 @@ fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> R
         let d20 = rng.roll_die(20) as i32;
         let total = d20 + m;
         let pass = total >= dc;
-        append_roll_log(
-            save,
-            &format!(
-                "travel forced-march CON save: 1d20({d20}){m:+}={total} vs DC {dc} {}",
-                if pass { "PASS" } else { "FAIL (+1 exhaustion)" }
-            ),
-        )?;
+        result.rolls.push(format!(
+            "travel forced-march CON save: 1d20({d20}){m:+}={total} vs DC {dc} {}",
+            if pass { "PASS" } else { "FAIL (+1 exhaustion)" }
+        ));
         out.push(format!(
             "强行军 CON 豁免：{total} vs DC {dc}（{}）",
             if pass {
@@ -640,7 +653,7 @@ fn run_exploration_rolls(save: &Path, plan: &TravelPlan, args: &CommitArgs) -> R
             }
         ));
     }
-    Ok(out)
+    result
 }
 
 #[cfg(test)]

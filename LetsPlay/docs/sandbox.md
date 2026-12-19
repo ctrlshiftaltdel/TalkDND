@@ -75,7 +75,7 @@ bin/talkdnd clock resolve CLK-001 --outcome "内应被捕，盗贼团转入地�
 
 ## 4. 2024 堡垒系统（`talkdnd bastion`，L3.1）
 
-2024 DMG 堡垒系统存储在 `Saves/<slot>/bastion.yaml`（纳入完整性清单与检查点，5 级起可用；2014 存档默认拒绝，除非在 `house-rules.md` 声明或传 `--allow-house-rule`）：
+2024 DMG 堡垒系统存储在 `Saves/<slot>/bastion.yaml`（纳入完整性清单与检查点，5 级起可用；2014 存档默认拒绝，除非在 `house-rules.md` 单独写一行 `bastion: enabled` 或 `堡垒：启用`，也可传 `--allow-house-rule`）：
 
 ```bash
 # 初始化角色堡垒并建造设施（基础设施不受特殊设施上限限制；特殊设施上限按等级 L5:2 / L9:4 / L13:5 / L17:6）
@@ -99,4 +99,3 @@ bin/talkdnd bastion show --owner <角色ID>
 bin/talkdnd treasure roll --cr 5-10 --kind hoard --into-loot
 bin/talkdnd treasure roll --cr 3 --kind individual --edition 2014 --json
 ```
-

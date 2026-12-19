@@ -264,6 +264,22 @@ fn entity_voice_zero_leakage_perception_brief_director_and_2024_digest() {
         "{session_log}"
     );
 
+    for cmd in [
+        ["db", "search", "低沉沙哑", "--json"],
+        ["db", "query", "entities", "--json"],
+    ] {
+        let view = ok_text(&root, &cmd);
+        assert!(
+            view.contains("低沉沙哑") && !view.contains("SECRET_AGENDA_CULT_SPY"),
+            "{view}"
+        );
+    }
+    let dm_query = ok_text(
+        &root,
+        &["db", "query", "entities", "--include-dm", "--json"],
+    );
+    assert!(dm_query.contains("SECRET_AGENDA_CULT_SPY"), "{dm_query}");
+
     // DM view (`entity list --all`) DOES show agenda.
     let dm_list = ok_text(&root, &["entity", "list", "--all"]);
     assert!(dm_list.contains("SECRET_AGENDA_CULT_SPY"), "{dm_list}");
@@ -325,4 +341,82 @@ fn entity_voice_zero_leakage_perception_brief_director_and_2024_digest() {
     assert!(!digest.contains("SECRET_AGENDA_CULT_SPY"), "{digest}");
 
     let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn hidden_clock_stays_out_of_diff_digest_and_indexed_knowledge() {
+    let (root, save) = temp_root("dm-clock");
+    ok_text(&root, &["checkpoint", "snapshot"]);
+    let id = talkdnd::checkpoint::latest(&save).unwrap().id;
+    ok_text(&root, &["clock", "add", "NightPlot", "--dm-only"]);
+    ok_text(&root, &["clock", "add", "PublicClock"]);
+    ok_text(&root, &["db", "rebuild"]);
+    for args in [
+        &["snapshot", "diff", &id, "current"][..],
+        &["start", "--no-pdf2md"],
+    ] {
+        let text = ok_text(&root, args);
+        assert!(!text.contains("NightPlot"), "{text}");
+        assert!(text.contains("PublicClock"), "{text}");
+    }
+    ok_text(&root, &["db", "rebuild"]);
+    let text = ok_text(
+        &root,
+        &["knowledge", "search", "--scope", "save", "NightPlot"],
+    );
+    assert!(!text.contains("NightPlot"), "{text}");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn failed_navigation_commits_travel_and_delay_once() {
+    let (root, save) = temp_root("lost");
+    ok_text(&root, &["time", "enable"]);
+    let out = ok_text(
+        &root,
+        &[
+            "travel",
+            "commit",
+            "--pace",
+            "normal",
+            "--miles",
+            "3",
+            "--navigate",
+            "--check-mod",
+            "-20",
+            "--seed",
+            "9",
+        ],
+    );
+    assert!(
+        out.contains("迷航损失 4 小时") && out.contains("已提交旅行：+18000 秒"),
+        "{out}"
+    );
+    let shown = ok_text(&root, &["time", "show"]);
+    assert!(shown.contains("已过秒数：18000"), "{shown}");
+    let rolls = fs::read_to_string(save.join("rolls.log")).unwrap();
+    assert_eq!(rolls.matches("lost 1d6(4)h").count(), 1);
+    let log = fs::read_to_string(save.join("Sessions/2030-06-01-session-01.md")).unwrap();
+    assert!(
+        log.contains("+18000 秒") && log.contains("迷航损失 4 小时"),
+        "{log}"
+    );
+    ok_text(
+        &root,
+        &[
+            "travel",
+            "commit",
+            "--pace",
+            "normal",
+            "--miles",
+            "3",
+            "--navigate",
+            "--check-mod",
+            "20",
+            "--seed",
+            "9",
+        ],
+    );
+    assert!(ok_text(&root, &["time", "show"]).contains("已过秒数：21600"));
+    fs::remove_dir_all(root).unwrap();
 }
