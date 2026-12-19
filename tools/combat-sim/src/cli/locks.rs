@@ -8,6 +8,17 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         | Command::Attack { .. }
         | Command::Grapple { .. }
         | Command::Shove { .. }
+        | Command::Dodge { .. }
+        | Command::Disengage { .. }
+        | Command::Dash { .. }
+        | Command::Hide { .. }
+        | Command::Help { .. }
+        | Command::Search { .. }
+        | Command::Study { .. }
+        | Command::Drop { .. }
+        | Command::Stand { .. }
+        | Command::Stabilize { .. }
+        | Command::Potion { .. }
         | Command::Damage { .. }
         | Command::Heal { .. }
         | Command::Save { .. }

@@ -283,6 +283,10 @@ pub fn move_to_at(
                 ));
             }
         }
+        if !flying && has_flag(state, index, ConditionFlag::StandUpHalfSpeed) {
+            state.combatants[index].speed_left -= step_displacement_ft;
+            log.log(format_args!("{name} crawls (+{step_displacement_ft} ft)"));
+        }
         let (from_label, to_label) = {
             let space = state.space();
             let from_label = state.combatants[index].zone.clone();
@@ -437,6 +441,7 @@ pub(crate) struct SpatialRouteQuery {
     occupants: Vec<TraversalCreature>,
     map: MovementMap,
     flying: bool,
+    crawling: bool,
     start_z: i32,
 }
 
@@ -471,7 +476,15 @@ impl SpatialRouteQuery {
             .with_occupants(&self.occupants);
         let plan = planner.path(&goal_pose, budget.max(0)).ok()?;
         match plan.outcome {
-            PlanOutcome::Reached(path) => Some(path.total_cost_ft),
+            PlanOutcome::Reached(path) => {
+                let crawl_extra = if self.crawling {
+                    (path.steps.len() as i32).saturating_mul(5)
+                } else {
+                    0
+                };
+                let total = path.total_cost_ft.saturating_add(crawl_extra);
+                (total <= budget.max(0)).then_some(total)
+            }
             PlanOutcome::OverBudget(_) | PlanOutcome::Unreachable { .. } => None,
         }
     }
@@ -534,6 +547,7 @@ pub(crate) fn spatial_route_query(
             })
         })
         .collect();
+    let crawling = !flying && has_flag(state, index, ConditionFlag::StandUpHalfSpeed);
     let map = spatial_movement_map(state, &grid, index, start_z, flying).ok()?;
     Some(SpatialRouteQuery {
         grid,
@@ -542,6 +556,7 @@ pub(crate) fn spatial_route_query(
         occupants,
         map,
         flying,
+        crawling,
         start_z,
     })
 }
@@ -652,8 +667,21 @@ pub(super) fn spatial_move_to_at(
     let plan = planner
         .path(&goal_pose, budget)
         .map_err(|error| anyhow!(error.to_string()))?;
+    let crawling = !flying && has_flag(state, index, ConditionFlag::StandUpHalfSpeed);
     let path = match plan.outcome {
-        PlanOutcome::Reached(path) => path,
+        PlanOutcome::Reached(path) => {
+            if crawling {
+                let total_with_crawl = path
+                    .total_cost_ft
+                    .saturating_add((path.steps.len() as i32).saturating_mul(5));
+                if total_with_crawl > budget {
+                    bail!(
+                        "cannot move to ({dest_x},{dest_y}): crawling needs {total_with_crawl} ft but only {budget} ft of movement remains"
+                    );
+                }
+            }
+            path
+        }
         PlanOutcome::OverBudget(path) => {
             bail!(
                 "cannot move to ({dest_x},{dest_y}): the route needs {} ft but only {budget} ft of movement remains",
@@ -692,7 +720,8 @@ pub(super) fn spatial_move_to_at(
         }
         // R3: a zone hook may have reduced `speed_left` mid-route. Stop at the
         // current cell instead of walking the pre-planned path into negatives.
-        if zone_slowed && state.combatants[index].speed_left < step.cost_ft {
+        let step_crawl_extra = if crawling { 5 } else { 0 };
+        if zone_slowed && state.combatants[index].speed_left < step.cost_ft + step_crawl_extra {
             log.log(format_args!(
                 "{name} stops at ({},{}) after a zone reduced the remaining movement",
                 current_pose.cell.x, current_pose.cell.y
@@ -743,11 +772,18 @@ pub(super) fn spatial_move_to_at(
             .validate()
             .map_err(|error| anyhow!(error.to_string()))?;
         state.combatants[index].vertical = Some(vertical);
-        state.combatants[index].speed_left -= step.cost_ft;
-        log.log(format_args!(
-            "{name} moves {previous_zone} -> {zone} ({} ft)",
-            step.cost_ft
-        ));
+        state.combatants[index].speed_left -= step.cost_ft + step_crawl_extra;
+        if crawling {
+            log.log(format_args!(
+                "{name} crawls {previous_zone} -> {zone} ({} ft; +5 ft crawling)",
+                step.cost_ft + step_crawl_extra
+            ));
+        } else {
+            log.log(format_args!(
+                "{name} moves {previous_zone} -> {zone} ({} ft)",
+                step.cost_ft
+            ));
+        }
         if zone != previous_zone {
             fire_enter_triggers(state, index, &Position::cell(x, y), rng, log)?;
             previous_zone = zone;

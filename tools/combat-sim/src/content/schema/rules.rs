@@ -661,6 +661,18 @@ pub struct CombatActions {
     pub shove: Option<ShoveRule>,
     #[serde(default)]
     pub two_weapon_fighting: Option<TwoWeaponRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hide: Option<HideRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<HelpRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SearchRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub study: Option<StudyRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stabilize: Option<StabilizeRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub potion: Option<PotionRule>,
 }
 
 impl CombatActions {
@@ -669,6 +681,12 @@ impl CombatActions {
         merge_rule(&mut self.grapple, other.grapple);
         merge_rule(&mut self.shove, other.shove);
         merge_rule(&mut self.two_weapon_fighting, other.two_weapon_fighting);
+        merge_rule(&mut self.hide, other.hide);
+        merge_rule(&mut self.help, other.help);
+        merge_rule(&mut self.search, other.search);
+        merge_rule(&mut self.study, other.study);
+        merge_rule(&mut self.stabilize, other.stabilize);
+        merge_rule(&mut self.potion, other.potion);
     }
 }
 
@@ -847,6 +865,174 @@ impl MergeRule for TwoWeaponRule {
         }
         if other.add_positive_ability_modifier.is_some() {
             self.add_positive_ability_modifier = other.add_positive_ability_modifier;
+        }
+    }
+}
+
+/// How the Hide action resolves (2014 Stealth vs Passive Perception vs 2024 DC 15).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HideMode {
+    #[default]
+    Contest,
+    FixedDc,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HideRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<HideMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dc: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_concealment: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+}
+
+impl MergeRule for HideRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.mode.is_some() {
+            self.mode = other.mode;
+        }
+        if other.dc.is_some() {
+            self.dc = other.dc;
+        }
+        if other.require_concealment.is_some() {
+            self.require_concealment = other.require_concealment;
+        }
+        if other.condition.is_some() {
+            self.condition = other.condition;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HelpRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check_condition: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack_range_ft: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_proficiency_for_check: Option<bool>,
+}
+
+impl MergeRule for HelpRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.attack_condition.is_some() {
+            self.attack_condition = other.attack_condition;
+        }
+        if other.check_condition.is_some() {
+            self.check_condition = other.check_condition;
+        }
+        if other.attack_range_ft.is_some() {
+            self.attack_range_ft = other.attack_range_ft;
+        }
+        if other.require_proficiency_for_check.is_some() {
+            self.require_proficiency_for_check = other.require_proficiency_for_check;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SearchRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
+}
+
+impl MergeRule for SearchRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.skills.is_some() {
+            self.skills = other.skills;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StudyRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
+}
+
+impl MergeRule for StudyRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.enabled.is_some() {
+            self.enabled = other.enabled;
+        }
+        if other.skills.is_some() {
+            self.skills = other.skills;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StabilizeRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dc: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit_resource: Option<String>,
+}
+
+impl MergeRule for StabilizeRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.skill.is_some() {
+            self.skill = other.skill;
+        }
+        if other.dc.is_some() {
+            self.dc = other.dc;
+        }
+        if other.reach.is_some() {
+            self.reach = other.reach;
+        }
+        if other.kit_resource.is_some() {
+            self.kit_resource = other.kit_resource;
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PotionTierRule {
+    pub resource: String,
+    pub dice: ExprValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PotionRule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activation: Option<Activation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feed_reach: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiers: Option<BTreeMap<String, PotionTierRule>>,
+}
+
+impl MergeRule for PotionRule {
+    fn merge_from(&mut self, other: Self) {
+        if other.activation.is_some() {
+            self.activation = other.activation;
+        }
+        if other.feed_reach.is_some() {
+            self.feed_reach = other.feed_reach;
+        }
+        if let Some(tiers) = other.tiers {
+            self.tiers.get_or_insert_with(BTreeMap::new).extend(tiers);
         }
     }
 }

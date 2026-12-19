@@ -75,6 +75,14 @@ conditions:
     modifiers:
       - {applies: attack_roll, effect: advantage, consume: true}
     manual: "Help: advantage on next attack vs that enemy (or next check) before your next turn."
+  - id: helped-target
+    modifiers:
+      - {applies: incoming_attack, effect: advantage, consume: true}
+    manual: "Help (Attack): next attack roll made against this creature by an ally before the helper's next turn has advantage."
+  - id: helped-check
+    modifiers:
+      - {applies: check, effect: advantage, consume: true}
+    manual: "Help (Check): advantage on the next ability check before the helper's next turn."
   - id: concentrating
     manual: "Concentrating on a spell; CON save DC max(10, half damage) when damaged."
   - id: no-opportunity-attacks

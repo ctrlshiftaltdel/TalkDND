@@ -1193,3 +1193,55 @@ not_a_real_condition_field: true
         "expected deny_unknown_fields error, got: {err}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Phase L1.3: combat_actions.{hide,help,search,study,stabilize,potion} checks
+// ---------------------------------------------------------------------------
+
+#[test]
+fn l1_3_invalid_standard_action_rules_fail_content_check() {
+    let yaml = r#"
+rules:
+  combat_actions:
+    hide:
+      mode: fixed_dc
+      dc: 0
+      condition: missing-hide-cond
+    help:
+      attack_condition: missing-help-atk
+      check_condition: missing-help-chk
+      attack_range_ft: 0
+    search:
+      skills: []
+    study:
+      enabled: true
+      skills: []
+    stabilize:
+      dc: 0
+      reach: 0
+    potion:
+      feed_reach: 0
+      tiers:
+        bad:
+          resource: ""
+          dice: "not-a-dice-expr"
+"#;
+    let library = SpellLibrary::new(yaml);
+    let text = library.messages();
+    for expected in [
+        "rules.combat_actions.hide.condition: unknown condition `missing-hide-cond`",
+        "rules.combat_actions.hide.dc must be positive when mode is `fixed_dc`",
+        "rules.combat_actions.help.attack_condition: unknown condition `missing-help-atk`",
+        "rules.combat_actions.help.check_condition: unknown condition `missing-help-chk`",
+        "rules.combat_actions.help.attack_range_ft must be positive",
+        "rules.combat_actions.search.skills must not be empty",
+        "rules.combat_actions.study.skills must not be empty when study is enabled",
+        "rules.combat_actions.stabilize.dc must be positive",
+        "rules.combat_actions.stabilize.reach must be positive",
+        "rules.combat_actions.potion.feed_reach must be positive",
+        "rules.combat_actions.potion.tiers.bad.resource must not be empty",
+        "rules.combat_actions.potion.tiers.bad.dice",
+    ] {
+        assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
+    }
+}

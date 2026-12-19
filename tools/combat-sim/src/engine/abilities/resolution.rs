@@ -668,6 +668,27 @@ pub(in crate::engine) fn use_resolved_ability(
     if source_is_spell && !deferred_own_spell_end {
         fire_ends_on(state, actor, EndsOn::OwnSpell, log);
     }
+    if source_is_spell && ability.spell.as_ref().is_some_and(|s| s.components.verbal) {
+        let hide_cond = state
+            .content
+            .rules
+            .combat_actions
+            .as_ref()
+            .and_then(|ca| ca.hide.as_ref())
+            .and_then(|h| h.condition.clone())
+            .or_else(|| {
+                state
+                    .content
+                    .rules
+                    .basic_actions
+                    .as_ref()
+                    .and_then(|actions| actions.get("hide").cloned())
+            })
+            .unwrap_or_else(|| "hidden".to_string());
+        if state.combatants[actor].has_condition(&state.content, &hide_cond) {
+            remove_condition_from(state, actor, &hide_cond, "cast verbal spell", log);
+        }
+    }
     if source_is_spell && !effective_targets.is_empty() {
         let base_spell_level = ability
             .spell

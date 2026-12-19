@@ -303,6 +303,7 @@ mod resolve;
 mod saves;
 mod senses;
 mod spatial;
+mod standard_actions;
 mod status;
 mod triggers;
 mod turn_brief;
@@ -338,6 +339,7 @@ pub(crate) use spatial::{
     spatial_body_distance, spatial_can_reach, spatial_can_reach_from_position,
     spatial_distance_from_position, spatial_query_enabled,
 };
+pub use standard_actions::*;
 pub use status::*;
 pub use triggers::*;
 pub use turn_brief::*;

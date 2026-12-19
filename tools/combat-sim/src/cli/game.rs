@@ -416,6 +416,212 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 },
             )
         }
+        Command::Dodge { who, bonus, force } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    engine::dodge(state, &who, bonus, rng, lines)
+                },
+            )
+        }
+        Command::Disengage { who, bonus, force } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    engine::disengage(state, &who, bonus, rng, lines)
+                },
+            )
+        }
+        Command::Dash { who, bonus, force } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    engine::dash(state, &who, bonus, lines)
+                },
+            )
+        }
+        Command::Hide {
+            who,
+            stealth,
+            bonus,
+            force,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    engine::hide(state, &who, stealth, bonus, force, rng, lines)
+                },
+            )
+        }
+        Command::Help {
+            who,
+            target,
+            kind,
+            skill,
+            bonus,
+            force,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    let target = canonical_name(state, &target)?;
+                    engine::help(
+                        state,
+                        &who,
+                        &target,
+                        kind.into(),
+                        skill.as_deref(),
+                        bonus,
+                        rng,
+                        lines,
+                    )
+                },
+            )
+        }
+        Command::Search {
+            who,
+            skill,
+            bonus,
+            force,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    engine::search(state, &who, &skill, bonus, rng, lines)
+                },
+            )
+        }
+        Command::Study {
+            who,
+            target,
+            skill,
+            bonus,
+            force,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    let target = target
+                        .as_deref()
+                        .map(|name| canonical_name(state, name))
+                        .transpose()?;
+                    engine::study(state, &who, target.as_deref(), &skill, bonus, rng, lines)
+                },
+            )
+        }
+        Command::Drop { who } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    warn_out_of_turn(state, &who, lines);
+                    engine::drop_prone(state, &who, rng, lines)
+                },
+            )
+        }
+        Command::Stand { who } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    warn_out_of_turn(state, &who, lines);
+                    engine::stand_up(state, &who, lines)
+                },
+            )
+        }
+        Command::Stabilize {
+            healer,
+            target,
+            kit,
+            force,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let healer = canonical_name(state, &healer)?;
+                    check_action_turn(state, &healer, force, lines)?;
+                    let target = canonical_name(state, &target)?;
+                    engine::stabilize(state, &healer, &target, kit, rng, lines)
+                },
+            )
+        }
+        Command::Potion {
+            who,
+            target,
+            item,
+            force,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    check_action_turn(state, &who, force, lines)?;
+                    let target = target
+                        .as_deref()
+                        .map(|name| canonical_name(state, name))
+                        .transpose()?;
+                    engine::drink_potion(state, &who, target.as_deref(), &item, rng, lines)
+                },
+            )
+        }
         Command::Damage {
             target,
             expression,
