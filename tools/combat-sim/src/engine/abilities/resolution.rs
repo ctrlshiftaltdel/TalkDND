@@ -2,6 +2,101 @@
 
 use super::*;
 
+fn validate_grant_action_prereqs(
+    state: &EncounterState,
+    actor: usize,
+    effects: &[Effect],
+) -> Result<()> {
+    for effect in effects {
+        match effect {
+            Effect::GrantAction(grant) if grant.require_attack_action => {
+                if attack_slots_used(state, actor) == 0
+                    && !state.combatants[actor]
+                        .once_used
+                        .contains_key(&turn_key("attack_action_taken"))
+                {
+                    bail!(
+                        "`{}` must take the Attack action on this turn before using this feature",
+                        state.combatants[actor].name
+                    );
+                }
+            }
+            Effect::If(branch) => {
+                validate_grant_action_prereqs(state, actor, &branch.then)?;
+                validate_grant_action_prereqs(state, actor, &branch.otherwise)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn find_owned_metamagic(
+    state: &EncounterState,
+    actor: usize,
+    kind: crate::content::schema::MetamagicKind,
+) -> Option<Ability> {
+    let combatant = &state.combatants[actor];
+    for entry in combatant.creature.features.iter().flatten() {
+        if let Ok(resolved) = state.content.resolve_ability(entry) {
+            if resolved.ability.metamagic == Some(kind) {
+                return Some(resolved.ability);
+            }
+        }
+    }
+    None
+}
+
+fn append_main_damage_dice(
+    effects: &[Effect],
+    steps: u32,
+    per_level_dice: &str,
+) -> Option<Vec<Effect>> {
+    if steps == 0 {
+        return None;
+    }
+    let extra = (0..steps)
+        .map(|_| per_level_dice)
+        .collect::<Vec<_>>()
+        .join("+");
+    for (index, effect) in effects.iter().enumerate() {
+        match effect {
+            Effect::Damage(damage) => {
+                let mut patched = effects.to_vec();
+                let mut damage = damage.clone();
+                damage.dice = ExprValue::Text(format!("{}+{extra}", damage.dice.as_text()));
+                patched[index] = Effect::Damage(damage);
+                return Some(patched);
+            }
+            Effect::Attack(attack) if !attack.damage.is_empty() => {
+                let mut patched = effects.to_vec();
+                let mut attack = attack.clone();
+                attack.damage[0].dice =
+                    ExprValue::Text(format!("{}+{extra}", attack.damage[0].dice.as_text()));
+                patched[index] = Effect::Attack(attack);
+                return Some(patched);
+            }
+            Effect::Save(save) => {
+                if let Some(pos) = save
+                    .on_fail
+                    .iter()
+                    .position(|e| matches!(e, Effect::Damage(_)))
+                {
+                    let mut patched = effects.to_vec();
+                    let mut save = save.clone();
+                    if let Effect::Damage(damage) = &mut save.on_fail[pos] {
+                        damage.dice = ExprValue::Text(format!("{}+{extra}", damage.dice.as_text()));
+                    }
+                    patched[index] = Effect::Save(save);
+                    return Some(patched);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 pub(in crate::engine) fn use_resolved_ability(
     state: &mut EncounterState,
     actor: usize,
@@ -333,10 +428,19 @@ pub(in crate::engine) fn use_resolved_ability(
     // Validate `Choice` selections (including nested choices such as `save.on_fail`)
     // before any action or cost is spent, so a rejected `--option` has zero side effects.
     validate_choice_options(&ability.effects, option)?;
+    // Pre-spend validate GrantAction prerequisites (e.g. Flurry of Blows requiring
+    // Attack action first) so failure leaves zero mutation.
+    validate_grant_action_prereqs(state, actor, &ability.effects)?;
 
     if let Some(activation) = sustain_activation {
         if !settlement.action_spent {
-            spend_action(state, actor, activation, log)?;
+            let mut action_tags = ability.tags.clone();
+            if ability.spell.is_some()
+                && !action_tags.iter().any(|t| t.eq_ignore_ascii_case("magic"))
+            {
+                action_tags.push("magic".to_string());
+            }
+            spend_action_with_tags(state, actor, activation, &action_tags, log)?;
         }
         let slot_level = sustain_cast_level.map(|level| level as i32);
         if let Some(manual) = &ability.manual {
@@ -437,6 +541,54 @@ pub(in crate::engine) fn use_resolved_ability(
         run_ready_triggers(state, ReadyTrigger::Ability, actor, rng, log);
         return Ok(());
     }
+
+    // Metamagic pre-spend validation (Quickened / Subtle / Empowered).
+    let mut metamagic_cost: Option<AbilityCost> = None;
+    let mut metamagic_name: Option<String> = None;
+    if let Some(kind) = cast.metamagic {
+        if ability.spell.is_none() {
+            bail!(
+                "--metamagic is only valid when casting a spell, not `{}`",
+                ability.display_name()
+            );
+        }
+        let meta = find_owned_metamagic(state, actor, kind).ok_or_else(|| {
+            anyhow!(
+                "`{}` does not have {:?} metamagic",
+                state.combatants[actor].name,
+                kind
+            )
+        })?;
+        if kind == crate::content::schema::MetamagicKind::Quickened
+            && ability.activation != Activation::Action
+        {
+            bail!(
+                "Quickened metamagic requires a spell with Action casting time (`{}` is {:?})",
+                ability.display_name(),
+                ability.activation
+            );
+        }
+        if let Some(cost) = &meta.cost {
+            if !can_afford(state, actor, cost) {
+                bail!(
+                    "`{}` cannot afford {} {} for {}",
+                    state.combatants[actor].name,
+                    cost.amount,
+                    cost.resource,
+                    meta.display_name()
+                );
+            }
+            metamagic_cost = Some(cost.clone());
+        }
+        metamagic_name = Some(meta.display_name().to_string());
+    }
+    let effective_activation =
+        if cast.metamagic == Some(crate::content::schema::MetamagicKind::Quickened) {
+            Activation::Bonus
+        } else {
+            ability.activation
+        };
+
     // Spell settlement (v1.6 T4): validate slot/material/casting-time rules
     // for abilities that carry spell metadata and compute the effective cost
     // before any state mutation. Abilities without spell metadata and prepaid
@@ -451,14 +603,77 @@ pub(in crate::engine) fn use_resolved_ability(
         plan.as_ref().is_some_and(|plan| plan.manual_followup),
         cast.manual_confirmation,
     )?;
-    let effective_cost = plan
+    let mut effective_cost = plan
         .as_ref()
         .and_then(|plan| plan.cost.clone())
         .or_else(|| ability.cost.clone());
+    let mut slot_scale_steps: Option<(u32, String)> = None;
+    let mut slot_scale_level: Option<i32> = None;
+    if ability.spell.is_none() {
+        if let Some(scale) = &ability.slot_scale {
+            let base_slot = ability.slot_level.unwrap_or(1);
+            let requested = cast.slot_level.unwrap_or(base_slot);
+            if requested < base_slot {
+                bail!(
+                    "--slot {requested} is below minimum slot level {base_slot} for `{}`",
+                    ability.display_name()
+                );
+            }
+            if requested > 9 {
+                bail!("--slot {requested} exceeds the highest spell slot level (9)");
+            }
+            effective_cost = Some(AbilityCost {
+                resource: format!("spell-slot-{requested}"),
+                amount: 1,
+                variable: false,
+                min_amount: None,
+            });
+            slot_scale_level = Some(requested);
+            let capped = requested.min(scale.max_slot_level.map(i32::from).unwrap_or(9));
+            let steps = (capped - base_slot).max(0) as u32;
+            if steps > 0 {
+                slot_scale_steps = Some((steps, scale.per_level_dice.clone()));
+            }
+        }
+    }
+    if let Some(cost) = effective_cost.as_mut() {
+        if cost.variable {
+            let amount = cast.amount.ok_or_else(|| {
+                anyhow!(
+                    "`{}` has a variable cost; pass --amount N",
+                    ability.display_name()
+                )
+            })?;
+            let min = cost.min_amount.unwrap_or(1);
+            if amount < min {
+                bail!(
+                    "--amount {amount} is below minimum {min} for `{}`",
+                    ability.display_name()
+                );
+            }
+            cost.amount = amount;
+        } else if cast.amount.is_some() {
+            bail!(
+                "`{}` does not have a variable cost; --amount is not accepted",
+                ability.display_name()
+            );
+        }
+    } else if cast.amount.is_some() {
+        bail!(
+            "`{}` does not have a variable cost; --amount is not accepted",
+            ability.display_name()
+        );
+    }
     let cast_marker = if settlement.cost_paid {
         None
     } else {
-        check_spell_turn(state, actor, ability, effective_cost.as_ref())?
+        check_spell_turn(
+            state,
+            actor,
+            ability,
+            effective_cost.as_ref(),
+            effective_activation == Activation::Bonus,
+        )?
     };
     let extra_cost = plan.as_ref().and_then(|plan| plan.extra_cost.clone());
     if let Some(cost) = &effective_cost {
@@ -482,7 +697,11 @@ pub(in crate::engine) fn use_resolved_ability(
         }
     }
     if !settlement.action_spent {
-        spend_action(state, actor, ability.activation, log)?;
+        let mut action_tags = ability.tags.clone();
+        if ability.spell.is_some() && !action_tags.iter().any(|t| t.eq_ignore_ascii_case("magic")) {
+            action_tags.push("magic".to_string());
+        }
+        spend_action_with_tags(state, actor, effective_activation, &action_tags, log)?;
     }
     if let Some(cost) = &effective_cost {
         if !settlement.cost_paid {
@@ -493,6 +712,16 @@ pub(in crate::engine) fn use_resolved_ability(
         if !settlement.cost_paid {
             let _ = spend_cost(state, actor, extra, log)?;
         }
+    }
+    if let Some(meta_cost) = &metamagic_cost {
+        let _ = spend_cost(state, actor, meta_cost, log)?;
+    }
+    if let Some(meta_label) = &metamagic_name {
+        log.log(format_args!(
+            "{} applies {meta_label} to {}",
+            state.combatants[actor].name,
+            ability.display_name()
+        ));
     }
     if let Some(key) = plan
         .as_ref()
@@ -510,13 +739,19 @@ pub(in crate::engine) fn use_resolved_ability(
     let slot_level = plan
         .as_ref()
         .and_then(|plan| plan.slot_level)
+        .or(slot_scale_level)
         .or(cast.slot_level)
         .or(ability.slot_level);
     let cast_level = slot_level
         .filter(|level| *level > 0)
         .map(|level| level as u32);
+    let subtle_active = cast.metamagic == Some(crate::content::schema::MetamagicKind::Subtle);
     let has_any_component = ability.spell.as_ref().is_some_and(|s| {
-        s.components.verbal || s.components.somatic || s.components.material.is_some()
+        if subtle_active {
+            s.components.material.is_some()
+        } else {
+            s.components.verbal || s.components.somatic || s.components.material.is_some()
+        }
     });
     let spent_cost_for_counter = if !settlement.cost_paid {
         effective_cost.as_ref()
@@ -562,6 +797,16 @@ pub(in crate::engine) fn use_resolved_ability(
     }
     if let Some(slot_level) = slot_level {
         effect_source.slot_level = Some(slot_level);
+    }
+    if let Some(amount) = cast.amount {
+        effect_source.amount = Some(amount as i32);
+    }
+    if cast.metamagic == Some(crate::content::schema::MetamagicKind::Empowered) {
+        let cha_mod = state.combatants[actor]
+            .creature
+            .ability_modifier(AbilityName::Cha)
+            .max(1) as u32;
+        effect_source.empowered_rerolls = Some(cha_mod);
     }
     let source_is_spell = effect_source
         .tags
@@ -644,7 +889,18 @@ pub(in crate::engine) fn use_resolved_ability(
                     ability.display_name()
                 ),
             },
-            None => std::borrow::Cow::Borrowed(&ability.effects),
+            None => match slot_scale_steps {
+                Some((steps, extra_die)) => {
+                    if let Some(patched) =
+                        append_main_damage_dice(&ability.effects, steps, &extra_die)
+                    {
+                        std::borrow::Cow::Owned(patched)
+                    } else {
+                        std::borrow::Cow::Borrowed(&ability.effects)
+                    }
+                }
+                None => std::borrow::Cow::Borrowed(&ability.effects),
+            },
         };
     if source_is_spell && !options.no_reactions && target_spec.target_type == TargetType::Creature {
         let source = context_base.source.as_ref().expect("spell has a source");
@@ -668,7 +924,10 @@ pub(in crate::engine) fn use_resolved_ability(
     if source_is_spell && !deferred_own_spell_end {
         fire_ends_on(state, actor, EndsOn::OwnSpell, log);
     }
-    if source_is_spell && ability.spell.as_ref().is_some_and(|s| s.components.verbal) {
+    if source_is_spell
+        && !subtle_active
+        && ability.spell.as_ref().is_some_and(|s| s.components.verbal)
+    {
         let hide_cond = state
             .content
             .rules

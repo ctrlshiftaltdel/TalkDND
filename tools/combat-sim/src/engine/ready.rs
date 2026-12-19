@@ -63,7 +63,7 @@ pub(crate) fn ready_with_manual_confirmation(
         .as_ref()
         .and_then(|resolved| resolved.ability.cost.as_ref());
     let cast_marker = match &ready_ability {
-        Some(resolved) => check_spell_turn(state, index, &resolved.ability, ready_cost)?,
+        Some(resolved) => check_spell_turn(state, index, &resolved.ability, ready_cost, false)?,
         None => None,
     };
 
@@ -909,6 +909,8 @@ pub(crate) fn use_entry_with_manual_confirmation(
             multi: false,
             no_reactions: options.no_reactions,
             nonlethal: options.nonlethal,
+            use_bi: false,
+            use_inspiration: false,
         };
         let prev_lr = (
             state.no_legendary_resist_request,

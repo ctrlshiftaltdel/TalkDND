@@ -256,6 +256,14 @@ pub enum Command {
         /// Attack outside your turn (readied attack, DM ruling).
         #[arg(long)]
         force: bool,
+        /// Spend an active bonus die (e.g. Bardic Inspiration) on this attack roll.
+        #[arg(long)]
+        #[serde(default)]
+        use_bi: bool,
+        /// Spend Heroic Inspiration (2014: Advantage; 2024: post-roll reroll) on this attack.
+        #[arg(long, alias = "use-heroic-inspiration")]
+        #[serde(default)]
+        use_inspiration: bool,
     },
 
     /// Grapple a creature in reach (2014 Athletics contest, 2024 STR/DEX save).
@@ -511,6 +519,14 @@ pub enum Command {
         #[arg(long, conflicts_with = "no_legendary_resist")]
         #[serde(default)]
         use_legendary_resist: bool,
+        /// Spend an active bonus die on this saving throw.
+        #[arg(long)]
+        #[serde(default)]
+        use_bi: bool,
+        /// Spend Heroic Inspiration (2014: Advantage; 2024: post-roll reroll) on this save.
+        #[arg(long, alias = "use-heroic-inspiration")]
+        #[serde(default)]
+        use_inspiration: bool,
     },
 
     /// Roll a skill or ability check.
@@ -526,6 +542,14 @@ pub enum Command {
         dis: bool,
         #[arg(long, default_value_t = 0)]
         bonus: i32,
+        /// Spend an active bonus die on this ability check.
+        #[arg(long)]
+        #[serde(default)]
+        use_bi: bool,
+        /// Spend Heroic Inspiration (2014: Advantage; 2024: post-roll reroll) on this check.
+        #[arg(long, alias = "use-heroic-inspiration")]
+        #[serde(default)]
+        use_inspiration: bool,
     },
 
     /// Roll an arbitrary dice expression.
@@ -611,6 +635,14 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         sustain: bool,
+        /// Variable resource pool points to spend (for abilities with `cost.variable: true`).
+        #[arg(long, value_name = "N")]
+        #[serde(default)]
+        amount: Option<u32>,
+        /// Apply a Metamagic option (`quickened`, `subtle`, or `empowered`).
+        #[arg(long, value_enum)]
+        #[serde(default)]
+        metamagic: Option<MetamagicArg>,
     },
 
     /// Use an owned ability or a creature attack.
@@ -659,6 +691,14 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         sustain: bool,
+        /// Variable resource pool points to spend (for abilities with `cost.variable: true`).
+        #[arg(long, value_name = "N")]
+        #[serde(default)]
+        amount: Option<u32>,
+        /// Apply a Metamagic option (`quickened`, `subtle`, or `empowered`).
+        #[arg(long, value_enum)]
+        #[serde(default)]
+        metamagic: Option<MetamagicArg>,
     },
 
     /// Execute an off-turn Legendary Action for a boss creature.
@@ -1443,6 +1483,24 @@ pub enum ReadyTriggerArg {
     Attacked,
     Ability,
     TurnStart,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetamagicArg {
+    Quickened,
+    Subtle,
+    Empowered,
+}
+
+impl From<MetamagicArg> for crate::content::schema::MetamagicKind {
+    fn from(value: MetamagicArg) -> Self {
+        match value {
+            MetamagicArg::Quickened => Self::Quickened,
+            MetamagicArg::Subtle => Self::Subtle,
+            MetamagicArg::Empowered => Self::Empowered,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum, Serialize, Deserialize)]

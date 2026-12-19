@@ -56,6 +56,49 @@ pub struct Rules {
     /// morale, spell points). Off by default per encounter until enabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optional_rules: Option<OptionalRulesConfig>,
+    /// Edition-specific inspiration rules (2014 pre-roll advantage vs 2024 post-roll reroll).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inspiration: Option<InspirationRules>,
+}
+
+/// How Inspiration / Heroic Inspiration modifies a d20 test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InspirationMode {
+    /// 2014 PHB: declare before rolling to gain Advantage.
+    #[default]
+    PreRollAdvantage,
+    /// 2024 PHB: reroll a die immediately after rolling and use the new result.
+    PostRollReroll,
+}
+
+/// Data-driven Inspiration configuration.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InspirationRules {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<InspirationMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource: Option<String>,
+}
+
+impl InspirationRules {
+    pub fn effective_mode(&self) -> InspirationMode {
+        self.mode.unwrap_or_default()
+    }
+
+    pub fn effective_resource(&self) -> &str {
+        self.resource.as_deref().unwrap_or("inspiration")
+    }
+
+    fn merge_from(&mut self, other: Self) {
+        if other.mode.is_some() {
+            self.mode = other.mode;
+        }
+        if other.resource.is_some() {
+            self.resource = other.resource;
+        }
+    }
 }
 
 /// Encounter difficulty evaluation semantics.
@@ -222,6 +265,12 @@ impl Rules {
         }
         if let Some(other) = other.optional_rules {
             match &mut self.optional_rules {
+                Some(existing) => existing.merge_from(other),
+                slot @ None => *slot = Some(other),
+            }
+        }
+        if let Some(other) = other.inspiration {
+            match &mut self.inspiration {
                 Some(existing) => existing.merge_from(other),
                 slot @ None => *slot = Some(other),
             }

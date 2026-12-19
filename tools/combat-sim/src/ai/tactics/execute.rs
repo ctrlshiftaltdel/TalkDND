@@ -481,6 +481,9 @@ pub(in crate::ai::tactics) fn unsupported_effects(action: &PlannedAction) -> Opt
                 Effect::If(_) => support.unsupported.push("if"),
                 Effect::Kill(_) => support.unsupported.push("kill"),
                 Effect::Stabilize(_) => support.unsupported.push("stabilize"),
+                Effect::GrantAction(_) => support.unsupported.push("grant_action"),
+                Effect::ReduceDamage(_) => support.unsupported.push("reduce_damage"),
+                Effect::GrantBonusDie(_) => support.unsupported.push("grant_bonus_die"),
             }
         }
     }

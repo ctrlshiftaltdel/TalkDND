@@ -231,6 +231,16 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-19 — Phase L2.1: Core class features mechanization, generic engine primitives & dual-edition Inspiration
+
+- Replaced placeholder `{note}` class features across `LetsPlay/Rules/combat/{2014,2024}/features.yaml` and `rules.yaml` with data-driven, edition-isolated mechanics backed by generic engine primitives (zero hard-coded class or feature names in `tools/combat-sim/src/`):
+  - `Effect::GrantAction { resource, count, exclude_tags }` (Action Surge: 2014 unrestricted vs 2024 `exclude_tags: [magic, spell]`, enforced fail-closed when spending the granted action).
+  - `TriggerWhen::OnDamageTaken` + `Effect::ReduceDamage` wired into the player reaction pause/resume pipeline (Uncanny Dodge halving damage, Deflect Missiles / 2024 Deflect Attacks).
+  - `PassiveAuraSpec` (`radius_ft`, `include_self`, `side`, `active_while_conscious`, `modifiers`, `immune_conditions`) aggregated spatially via 3D/2D distance (Aura of Protection +CHA to ally saves, Aura of Courage frightened immunity).
+  - Variable resource pool spending (`Cost.variable: true` + CLI `--amount N`, Lay on Hands heal/cure with fail-closed range/pool checks), `Effect::GrantBonusDie` + `CombatantState.bonus_die` + CLI `--use-bi` (Bardic Inspiration: 2014 10-min vs 2024 60-min duration), and `Ability.metamagic` + CLI `--metamagic quickened|subtle|empowered` (Quickened action→bonus + 2024 same-turn slot gate, Subtle V/S suppression bypassing Silence and Counterspell, Empowered damage-die reroll).
+  - `DamageEffect.slot_scale` & `Predicate::TargetCreatureType` (Divine Smite / 2024 Paladin's Smite slot scaling, +1d8 vs undead/fiend, 2014 slot-4 cap vs 2024 bonus action + same-turn slot limit), `Effect::GrantExtraUnarmedStrikes` (Flurry of Blows: 2014 Attack-action gate vs 2024 bonus-only & L10 3 strikes), and `rules.inspiration` + CLI `--use-inspiration` / `--use-heroic-inspiration` (2014 pre-roll Advantage vs 2024 post-roll reroll).
+- Added static validation in `tools/combat-sim/src/content/check/{walker,rules}.rs`, negative static tests in `tools/combat-sim/tests/content.rs`, 9 dual-edition integration tests in `tools/combat-sim/tests/class_features.rs`, and synced `LetsPlay/docs/combat.md`. `STATE_SCHEMA_VERSION` stays `1`, save schema stays `10`, `LetsPlay/AGENTS.md` stays 150 lines, zero new crate dependencies, and Phase J3 remains frozen.
+
 ### 2026-12-19 — Phase L1.3: Standard combat actions (`dodge`, `disengage`, `dash`, `hide`, `help`, `search`, `study`, `drop`, `stand`, `stabilize`, `potion`)
 
 - Delivered all 11 standard 5e/5.5e combat actions as first-class, data-driven `combat-sim` CLI and engine commands (`tools/combat-sim/src/engine/standard_actions.rs`, `cli.rs`, `cli/{game,locks}.rs`, `content/schema/rules.rs`, `content/check/rules.rs`), fully composable inside `combat-sim batch` and guarded by fail-closed pre-checks before spending any action, bonus action, movement, or consumable resource.

@@ -107,6 +107,10 @@ pub struct AttackRequest {
     pub one: bool,
     #[serde(default)]
     pub force: bool,
+    #[serde(default)]
+    pub use_bi: bool,
+    #[serde(default)]
+    pub use_inspiration: bool,
 }
 
 /// One cast (or `use`) of an owned ability.
@@ -162,6 +166,12 @@ pub struct CastRequest {
     /// `cast --sustain`: reactivate an ongoing concentration ability without spending a slot.
     #[serde(default)]
     pub sustain: bool,
+    /// `cast --amount N`: variable pool spend amount.
+    #[serde(default)]
+    pub amount: Option<u32>,
+    /// `cast --metamagic`: applied Metamagic kind.
+    #[serde(default)]
+    pub metamagic: Option<crate::content::schema::MetamagicKind>,
 }
 
 /// Answer to a pending reaction.
@@ -269,6 +279,8 @@ impl AttackRequest {
                 "adjacent": self.adjacent,
                 "one": self.one,
                 "force": self.force,
+                "use_bi": self.use_bi,
+                "use_inspiration": self.use_inspiration,
             }
         })
     }
@@ -300,6 +312,8 @@ impl CastRequest {
                 "no_legendary_resist": self.no_legendary_resist,
                 "use_legendary_resist": self.use_legendary_resist,
                 "sustain": self.sustain,
+                "amount": self.amount,
+                "metamagic": self.metamagic,
             }
         })
     }
@@ -433,6 +447,8 @@ fn run_attack(
                     no_reactions: request.no_reactions,
                     nonlethal: request.nonlethal,
                     one: request.one,
+                    use_bi: request.use_bi,
+                    use_inspiration: request.use_inspiration,
                 };
                 return engine::attack_unarmed(state, &attacker, &target, &options, rng, lines);
             }
@@ -446,6 +462,8 @@ fn run_attack(
                     multi: false,
                     no_reactions: request.no_reactions,
                     nonlethal: request.nonlethal,
+                    use_bi: request.use_bi,
+                    use_inspiration: request.use_inspiration,
                 };
                 return engine::attack_offhand_with_options(
                     state, &attacker, &target, attack, &options, rng, lines,
@@ -458,6 +476,8 @@ fn run_attack(
                     multi: false,
                     no_reactions: request.no_reactions,
                     nonlethal: request.nonlethal,
+                    use_bi: request.use_bi,
+                    use_inspiration: request.use_inspiration,
                 };
                 return engine::attack_adjacent_with_options(
                     state, &attacker, &target, attack, &options, rng, lines,
@@ -469,6 +489,8 @@ fn run_attack(
                 multi: request.multi,
                 no_reactions: request.no_reactions,
                 nonlethal: request.nonlethal,
+                use_bi: request.use_bi,
+                use_inspiration: request.use_inspiration,
             };
             if request.one {
                 return engine::attack_one(state, &attacker, &target, attack, &options, rng, lines);
@@ -532,6 +554,8 @@ fn run_cast(
                 no_legendary_resist: request.no_legendary_resist,
                 use_legendary_resist: request.use_legendary_resist,
                 sustain: request.sustain,
+                amount: request.amount,
+                metamagic: request.metamagic,
             };
             state.nonlethal_request = request.nonlethal;
             engine::use_ability_with_manual_confirmation(

@@ -17,6 +17,7 @@ pub(super) struct Walker<'a> {
     pub(super) scene_triggers: Option<BTreeSet<String>>,
     pub(super) current_ability: Option<&'a Ability>,
     pub(super) in_on_spell_cast_reaction: bool,
+    pub(super) in_on_damage_taken: bool,
 }
 
 impl<'a> Walker<'a> {
@@ -37,6 +38,7 @@ impl<'a> Walker<'a> {
             scene_triggers: None,
             current_ability: None,
             in_on_spell_cast_reaction: false,
+            in_on_damage_taken: false,
         }
     }
 
@@ -323,6 +325,51 @@ impl<'a> Walker<'a> {
                     "ability `{}` sustained_action.immune_on_save_success requires a Save effect",
                     ability.id
                 ));
+            }
+        }
+        if let Some(aura) = &ability.aura {
+            if ability.activation != Activation::Passive {
+                self.error(format!(
+                    "ability `{}` `aura` requires `activation: passive`",
+                    ability.id
+                ));
+            }
+            if aura.radius_ft <= 0 {
+                self.error(format!(
+                    "ability `{}` `aura.radius_ft` must be positive (got {})",
+                    ability.id, aura.radius_ft
+                ));
+            }
+            if aura.modifiers.is_empty() && aura.condition_immunities.is_empty() {
+                self.error(format!(
+                    "ability `{}` `aura` must declare at least one modifier or condition immunity",
+                    ability.id
+                ));
+            }
+            self.modifiers(&aura.modifiers);
+            for condition in &aura.condition_immunities {
+                self.condition_ref(condition);
+            }
+        }
+        if let Some(scale) = &ability.slot_scale {
+            match scale.per_level_dice.parse::<crate::dice::DiceExpr>() {
+                Ok(parsed) if parsed.terms.iter().any(|term| term.0 > 0) => {}
+                Ok(_) => self.error(format!(
+                    "ability `{}` `slot_scale.per_level_dice` `{}` must contain at least one die",
+                    ability.id, scale.per_level_dice
+                )),
+                Err(error) => self.error(format!(
+                    "ability `{}` `slot_scale.per_level_dice` `{}` is invalid: {error}",
+                    ability.id, scale.per_level_dice
+                )),
+            }
+            if let Some(max_slot) = scale.max_slot_level {
+                if max_slot == 0 || max_slot > 9 {
+                    self.error(format!(
+                        "ability `{}` `slot_scale.max_slot_level` must be in 1..=9 (got {max_slot})",
+                        ability.id
+                    ));
+                }
             }
         }
         let prev_ability = self.current_ability.replace(ability);
@@ -661,11 +708,14 @@ impl<'a> Walker<'a> {
             || self
                 .current_ability
                 .is_some_and(|ability| ability.activation == Activation::Reaction);
-        let prev = self.in_on_spell_cast_reaction;
+        let prev_spell = self.in_on_spell_cast_reaction;
+        let prev_dmg = self.in_on_damage_taken;
         self.in_on_spell_cast_reaction =
             trigger.on == super::schema::TriggerWhen::OnSpellCast && is_reaction;
+        self.in_on_damage_taken = trigger.on == super::schema::TriggerWhen::OnDamageTaken;
         self.effects(&trigger.effects);
-        self.in_on_spell_cast_reaction = prev;
+        self.in_on_spell_cast_reaction = prev_spell;
+        self.in_on_damage_taken = prev_dmg;
     }
 
     fn modifiers(&mut self, modifiers: &[Modifier]) {
@@ -903,6 +953,75 @@ impl<'a> Walker<'a> {
                     self.expression(&mishap.dice, "teleport mishap_damage dice");
                 }
             }
+            Effect::GrantAction(grant) => {
+                if grant.count == 0 && grant.count_at_level.is_empty() {
+                    self.error("`grant_action.count` must be at least 1");
+                }
+                for (&level, &count) in &grant.count_at_level {
+                    if level == 0 {
+                        self.error(
+                            "`grant_action.count_at_level` key 0 is invalid; keys must be >= 1",
+                        );
+                    }
+                    if count == 0 {
+                        self.error(format!(
+                            "`grant_action.count_at_level[{level}]` must be at least 1"
+                        ));
+                    }
+                }
+            }
+            Effect::ReduceDamage(reduce) => {
+                if !self.in_on_damage_taken {
+                    self.error(
+                        "`reduce_damage` is only allowed inside an `on: on_damage_taken` trigger",
+                    );
+                }
+                match (reduce.half, &reduce.dice) {
+                    (true, None) => {}
+                    (false, Some(dice)) => self.expression(dice, "reduce_damage dice"),
+                    (true, Some(_)) => {
+                        self.error("`reduce_damage` cannot specify both `half: true` and `dice`");
+                    }
+                    (false, None) => {
+                        self.error("`reduce_damage` must specify either `half: true` or `dice`");
+                    }
+                }
+            }
+            Effect::GrantBonusDie(grant) => {
+                if grant.id.trim().is_empty() {
+                    self.error("`grant_bonus_die.id` must not be empty");
+                }
+                match grant.die.parse::<crate::dice::DiceExpr>() {
+                    Ok(parsed) if parsed.terms.iter().any(|term| term.0 > 0) => {}
+                    Ok(_) => self.error(format!(
+                        "`grant_bonus_die.die` `{}` must contain at least one die",
+                        grant.die
+                    )),
+                    Err(error) => self.error(format!(
+                        "`grant_bonus_die.die` `{}` is invalid: {error}",
+                        grant.die
+                    )),
+                }
+                for (&level, die) in &grant.die_by_level {
+                    if level == 0 {
+                        self.error(
+                            "`grant_bonus_die.die_by_level` key 0 is invalid; keys must be >= 1",
+                        );
+                    }
+                    match die.parse::<crate::dice::DiceExpr>() {
+                        Ok(parsed) if parsed.terms.iter().any(|term| term.0 > 0) => {}
+                        Ok(_) => self.error(format!(
+                            "`grant_bonus_die.die_by_level[{level}]` `{die}` must contain at least one die"
+                        )),
+                        Err(error) => self.error(format!(
+                            "`grant_bonus_die.die_by_level[{level}]` `{die}` is invalid: {error}"
+                        )),
+                    }
+                }
+                if grant.duration_minutes == 0 {
+                    self.error("`grant_bonus_die.duration_minutes` must be at least 1");
+                }
+            }
         }
     }
 
@@ -953,6 +1072,16 @@ impl<'a> Walker<'a> {
                     "{label} costs unknown resource `{}`",
                     cost.resource
                 ));
+            }
+        }
+        if let Some(min_amount) = cost.min_amount {
+            if !cost.variable {
+                self.error(format!(
+                    "{label} `cost.min_amount` requires `cost.variable: true`"
+                ));
+            }
+            if min_amount == 0 {
+                self.error(format!("{label} `cost.min_amount` must be at least 1"));
             }
         }
     }

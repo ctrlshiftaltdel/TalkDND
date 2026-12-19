@@ -1,6 +1,7 @@
 # 2024 (SRD 5.2.1): surprised creatures roll initiative with Disadvantage.
 rules:
   surprise: {initiative_disadvantage: true}
+  inspiration: {mode: post_roll_reroll, resource: heroic-inspiration}
   # 2024 (SRD 5.2.1): ritual casting is an edition-level rule — a prepared
   # spell with the Ritual tag can be cast as a ritual, no class feature
   # needed. Wizard's Ritual Adept (book spells, unprepared) lives in the

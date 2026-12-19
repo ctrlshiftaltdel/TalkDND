@@ -91,6 +91,29 @@ pub struct CombatantState {
     /// Legendary Action. Additive: omitted in legacy states.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub legendary_after_turn_token: Option<u64>,
+    /// Extra actions granted for the current turn (e.g. Action Surge). Additive.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub extra_actions: u32,
+    /// Ability tags excluded when spending an extra action (e.g. 2024 `magic`/`spell`). Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_action_exclude_tags: Vec<String>,
+    /// Extra unarmed strikes granted for the current turn (e.g. Flurry of Blows). Additive.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub extra_unarmed_strikes: u32,
+    /// Consumable bonus dice currently held by this combatant (e.g. Bardic Inspiration). Additive.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bonus_dice: Vec<BonusDieState>,
+}
+
+/// A consumable bonus die granted by a feature (e.g. Bardic Inspiration).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BonusDieState {
+    pub id: String,
+    pub die: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub remaining_rounds: u32,
 }
 
 impl CombatantState {

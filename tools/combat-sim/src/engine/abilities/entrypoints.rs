@@ -69,6 +69,8 @@ pub(crate) fn use_ability_with_manual_confirmation(
             manual_confirmation,
             zone: prepared.zone,
             sustain: options.sustain,
+            amount: options.amount,
+            metamagic: options.metamagic,
         },
         AbilitySettlement {
             action_spent: false,
@@ -153,6 +155,8 @@ fn prepare_ability_use(
         multi: false,
         no_reactions: options.no_reactions,
         nonlethal: options.nonlethal,
+        use_bi: false,
+        use_inspiration: false,
     };
     Ok(PreparedAbilityUse {
         source,
@@ -258,6 +262,8 @@ pub(crate) fn use_legendary_action_with_manual_confirmation(
             resolved.ability.cost = Some(AbilityCost {
                 resource: LEGENDARY_ACTIONS_RESOURCE.to_string(),
                 amount: 1,
+                variable: false,
+                min_amount: None,
             });
         }
     }
@@ -284,6 +290,8 @@ pub(crate) fn use_legendary_action_with_manual_confirmation(
             manual_confirmation,
             zone: prepared.zone,
             sustain: false,
+            amount: options.amount,
+            metamagic: options.metamagic,
         },
         AbilitySettlement {
             action_spent: true,
@@ -438,6 +446,8 @@ pub(crate) fn use_lair_action_with_manual_confirmation(
             manual_confirmation,
             zone: prepared.zone,
             sustain: false,
+            amount: options.amount,
+            metamagic: options.metamagic,
         },
         AbilitySettlement {
             action_spent: true,

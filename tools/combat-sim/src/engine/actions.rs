@@ -782,20 +782,38 @@ pub fn attack_unarmed(
     }
     let profile = unarmed_profile(state, attacker)?;
     ensure_melee_reachable(state, attacker, target, profile.reach)?;
-    let remaining = begin_attack_slots(state, attacker)?;
-    let attacks = if options.one {
-        1.min(remaining)
-    } else {
-        remaining
-    };
-    consume_attack_slots(state, attacker, attacks);
-    if options.one && remaining > 1 {
-        log.log(format_args!(
-            "{} uses one Unarmed Strike; {} Attack action attack(s) remain",
-            state.combatants[attacker].name,
-            remaining - 1
-        ));
+    if options.use_bi {
+        ensure_bonus_die_available(state, attacker)?;
     }
+    if options.use_inspiration {
+        ensure_inspiration_available(state, attacker)?;
+    }
+    let attacks = if state.combatants[attacker].extra_unarmed_strikes > 0 {
+        let bonus_strikes = state.combatants[attacker].extra_unarmed_strikes;
+        let to_take = if options.one { 1 } else { bonus_strikes };
+        state.combatants[attacker].extra_unarmed_strikes -= to_take;
+        log.log(format_args!(
+            "{} uses {to_take} extra Unarmed Strike(s) ({} remaining)",
+            state.combatants[attacker].name, state.combatants[attacker].extra_unarmed_strikes
+        ));
+        to_take
+    } else {
+        let remaining = begin_attack_slots(state, attacker)?;
+        let attacks = if options.one {
+            1.min(remaining)
+        } else {
+            remaining
+        };
+        consume_attack_slots(state, attacker, attacks);
+        if options.one && remaining > 1 {
+            log.log(format_args!(
+                "{} uses one Unarmed Strike; {} Attack action attack(s) remain",
+                state.combatants[attacker].name,
+                remaining - 1
+            ));
+        }
+        attacks
+    };
 
     if attacks > 1 {
         log.log(format_args!(
@@ -803,13 +821,6 @@ pub fn attack_unarmed(
             state.combatants[attacker].name
         ));
     }
-    let attack_options = AttackOptions {
-        advantage: options.advantage,
-        disadvantage: options.disadvantage,
-        multi: false,
-        no_reactions: options.no_reactions,
-        nonlethal: options.nonlethal,
-    };
     for attack_number in 1..=attacks {
         if state.combatants[target].is_dead() {
             log.log(format_args!(
@@ -821,6 +832,15 @@ pub fn attack_unarmed(
         if attacks > 1 {
             log.log(format_args!("attack {attack_number}/{attacks}"));
         }
+        let attack_options = AttackOptions {
+            advantage: options.advantage,
+            disadvantage: options.disadvantage,
+            multi: false,
+            no_reactions: options.no_reactions,
+            nonlethal: options.nonlethal,
+            use_bi: attack_number == 1 && options.use_bi,
+            use_inspiration: attack_number == 1 && options.use_inspiration,
+        };
         resolve_attack(
             state,
             attacker,
@@ -945,6 +965,12 @@ pub fn attack_offhand_with_options(
         );
     }
     ensure_melee_reachable(state, attacker, target, profile.reach)?;
+    if options.use_bi {
+        ensure_bonus_die_available(state, attacker)?;
+    }
+    if options.use_inspiration {
+        ensure_inspiration_available(state, attacker)?;
+    }
     if let Some(mastery_name) = free_offhand_mastery.filter(|_| free_offhand_available) {
         state.combatants[attacker]
             .once_used
@@ -1110,6 +1136,12 @@ pub fn attack_adjacent_with_options(
         );
     };
     ensure_melee_reachable(state, attacker, target, profile.reach)?;
+    if options.use_bi {
+        ensure_bonus_die_available(state, attacker)?;
+    }
+    if options.use_inspiration {
+        ensure_inspiration_available(state, attacker)?;
+    }
     state.combatants[attacker]
         .once_used
         .insert(used_key.to_string(), state.round);

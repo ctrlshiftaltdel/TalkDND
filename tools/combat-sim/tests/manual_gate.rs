@@ -402,6 +402,8 @@ fn cast_request(
         targets: targets.iter().map(|target| target.to_string()).collect(),
         option: None,
         slot,
+        amount: None,
+        metamagic: None,
         material: None,
         ignore_components: false,
         confirm_manual,

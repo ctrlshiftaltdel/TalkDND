@@ -129,6 +129,13 @@ pub(super) fn check_rules(registry: &ContentRegistry, report: &mut CheckReport) 
             "rules.concentration_condition",
         );
     }
+    if let Some(inspiration) = &registry.rules.inspiration {
+        if let Some(resource) = &inspiration.resource {
+            if resource.trim().is_empty() {
+                report.error(source, "rules.inspiration.resource must not be empty");
+            }
+        }
+    }
 }
 
 pub(super) fn check_exhaustion(registry: &ContentRegistry, report: &mut CheckReport) {

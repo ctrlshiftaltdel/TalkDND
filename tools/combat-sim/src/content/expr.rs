@@ -29,6 +29,7 @@ pub const VARIABLES: &[&str] = &[
     "spell_dc",
     "slot_level",
     "attack_mod",
+    "amount",
 ];
 
 /// Values used when evaluating an expression for a specific creature/action.
@@ -44,6 +45,7 @@ pub struct ExprContext {
     pub spell_dc: Option<i32>,
     pub slot_level: Option<i32>,
     pub attack_mod: Option<i32>,
+    pub amount: Option<i32>,
     pub params: BTreeMap<String, String>,
 }
 
@@ -93,6 +95,11 @@ impl ExprContext {
         self
     }
 
+    pub fn with_amount(mut self, amount: i32) -> Self {
+        self.amount = Some(amount);
+        self
+    }
+
     pub fn with_params(mut self, params: BTreeMap<String, String>) -> Self {
         self.params = params;
         self
@@ -138,6 +145,7 @@ impl ExprContext {
             "spell_dc" => optional_variable(name, self.spell_dc),
             "slot_level" => optional_variable(name, self.slot_level),
             "attack_mod" => optional_variable(name, self.attack_mod),
+            "amount" => optional_variable(name, self.amount),
             _ => {
                 if let Some(param) = name.strip_prefix("param.") {
                     if param.is_empty() {
@@ -176,7 +184,7 @@ pub fn evaluate(template: &str, context: &ExprContext) -> Result<(String, DiceEx
 /// result.
 pub fn validate_template(template: &str) -> Result<()> {
     let substituted = substitute(template, |name| {
-        if name == "slot_level" {
+        if name == "slot_level" || name == "amount" {
             Ok("1".to_string())
         } else if VARIABLES.contains(&name) {
             Ok("0".to_string())

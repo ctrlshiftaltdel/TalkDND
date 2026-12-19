@@ -1245,3 +1245,100 @@ rules:
         assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Phase L2.1: class feature primitives & inspiration rules static validation
+// ---------------------------------------------------------------------------
+
+#[test]
+fn l2_1_invalid_class_feature_primitives_and_inspiration_fail_content_check() {
+    let yaml = r#"
+rules:
+  inspiration:
+    mode: post_roll_reroll
+    resource: "   "
+abilities:
+  - id: bad-grant-action
+    activation: bonus
+    effects:
+      - grant_action:
+          resource: action
+          count: 0
+  - id: bad-grant-level
+    activation: bonus
+    effects:
+      - grant_action:
+          resource: unarmed_strike
+          count: 2
+          count_at_level: {0: 2, 10: 0}
+  - id: bad-reduce-outside-trigger
+    activation: reaction
+    effects:
+      - reduce_damage:
+          half: true
+  - id: bad-reduce-both
+    activation: reaction
+    triggers:
+      - on: on_damage_taken
+        effects:
+          - reduce_damage:
+              half: true
+              dice: "1d10"
+  - id: bad-reduce-neither
+    activation: reaction
+    triggers:
+      - on: on_damage_taken
+        effects:
+          - reduce_damage: {}
+  - id: bad-bonus-die
+    activation: bonus
+    effects:
+      - grant_bonus_die:
+          id: ""
+          die: "5"
+          die_by_level: {0: "1d8", 5: "not-dice"}
+          duration_minutes: 0
+  - id: bad-aura
+    activation: action
+    aura:
+      radius_ft: 0
+      condition_immunities: []
+  - id: bad-slot-scale
+    activation: bonus
+    slot_scale:
+      per_level_dice: "5"
+      max_slot_level: 10
+  - id: bad-variable-cost
+    activation: action
+    cost:
+      resource: pool
+      amount: 1
+      variable: false
+      min_amount: 0
+"#;
+    let library = SpellLibrary::new(yaml);
+    let text = library.messages();
+    for expected in [
+        "rules.inspiration.resource must not be empty",
+        "`grant_action.count` must be at least 1",
+        "`grant_action.count_at_level` key 0 is invalid; keys must be >= 1",
+        "`grant_action.count_at_level[10]` must be at least 1",
+        "`reduce_damage` is only allowed inside an `on: on_damage_taken` trigger",
+        "`reduce_damage` cannot specify both `half: true` and `dice`",
+        "`reduce_damage` must specify either `half: true` or `dice`",
+        "`grant_bonus_die.id` must not be empty",
+        "`grant_bonus_die.die` `5` must contain at least one die",
+        "`grant_bonus_die.die_by_level` key 0 is invalid; keys must be >= 1",
+        "`grant_bonus_die.die_by_level[5]` `not-dice` is invalid",
+        "`grant_bonus_die.duration_minutes` must be at least 1",
+        "`aura` requires `activation: passive`",
+        "`aura.radius_ft` must be positive (got 0)",
+        "`aura` must declare at least one modifier or condition immunity",
+        "`slot_scale.per_level_dice` `5` must contain at least one die",
+        "`slot_scale.max_slot_level` must be in 1..=9 (got 10)",
+        "`cost.min_amount` requires `cost.variable: true`",
+        "`cost.min_amount` must be at least 1",
+    ] {
+        assert!(text.contains(expected), "missing `{expected}` in:\n{text}");
+    }
+}

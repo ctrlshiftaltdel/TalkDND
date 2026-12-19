@@ -2,6 +2,7 @@
 
 use super::*;
 use serde::{de, Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 
 /// One primitive effect. Exactly one map key selects the effect.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -29,6 +30,9 @@ pub enum Effect {
     Kill(KillEffect),
     Teleport(TeleportEffect),
     Stabilize(StabilizeEffect),
+    GrantAction(GrantActionEffect),
+    ReduceDamage(ReduceDamageEffect),
+    GrantBonusDie(GrantBonusDieEffect),
 }
 
 const EFFECT_KEYS: &[&str] = &[
@@ -54,6 +58,9 @@ const EFFECT_KEYS: &[&str] = &[
     "kill",
     "teleport",
     "stabilize",
+    "grant_action",
+    "reduce_damage",
+    "grant_bonus_die",
 ];
 
 impl<'de> Deserialize<'de> for Effect {
@@ -105,6 +112,9 @@ impl<'de> Deserialize<'de> for Effect {
                     "kill" => Effect::Kill(map.next_value()?),
                     "teleport" => Effect::Teleport(map.next_value()?),
                     "stabilize" => Effect::Stabilize(map.next_value()?),
+                    "grant_action" => Effect::GrantAction(map.next_value()?),
+                    "reduce_damage" => Effect::ReduceDamage(map.next_value()?),
+                    "grant_bonus_die" => Effect::GrantBonusDie(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, EFFECT_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -337,6 +347,73 @@ pub struct StabilizeEffect {
     pub exclude_creature_types: Vec<String>,
 }
 
+/// Resource type granted by [`GrantActionEffect`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GrantActionResource {
+    Action,
+    BonusAction,
+    UnarmedStrike,
+}
+
+/// Grants extra actions, bonus actions, or unarmed strikes for the current turn.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantActionEffect {
+    pub resource: GrantActionResource,
+    #[serde(default = "default_repeat")]
+    pub count: u32,
+    /// Optional character-level thresholds overriding `count` (highest key <= level wins).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub count_at_level: BTreeMap<u8, u32>,
+    /// Optional ability tags forbidden when spending the granted action (e.g. 2024 `["magic", "spell"]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_tags: Vec<String>,
+    /// When true, the actor must have already taken the Attack action this turn.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub require_attack_action: bool,
+}
+
+/// Reduces incoming damage inside an `on_damage_taken` trigger before HP subtraction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReduceDamageEffect {
+    /// Halve the incoming damage (floor division).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub half: bool,
+    /// Optional dice/expression subtracted from incoming damage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dice: Option<ExprValue>,
+    /// Optional damage type filter; empty means any damage type.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub damage_types: Vec<DamageType>,
+    /// Restrict reduction to ranged attacks only.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ranged_only: bool,
+    /// Restrict reduction to attacks (default `true`).
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub attack_only: bool,
+}
+
+/// Grants a consumable bonus die (e.g. Bardic Inspiration) to a combatant.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GrantBonusDieEffect {
+    pub id: String,
+    pub die: String,
+    /// Optional character-level scaling table (highest key <= actor level wins).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub die_by_level: BTreeMap<u8, String>,
+    #[serde(default, skip_serializing_if = "is_default_target")]
+    pub to: TargetRef,
+    #[serde(default = "default_bonus_die_minutes")]
+    pub duration_minutes: u32,
+}
+
+fn default_bonus_die_minutes() -> u32 {
+    10
+}
+
 fn is_default_target(target: &TargetRef) -> bool {
     *target == TargetRef::Target
 }
@@ -556,6 +633,12 @@ pub enum Predicate {
     AttackerHasBlindsightOrTruesight(Flag),
     /// True when the attacker's creature_type matches one of the listed types.
     AttackerCreatureType(Vec<String>),
+    /// True when the target's creature_type matches one of the listed types.
+    TargetCreatureType(Vec<String>),
+    /// True when the defender can see the attacker.
+    CanSeeAttacker(Flag),
+    /// True when the actor has already taken the Attack action this turn.
+    AttackActionTaken(Flag),
 }
 
 const PREDICATE_KEYS: &[&str] = &[
@@ -591,6 +674,9 @@ const PREDICATE_KEYS: &[&str] = &[
     "damage_type",
     "attacker_has_blindsight_or_truesight",
     "attacker_creature_type",
+    "target_creature_type",
+    "can_see_attacker",
+    "attack_action_taken",
 ];
 
 impl<'de> Deserialize<'de> for Predicate {
@@ -658,6 +744,9 @@ impl<'de> Deserialize<'de> for Predicate {
                         Predicate::AttackerHasBlindsightOrTruesight(map.next_value()?)
                     }
                     "attacker_creature_type" => Predicate::AttackerCreatureType(map.next_value()?),
+                    "target_creature_type" => Predicate::TargetCreatureType(map.next_value()?),
+                    "can_see_attacker" => Predicate::CanSeeAttacker(map.next_value()?),
+                    "attack_action_taken" => Predicate::AttackActionTaken(map.next_value()?),
                     _ => return Err(de::Error::unknown_variant(&key, PREDICATE_KEYS)),
                 };
                 if let Some(extra) = map.next_key::<String>()? {
@@ -681,6 +770,9 @@ pub struct Modifier {
     pub effect: ModifierEffect,
     #[serde(default)]
     pub value: Option<ExprValue>,
+    /// Optional minimum floor applied to the evaluated modifier bonus (e.g. `min_value: 1` for CHA aura).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_value: Option<i32>,
     /// Optional lower bound on the modified roll total (e.g. `min_total: 1` for Reduce's `-1d4` damage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_total: Option<i32>,

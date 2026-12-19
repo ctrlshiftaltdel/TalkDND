@@ -74,6 +74,12 @@ pub struct AbilityCost {
     pub resource: String,
     #[serde(default = "default_amount")]
     pub amount: u32,
+    /// When true, callers may pass `--amount N` to spend a variable amount from this pool.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub variable: bool,
+    /// Minimum allowed `--amount` when `variable` is true (defaults to 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_amount: Option<u32>,
 }
 
 fn default_amount() -> u32 {
@@ -424,6 +430,43 @@ pub struct SustainedActionSpec {
     pub immune_on_save_success: bool,
 }
 
+/// Passive emanation aura attached to a feature (e.g. save bonus / condition immunity aura).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PassiveAura {
+    pub radius_ft: i32,
+    #[serde(default = "default_true")]
+    pub include_self: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<TargetSide>,
+    #[serde(default = "default_true")]
+    pub active_while_conscious: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<Modifier>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub condition_immunities: Vec<String>,
+}
+
+/// Spellcasting metamagic option declared on a feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetamagicKind {
+    Quickened,
+    Subtle,
+    Empowered,
+}
+
+/// Slot-level scaling for non-spell slot-spending features.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SlotScaleSpec {
+    /// Extra dice added per slot level above base `slot_level` (e.g. `1d8`).
+    pub per_level_dice: String,
+    /// Optional maximum slot level that contributes extra dice (e.g. 4 for 2014 5d8 cap).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_slot_level: Option<u8>,
+}
+
 /// A spell, feature, item action or trap effect.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -438,6 +481,8 @@ pub struct Ability {
     pub cost: Option<AbilityCost>,
     #[serde(default)]
     pub slot_level: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot_scale: Option<SlotScaleSpec>,
     #[serde(default)]
     pub range: Option<i32>,
     #[serde(default)]
@@ -446,6 +491,10 @@ pub struct Ability {
     pub area: Option<AreaSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zone: Option<ZoneSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aura: Option<PassiveAura>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metamagic: Option<MetamagicKind>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sustained_action: Option<SustainedActionSpec>,
     #[serde(default)]

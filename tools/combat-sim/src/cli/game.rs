@@ -683,6 +683,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             dis,
             no_legendary_resist,
             use_legendary_resist,
+            use_bi,
+            use_inspiration,
         } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
@@ -697,6 +699,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         no_legendary_resist,
                         use_legendary_resist,
                         voluntary_fail: false,
+                        use_bi,
+                        use_inspiration,
                     };
                     engine::save_with_options(state, &who, &ability, dc, &options, rng, lines)
                 },
@@ -709,6 +713,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             adv,
             dis,
             bonus,
+            use_bi,
+            use_inspiration,
         } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
@@ -718,13 +724,15 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 &invocation,
                 |state, rng, lines| {
                     let who = canonical_name(state, &who)?;
-                    engine::check(
+                    engine::check_with_options(
                         state,
                         &who,
                         &skill_or_ability,
                         dc,
                         RollMode::from_flags(adv, dis),
                         bonus,
+                        use_bi,
+                        use_inspiration,
                         rng,
                         lines,
                     )
@@ -754,6 +762,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             no_legendary_resist,
             use_legendary_resist,
             sustain,
+            amount,
+            metamagic,
         } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
@@ -778,6 +788,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         no_legendary_resist,
                         use_legendary_resist,
                         sustain,
+                        amount,
+                        metamagic: metamagic.map(Into::into),
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_entry_with_manual_confirmation(
@@ -852,6 +864,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         no_legendary_resist,
                         use_legendary_resist,
                         sustain: false,
+                        amount: None,
+                        metamagic: None,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_legendary_action_with_manual_confirmation(
@@ -923,6 +937,8 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         no_legendary_resist,
                         use_legendary_resist,
                         sustain: false,
+                        amount: None,
+                        metamagic: None,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_lair_action_with_manual_confirmation(
@@ -1579,6 +1595,8 @@ fn run_service_command(
             adjacent,
             one,
             force,
+            use_bi,
+            use_inspiration,
         } => {
             let request = crate::service::AttackRequest {
                 attacker: attacker.clone(),
@@ -1594,6 +1612,8 @@ fn run_service_command(
                 adjacent: *adjacent,
                 one: *one,
                 force: *force,
+                use_bi: *use_bi,
+                use_inspiration: *use_inspiration,
             };
             let response = crate::service::attack(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);
@@ -1621,6 +1641,8 @@ fn run_service_command(
             no_legendary_resist,
             use_legendary_resist,
             sustain,
+            amount,
+            metamagic,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1644,6 +1666,8 @@ fn run_service_command(
                 no_legendary_resist: *no_legendary_resist,
                 use_legendary_resist: *use_legendary_resist,
                 sustain: *sustain,
+                amount: *amount,
+                metamagic: metamagic.map(Into::into),
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

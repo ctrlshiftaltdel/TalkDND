@@ -28,6 +28,33 @@ pub(super) fn apply_damage_rolls(
 }
 
 #[allow(clippy::too_many_arguments)]
+pub(super) fn apply_attack_damage_rolls(
+    state: &mut EncounterState,
+    target: usize,
+    source: usize,
+    rolls: Vec<(RollRecord, String)>,
+    source_tags: &[String],
+    critical: bool,
+    attack_kind: Option<AttackKind>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<i32> {
+    apply_damage_rolls_inner(
+        state,
+        target,
+        source,
+        rolls,
+        source_tags,
+        critical,
+        None,
+        true,
+        attack_kind,
+        rng,
+        log,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_damage_rolls_with_floor(
     state: &mut EncounterState,
     target: usize,
@@ -48,6 +75,7 @@ pub(super) fn apply_damage_rolls_with_floor(
         critical,
         min_hp,
         true,
+        None,
         rng,
         log,
     )
@@ -63,6 +91,7 @@ fn apply_damage_rolls_inner(
     critical: bool,
     min_hp: Option<i32>,
     allow_bond_share: bool,
+    attack_kind: Option<AttackKind>,
     rng: &mut dyn DiceRng,
     log: &mut dyn LogSink,
 ) -> Result<i32> {
@@ -107,6 +136,23 @@ fn apply_damage_rolls_inner(
                 "{name} takes no damage ({})",
                 parts.join("; ")
             ));
+        }
+        return Ok(0);
+    }
+
+    total = run_damage_reduction_reactions(
+        state,
+        target,
+        source,
+        total,
+        &dealt_types,
+        attack_kind,
+        rng,
+        log,
+    )?;
+    if total <= 0 {
+        if log.enabled() {
+            log.log(format_args!("{name} reduces the incoming damage to 0"));
         }
         return Ok(0);
     }
@@ -353,6 +399,7 @@ fn apply_shared_bond_damage(
             false,
             None,
             false,
+            None,
             rng,
             log,
         );
@@ -488,6 +535,173 @@ pub(super) fn add_death_save_failures(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn run_damage_reduction_reactions(
+    state: &mut EncounterState,
+    target: usize,
+    source: usize,
+    mut total: i32,
+    damage_types: &[String],
+    attack_kind: Option<AttackKind>,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<i32> {
+    if total <= 0
+        || state.combatants[target].dormant
+        || state.combatants[target].is_dead()
+        || is_incapacitated(state, target)
+    {
+        return Ok(total);
+    }
+    let abilities = trigger_abilities(state, target, TriggerWhen::OnDamageTaken);
+    if abilities.is_empty() {
+        return Ok(total);
+    }
+    let damage_type = if damage_types.is_empty() {
+        None
+    } else {
+        Some(damage_types.join(","))
+    };
+    for resolved in abilities {
+        for (index, trigger) in resolved.ability.triggers.iter().enumerate() {
+            if trigger.on != TriggerWhen::OnDamageTaken {
+                continue;
+            }
+            let reductions: Vec<&crate::content::schema::ReduceDamageEffect> = trigger
+                .effects
+                .iter()
+                .filter_map(|effect| match effect {
+                    Effect::ReduceDamage(reduce) => Some(reduce),
+                    _ => None,
+                })
+                .collect();
+            if reductions.is_empty() {
+                continue;
+            }
+            let is_reaction =
+                trigger.reaction || resolved.ability.activation == Activation::Reaction;
+            if is_reaction
+                && (!state.combatants[target].has_reaction(state.round)
+                    || has_flag(state, target, ConditionFlag::NoReactions))
+            {
+                continue;
+            }
+            let key = format!("trigger:{target}:{}:{index}", resolved.ability.id);
+            if !trigger_available(state, target, trigger, &key) {
+                continue;
+            }
+            let cost = trigger.cost.as_ref().or(resolved.ability.cost.as_ref());
+            if cost.is_some_and(|cost| !can_afford(state, target, cost)) {
+                continue;
+            }
+            let matches_reduction = reductions.iter().any(|reduce| {
+                if reduce.attack_only && attack_kind.is_none() {
+                    return false;
+                }
+                if reduce.ranged_only && attack_kind != Some(AttackKind::Ranged) {
+                    return false;
+                }
+                if !reduce.damage_types.is_empty() {
+                    let hit_type = damage_types.iter().any(|dt| {
+                        reduce
+                            .damage_types
+                            .iter()
+                            .any(|allowed| allowed.as_str().eq_ignore_ascii_case(dt))
+                    });
+                    if !hit_type {
+                        return false;
+                    }
+                }
+                true
+            });
+            if !matches_reduction {
+                continue;
+            }
+            let mut attack_facts = AttackFacts::default();
+            if let Some(kind) = attack_kind {
+                attack_facts.kind = kind;
+            }
+            let context = PredicateContext {
+                self_idx: target,
+                actor: target,
+                target: Some(target),
+                attacker: Some(source),
+                linked: None,
+                source: None,
+                attack: attack_facts,
+                has_advantage: false,
+                has_disadvantage: false,
+                damage_dealt: total,
+                slot_level: resolved.ability.slot_level,
+                current_attack_total: None,
+                current_ac: None,
+                ability: None,
+                skill: None,
+                damage_type: damage_type.clone(),
+                source_tags: resolved.ability.tags.clone(),
+                source_has_any_component: false,
+            };
+            if let Some(predicate) = &trigger.when {
+                if !eval_predicate(state, predicate, &context) {
+                    continue;
+                }
+            }
+            if is_reaction {
+                let fingerprint = format!("dmg_reduce:{source}:{key}:{total}");
+                if !confirm_player_reaction(state, target, resolved.ability.display_name(), || {
+                    fingerprint
+                }) {
+                    continue;
+                }
+            }
+            if let Some(cost) = cost {
+                if !spend_cost(state, target, cost, log)? {
+                    continue;
+                }
+            }
+            if is_reaction {
+                spend_reaction(state, target, log)?;
+            }
+            mark_trigger_used(state, target, trigger, &key);
+            let target_name = state.combatants[target].name.clone();
+            let before = total;
+            let expr_ctx = score_context(&state.combatants[target]);
+            for reduce in reductions {
+                if reduce.half {
+                    total /= 2;
+                } else if let Some(dice) = &reduce.dice {
+                    let (_, record) = roll_value(&expr_ctx, dice, false, rng)?;
+                    let reduction = record.total.max(0);
+                    total = (total - reduction).max(0);
+                    if log.enabled() {
+                        log.log(format_args!(
+                            "{target_name} uses {} ({}): reduces incoming damage by {reduction} ({before} -> {total})",
+                            resolved.ability.display_name(),
+                            record.text
+                        ));
+                    }
+                }
+            }
+            if log.enabled()
+                && before != total
+                && trigger
+                    .effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::ReduceDamage(r) if r.half))
+            {
+                log.log(format_args!(
+                    "{target_name} uses {} (reaction): halves incoming damage ({before} -> {total})",
+                    resolved.ability.display_name()
+                ));
+            }
+            if total <= 0 {
+                break;
+            }
+        }
+    }
+    Ok(total)
+}
+
 pub(super) fn run_damage_taken_triggers(
     state: &mut EncounterState,
     target: usize,
@@ -509,6 +723,13 @@ pub(super) fn run_damage_taken_triggers(
     for resolved in abilities {
         for (index, trigger) in resolved.ability.triggers.iter().enumerate() {
             if trigger.on != TriggerWhen::OnDamageTaken {
+                continue;
+            }
+            if trigger
+                .effects
+                .iter()
+                .all(|effect| matches!(effect, Effect::ReduceDamage(_)))
+            {
                 continue;
             }
             let key = format!("trigger:{}:{}:{}", target, resolved.ability.id, index);

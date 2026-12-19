@@ -111,6 +111,8 @@ pub(super) struct EffectSource {
     pub(super) name: String,
     pub(super) tags: Vec<String>,
     pub(super) slot_level: Option<i32>,
+    pub(super) amount: Option<i32>,
+    pub(super) empowered_rerolls: Option<u32>,
     pub(super) concentration: bool,
     pub(super) params: BTreeMap<String, String>,
     pub(super) duration: Option<Duration>,
@@ -127,6 +129,8 @@ impl EffectSource {
             name: ability.display_name().to_string(),
             tags: ability.tags.clone(),
             slot_level: ability.slot_level,
+            amount: None,
+            empowered_rerolls: None,
             concentration: ability.concentration,
             params: params
                 .iter()
@@ -756,6 +760,8 @@ pub fn forecast_attack_effect(
         name: "forecast".to_string(),
         tags: tags.to_vec(),
         slot_level,
+        amount: None,
+        empowered_rerolls: None,
         concentration: false,
         params: params
             .iter()
@@ -853,9 +859,18 @@ pub fn save_fail_chance(
                 ModifierEffect::AutoFail => auto_fail = true,
                 ModifierEffect::Bonus | ModifierEffect::Penalty => {
                     if let Some(value) = &collected.modifier.value {
-                        if let Ok(average) =
-                            average_expression(state, target, value, &BTreeMap::new(), None, None)
-                        {
+                        let expr_owner = collected.expr_owner.unwrap_or(target);
+                        if let Ok(mut average) = average_expression(
+                            state,
+                            expr_owner,
+                            value,
+                            &BTreeMap::new(),
+                            None,
+                            None,
+                        ) {
+                            if let Some(min_val) = collected.modifier.min_value {
+                                average = average.max(f64::from(min_val));
+                            }
                             if collected.modifier.effect == ModifierEffect::Penalty {
                                 bonus -= average;
                             } else {
@@ -1183,6 +1198,12 @@ pub(super) fn attack_at_with_limit(
             state.combatants[attacker_index].name
         );
     }
+    if options.use_bi {
+        ensure_bonus_die_available(state, attacker_index)?;
+    }
+    if options.use_inspiration {
+        ensure_inspiration_available(state, attacker_index)?;
+    }
     if options.multi {
         if max_attacks.is_some() {
             bail!("a single attack cannot be combined with multiattack");
@@ -1267,13 +1288,18 @@ pub(super) fn attack_at_with_limit(
             if attacks > 1 {
                 log.log(format_args!("attack {attack_number}/{attacks}"));
             }
+            let step_options = AttackOptions {
+                use_bi: attack_number == 1 && options.use_bi,
+                use_inspiration: attack_number == 1 && options.use_inspiration,
+                ..*options
+            };
             resolve_attack(
                 state,
                 attacker_index,
                 target_index,
                 &profile,
                 None,
-                options,
+                &step_options,
                 rng,
                 log,
                 true,
@@ -1348,13 +1374,43 @@ pub(super) fn spend_action(
     activation: Activation,
     log: &mut dyn LogSink,
 ) -> Result<()> {
+    spend_action_with_tags(state, index, activation, &[], log)
+}
+
+pub(super) fn spend_action_with_tags(
+    state: &mut EncounterState,
+    index: usize,
+    activation: Activation,
+    tags: &[String],
+    log: &mut dyn LogSink,
+) -> Result<()> {
     match activation {
         Activation::Action => {
             if state.combatants[index].action_used {
-                bail!(
-                    "`{}` has already used an action this turn",
-                    state.combatants[index].name
-                );
+                if state.combatants[index].extra_actions == 0 {
+                    bail!(
+                        "`{}` has already used an action this turn",
+                        state.combatants[index].name
+                    );
+                }
+                if let Some(blocked) = state.combatants[index]
+                    .extra_action_exclude_tags
+                    .iter()
+                    .find(|excluded| tags.iter().any(|t| t.eq_ignore_ascii_case(excluded)))
+                {
+                    bail!(
+                        "`{}` cannot spend its extra action on a `{blocked}` action",
+                        state.combatants[index].name
+                    );
+                }
+                state.combatants[index].extra_actions -= 1;
+                if state.combatants[index].extra_actions == 0 {
+                    state.combatants[index].extra_action_exclude_tags.clear();
+                }
+                state.combatants[index]
+                    .once_used
+                    .retain(|key, _| !key.starts_with(ATTACK_SLOT_PREFIX));
+                return Ok(());
             }
             // A whole-action path cannot inherit stale Attack action slots.
             state.combatants[index]
@@ -1423,19 +1479,33 @@ pub(super) fn attack_slots_used(state: &EncounterState, index: usize) -> u32 {
 /// A creature that has not used an action this turn starts the Attack action
 /// and gets `1 + extra_attacks` slots. A creature in the middle of that Attack
 /// action (marked with `turn:attack-action:slot:*`) gets the remaining slots.
-/// Any other action already used this turn fails closed.
+/// If the primary Action is spent but `extra_actions > 0`, consuming one extra
+/// action starts a fresh Attack action.
 pub(super) fn begin_attack_slots(state: &mut EncounterState, index: usize) -> Result<u32> {
     let total = 1u32.saturating_add(extra_attack_count(state, index));
     let used = attack_slots_used(state, index);
     let name = state.combatants[index].name.clone();
     if state.combatants[index].action_used {
+        if used > 0 && used < total {
+            return Ok(total - used);
+        }
+        if state.combatants[index].extra_actions > 0 {
+            state.combatants[index].extra_actions -= 1;
+            if state.combatants[index].extra_actions == 0 {
+                state.combatants[index].extra_action_exclude_tags.clear();
+            }
+            state.combatants[index]
+                .once_used
+                .retain(|key, _| !key.starts_with(ATTACK_SLOT_PREFIX));
+            state.combatants[index]
+                .once_used
+                .insert(turn_key("attack_action_taken"), state.round);
+            return Ok(total);
+        }
         if used == 0 {
             bail!("`{name}` has already used an action this turn");
         }
-        if used >= total {
-            bail!("`{name}` has no Attack action attacks left this turn");
-        }
-        return Ok(total - used);
+        bail!("`{name}` has no Attack action attacks left this turn");
     }
     if used > 0 {
         // A manual action reset opened a new turn without the normal start-of-
@@ -1445,6 +1515,9 @@ pub(super) fn begin_attack_slots(state: &mut EncounterState, index: usize) -> Re
             .retain(|key, _| !key.starts_with(ATTACK_SLOT_PREFIX));
     }
     state.combatants[index].action_used = true;
+    state.combatants[index]
+        .once_used
+        .insert(turn_key("attack_action_taken"), state.round);
     Ok(total)
 }
 

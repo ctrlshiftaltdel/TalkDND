@@ -265,7 +265,7 @@ pub fn continue_long_cast_with_rng(
     cast.spend_turn(state.round)?;
     let spell = state.combatants[actor]
         .find_owned_ability(&state.content, &cast.progress.recipe.spell_id)?;
-    let marker = check_spell_turn(state, actor, &spell.ability, None)?;
+    let marker = check_spell_turn(state, actor, &spell.ability, None, false)?;
     spend_action(state, actor, Activation::Action, log)?;
     record_spell_turn(state, actor, marker);
     let has_any_component = spell.ability.spell.as_ref().is_some_and(|s| {
@@ -339,7 +339,7 @@ pub fn finish_long_cast_with_rng(
         .filter(|level| *level > 0)
         .map(|level| level as u32);
     let resolved = state.combatants[actor].find_owned_ability(&state.content, &recipe.spell_id)?;
-    let marker = check_spell_turn(state, actor, &resolved.ability, recipe.cost.as_ref())?;
+    let marker = check_spell_turn(state, actor, &resolved.ability, recipe.cost.as_ref(), false)?;
     if let Some(cost) = &recipe.cost {
         if !spend_cost(state, actor, cost, log)? {
             bail!("the spell's resource is no longer available");
