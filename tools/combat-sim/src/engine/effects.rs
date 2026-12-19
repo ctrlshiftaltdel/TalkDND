@@ -883,6 +883,10 @@ pub(super) fn save_modifiers_with_tags(
     let mut advantages = Vec::new();
     let mut disadvantages = Vec::new();
     let mut bonuses = Vec::new();
+    if heavy_encumbrance(state, target, Some(ability)) {
+        has_disadvantage = true;
+        disadvantages.push("heavy encumbrance".to_string());
+    }
     let mut auto_fail = false;
     let collected_modifiers =
         collect_modifiers(state, target, ModifierApplies::Save, &context, None);
@@ -1535,6 +1539,10 @@ pub(super) fn check_modifiers(
     let mut advantages = Vec::new();
     let mut disadvantages = Vec::new();
     let mut bonuses = Vec::new();
+    if heavy_encumbrance(state, who, context.ability) {
+        has_disadvantage = true;
+        disadvantages.push("heavy encumbrance".to_string());
+    }
     for collected in collect_modifiers(state, who, ModifierApplies::Check, &context, None) {
         match collected.modifier.effect {
             ModifierEffect::Advantage => {

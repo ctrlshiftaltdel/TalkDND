@@ -494,6 +494,7 @@ pub fn add(
         note: note.map(str::trim).unwrap_or_default().to_string(),
     };
     let id = relation.id.clone();
+    let dm_only = !player_visible(&relation, &entities);
     let line = line_for_save(save, &relation, &entities);
     let mut relations = ledger.relations;
     relations.push(relation);
@@ -504,8 +505,9 @@ pub fn add(
             relations,
         },
     )?;
-    entity::log_line(
+    entity::dm_log_line(
         save,
+        dm_only,
         &format!("关系 {id} 登记：{kind}  {fname}（{fid}）→ {tname}（{tid}），自 {since}"),
     )?;
     Ok(line)
@@ -625,9 +627,12 @@ pub fn end(save: &Path, id: &str, at: Option<&str>, note: Option<&str>) -> Resul
         }
     }
     let line = format!("{}  已结束 {}", rid, until);
+    let entities = entity::load(save)?;
+    let dm_only = !player_visible(&ledger.relations[pos], &entities);
     store(save, &ledger)?;
-    entity::log_line(
+    entity::dm_log_line(
         save,
+        dm_only,
         &format!(
             "关系 {rid} 结束于 {until}（记录保留）{}",
             if note.is_empty() {

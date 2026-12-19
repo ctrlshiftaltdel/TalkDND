@@ -1785,3 +1785,51 @@ fn snapshot_and_restore_cover_sandbox_clocks_supplies_and_continuity_sidecars() 
     assert!(report.clean(), "{:?}", report.lines());
     let _ = fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn inaccessible_covered_tree_cannot_publish_a_checkpoint() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, save) = fixture("scan-denied");
+    let dir = save.join("Characters");
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = checkpoint::run(
+        &root,
+        &save,
+        Cmd::Snapshot {
+            reason: None,
+            json: true,
+        },
+    );
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(result.unwrap_err().to_string().contains("Characters"));
+    assert!(checkpoint::entries(&save).is_empty());
+    assert!(dir.join("tess.md").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn deletion_failure_rolls_back_before_rebaseline_even_in_json_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let (root, save) = fixture("prune-denied");
+    let id = snapshot(&save, None);
+    let dir = save.join("NPCs");
+    fs::write(dir.join("extra.md"), "new").unwrap();
+    fs::write(save.join("canon.md"), "changed").unwrap();
+    let before = fingerprint(&save);
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+    let result = checkpoint::run(
+        &root,
+        &save,
+        Cmd::Restore {
+            id,
+            yes: true,
+            json: true,
+        },
+    );
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(result.unwrap_err().to_string().contains("NPCs/extra.md"));
+    assert_eq!(fingerprint(&save), before);
+    fs::remove_dir_all(root).unwrap();
+}

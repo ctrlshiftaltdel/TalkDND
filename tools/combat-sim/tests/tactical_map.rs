@@ -307,6 +307,21 @@ fn player_map_enforces_fog_of_war_anonymization_and_sense_bypass() {
     ]);
     assert!(ok, "move ogre failed: {err}");
 
+    for flag in [vec![], vec!["--json"]] {
+        let mut args = vec![
+            "--state",
+            state.to_str().unwrap(),
+            "--save",
+            save.to_str().unwrap(),
+            "--player",
+            "turn-brief",
+        ];
+        args.extend(flag);
+        let (ok, out, err) = run_sim(&args);
+        assert!(!ok && err.contains("DM-only"), "{out} {err}");
+        assert!(out.is_empty() && !err.contains("Ogre Boss") && !err.contains("Goblin Sneak"));
+    }
+
     // Player map: Goblin Sneak is visible -> anonymized as M1 with appearance,
     // no real name/HP; Ogre Boss behind wall -> completely hidden!
     let (ok, out, err) = run_sim(&[
@@ -496,5 +511,139 @@ fn totm_map_renders_bands_and_respects_darkness_and_darkvision() {
     assert!(out2.contains("一只戴红帽的矮小绿皮"), "{out2}");
     assert!(!out2.contains("Goblin Sneak"), "{out2}");
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn explicit_rules_persist_for_new_and_quick_with_layered_library() {
+    let dir = temp_dir("edition");
+    let (adv, path) = write_grid_fixture(&dir);
+    let lib = rules_lib();
+    for command in [
+        vec!["new", "--encounter", "cavern-fight"],
+        vec!["quick", "--party", "hero", "--foe", "goblin-sneak"],
+    ] {
+        let path = path.with_file_name(format!("{}.yaml", command[0]));
+        let mut args = vec![
+            "--lib",
+            lib.to_str().unwrap(),
+            "--adventure",
+            adv.to_str().unwrap(),
+            "--state",
+            path.to_str().unwrap(),
+            "--rules",
+            "2014",
+        ];
+        args.extend(command);
+        let (ok, out, err) = run_sim(&args);
+        assert!(ok, "{out} {err}");
+        let state = combat_sim::state::EncounterState::load(&path).unwrap();
+        assert_eq!(state.content.ruleset, "2014");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn balance_distinguishes_defeat_from_party_death() {
+    let dir = temp_dir("balance");
+    let (adv, _) = write_grid_fixture(&dir);
+    let lib = rules_lib();
+    let (ok, out, err) = run_sim(&[
+        "--lib",
+        lib.to_str().unwrap(),
+        "--adventure",
+        adv.to_str().unwrap(),
+        "--rules",
+        "2024",
+        "--seed",
+        "9",
+        "balance",
+        "--party",
+        "hero",
+        "--foe",
+        "ogre-boss:2",
+        "--runs",
+        "12",
+        "--json",
+    ]);
+    assert!(ok, "{out} {err}");
+    let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        report["tpk_pct"], report["party_members"][0]["dead_pct"],
+        "{out}"
+    );
+    assert!(
+        report["enemy_win_pct"].as_f64().unwrap() > report["tpk_pct"].as_f64().unwrap(),
+        "{out}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn combat_manual_form_summon_light_and_swap_examples_run() {
+    let dir = temp_dir("manual");
+    let (adv, path) = write_grid_fixture(&dir);
+    let lib = rules_lib();
+    let base = [
+        "--lib",
+        lib.to_str().unwrap(),
+        "--adventure",
+        adv.to_str().unwrap(),
+        "--state",
+        path.to_str().unwrap(),
+    ];
+    for command in [
+        "new --encounter cavern-fight",
+        "form Hero goblin-sneak --mode wild-shape --temp-hp 8",
+        "form Hero --revert",
+        "light Hero --label torch --bright 20 --dim 20",
+        "light Hero --off",
+        "swap Hero sword",
+        "summon Hero goblin-sneak --cell 4,1 --concentration summon-beast",
+    ] {
+        let mut args = base.to_vec();
+        args.extend(command.split_whitespace());
+        let (ok, out, err) = run_sim(&args);
+        assert!(ok, "{command}: {out} {err}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn explicit_rules_apply_to_simulate_and_content_pack_list() {
+    let dir = temp_dir("rules-sim-pack");
+    let (adv, _) = write_grid_fixture(&dir);
+    let lib = rules_lib();
+    let (ok, out, err) = run_sim(&[
+        "--lib",
+        lib.to_str().unwrap(),
+        "--adventure",
+        adv.to_str().unwrap(),
+        "--rules",
+        "2014",
+        "--seed",
+        "5",
+        "simulate",
+        "--encounter",
+        "cavern-fight",
+        "--party",
+        "hero",
+        "--runs",
+        "1",
+        "--json",
+    ]);
+    assert!(ok, "{out} {err}");
+
+    let (ok, out, err) = run_sim(&[
+        "--lib",
+        lib.to_str().unwrap(),
+        "--rules",
+        "2014",
+        "content",
+        "pack",
+        "list",
+    ]);
+    assert!(ok, "{out} {err}");
+    assert!(out.contains("2014") && !out.contains("2024"), "{out}");
     let _ = fs::remove_dir_all(&dir);
 }

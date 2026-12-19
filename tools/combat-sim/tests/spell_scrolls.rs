@@ -321,3 +321,33 @@ fn higher_level_scroll_rolls_dc_10_plus_level_and_fizzles_or_resolves() {
     assert!(saw_pass, "expected at least one seed to pass DC 13 check");
     assert!(saw_fizzle, "expected at least one seed to fail DC 13 check");
 }
+
+#[test]
+fn scroll_requires_stock_and_can_fall_back_to_generic_stock() {
+    let (_scratch, path, ctx) = build_fixture("stock", 42, "Arcanist");
+    let mut st = EncounterState::load(&path).unwrap();
+    let idx = st.find_index("Arcanist").unwrap();
+    let mut item = st.combatants[idx]
+        .resources
+        .remove("scroll-scroll-bolt")
+        .unwrap();
+    for _ in 0..2 {
+        st.save(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let err = service::cast(&ctx, scroll_req("Arcanist", "scroll-bolt", "Dummy")).unwrap_err();
+        assert!(err.to_string().contains("no remaining scroll"), "{err}");
+        assert_eq!(before, std::fs::read(&path).unwrap());
+        item.current = 0;
+        st.combatants[idx]
+            .resources
+            .insert("scroll-scroll-bolt".into(), item.clone());
+    }
+    item.current = 1;
+    st.combatants[idx]
+        .resources
+        .insert("spell-scroll".into(), item);
+    st.save(&path).unwrap();
+    service::cast(&ctx, scroll_req("Arcanist", "scroll-bolt", "Dummy")).unwrap();
+    let after = EncounterState::load(&path).unwrap();
+    assert_eq!(after.combatants[idx].resources["spell-scroll"].current, 0);
+}

@@ -348,7 +348,7 @@ pub(super) fn combatant_from_creature(
         light_source: None,
         weapon_swapped: false,
         active_weapon: None,
-        carried_weight_lb: None,
+        carried_weight_lb: creature.carried_weight_lb,
     }
 }
 

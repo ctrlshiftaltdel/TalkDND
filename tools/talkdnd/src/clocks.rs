@@ -200,6 +200,8 @@ pub fn store(save: &Path, data: &ClocksFile) -> Result<()> {
 }
 
 fn log_line(save: &Path, line: &str) -> Result<()> {
+    // Preserve the visibility marker on the entire session record.
+    let line = line.replace(['\r', '\n'], " ");
     if let Some(log) = crate::save::latest_log(save) {
         crate::save::append(
             &log,

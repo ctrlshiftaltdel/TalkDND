@@ -54,6 +54,9 @@ pub fn init_with_modes(
         let mut has_disadvantage = modes
             .iter()
             .any(|(target, mode)| *target == index && *mode == RollMode::Disadvantage);
+        if heavy_encumbrance(state, index, Some(AbilityName::Dex)) {
+            has_disadvantage = true;
+        }
         let mut extra_bonus = 0i32;
         if has_modifier_sources(state, index) {
             let context = PredicateContext::for_owner(index);
@@ -247,10 +250,6 @@ pub(super) fn start_turn(
         combatant.once_used.remove(TURN_SLOT_SPELL);
     }
     let mut speed = effective_speed(state, index);
-    let encumbrance_pen = forms_env::encumbrance_speed_penalty(state, index);
-    if encumbrance_pen > 0 {
-        speed = (speed - encumbrance_pen).max(0);
-    }
     if state.is_underwater() && !forms_env::has_swim_speed(&state.combatants[index]) {
         speed /= 2;
     }

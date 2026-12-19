@@ -622,16 +622,19 @@ fn house_rules_authorizes_bastion(save: &Path) -> bool {
     let Ok(text) = fs::read_to_string(save.join("house-rules.md")) else {
         return false;
     };
-    let lower = text.to_ascii_lowercase();
-    lower.contains("bastion") || text.contains("堡垒")
+    text.lines().any(|line| {
+        let line = line.trim();
+        let directive = line.strip_prefix("- ").unwrap_or(line).trim();
+        directive.eq_ignore_ascii_case("bastion: enabled") || directive == "堡垒：启用"
+    })
 }
 
 fn check_edition_gate(save: &Path, allow_house_rule: bool) -> Result<()> {
-    let edition = crate::save::edition(save).unwrap_or_else(|_| "2024".to_string());
+    let edition = crate::save::edition(save)?;
     if edition == "2014" && !allow_house_rule && !house_rules_authorizes_bastion(save) {
         bail!(
             "当前存档为 2014 规则集（5e），堡垒（Bastion）属于 2024 DMG 规则；\
-             如需作为房规启用，请在 `house-rules.md` 写明授权或传入 `--allow-house-rule`（未写入任何文件）"
+             如需作为房规启用，请在 `house-rules.md` 单独写一行 `bastion: enabled`（或 `堡垒：启用`），或传入 `--allow-house-rule`（未写入任何文件）"
         );
     }
     Ok(())
@@ -1239,6 +1242,21 @@ mod tests {
         assert!(err.to_string().contains("2014"), "{err}");
         assert!(!path(&dir).exists());
 
+        let rules = dir.join("house-rules.md");
+        for text in [
+            "本桌禁止使用堡垒规则。",
+            "No Bastion allowed",
+            "bastion: disabled",
+            "do not set bastion: enabled",
+        ] {
+            fs::write(&rules, text).unwrap();
+            assert!(check_edition_gate(&dir, false).is_err(), "{text}");
+        }
+        for text in ["# Rules\n- Bastion: enabled", "堡垒：启用"] {
+            fs::write(&rules, text).unwrap();
+            check_edition_gate(&dir, false).unwrap();
+        }
+        fs::write(&rules, "").unwrap();
         // Authorized via --allow-house-rule succeeds.
         run(
             &dir,

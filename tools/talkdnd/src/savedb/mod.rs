@@ -93,7 +93,7 @@ pub enum Cmd {
         /// Structured table to query: entities | clocks | memory | sandbox
         #[arg(value_enum)]
         table: QueryTable,
-        /// Include DM-only entries (for `entities`, hides `dm_only` unless set)
+        /// Include hidden entities, agendas, clocks and non-player memories
         #[arg(long)]
         include_dm: bool,
         /// Output machine-readable JSON

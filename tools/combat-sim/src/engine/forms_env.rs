@@ -227,9 +227,38 @@ pub fn summon_creature(
 
     let caster_canonical = state.combatants[caster_idx].name.clone();
     let caster_side = state.combatants[caster_idx].side.clone();
+    if zone_override.is_some() && cell_override.is_some() {
+        bail!("choose either --cell or --zone");
+    }
     let (zone, pos) = if let Some([x, y]) = cell_override {
+        let space = state
+            .space()
+            .ok_or_else(|| anyhow!("--cell requires a grid"))?;
+        if space.mode() != SceneMode::Grid {
+            bail!("--cell requires a grid");
+        }
+        let occupied: BTreeSet<_> = spatial_bodies(state)
+            .into_iter()
+            .flat_map(|(_, body)| body.cells())
+            .map(|cell| (cell.x, cell.y))
+            .collect();
+        let footprint = Footprint::for_size(scaled.size());
+        for dy in 0..footprint.depth as i32 {
+            for dx in 0..footprint.width as i32 {
+                let (cx, cy) = (x.saturating_add(dx), y.saturating_add(dy));
+                if !space.contains(&Position::cell(cx, cy)) || occupied.contains(&(cx, cy)) {
+                    bail!("invalid or occupied summon cell ({cx},{cy})");
+                }
+            }
+        }
         (format!("({x},{y})"), Position::Cell { x, y })
     } else if let Some(z) = zone_override {
+        if !state
+            .space()
+            .is_some_and(|s| s.mode() == SceneMode::Zones && s.has_zone(z))
+        {
+            bail!("unknown summon zone or non-zone scene: {z}");
+        }
         (
             z.to_string(),
             Position::Zone {
@@ -273,6 +302,7 @@ pub fn summon_creature(
 
     let max_hp = scaled.max_hp().max(1);
     let walk = scaled.speed().walk.max(0);
+    let carried_weight_lb = scaled.carried_weight_lb;
     let summon_state = CombatantState {
         creature: Arc::new(scaled),
         name: name.clone(),
@@ -315,7 +345,7 @@ pub fn summon_creature(
         light_source: None,
         weapon_swapped: false,
         active_weapon: None,
-        carried_weight_lb: None,
+        carried_weight_lb,
     };
 
     let new_idx = state.combatants.len();
@@ -492,11 +522,40 @@ pub fn mount_creature(
     if state.combatants[rider_idx].mount.is_some() {
         bail!("{} is already mounted", state.combatants[rider_idx].name);
     }
-    let mount_pos = state.combatants[mount_idx].position();
+    let rider = &state.combatants[rider_idx];
+    let mount = &state.combatants[mount_idx];
+    if rider.side != mount.side || rider.hp <= 0 || mount.hp <= 0 {
+        bail!("mounting requires a willing ally and both creatures above 0 HP");
+    }
+    if mount.mount.is_some()
+        || state.combatants.iter().any(|c| {
+            c.mount.as_ref().is_some_and(|link| {
+                link.mount_name.eq_ignore_ascii_case(&mount.name)
+                    || link.mount_name.eq_ignore_ascii_case(&rider.name)
+            })
+        })
+    {
+        bail!("mount already in use");
+    }
+    let mount_pos = mount.position();
+    let rider_pos = rider.position();
+    let space = state
+        .space()
+        .ok_or_else(|| anyhow!("mounting requires a scene"))?;
+    let cover = spatial_cover_result(state, rider_idx, mount_idx)
+        .map(|result| result.degree)
+        .unwrap_or_else(|| space.cover(&rider_pos, &mount_pos));
+    if !spatial_can_reach(state, rider_idx, mount_idx, 5)
+        .unwrap_or_else(|| space.can_reach(&rider_pos, &mount_pos, 5))
+        || cover == Cover::Total
+    {
+        bail!("mount must be reachable within 5 feet");
+    }
     let mount_zone = state.combatants[mount_idx].zone.clone();
     let mount_canonical = state.combatants[mount_idx].name.clone();
     let rider_canonical = state.combatants[rider_idx].name.clone();
 
+    state.combatants[rider_idx].pose = None;
     state.combatants[rider_idx].pos = Some(mount_pos);
     state.combatants[rider_idx].zone = mount_zone;
     state.combatants[rider_idx].mount = Some(MountLink {
@@ -608,6 +667,7 @@ pub(super) fn sync_mounted_position(state: &mut EncounterState, moved_idx: usize
             .as_ref()
             .is_some_and(|m| m.mount_name.eq_ignore_ascii_case(&moved_name));
         if rides_moved {
+            state.combatants[idx].pose = None;
             state.combatants[idx].pos = moved_pos.clone();
             state.combatants[idx].zone = moved_zone.clone();
         }
@@ -620,6 +680,7 @@ pub(super) fn sync_mounted_position(state: &mut EncounterState, moved_idx: usize
                 .iter()
                 .position(|c| c.name.eq_ignore_ascii_case(&link.mount_name))
             {
+                state.combatants[mount_idx].pose = None;
                 state.combatants[mount_idx].pos = moved_pos;
                 state.combatants[mount_idx].zone = moved_zone;
             }
@@ -791,7 +852,7 @@ pub(super) fn underwater_attack_disadvantage(
 }
 
 /// Optional Encumbrance rule (`STR * 15` lbs max carry capacity; off by default).
-/// When enabled and `carried_weight_lb > STR * 15.0`, returns a speed penalty in feet.
+/// Variant encumbrance applies strictly above 5 and 10 pounds per STR point.
 pub fn encumbrance_speed_penalty(state: &EncounterState, idx: usize) -> i32 {
     if !state.encounter_options.encumbrance {
         return 0;
@@ -806,12 +867,22 @@ pub fn encumbrance_speed_penalty(state: &EncounterState, idx: usize) -> i32 {
         .and_then(|a| a.get("str"))
         .copied()
         .unwrap_or(10) as f64;
-    let max_carry = str_score * 15.0;
-    if weight > max_carry {
+    if weight > str_score * 10.0 {
         20
-    } else if weight > str_score * 10.0 {
+    } else if weight > str_score * 5.0 {
         10
     } else {
         0
     }
+}
+
+pub(super) fn heavy_encumbrance(
+    state: &EncounterState,
+    idx: usize,
+    ability: Option<AbilityName>,
+) -> bool {
+    matches!(
+        ability,
+        Some(AbilityName::Str | AbilityName::Dex | AbilityName::Con)
+    ) && encumbrance_speed_penalty(state, idx) == 20
 }

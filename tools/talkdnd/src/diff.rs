@@ -173,7 +173,7 @@ impl Side {
         }
         if crate::clocks::path(dir).is_file() {
             if let Ok(cf) = crate::clocks::load(dir) {
-                for c in cf.clocks {
+                for c in cf.clocks.into_iter().filter(|c| !c.dm_only) {
                     side.clocks.insert(
                         c.id,
                         format!("{} {}/{} [{}]", c.name, c.filled, c.segments, c.status.zh()),

@@ -365,7 +365,7 @@ pub(super) fn spatial_distance_to_position(
     Some(crate::space::body_distance(&from, &to, &profile).feet)
 }
 
-pub(super) fn effective_speed(state: &EncounterState, index: usize) -> i32 {
+pub(crate) fn effective_speed(state: &EncounterState, index: usize) -> i32 {
     let base = state.combatants[index].base_speed();
     effective_speed_from(state, index, base)
 }
@@ -466,7 +466,7 @@ fn effective_speed_with_halving(
     {
         return 0;
     }
-    let mut speed = base;
+    let mut speed = base.saturating_sub(encumbrance_speed_penalty(state, index));
     if has_modifier_sources(state, index) {
         let modifiers = collect_modifiers(
             state,

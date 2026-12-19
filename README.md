@@ -42,6 +42,8 @@ Windows 是 `LetsPlay\bin\combat-sim.exe roll 1d20+5`。macOS 第一次运行若
 
 四个 Rust crate 由根 `Cargo.toml` 组成一个 Workspace，共用一份 `Cargo.lock`、`[workspace.package]` 版本 / edition / license 和 release profile。构建产物统一在根 `target/`（不入库）。
 
+在 macOS 上，可先用 `probe=$(mktemp -d) && xattr "$probe" && rmdir "$probe"` 检查临时目录的扩展属性。如果系统会自动添加 `com.apple.provenance`，成长备份无法原样保留该属性，可能导致 `advancement_commit`、`advancement_publish`、`advancement_recovery` 和 `advancement_sidecar_migrate` 测试失败。请对照同一提交的 Linux CI 结果，保留备份元数据检查。
+
 ```bash
 # Rust：格式、lint、测试（整个 Workspace，四个 crate）
 cargo fmt --all --check

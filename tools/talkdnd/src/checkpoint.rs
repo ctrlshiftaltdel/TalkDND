@@ -612,6 +612,26 @@ fn restore_inner(
         }
         i += 1;
     }
+    // 4. Deletion is part of the same commit as replacement. A partial
+    // restore must never be recorded as the new integrity baseline.
+    let mut deleted = Vec::new();
+    if commit_err.is_none() {
+        let prune = || -> Result<Vec<String>> {
+            let mut removed = Vec::new();
+            for (rel_path, path) in covered_files(save)? {
+                if !cm.files.contains_key(&rel_path) {
+                    fs::remove_file(&path)
+                        .with_context(|| format!("删除快照后新增文件 {rel_path} 失败"))?;
+                    removed.push(rel_path);
+                }
+            }
+            Ok(removed)
+        };
+        match prune() {
+            Ok(removed) => deleted = removed,
+            Err(err) => commit_err = Some(err),
+        }
+    }
     if let Some(err) = commit_err {
         // Remove the not-yet-committed temp files; failures are reported so
         // the message never claims a state it did not verify.
@@ -668,19 +688,6 @@ fn restore_inner(
                     msg,
                 ));
             }
-        }
-    }
-
-    // 4. Covered files that appeared after the snapshot are removed.
-    let mut deleted: Vec<String> = Vec::new();
-    let mut delete_warnings: Vec<String> = Vec::new();
-    for (rel_path, path) in covered_files(save) {
-        if cm.files.contains_key(&rel_path) {
-            continue;
-        }
-        match fs::remove_file(&path) {
-            Ok(()) => deleted.push(rel_path),
-            Err(err) => delete_warnings.push(format!("{rel_path}：{err}")),
         }
     }
 
@@ -749,9 +756,6 @@ fn restore_inner(
                 deleted.len(),
                 deleted.join(", ")
             );
-        }
-        for w in &delete_warnings {
-            println!("注意：{w} 删不掉（可手动删）");
         }
         if let Some(note) = &migration {
             println!("迁移：{note}");
@@ -979,41 +983,56 @@ fn bad_id(id: &str) -> bool {
 // ------------------------------------------------------------ covered files
 
 /// The checkpoint copy set: relative path -> absolute path (sorted).
-fn covered_files(save: &Path) -> Vec<(String, PathBuf)> {
-    let mut out: Vec<(String, PathBuf)> = Vec::new();
-    for name in COVERED_FILES {
-        let p = save.join(name);
-        if p.is_file() {
-            out.push((name.to_string(), p));
+fn covered_files(save: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let mut out = Vec::new();
+    for (name, directory) in COVERED_FILES
+        .iter()
+        .map(|n| (n, false))
+        .chain(COVERED_DIRS.iter().map(|n| (n, true)))
+    {
+        let path = save.join(name);
+        let meta = match fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            result => result.with_context(|| format!("检查 {}", path.display()))?,
+        };
+        if directory && meta.is_dir() {
+            collect(&path, name, &mut out)?;
+        } else if !directory && meta.is_file() {
+            out.push((name.to_string(), path));
+        } else {
+            bail!("检查点文件类型不符：{}", path.display());
         }
-    }
-    for dir_name in COVERED_DIRS {
-        collect(&save.join(dir_name), dir_name, &mut out);
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
-    out
+    Ok(out)
 }
 
-fn collect(dir: &Path, rel_base: &str, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(rd) = fs::read_dir(dir) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    paths.sort();
-    for p in paths {
-        let name = p.file_name().unwrap_or_default().to_string_lossy();
+fn collect(dir: &Path, rel_base: &str, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
+    for entry in fs::read_dir(dir).with_context(|| format!("读取目录 {}", dir.display()))? {
+        let entry = entry.with_context(|| format!("枚举目录 {}", dir.display()))?;
+        let path = entry.path();
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("检查点文件名不是 UTF-8：{}", path.display()))?;
         let rel_path = format!("{rel_base}/{name}");
-        if p.is_dir() {
-            collect(&p, &rel_path, out);
-        } else if p.is_file() {
-            out.push((rel_path, p));
+        let kind = entry
+            .file_type()
+            .with_context(|| format!("检查 {rel_path}"))?;
+        if kind.is_dir() {
+            collect(&path, &rel_path, out)?;
+        } else if kind.is_file() {
+            out.push((rel_path, path));
+        } else {
+            bail!("检查点不支持特殊文件：{rel_path}");
         }
     }
+    Ok(())
 }
 
 fn covered_hashes(save: &Path) -> Result<BTreeMap<String, String>> {
     let mut files = BTreeMap::new();
-    for (rel_path, p) in covered_files(save) {
+    for (rel_path, p) in covered_files(save)? {
         let bytes = fs::read(&p).with_context(|| format!("read {}", p.display()))?;
         files.insert(rel_path, hash(&bytes));
     }

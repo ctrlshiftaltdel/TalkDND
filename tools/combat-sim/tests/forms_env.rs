@@ -346,3 +346,428 @@ fn dynamic_light_updates_visibility_and_underwater_encumbrance_swap_work() {
     next_turn(&mut enc, &mut rng, &mut log).unwrap(); // Hero again
     assert_eq!(enc.combatants[enc_hero].speed_left, 10);
 }
+
+#[test]
+fn massive_damage_after_reversion_uses_remaining_damage_and_base_max_hp() {
+    for (hp, amount, remaining, dead) in [
+        (30, "44", 1, false),
+        (30, "45", 0, false),
+        (30, "74", 0, false),
+        (30, "75", 0, true),
+        (10, "54", 0, false),
+        (10, "55", 0, true),
+    ] {
+        let mut st = load_ruleset_state("real-2014.yaml", &base_yaml("", "bright"));
+        let hero = st.find_index("Hero").unwrap();
+        st.combatants[hero].hp = hp;
+        let mut log = Vec::new();
+        apply_form(
+            &mut st,
+            "Hero",
+            "bear_form",
+            FormMode::WildShape,
+            None,
+            &mut log,
+        )
+        .unwrap();
+        damage(
+            &mut st,
+            "Hero",
+            amount,
+            Some("bludgeoning"),
+            false,
+            &mut seeded_rng(42),
+            &mut log,
+        )
+        .unwrap();
+        let actor = &st.combatants[hero];
+        assert!(actor.form.is_none());
+        assert_eq!(actor.hp, remaining);
+        assert_eq!(actor.is_dying(), remaining == 0 && !dead);
+        assert_eq!(actor.dead, dead, "{log:?}");
+        assert_eq!(actor.death_saves.dead, dead, "{log:?}");
+    }
+}
+
+#[test]
+fn mounts_require_an_adjacent_ally_and_control_limits_actions() {
+    let mut st = load_ruleset_state("real-2024.yaml", &base_yaml("", "bright"));
+    let mut rng = seeded_rng(13);
+    let mut log = vec![];
+    let foe = st.find_index("Foe").unwrap();
+    let hero = st.find_index("Hero").unwrap();
+    let horse = st.find_index("Warhorse").unwrap();
+    let start = st.combatants[hero].position();
+    let enemy = st.combatants[foe].side.clone();
+    st.combatants[foe].side = st.combatants[hero].side.clone();
+    assert!(mount_creature(&mut st, "Hero", "Foe", false, &mut log).is_err());
+    assert_eq!(st.combatants[hero].position(), start);
+    st.combatants[foe].set_cell(1, 1, "start");
+    st.combatants[foe].side = enemy.clone();
+    assert!(mount_creature(&mut st, "Hero", "Foe", false, &mut log).is_err());
+    st.combatants[foe].side = st.combatants[hero].side.clone();
+    st.combatants[horse].side = enemy;
+    mount_creature(&mut st, "Hero", "Foe", false, &mut log).unwrap();
+    let mut independent = st.clone();
+    let attack = |st: &mut EncounterState| {
+        engine::attack(
+            st,
+            "Foe",
+            "Warhorse",
+            "club",
+            &Default::default(),
+            &mut seeded_rng(8),
+            &mut Vec::new(),
+        )
+    };
+    assert!(attack(&mut st)
+        .unwrap_err()
+        .to_string()
+        .contains("controlled mount"));
+    assert!(!st.combatants[foe].action_used);
+    engine::dodge(&mut st, "Foe", false, &mut rng, &mut log).unwrap();
+    // Exiting the mount's reach must not spend a reaction or abort the move.
+    st.combatants[hero].reaction_round = Some(st.round);
+    move_to(
+        &mut st,
+        "Warhorse",
+        &MoveTarget::Cell(4, 0),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(st.combatants[foe].reaction_round, None);
+    assert_eq!(st.combatants[horse].position(), Position::cell(4, 0));
+    dismount_creature(&mut independent, "Hero", false, &mut rng, &mut log).unwrap();
+    mount_creature(&mut independent, "Hero", "Foe", true, &mut log).unwrap();
+    attack(&mut independent).unwrap();
+}
+
+#[test]
+fn invalid_summon_placement_preserves_concentration_and_roster() {
+    let mut st = load_ruleset_state(
+        "real-2024.yaml",
+        &base_yaml("", "bright")
+            .replace("a.....b", "a...#.b")
+            .replace("legend:", "legend:\n        \"#\": {wall: true}"),
+    );
+    let mut log = vec![];
+    for (zone, cell) in [
+        (None, Some([59, 31])),
+        (None, Some([4, 0])),
+        (None, Some([0, 0])),
+        (Some("start"), Some([2, 0])),
+        (Some("missing"), None),
+    ] {
+        let before = serde_json::to_value(&st).unwrap();
+        let res = summon_creature(
+            &mut st,
+            "Hero",
+            "spirit_wolf",
+            None,
+            None,
+            None,
+            Some("summon-beast"),
+            zone,
+            cell,
+            &mut log,
+        );
+        assert!(res.is_err(), "{zone:?} {cell:?}");
+        assert_eq!(before, serde_json::to_value(&st).unwrap());
+    }
+    summon_creature(
+        &mut st,
+        "Hero",
+        "spirit_wolf",
+        None,
+        None,
+        None,
+        Some("summon-beast"),
+        None,
+        Some([2, 0]),
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(
+        st.combatants[st.find_index("Spirit Wolf").unwrap()].position(),
+        Position::cell(2, 0)
+    );
+}
+
+#[test]
+fn variant_encumbrance_imports_weight_and_uses_strict_thresholds() {
+    let yaml = base_yaml("", "bright").replace("hp: 30", "hp: 30\n    carried_weight_lb: 100.5");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let hero = st.find_index("Hero").unwrap();
+    assert_eq!(st.combatants[hero].carried_weight_lb, Some(100.5));
+    assert_eq!(engine::encumbrance_speed_penalty(&st, hero), 0);
+    st.encounter_options.encumbrance = true;
+    for (weight, penalty) in [(50., 0), (50.5, 10), (100., 10), (100.5, 20)] {
+        st.combatants[hero].carried_weight_lb = Some(weight);
+        assert_eq!(engine::encumbrance_speed_penalty(&st, hero), penalty);
+    }
+    let mut rng = seeded_rng(3);
+    let mut log = vec![];
+    engine::save(
+        &mut st,
+        "Hero",
+        "wis",
+        15,
+        Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(!log.join(" ").contains("heavy encumbrance"));
+    engine::save(
+        &mut st,
+        "Hero",
+        "con",
+        15,
+        Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(log.join(" ").contains("heavy encumbrance"), "{log:?}");
+    log.clear();
+    engine::check(
+        &mut st,
+        "Hero",
+        "stealth",
+        15,
+        Default::default(),
+        0,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(log.join(" ").contains("heavy encumbrance"), "{log:?}");
+    log.clear();
+    let foe = st.find_index("Foe").unwrap();
+    st.combatants[foe].set_cell(1, 1, "start");
+    engine::attack(
+        &mut st,
+        "Hero",
+        "Foe",
+        "longsword",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(log.join(" ").contains("heavy encumbrance"), "{log:?}");
+}
+
+#[test]
+fn heavy_encumbrance_skips_mental_attacks_and_applies_to_initiative() {
+    let yaml = base_yaml("", "bright")
+        .replace(
+            "abilities: {str: 10, dex: 14, con: 12, int: 10, wis: 14, cha: 10}",
+            "carried_weight_lb: 100.5\n    spellcasting: {ability: int, attack: 6, dc: 14}\n    abilities: {str: 10, dex: 14, con: 12, int: 16, wis: 14, cha: 16}",
+        )
+        .replace(
+            "      - id: dagger",
+            "      - id: hexblade\n        name: Hexblade\n        kind: melee\n        ability: cha\n        to_hit: \"+6\"\n        damage: [{dice: \"1d8+3\", type: slashing}]\n      - id: dagger",
+        )
+        + r#"
+abilities:
+  - id: arcane-bolt
+    name: Arcane Bolt
+    tags: [spell, cantrip]
+    activation: action
+    range: 60
+    target: {type: creature, side: enemy, count: 1}
+    effects:
+      - attack:
+          to_hit: "{spell_attack}"
+          kind: ranged
+          damage: [{dice: "1d10", type: force}]
+"#;
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    st.encounter_options.encumbrance = true;
+    let hero = st.find_index("Hero").unwrap();
+    let foe = st.find_index("Foe").unwrap();
+    st.combatants[hero].creature = {
+        let mut c = (*st.combatants[hero].creature).clone();
+        c.actions = Some(vec![combat_sim::content::schema::AbilityEntry::Ref(
+            combat_sim::content::schema::AbilityRef {
+                reference: "arcane-bolt".into(),
+                params: Default::default(),
+                cost: None,
+                name: None,
+            },
+        )]);
+        std::sync::Arc::new(c)
+    };
+    let mut rng = seeded_rng(5);
+    let mut log = Vec::new();
+    engine::init(&mut st, &[], &mut rng, &mut log).unwrap();
+    let hero_init_line = log
+        .iter()
+        .find(|line| line.starts_with("Initiative Hero:"))
+        .expect("Hero initiative log");
+    assert!(
+        hero_init_line.contains("dis→"),
+        "heavily encumbered Hero should roll initiative with disadvantage: {hero_init_line}"
+    );
+
+    log.clear();
+    let bolt_effect = combat_sim::content::schema::AttackEffect {
+        to_hit: combat_sim::content::schema::ExprValue::Text("{spell_attack}".into()),
+        kind: combat_sim::content::schema::AttackKind::Ranged,
+        damage: vec![],
+        half_on_miss: false,
+        on_hit: vec![],
+        on_miss: vec![],
+        properties: vec![],
+        mastery: None,
+    };
+    let forecast = engine::forecast_attack_effect(
+        &st,
+        hero,
+        foe,
+        &bolt_effect,
+        &["spell".into()],
+        &Default::default(),
+        None,
+        Some(60),
+    );
+    assert!(
+        !forecast.disadvantage,
+        "INT spell attack should not suffer heavy encumbrance disadvantage: {forecast:?}"
+    );
+
+    engine::use_ability(
+        &mut st,
+        "Hero",
+        "arcane-bolt",
+        &engine::UseOptions {
+            targets: vec!["Foe".into()],
+            ..Default::default()
+        },
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        !log.join(" ").contains("heavy encumbrance"),
+        "INT spell attack resolution should not suffer heavy encumbrance: {log:?}"
+    );
+
+    log.clear();
+    st.combatants[hero].action_used = false;
+    st.combatants[foe].set_cell(1, 1, "start");
+    engine::attack(
+        &mut st,
+        "Hero",
+        "Foe",
+        "hexblade",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        !log.join(" ").contains("heavy encumbrance"),
+        "CHA weapon attack should not suffer heavy encumbrance: {log:?}"
+    );
+}
+
+#[test]
+fn controlled_mount_ai_flying_rider_drop_and_large_cover() {
+    let yaml = base_yaml("", "bright")
+        .replace(
+            "speed: {walk: 60}",
+            "size: large\n    speed: {walk: 60, fly: 60}\n    attacks:\n      - id: hooves\n        name: Hooves\n        kind: melee\n        to_hit: \"+5\"\n        damage: [{dice: \"2d6+3\", type: bludgeoning}]",
+        )
+        .replace("a.....b", "a...#.b")
+        .replace("legend:", "legend:\n        \"#\": {wall: true}");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let hero = st.find_index("Hero").unwrap();
+    let horse = st.find_index("Warhorse").unwrap();
+    let foe = st.find_index("Foe").unwrap();
+    // Place Large (2x2) Warhorse at (2,0)-(3,1) and Hero adjacent at (1,1);
+    // wall at (4,0) is elsewhere so mount_creature succeeds via spatial footprint checks.
+    st.combatants[horse].set_cell(2, 0, "start");
+    st.combatants[hero].set_cell(1, 1, "start");
+    st.combatants[foe].set_cell(6, 0, "far");
+
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(17);
+    mount_creature(&mut st, "Hero", "Warhorse", false, &mut log).unwrap();
+
+    // Wall fully blocking line between Hero and Warhorse must still fail.
+    let mut blocked = load_ruleset_state(
+        "real-2024.yaml",
+        &base_yaml("", "bright")
+            .replace("a.....b", "a.#...b")
+            .replace("legend:", "legend:\n        \"#\": {wall: true}"),
+    );
+    let bh = blocked.find_index("Hero").unwrap();
+    let bm = blocked.find_index("Warhorse").unwrap();
+    blocked.combatants[bh].set_cell(1, 0, "start");
+    blocked.combatants[bm].set_cell(3, 0, "start");
+    assert!(mount_creature(&mut blocked, "Hero", "Warhorse", false, &mut log).is_err());
+
+    // Controlled flying mount can take off and land cleanly.
+    engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 0, &mut log).unwrap();
+
+    // Controlled mount AI takes Dodge even when speed_left == 0 (effective_speed > 0).
+    engine::init(
+        &mut st,
+        &[(horse, 20), (hero, 15), (foe, 10)],
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    st.combatants[horse].speed_left = 0;
+    let ai = combat_sim::ai::Ai::prepare(&st);
+    log.clear();
+    ai.take_turn(&mut st, &mut rng, &mut log).unwrap();
+    assert!(
+        log.iter().any(|l| l.contains("takes the Dodge action")),
+        "controlled mount with speed_left=0 should still Dodge: {log:?}"
+    );
+
+    // Controlled mount with SpeedZero (e.g. grappled) and speed_left > 0 does not error in AI.
+    st.combatants[horse].action_used = false;
+    st.combatants[horse].speed_left = 30;
+    engine::add_condition(
+        &mut st,
+        "Warhorse",
+        "grappled",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    ai.take_turn(&mut st, &mut rng, &mut log).unwrap();
+
+    // Dropping the rider to 0 HP releases controlled-mount restrictions.
+    damage(
+        &mut st,
+        "Hero",
+        "50",
+        Some("bludgeoning"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(st.combatants[hero].hp == 0);
+    st.combatants[horse].action_used = false;
+    st.combatants[foe].set_cell(3, 1, "start");
+    engine::attack(
+        &mut st,
+        "Warhorse",
+        "Foe",
+        "hooves",
+        &Default::default(),
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+}

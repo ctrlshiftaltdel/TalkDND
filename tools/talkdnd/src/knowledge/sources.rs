@@ -121,7 +121,9 @@ pub(super) fn merge_fresh_savedb_hits(
     };
     for hit in db_hits {
         // `dm-secrets.md` is NEVER returned by `knowledge`, even with --include-hidden.
-        if hit.source_kind == "dm_secret" {
+        if hit.source_kind == "dm_secret"
+            || (hit.source_kind == "session" && hit.visibility != "public")
+        {
             continue;
         }
         let mapped_id = match hit.source_kind.as_str() {

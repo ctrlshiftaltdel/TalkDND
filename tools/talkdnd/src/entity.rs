@@ -296,6 +296,11 @@ pub fn resolve_session(save: &Path, input: &str) -> String {
 }
 
 /// Append one line to the newest session log (skipped when there is none).
+pub(crate) fn dm_log_line(save: &Path, dm_only: bool, line: &str) -> Result<()> {
+    let mark = if dm_only { "［DM］" } else { "" };
+    log_line(save, &format!("{mark}{}", line.replace(['\r', '\n'], " ")))
+}
+
 pub(crate) fn log_line(save: &Path, line: &str) -> Result<()> {
     if let Some(log) = crate::save::latest_log(save) {
         crate::save::append(
@@ -523,8 +528,9 @@ pub fn add_with_attitude(
             entities,
         },
     )?;
-    log_line(
+    dm_log_line(
         save,
+        dm_only,
         &format!("实体 {id} 登记：{kind}「{name}」（首见 {first_seen}）"),
     )?;
     Ok(line)
@@ -657,8 +663,9 @@ pub fn rename(save: &Path, key: &str, new_name: &str) -> Result<String> {
     }
     e.name = new_name.to_string();
     store(save, &ledger)?;
-    log_line(
+    dm_log_line(
         save,
+        ledger.entities[pos].dm_only,
         &format!("实体 {id} 改名：{old_name} → {new_name}（旧名保留为别名）"),
     )?;
     Ok(format!(
@@ -682,7 +689,11 @@ pub fn retire(save: &Path, key: &str) -> Result<String> {
         .context("entity vanished mid-retire")?;
     ledger.entities[pos].status = "retired".into();
     store(save, &ledger)?;
-    log_line(save, &format!("实体 {id}（{name}）退役；记录保留"))?;
+    dm_log_line(
+        save,
+        ledger.entities[pos].dm_only,
+        &format!("实体 {id}（{name}）退役；记录保留"),
+    )?;
     Ok(format!("{id}（{name}）已退役；记录保留"))
 }
 
@@ -722,7 +733,11 @@ pub fn set_attitude(save: &Path, key: &str, value: &str) -> Result<String> {
         Some(att) => format!("态度设为 {att}"),
         None => "态度已清除".to_string(),
     };
-    log_line(save, &format!("实体 {id}（{name}）{desc}"))?;
+    dm_log_line(
+        save,
+        ledger.entities[pos].dm_only,
+        &format!("实体 {id}（{name}）{desc}"),
+    )?;
     Ok(format!("{id}（{name}）{desc}"))
 }
 
@@ -788,7 +803,11 @@ pub fn set_voice(
         parts.join("，")
     };
     // Never echo DM-only agenda text into the player-readable session log.
-    log_line(save, &format!("实体 {id}（{name}）{desc}"))?;
+    dm_log_line(
+        save,
+        ledger.entities[pos].dm_only,
+        &format!("实体 {id}（{name}）{desc}"),
+    )?;
     Ok(format!("{id}（{name}）{desc}"))
 }
 

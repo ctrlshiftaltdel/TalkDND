@@ -650,19 +650,17 @@ pub(in crate::engine) fn use_resolved_ability(
             }
         }
         let specific_key = format!("scroll-{}", ability.id);
-        let key = if combatant.resources.contains_key(&specific_key) {
-            Some(specific_key)
-        } else if combatant.resources.contains_key("spell-scroll") {
-            Some("spell-scroll".to_string())
-        } else {
-            None
-        };
-        if let Some(ref k) = key {
-            if combatant.resources.get(k).is_none_or(|r| r.current < 1) {
-                bail!("`{}` has no remaining scroll (`{k}`)", combatant.name);
-            }
-        }
-        scroll_resource_key = key;
+        let key = [specific_key, "spell-scroll".to_string()]
+            .into_iter()
+            .find(|k| combatant.resources.get(k).is_some_and(|r| r.current > 0))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "`{}` has no remaining scroll for `{}`",
+                    combatant.name,
+                    ability.id
+                )
+            })?;
+        scroll_resource_key = Some(key);
         let max_castable_level = combatant
             .resources
             .iter()

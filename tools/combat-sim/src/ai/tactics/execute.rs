@@ -122,7 +122,12 @@ pub(in crate::ai::tactics) fn validate_candidate(
                     return Err("interaction approach is no longer legal".to_string());
                 }
             }
-            if interaction_legal(state, actor, object_id) {
+            let from = candidate
+                .waypoint
+                .as_ref()
+                .map(|w| w.position.clone())
+                .unwrap_or_else(|| state.combatants[actor].position());
+            if interaction_legal(state, &from, object_id) {
                 Ok(())
             } else {
                 Err("scene object is no longer reachable".to_string())
@@ -323,7 +328,7 @@ pub(in crate::ai::tactics) fn execute_candidate(
         }
         CandidateKind::Move { to, .. } => move_to(state, actor, to, rng, log),
         CandidateKind::Interact { object_id, .. } => {
-            if !interaction_legal(state, actor, object_id) {
+            if !interaction_legal(state, &state.combatants[actor].position(), object_id) {
                 bail!("scene object `{object_id}` is no longer reachable");
             }
             let name = state.combatants[actor].name.clone();
@@ -377,7 +382,7 @@ pub(in crate::ai::tactics) fn movement_legal(
 
 pub(in crate::ai::tactics) fn interaction_legal(
     state: &EncounterState,
-    actor: usize,
+    from: &Position,
     object_id: &str,
 ) -> bool {
     let Some(scene) = state.scene.as_deref() else {
@@ -394,9 +399,7 @@ pub(in crate::ai::tactics) fn interaction_legal(
         return false;
     }
     if scene.mode == SceneMode::Grid {
-        let actor_zone = state
-            .space()
-            .and_then(|space| space.zone_of(&state.combatants[actor].position()));
+        let actor_zone = state.space().and_then(|space| space.zone_of(from));
         if actor_zone.as_deref() != Some(object.zone.as_str()) {
             return false;
         }

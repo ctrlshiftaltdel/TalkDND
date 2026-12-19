@@ -29,7 +29,7 @@ struct SyncOutcome {
 fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
     let files = collect_source_files(save_dir)?;
     let source_fingerprint = fingerprint_from_files(&files);
-    let docs = collect_docs(&files);
+    let docs = collect_docs(&files)?;
     let ledgers = collect_ledgers(&files)?;
 
     let mut entity_rows = Vec::new();

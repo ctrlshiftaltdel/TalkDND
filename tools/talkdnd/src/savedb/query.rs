@@ -31,13 +31,23 @@ pub fn query_entities(save_dir: &Path, include_dm: bool) -> Result<Vec<EntityRow
         .context("execute entities query")?;
     let mut out = Vec::new();
     for r in rows {
-        out.push(r?);
+        let mut entity = r?;
+        if !include_dm {
+            let mut payload: serde_json::Value = serde_json::from_str(&entity.payload_json)?;
+            payload
+                .as_object_mut()
+                .context("invalid entity payload")?
+                .retain(|key, _| super::extract::public_entity_field(key));
+            entity.payload_json = serde_json::to_string(&payload)?;
+        }
+        out.push(entity);
     }
     Ok(out)
 }
 
 /// Query structured `clocks` rows directly from SQLite.
-pub fn query_clocks(save_dir: &Path) -> Result<Vec<ClockRow>> {
+/// Hides `dm_only` entries unless `include_dm` is true.
+pub fn query_clocks(save_dir: &Path, include_dm: bool) -> Result<Vec<ClockRow>> {
     let conn = open_ro(&db_path(save_dir))?;
     let mut stmt = conn
         .prepare("SELECT id, title, kind, segments, progress, state, payload_json FROM clocks ORDER BY id")
@@ -57,13 +67,17 @@ pub fn query_clocks(save_dir: &Path) -> Result<Vec<ClockRow>> {
         .context("execute clocks query")?;
     let mut out = Vec::new();
     for r in rows {
-        out.push(r?);
+        let row = r?;
+        if include_dm || player_row(&row.payload_json, false) {
+            out.push(row);
+        }
     }
     Ok(out)
 }
 
 /// Query structured `memory_entries` rows directly from SQLite.
-pub fn query_memory(save_dir: &Path) -> Result<Vec<MemoryRow>> {
+/// Hides non-`player-confirmed` / `dm_only` entries unless `include_dm` is true.
+pub fn query_memory(save_dir: &Path, include_dm: bool) -> Result<Vec<MemoryRow>> {
     let conn = open_ro(&db_path(save_dir))?;
     let mut stmt = conn
         .prepare("SELECT id, kind, summary, payload_json FROM memory_entries ORDER BY id")
@@ -80,7 +94,10 @@ pub fn query_memory(save_dir: &Path) -> Result<Vec<MemoryRow>> {
         .context("execute memory_entries query")?;
     let mut out = Vec::new();
     for r in rows {
-        out.push(r?);
+        let row = r?;
+        if include_dm || player_row(&row.payload_json, true) {
+            out.push(row);
+        }
     }
     Ok(out)
 }
@@ -109,12 +126,23 @@ pub fn query_sandbox_pois(save_dir: &Path) -> Result<Vec<SandboxPoiRow>> {
     Ok(out)
 }
 
+fn player_row(payload: &str, memory: bool) -> bool {
+    serde_json::from_str::<serde_norway::Value>(payload)
+        .ok()
+        .and_then(|value| {
+            value
+                .as_mapping()
+                .map(|map| super::extract::player_row(map, memory))
+        })
+        .unwrap_or(false)
+}
+
 /// Dispatch a structured SQLite table query.
 pub fn query_table(save_dir: &Path, table: QueryTable, include_dm: bool) -> Result<QueryResult> {
     match table {
         QueryTable::Entities => Ok(QueryResult::Entities(query_entities(save_dir, include_dm)?)),
-        QueryTable::Clocks => Ok(QueryResult::Clocks(query_clocks(save_dir)?)),
-        QueryTable::Memory => Ok(QueryResult::Memory(query_memory(save_dir)?)),
+        QueryTable::Clocks => Ok(QueryResult::Clocks(query_clocks(save_dir, include_dm)?)),
+        QueryTable::Memory => Ok(QueryResult::Memory(query_memory(save_dir, include_dm)?)),
         QueryTable::Sandbox => Ok(QueryResult::Sandbox(query_sandbox_pois(save_dir)?)),
     }
 }

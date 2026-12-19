@@ -181,8 +181,7 @@ fn apply_damage_rolls_inner(
             }
         ));
     }
-    let overflow = hp_damage.saturating_sub(before.max(0));
-    let max_hp = effective_max_hp(state, target);
+    let mut overflow = hp_damage.saturating_sub(before.max(0));
 
     // Phase L3.3: FormOverlay revert handling (2014 overflow to base HP; 2024 temp HP depletion).
     if let Some(overlay) = state.combatants[target].form.as_ref() {
@@ -191,6 +190,7 @@ fn apply_damage_rolls_inner(
                 forms_env::revert_form_index(state, target, 0, "temporary HP depleted", log);
             }
         } else if !was_at_zero && state.combatants[target].hp <= 0 {
+            let base_hp = overlay.base_hp.max(0);
             let survived_in_base =
                 forms_env::revert_form_index(state, target, overflow, "form dropped to 0 HP", log);
             if survived_in_base {
@@ -199,9 +199,12 @@ fn apply_damage_rolls_inner(
                 fire_ends_on(state, target, EndsOn::DamageTaken, log);
                 return Ok(total);
             }
+            // Only damage beyond both HP pools counts towards instant death.
+            overflow = overflow.saturating_sub(base_hp);
         }
     }
 
+    let max_hp = effective_max_hp(state, target);
     if !was_at_zero && state.combatants[target].hp <= 0 {
         if let Some((cond_id, label)) = consume_prevent_drop_to_zero(state, target) {
             state.combatants[target].hp = 1;

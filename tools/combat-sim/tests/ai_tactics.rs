@@ -1610,3 +1610,27 @@ fn k1_reach_weapon_already_within_10ft_does_not_erroneously_dash() {
         "10-ft reach polearm already within 10 ft after walk must not trigger Dash: {log:?}"
     );
 }
+
+#[test]
+fn grid_objective_is_validated_at_planned_destination() {
+    let mut state = encounter_state("ai-fight", &["ai-striker"], &[]);
+    let mut scene = grid_scene(&["############", "#..L.....B.#", "############"]);
+    scene["grid"]["legend"]["L"] = json!({"zone":"alpha"});
+    scene["grid"]["legend"]["."] = json!({"zone":"open"});
+    scene["objects"] = objective_scene()["objects"].clone();
+    scene["triggers"] = objective_scene()["triggers"].clone();
+    scene["grid"]["legend"]["B"] = json!({"zone":"beta"});
+    install_scene(&mut state, scene);
+    set_cell(&mut state, "Striker X", 1, 1);
+    set_cell(&mut state, "Dummy X", 10, 1);
+    begin(&mut state, "Striker X");
+    let ai = Ai::prepare(&state);
+    let plan = ai.preview_turn(&state).unwrap();
+    assert!(
+        matches!(&plan.selected().expect("candidate").kind, CandidateKind::Interact {object_id,..} if object_id=="gate-lever")
+    );
+    let mut log = Vec::new();
+    ai.take_turn(&mut state, &mut dice::seeded_rng(8), &mut log)
+        .unwrap();
+    assert!(!trigger_enabled(&state, "gate"));
+}

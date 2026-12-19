@@ -40,6 +40,9 @@ pub struct Creature {
     pub hp: Option<i32>,
     #[serde(default)]
     pub hp_current: Option<i32>,
+    /// Total equipment weight in pounds for the optional encumbrance rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_weight_lb: Option<f64>,
     #[serde(default)]
     pub speed: Option<Speed>,
     #[serde(default)]
@@ -129,6 +132,7 @@ impl Creature {
         replace!(ac);
         replace!(hp);
         replace!(hp_current);
+        replace!(carried_weight_lb);
         replace!(speed);
         replace!(init_bonus);
         replace!(prof);

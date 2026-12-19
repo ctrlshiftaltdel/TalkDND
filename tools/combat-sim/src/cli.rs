@@ -1030,7 +1030,7 @@ pub enum Command {
         commands: String,
     },
 
-    /// Print a single-screen turn brief for the active (or named) combatant (read-only).
+    /// Print a single-screen turn brief for the active (or named) combatant (DM-only, read-only).
     TurnBrief {
         /// Combatant name (defaults to the current active combatant).
         who: Option<String>,
