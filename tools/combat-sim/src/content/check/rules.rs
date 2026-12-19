@@ -580,6 +580,116 @@ pub(super) fn check_combat_actions(registry: &ContentRegistry, report: &mut Chec
             );
         }
     }
+
+    if let Some(hide) = &actions.hide {
+        if let Some(condition) = &hide.condition {
+            check_condition(
+                report,
+                registry,
+                source,
+                condition,
+                "rules.combat_actions.hide.condition",
+            );
+        }
+        if hide.mode == Some(crate::content::schema::HideMode::FixedDc)
+            && hide.dc.is_none_or(|dc| dc <= 0)
+        {
+            report.error(
+                source,
+                "rules.combat_actions.hide.dc must be positive when mode is `fixed_dc`",
+            );
+        }
+    }
+
+    if let Some(help) = &actions.help {
+        if let Some(condition) = &help.attack_condition {
+            check_condition(
+                report,
+                registry,
+                source,
+                condition,
+                "rules.combat_actions.help.attack_condition",
+            );
+        }
+        if let Some(condition) = &help.check_condition {
+            check_condition(
+                report,
+                registry,
+                source,
+                condition,
+                "rules.combat_actions.help.check_condition",
+            );
+        }
+        if help.attack_range_ft.is_some_and(|range| range <= 0) {
+            report.error(
+                source,
+                "rules.combat_actions.help.attack_range_ft must be positive",
+            );
+        }
+    }
+
+    if let Some(search) = &actions.search {
+        if search
+            .skills
+            .as_ref()
+            .is_some_and(|skills| skills.is_empty())
+        {
+            report.error(
+                source,
+                "rules.combat_actions.search.skills must not be empty",
+            );
+        }
+    }
+
+    if let Some(study) = &actions.study {
+        if study.enabled == Some(true)
+            && study.skills.as_ref().is_none_or(|skills| skills.is_empty())
+        {
+            report.error(
+                source,
+                "rules.combat_actions.study.skills must not be empty when study is enabled",
+            );
+        }
+    }
+
+    if let Some(stabilize) = &actions.stabilize {
+        if stabilize.dc.is_some_and(|dc| dc <= 0) {
+            report.error(source, "rules.combat_actions.stabilize.dc must be positive");
+        }
+        if stabilize.reach.is_some_and(|reach| reach <= 0) {
+            report.error(
+                source,
+                "rules.combat_actions.stabilize.reach must be positive",
+            );
+        }
+    }
+
+    if let Some(potion) = &actions.potion {
+        if potion.feed_reach.is_some_and(|reach| reach <= 0) {
+            report.error(
+                source,
+                "rules.combat_actions.potion.feed_reach must be positive",
+            );
+        }
+        if let Some(tiers) = &potion.tiers {
+            for (tier_id, tier) in tiers {
+                if tier.resource.trim().is_empty() {
+                    report.error(
+                        source,
+                        format!(
+                            "rules.combat_actions.potion.tiers.{tier_id}.resource must not be empty"
+                        ),
+                    );
+                }
+                check_action_expression(
+                    report,
+                    source,
+                    &tier.dice,
+                    &format!("potion.tiers.{tier_id}.dice"),
+                );
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

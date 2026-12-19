@@ -40,7 +40,8 @@ use ::advancement_lock as gate;
     name = "combat-sim",
     version,
     about = "Headless D&D 5e (2014 / 2024 rules, selected per campaign) combat helper",
-    after_help = gate::REFUSAL_HELP
+    after_help = gate::REFUSAL_HELP,
+    disable_help_subcommand = true
 )]
 pub struct Cli {
     /// Persisted encounter state. A bare name resolves to
@@ -286,6 +287,179 @@ pub enum Command {
         defense: Option<String>,
         /// Act outside your turn (readied action, DM ruling).
         #[arg(long)]
+        force: bool,
+    },
+
+    /// Take the Dodge action (disadvantage on incoming attacks, advantage on DEX saves until start of next turn).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Dodge {
+        who: String,
+        /// Spend Bonus Action instead of Action (e.g. Patient Defense).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Take the Disengage action (movement does not provoke Opportunity Attacks for the rest of the turn).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Disengage {
+        who: String,
+        /// Spend Bonus Action instead of Action (e.g. Cunning Action / Nimble Escape).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Take the Dash action (gain extra movement equal to effective Speed this turn).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Dash {
+        who: String,
+        /// Spend Bonus Action instead of Action (e.g. Cunning Action / Expeditious Retreat).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Take the Hide action (2014: Stealth vs highest hostile Passive Perception; 2024: DC 15 + concealment).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Hide {
+        who: String,
+        /// Pre-rolled Stealth total override.
+        #[arg(long, value_name = "N")]
+        #[serde(default)]
+        stealth: Option<i32>,
+        /// Spend Bonus Action instead of Action (e.g. Cunning Action / Nimble Escape).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Allow hiding outside your turn or bypass the 2024 concealment check (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Take the Help action: distract an enemy within 5 ft (`--kind attack`) or assist an ally's check (`--kind check`).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Help {
+        who: String,
+        target: String,
+        /// `attack` (hostile within 5 ft) or `check` (ally; 2024 requires proficiency in `--skill`).
+        #[arg(long, value_enum, default_value_t = HelpKindArg::Attack)]
+        #[serde(default)]
+        kind: HelpKindArg,
+        /// Skill being assisted (required in 2024 for `--kind check`).
+        #[arg(long, value_name = "SKILL")]
+        #[serde(default)]
+        skill: Option<String>,
+        /// Spend Bonus Action instead of Action (e.g. Master of Tactics).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Take the Search action (Perception reveals hidden hostiles whose Stealth DC is met or beaten).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Search {
+        who: String,
+        /// Search skill: perception (default), insight, medicine, or survival.
+        #[arg(long, default_value = "perception", value_name = "SKILL")]
+        #[serde(default = "default_search_skill")]
+        skill: String,
+        /// Spend Bonus Action instead of Action (e.g. Keen Mind / Inquisitive).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Take the Study action (2024 PHB only: Arcana, History, Investigation, Nature, or Religion).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Study {
+        who: String,
+        /// Optional combatant being studied.
+        target: Option<String>,
+        /// Study skill: arcana (default), history, investigation, nature, or religion.
+        #[arg(long, default_value = "arcana", value_name = "SKILL")]
+        #[serde(default = "default_study_skill")]
+        skill: String,
+        /// Spend Bonus Action instead of Action (e.g. Keen Mind).
+        #[arg(long)]
+        #[serde(default)]
+        bonus: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Voluntarily drop to the ground (free; costs 0 movement and 0 action).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Drop { who: String },
+
+    /// Stand up from Prone (spends half of effective Speed, rounded up to 5 ft).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Stand { who: String },
+
+    /// Stabilize a dying creature at 0 HP within 5 ft (Medicine DC 10 or `--kit` for Healer's Kit).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Stabilize {
+        healer: String,
+        target: String,
+        /// Spend 1 `healers-kit` resource to stabilize automatically without a Medicine check.
+        #[arg(long)]
+        #[serde(default)]
+        kit: bool,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
+        force: bool,
+    },
+
+    /// Drink or administer a healing potion (2014: Action; 2024: Bonus Action).
+    ///
+    /// 存档启用成长协议后，本命令在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。没有协议文件的存档保持既有行为，不自动初始化。
+    Potion {
+        who: String,
+        /// Target ally within 5 ft to administer the potion to (omit to drink yourself).
+        #[arg(long, value_name = "NAME")]
+        #[serde(default)]
+        target: Option<String>,
+        /// Potion tier or resource id: healing-potion (default), greater, superior, or supreme.
+        #[arg(long, default_value = "healing-potion", value_name = "TIER")]
+        #[serde(default = "default_potion_item")]
+        item: String,
+        /// Act outside your turn (DM ruling).
+        #[arg(long)]
+        #[serde(default)]
         force: bool,
     },
 
@@ -1163,6 +1337,35 @@ impl From<ShoveModeArg> for ShoveMode {
             ShoveModeArg::Away => Self::Away,
         }
     }
+}
+
+#[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HelpKindArg {
+    #[default]
+    Attack,
+    Check,
+}
+
+impl From<HelpKindArg> for engine::HelpKind {
+    fn from(value: HelpKindArg) -> Self {
+        match value {
+            HelpKindArg::Attack => Self::Attack,
+            HelpKindArg::Check => Self::Check,
+        }
+    }
+}
+
+fn default_search_skill() -> String {
+    "perception".to_string()
+}
+
+fn default_study_skill() -> String {
+    "arcana".to_string()
+}
+
+fn default_potion_item() -> String {
+    "healing-potion".to_string()
 }
 
 #[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]

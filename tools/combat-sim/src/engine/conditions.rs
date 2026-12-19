@@ -254,11 +254,32 @@ pub(super) fn apply_condition_internal(
         log.log(format_args!("{target_name} is now {condition_id}{detail}"));
     }
     let incapacitated = has_flag(state, target, ConditionFlag::Incapacitated);
+    let speed_zero = has_flag(state, target, ConditionFlag::SpeedZero);
     if incapacitated {
         clear_ready_if_any(state, target, "incapacitated", log);
     }
     if incapacitated && state.concentration.contains_key(&target_name) {
         break_concentration(state, target, log);
+    }
+    if incapacitated || speed_zero {
+        let dodge_id = state
+            .content
+            .rules
+            .basic_actions
+            .as_ref()
+            .and_then(|actions| actions.get("dodge"))
+            .cloned()
+            .unwrap_or_else(|| "dodging".to_string());
+        if !condition_id.eq_ignore_ascii_case(&dodge_id)
+            && state.combatants[target].has_condition(&state.content, &dodge_id)
+        {
+            let reason = if incapacitated {
+                "incapacitated"
+            } else {
+                "speed reduced to 0"
+            };
+            remove_condition_from(state, target, &dodge_id, reason, log);
+        }
     }
     maybe_fall_after_condition(state, target, rng, log)?;
     Ok(())

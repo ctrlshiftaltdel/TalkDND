@@ -15,6 +15,17 @@ rules:
       resolution: save
       save_abilities: [str, dex]
       dc: "8+{str}+{prof}"
+    hide:
+      mode: fixed_dc
+      dc: 15
+      require_concealment: true
+    help:
+      require_proficiency_for_check: true
+    study:
+      enabled: true
+      skills: [arcana, history, investigation, nature, religion]
+    potion:
+      activation: bonus
   exhaustion:
     d20_penalty_per_level: 2
     speed_penalty_per_level: 5

@@ -15,6 +15,15 @@ rules:
       resolution: contest
       attacker_skill: athletics
       defender_skills: [athletics, acrobatics]
+    hide:
+      mode: contest
+      require_concealment: false
+    help:
+      require_proficiency_for_check: false
+    study:
+      enabled: false
+    potion:
+      activation: action
   exhaustion:
     check_disadvantage_from: 1
     speed_halved_from: 2

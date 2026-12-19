@@ -27,6 +27,26 @@ rules:
     two_weapon_fighting:
       require_light: true
       add_positive_ability_modifier: false
+    hide:
+      condition: hidden
+    help:
+      attack_condition: helped-target
+      check_condition: helped-check
+      attack_range_ft: 5
+    search:
+      skills: [perception, investigation, insight, medicine, survival]
+    stabilize:
+      skill: medicine
+      dc: 10
+      reach: 5
+      kit_resource: healers-kit
+    potion:
+      feed_reach: 5
+      tiers:
+        healing-potion: {resource: potion-of-healing, dice: "2d4+2", label: "Potion of Healing"}
+        greater: {resource: potion-of-greater-healing, dice: "4d4+4", label: "Potion of Greater Healing"}
+        superior: {resource: potion-of-superior-healing, dice: "8d4+8", label: "Potion of Superior Healing"}
+        supreme: {resource: potion-of-supreme-healing, dice: "10d4+20", label: "Potion of Supreme Healing"}
   exhaustion:
     condition: exhaustion
     max_level: 6
