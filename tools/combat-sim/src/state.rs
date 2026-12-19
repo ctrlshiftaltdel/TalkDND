@@ -197,11 +197,17 @@ pub struct EncounterOptions {
     pub morale: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub spell_points: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub encumbrance: bool,
 }
 
 impl EncounterOptions {
     pub fn is_default(&self) -> bool {
-        !self.flanking && !self.massive_damage && !self.morale && !self.spell_points
+        !self.flanking
+            && !self.massive_damage
+            && !self.morale
+            && !self.spell_points
+            && !self.encumbrance
     }
 
     pub fn describe_enabled(&self) -> Option<String> {
@@ -217,6 +223,9 @@ impl EncounterOptions {
         }
         if self.spell_points {
             names.push("spell_points");
+        }
+        if self.encumbrance {
+            names.push("encumbrance");
         }
         if names.is_empty() {
             None
@@ -681,8 +690,15 @@ mod combatant;
 mod encounter;
 pub use combatant::{
     ability_from_text, find_creature_ability, ActiveCondition, ActiveDuration, ActiveSaveEnds,
-    AddSpec, BonusDieState, CombatantState, DeathSaves, LookupError, NewEncounter, ResourceState,
+    AddSpec, AttachedLight, BonusDieState, CombatantState, DeathSaves, FormMode, FormOverlay,
+    LookupError, MountLink, NewEncounter, ResourceState,
 };
+
+impl EncounterState {
+    pub fn is_underwater(&self) -> bool {
+        self.scene.as_deref().is_some_and(Scene::is_underwater)
+    }
+}
 
 /// Turns a content [`Duration`] into runtime form.
 pub fn active_duration(duration: &Duration, subject: &str, round: u32) -> ActiveDuration {

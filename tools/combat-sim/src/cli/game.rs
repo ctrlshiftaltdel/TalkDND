@@ -242,6 +242,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             massive_damage,
             morale,
             spell_points,
+            encumbrance,
             options_from,
         } => new_state(
             &sources,
@@ -257,6 +258,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 massive_damage,
                 morale,
                 spell_points,
+                encumbrance,
                 options_from,
             },
         ),
@@ -271,6 +273,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             massive_damage,
             morale,
             spell_points,
+            encumbrance,
             options_from,
         } => quick_state(
             &sources,
@@ -287,6 +290,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                 massive_damage,
                 morale,
                 spell_points,
+                encumbrance,
                 options_from,
             },
         ),
@@ -1527,6 +1531,146 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             size,
             density,
         } => run_aoe(json, shape, size, density),
+        Command::Form {
+            who,
+            creature,
+            revert,
+            mode,
+            temp_hp,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    if revert {
+                        engine::revert_form(state, &who, "manual revert", lines)
+                    } else {
+                        let creature_id = creature
+                            .as_deref()
+                            .ok_or_else(|| anyhow!("form requires a creature id or --revert"))?;
+                        engine::apply_form(state, &who, creature_id, mode.into(), temp_hp, lines)
+                    }
+                },
+            )
+        }
+        Command::Summon {
+            caster,
+            creature,
+            alias,
+            level,
+            duration,
+            concentration,
+            zone,
+            cell,
+        } => {
+            let cell_override = match cell {
+                Some(raw) => {
+                    let (x, y) = raw
+                        .split_once(',')
+                        .ok_or_else(|| anyhow!("--cell expects X,Y"))?;
+                    let x: i32 = x
+                        .trim()
+                        .parse()
+                        .with_context(|| format!("invalid x in `{raw}`"))?;
+                    let y: i32 = y
+                        .trim()
+                        .parse()
+                        .with_context(|| format!("invalid y in `{raw}`"))?;
+                    Some([x, y])
+                }
+                None => None,
+            };
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let caster = canonical_name(state, &caster)?;
+                    engine::summon_creature(
+                        state,
+                        &caster,
+                        &creature,
+                        alias.as_deref(),
+                        level,
+                        duration,
+                        concentration.as_deref(),
+                        zone.as_deref(),
+                        cell_override,
+                        lines,
+                    )?;
+                    Ok(())
+                },
+            )
+        }
+        Command::Mount {
+            rider,
+            mount,
+            independent,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let rider = canonical_name(state, &rider)?;
+                    let mount = canonical_name(state, &mount)?;
+                    engine::mount_creature(state, &rider, &mount, independent, lines)
+                },
+            )
+        }
+        Command::Dismount { rider, forced } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, rng, lines| {
+                    let rider = canonical_name(state, &rider)?;
+                    engine::dismount_creature(state, &rider, forced, rng, lines)
+                },
+            )
+        }
+        Command::Light {
+            who,
+            bright,
+            dim,
+            label,
+            off,
+        } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    engine::set_light_source(state, &who, bright, dim, label.as_deref(), off, lines)
+                },
+            )
+        }
+        Command::Swap { who, weapon } => {
+            let path = state_path(&sources, state.as_deref());
+            run_state_command(
+                &path,
+                save.as_deref(),
+                seed,
+                &invocation,
+                |state, _rng, lines| {
+                    let who = canonical_name(state, &who)?;
+                    engine::swap_weapon(state, &who, &weapon, lines)
+                },
+            )
+        }
         Command::Party { command } => run_party(&sources, state.as_deref(), seed, command),
         Command::Simulate {
             encounter,

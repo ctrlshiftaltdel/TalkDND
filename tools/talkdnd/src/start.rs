@@ -628,7 +628,7 @@ pub fn digest_with(
     let mut d = String::new();
     d += &format!("# 接档摘要：{slot}\n\n");
     d += &format!(
-        "- 规则集：**{}**（{}；引擎只读 `Rules/{rs}/`、`Rules/combat/{rs}/` 与 `Rules/rulings.md`、`Rules/rulings-{rs}.md`；出厂默认在 `Rules/defaults/`，`Rules/` 下的是本机副本）\n",
+        "- 规则集：**{}**（{}；引擎只读 `Rules/{rs}/`、`Rules/combat/{rs}/` 与 `Rules/rulings*.md`）\n",
         ruleset.display(),
         if ruleset.is_full() {
             format!("{rs}；SRD 层 + 已解锁完整书内容包")
@@ -663,6 +663,9 @@ pub fn digest_with(
         d += &format!("- 可选规则：{opt}\n");
     }
     d += &rules_source_line(root, &rs);
+    if rs == "2024" {
+        d += "- 2024 规则差异速查：药水附赠，力竭-2/-5ft，隐匿DC15\n";
+    }
     let pack_digest = crate::library::pack_digest_line(root, save)?;
     d += &format!("- 完整书内容包：{pack_digest}\n");
     effects.mark("rules_source_line");

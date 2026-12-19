@@ -893,6 +893,7 @@ fn cli_quick_inherits_sidecar_hardness_and_optional_rules_with_flag_overrides() 
             massive_damage: false,
             morale: true,
             spell_points: false,
+            encumbrance: false,
         },
     };
     fs::write(

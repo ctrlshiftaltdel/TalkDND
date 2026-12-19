@@ -48,6 +48,8 @@ pub struct OptionalRules {
     pub morale: bool,
     #[serde(default)]
     pub spell_points: bool,
+    #[serde(default)]
+    pub encumbrance: bool,
 }
 
 impl OptionalRules {
@@ -68,6 +70,9 @@ impl OptionalRules {
         }
         if self.spell_points {
             out.push("spell_points（法术点数）");
+        }
+        if self.encumbrance {
+            out.push("encumbrance（负重）");
         }
         out
     }

@@ -5,8 +5,9 @@ use crate::cli_defs::{
     IntegrityCmd, LootCmd, NpcCmd, OriginalCmd, RevealCmd, SecretCmd, SettingsCmd, XpCmd,
 };
 use crate::{
-    bastion, bookindex, charsheet, checkpoint, clocks, entity, graph, handout, knowledge, library,
-    memory, rolls, sandbox, save, savedb, service, settings, start, supplies, travel, worldtime,
+    bastion, bookindex, challenge, charsheet, chase, checkpoint, clocks, entity, graph, handout,
+    knowledge, library, memory, rolls, sandbox, save, savedb, service, settings, start, supplies,
+    travel, worldtime,
 };
 use std::path::{Path, PathBuf};
 
@@ -116,7 +117,8 @@ pub(crate) fn gate_entry(cli: &Cli) -> &'static str {
             entity::Cmd::Add { .. }
             | entity::Cmd::Rename { .. }
             | entity::Cmd::Retire { .. }
-            | entity::Cmd::Attitude { .. } => "talkdnd:entity-write",
+            | entity::Cmd::Attitude { .. }
+            | entity::Cmd::Voice { .. } => "talkdnd:entity-write",
         },
         Cmd::Relation { cmd } => match cmd.as_ref() {
             graph::Cmd::List { .. } | graph::Cmd::Show { .. } | graph::Cmd::Context { .. } => {
@@ -284,6 +286,22 @@ pub(crate) fn gate_entry(cli: &Cli) -> &'static str {
             } => "talkdnd:bastion-write",
         },
         Cmd::Treasure { .. } => "talkdnd:treasure-roll",
+        Cmd::Chase { cmd } => match cmd {
+            chase::Cmd::Status { .. } => "talkdnd:chase-read",
+            chase::Cmd::Start { .. }
+            | chase::Cmd::Dash { .. }
+            | chase::Cmd::Step { .. }
+            | chase::Cmd::End { .. } => "talkdnd:chase-write",
+        },
+        Cmd::Challenge { cmd } => match cmd {
+            challenge::Cmd::Status { .. } => "talkdnd:challenge-read",
+            challenge::Cmd::Start { .. }
+            | challenge::Cmd::Check { .. }
+            | challenge::Cmd::Tick { .. }
+            | challenge::Cmd::End { .. } => "talkdnd:challenge-write",
+        },
+        Cmd::PerceptionBrief(_) => "talkdnd:perception-brief",
+        Cmd::Director { .. } => "talkdnd:director-brief",
         Cmd::Db { cmd } => match cmd {
             savedb::Cmd::Status { .. }
             | savedb::Cmd::Verify { .. }

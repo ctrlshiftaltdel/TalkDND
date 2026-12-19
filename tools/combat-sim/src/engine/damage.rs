@@ -183,6 +183,25 @@ fn apply_damage_rolls_inner(
     }
     let overflow = hp_damage.saturating_sub(before.max(0));
     let max_hp = effective_max_hp(state, target);
+
+    // Phase L3.3: FormOverlay revert handling (2014 overflow to base HP; 2024 temp HP depletion).
+    if let Some(overlay) = state.combatants[target].form.as_ref() {
+        if overlay.keep_base_hp {
+            if absorbed > 0 && state.combatants[target].temp_hp == 0 {
+                forms_env::revert_form_index(state, target, 0, "temporary HP depleted", log);
+            }
+        } else if !was_at_zero && state.combatants[target].hp <= 0 {
+            let survived_in_base =
+                forms_env::revert_form_index(state, target, overflow, "form dropped to 0 HP", log);
+            if survived_in_base {
+                concentration_damage_check(state, target, total, rng, log)?;
+                run_damage_taken_triggers(state, target, source, total, &dealt_types, rng, log);
+                fire_ends_on(state, target, EndsOn::DamageTaken, log);
+                return Ok(total);
+            }
+        }
+    }
+
     if !was_at_zero && state.combatants[target].hp <= 0 {
         if let Some((cond_id, label)) = consume_prevent_drop_to_zero(state, target) {
             state.combatants[target].hp = 1;
@@ -566,7 +585,10 @@ pub(super) fn mitigate(
         }
         adjusted = (adjusted + flat_delta).max(0);
     }
-    let multiplier = damage_multiplier(state, target, Some(source), damage_type, source_tags);
+    let mut multiplier = damage_multiplier(state, target, Some(source), damage_type, source_tags);
+    if state.is_underwater() && damage_type.eq_ignore_ascii_case("fire") && multiplier > 0.5 {
+        multiplier *= 0.5;
+    }
     Ok(((adjusted as f64) * multiplier).floor() as i32)
 }
 

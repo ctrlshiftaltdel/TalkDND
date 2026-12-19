@@ -25,18 +25,27 @@
 | `first_seen` | 首见会话标识，默认当前会话日志文件名，可带 `#锚点` |
 | `status` | active（默认）\| retired |
 | `dm_only` | true 时仅 DM 视图可见 |
+| `voice` | 可选，NPC 公开声线/口癖提示（`entity voice --voice`） |
+| `agenda` | 可选，**仅 DM 可见**的 NPC 暗线议程（`entity voice --agenda`；绝不出现在玩家视图或会话日志） |
 
 ### 命令
 
 ```
 talkdnd entity add --type npc --name Mira --alias Bentwood --dm-only
 talkdnd entity add --type faction --name 贤者商会 --first-seen 2026-10-24-session-01.md#宴会厅
-talkdnd entity list                     # 默认：active 且非 dm_only（玩家视图）
-talkdnd entity list --type npc --all    # DM 视图：含 retired 与 dm_only，带标记
-talkdnd entity show E-001               # 也接受名称/别名，大小写不敏感
+talkdnd entity list                     # 默认：active 且非 dm_only（玩家视图，不含 agenda）
+talkdnd entity list --type npc --all    # DM 视图：含 retired、dm_only 与 agenda，带标记
+talkdnd entity show E-001               # 也接受名称/别名，大小写不敏感（玩家视图，不含 agenda）
 talkdnd entity rename E-001 "Mira Bentwood"
+talkdnd entity voice E-001 --voice "沙哑低语，语尾带笑" --agenda "暗中监视贤者商会"
 talkdnd entity retire E-001
 ```
+
+## 场景感知速查与 DM 节奏简报（只读）
+
+- **`talkdnd perception-brief [--light bright|dim|dark] [--scene "<场景>"] [--characters <列表>] [--json]`**：按当前光照与队伍成员的黑暗视觉（`senses.darkvision`）计算每人的有效被动感知（微光无黑暗视觉 `-5`、黑暗视为微光 `-5`）、被动洞悉与被动调查，供 DM 叙事开场直接参考；只读不写文件。
+- **`talkdnd director brief [--dormant-sessions N] [--json]`**：纯 DM 视角节奏面板（只读，不落盘），自动汇总近 `N` 次会话未提及的休眠任务、临近触发/已触发时钟（含 `dm_only`）、活跃 NPC 的声线与 DM-only 议程、队伍残血/空法术位资源压力以及近期聚光灯提及均衡。
+- **`talkdnd start` 2024 差异提醒**：对 2024（`5.5e-*`）存档，开场摘要末尾自动附带简洁的 2024 关键差异提醒（先攻/隐藏/治疗药水附赠动作/武器精通/英雄激励）。
 
 规则：
 

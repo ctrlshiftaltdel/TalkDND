@@ -205,10 +205,7 @@ fn observer_heavy_obscurement_only(value: Obscurement) -> Obscurement {
 pub fn vision_profile(state: &EncounterState, index: usize) -> VisionProfile {
     let combatant = &state.combatants[index];
     let position = combatant.position();
-    let light = state
-        .space()
-        .map(|space| space.light_at(&position))
-        .unwrap_or(Light::Bright);
+    let light = effective_light_at(state, &position);
     let senses = parse_senses(combatant.creature.senses.as_deref());
     let obscurement = obscurement_at_inner(state, &position, senses.truesight.is_none());
     let effective_light = if senses.truesight.is_some() {
@@ -257,7 +254,7 @@ pub fn can_see(state: &EncounterState, observer: usize, target: usize) -> CanSee
     let Some(distance) = space.distance(observer_position, target_position) else {
         return CanSee::blocked("no path between the combatants", "none");
     };
-    let light = space.light_at(target_position);
+    let light = effective_light_at(state, target_position);
     // B2a-5: heavy obscurement around the observer blocks normal vision
     // outward too. Light obscurement only affects creatures inside it, so it
     // does not carry over to what the observer sees outside.

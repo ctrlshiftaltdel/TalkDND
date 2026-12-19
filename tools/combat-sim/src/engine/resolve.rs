@@ -367,6 +367,14 @@ pub(super) fn resolve_attack_inner(
 
     let is_melee_attack = matches!(profile.kind, AttackKind::Melee)
         || (profile.kind == AttackKind::MeleeOrRanged && in_reach);
+    if forms_env::underwater_attack_disadvantage(state, attacker, profile, is_melee_attack) {
+        has_disadvantage = true;
+        disadvantage_sources.push("underwater".to_string());
+    }
+    if state.content.ruleset == "2024" {
+        // 2024 allows 1 free weapon draw/stow per Attack action attack.
+        state.combatants[attacker].weapon_swapped = false;
+    }
     apply_flanking_to_attack(
         state,
         attacker,

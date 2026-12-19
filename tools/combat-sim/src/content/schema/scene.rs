@@ -537,6 +537,9 @@ pub struct Scene {
     /// Scene-wide obscurement. Grid scenes use this value for every cell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub obscured: Option<Obscurement>,
+    /// Optional environmental terrain tag (e.g. `"underwater"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terrain: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     #[serde(default)]
@@ -574,6 +577,12 @@ pub struct Scene {
 impl Scene {
     pub fn display_name(&self) -> &str {
         self.name.as_deref().unwrap_or(&self.id)
+    }
+
+    pub fn is_underwater(&self) -> bool {
+        self.terrain
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case("underwater"))
     }
 }
 

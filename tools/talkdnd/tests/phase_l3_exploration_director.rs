@@ -1,0 +1,328 @@
+//! Phase L3.4 & L3.5 integration tests:
+//! - L3.4: `travel commit` exploration flags (`--forage`, `--navigate`, `--weather`,
+//!   `--encounter-check`, `--forced-march`), DMG `chase` subsystem, and `challenge`
+//!   (skill challenge + `--no-repeat-skill` + complex trap initiative-20 tick).
+//! - L3.5: `entity voice` with zero leakage of DM-only `agenda` in player views,
+//!   `perception-brief` (bright/dim/dark + Darkvision), `director brief` (DM-only
+//!   pacing brief), and 2024 edition difference reminders in `start` digest.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn temp_root(tag: &str) -> (PathBuf, PathBuf) {
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("talkdnd-l345-{tag}-{}-{n}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let save = root.join("Saves/2030-06-01-01");
+    fs::create_dir_all(save.join("Sessions")).unwrap();
+    fs::create_dir_all(save.join("Characters")).unwrap();
+    fs::create_dir_all(save.join("combat")).unwrap();
+    fs::write(root.join("AGENTS.md"), "x").unwrap();
+    fs::write(
+        save.join("combat/campaign.yaml"),
+        "name: L3Test\nruleset: 5.5e-srd\nparty: [lyra, torin]\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("Sessions/2030-06-01-session-01.md"),
+        "# Session 1\n- [10:00] Lyra 调查了酒馆。\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("Characters/lyra.md"),
+        r#"# Lyra
+
+```combat yaml
+id: lyra
+name: Lyra
+kind: pc
+level: 5
+ac: 15
+hp: 36
+prof: 3
+senses:
+  darkvision: 60
+abilities: {str: 10, dex: 16, con: 12, int: 14, wis: 14, cha: 10}
+skills: {perception: 5, insight: 2, investigation: 5}
+```
+"#,
+    )
+    .unwrap();
+    fs::write(
+        save.join("Characters/torin.md"),
+        r#"# Torin
+
+```combat yaml
+id: torin
+name: Torin
+kind: pc
+level: 5
+ac: 18
+hp: 44
+prof: 3
+abilities: {str: 16, dex: 10, con: 16, int: 10, wis: 12, cha: 10}
+skills: {perception: 1, insight: 1, investigation: 0}
+```
+"#,
+    )
+    .unwrap();
+    (root, save)
+}
+
+fn run_cli(root: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_talkdnd"))
+        .arg("--root")
+        .arg(root)
+        .args(args)
+        .env("TALKDND_NO_PDF2MD", "1")
+        .env("TALKDND_COMBAT_SIM", root.join("no-such-combat-sim"))
+        .output()
+        .expect("run talkdnd")
+}
+
+fn ok_text(root: &Path, args: &[&str]) -> String {
+    let out = run_cli(root, args);
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "`{}` failed:\n{text}", args.join(" "));
+    text
+}
+
+#[test]
+fn travel_exploration_chase_and_challenge_workflows() {
+    let (root, save) = temp_root("explore");
+
+    // 1. Travel commit with exploration flags logs rolls and session entry.
+    ok_text(&root, &["time", "enable"]);
+    let travel_out = ok_text(
+        &root,
+        &[
+            "travel",
+            "commit",
+            "--pace",
+            "normal",
+            "--miles",
+            "30",
+            "--terrain",
+            "forest",
+            "--forage",
+            "--navigate",
+            "--weather",
+            "--encounter-check",
+            "--forced-march",
+            "--check-mod",
+            "4",
+            "--seed",
+            "42",
+        ],
+    );
+    assert!(travel_out.contains("觅食"), "{travel_out}");
+    assert!(travel_out.contains("导航"), "{travel_out}");
+    assert!(travel_out.contains("天气"), "{travel_out}");
+    assert!(travel_out.contains("随机遭遇检定"), "{travel_out}");
+    assert!(travel_out.contains("强行军"), "{travel_out}");
+    let rolls = fs::read_to_string(save.join("rolls.log")).unwrap();
+    assert!(rolls.contains("travel forage:"), "{rolls}");
+    assert!(rolls.contains("travel weather:"), "{rolls}");
+
+    // 2. DMG Chase: start -> free dashes -> exhaustion check -> step -> escape/end.
+    ok_text(
+        &root,
+        &[
+            "chase",
+            "start",
+            "--env",
+            "urban",
+            "--quarry",
+            "Thief",
+            "--pursuer",
+            "Lyra",
+            "--distance",
+            "30",
+            "--escape-distance",
+            "120",
+            "--con-mod",
+            "0",
+        ],
+    );
+    assert!(save.join("chase.yaml").is_file());
+    // 3 free dashes for Thief (con_mod 0 -> 3 free dashes), then 4th triggers CON DC 10.
+    for _ in 0..3 {
+        let out = ok_text(&root, &["chase", "dash", "Thief", "--seed", "7"]);
+        assert!(out.contains("免费疾走"), "{out}");
+    }
+    let fourth = ok_text(&root, &["chase", "dash", "Thief", "--seed", "7"]);
+    assert!(fourth.contains("CON 豁免"), "{fourth}");
+    let step = ok_text(&root, &["chase", "step", "--seed", "7"]);
+    assert!(step.contains("追逐回合 R1"), "{step}");
+    let status = ok_text(&root, &["chase", "status"]);
+    assert!(status.contains("追逐状态"), "{status}");
+
+    // 3. Skill Challenge with --no-repeat-skill + Complex Trap tick.
+    ok_text(
+        &root,
+        &[
+            "challenge",
+            "start",
+            "--title",
+            "逃离坍塌神殿",
+            "--successes",
+            "3",
+            "--failures",
+            "2",
+            "--no-repeat-skill",
+            "--trap-init",
+            "20",
+        ],
+    );
+    assert!(save.join("challenges.yaml").is_file());
+    let first = ok_text(
+        &root,
+        &[
+            "challenge",
+            "check",
+            "CH-001",
+            "--actor",
+            "Lyra",
+            "--skill",
+            "acrobatics",
+            "--dc",
+            "10",
+            "--bonus",
+            "15",
+            "--seed",
+            "3",
+        ],
+    );
+    assert!(first.contains("PASS"), "{first}");
+    // Repeating same skill for same PC is refused (fail-closed).
+    let dup = run_cli(
+        &root,
+        &[
+            "challenge",
+            "check",
+            "CH-001",
+            "--actor",
+            "Lyra",
+            "--skill",
+            "acrobatics",
+            "--dc",
+            "10",
+            "--bonus",
+            "15",
+        ],
+    );
+    assert!(!dup.status.success());
+    let tick = ok_text(
+        &root,
+        &["challenge", "tick", "CH-001", "--note", "滚石砸落 2d6 钝击"],
+    );
+    assert!(
+        tick.contains("先攻 20") && tick.contains("滚石砸落"),
+        "{tick}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn entity_voice_zero_leakage_perception_brief_director_and_2024_digest() {
+    let (root, save) = temp_root("director");
+
+    // 1. Entity voice + DM-only agenda: NEVER leaks in player views (`list`, `show`, session log).
+    ok_text(
+        &root,
+        &["entity", "add", "--type", "npc", "--name", "老酒保布兰"],
+    );
+    ok_text(
+        &root,
+        &[
+            "entity",
+            "voice",
+            "老酒保布兰",
+            "--voice",
+            "低沉沙哑，爱擦杯子",
+            "--agenda",
+            "SECRET_AGENDA_CULT_SPY",
+        ],
+    );
+    let pub_list = ok_text(&root, &["entity", "list"]);
+    assert!(!pub_list.contains("SECRET_AGENDA_CULT_SPY"), "{pub_list}");
+    let pub_show = ok_text(&root, &["entity", "show", "老酒保布兰"]);
+    assert!(pub_show.contains("低沉沙哑，爱擦杯子"), "{pub_show}");
+    assert!(!pub_show.contains("SECRET_AGENDA_CULT_SPY"), "{pub_show}");
+    let session_log = fs::read_to_string(save.join("Sessions/2030-06-01-session-01.md")).unwrap();
+    assert!(
+        !session_log.contains("SECRET_AGENDA_CULT_SPY"),
+        "{session_log}"
+    );
+
+    // DM view (`entity list --all`) DOES show agenda.
+    let dm_list = ok_text(&root, &["entity", "list", "--all"]);
+    assert!(dm_list.contains("SECRET_AGENDA_CULT_SPY"), "{dm_list}");
+
+    // 2. Perception brief: dim light keeps Lyra (darkvision 60) at 15, drops Torin (no DV) by -5 (11 -> 6).
+    let dim = ok_text(
+        &root,
+        &["perception-brief", "--light", "dim", "--scene", "地窖"],
+    );
+    assert!(dim.contains("Lyra") && dim.contains("有效感知 15"), "{dim}");
+    assert!(dim.contains("Torin") && dim.contains("有效感知 6"), "{dim}");
+
+    // 3. Director brief: dormant quest, urgent clock, NPC agenda, spotlight mentions.
+    ok_text(
+        &root,
+        &["entity", "add", "--type", "quest", "--name", "失踪的商队"],
+    );
+    // Advance two newer sessions without mentioning the quest so it becomes dormant.
+    fs::write(
+        save.join("Sessions/2030-06-08-session-02.md"),
+        "# Session 2\n- [11:00] Lyra 潜入港口仓库。\n",
+    )
+    .unwrap();
+    fs::write(
+        save.join("Sessions/2030-06-15-session-03.md"),
+        "# Session 3\n- [14:00] 队伍在市场休整。\n",
+    )
+    .unwrap();
+    ok_text(
+        &root,
+        &[
+            "clock",
+            "add",
+            "暗影仪式",
+            "--segments",
+            "4",
+            "--dm-only",
+            "--consequence",
+            "城镇沦陷",
+        ],
+    );
+    ok_text(&root, &["clock", "tick", "CLK-001", "--steps", "3"]);
+
+    let brief = ok_text(&root, &["director", "brief"]);
+    assert!(brief.contains("失踪的商队"), "{brief}");
+    assert!(
+        brief.contains("暗影仪式") && brief.contains("3/4"),
+        "{brief}"
+    );
+    assert!(brief.contains("SECRET_AGENDA_CULT_SPY"), "{brief}");
+    assert!(
+        brief.contains("Lyra：1 次") && brief.contains("Torin：0 次"),
+        "{brief}"
+    );
+
+    // 4. `start` digest includes 2024 rules reminder without leaking DM-only agenda.
+    let digest = ok_text(&root, &["start", "--no-pdf2md"]);
+    assert!(digest.contains("2024 规则差异速查"), "{digest}");
+    assert!(!digest.contains("SECRET_AGENDA_CULT_SPY"), "{digest}");
+
+    let _ = fs::remove_dir_all(&root);
+}

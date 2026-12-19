@@ -1,8 +1,9 @@
 //! Clap CLI definitions for `talkdnd`.
 
 use crate::{
-    bastion, bookindex, charsheet, checkpoint, clocks, diff, entity, graph, knowledge, memory,
-    oracle, progress, sandbox, savedb, settings, supplies, travel, treasure, worldtime,
+    bastion, bookindex, challenge, charsheet, chase, checkpoint, clocks, diff, director, entity,
+    graph, knowledge, memory, oracle, progress, sandbox, savedb, settings, supplies, travel,
+    treasure, worldtime,
 };
 use anyhow::{bail, Result};
 use clap::{Parser, Subcommand};
@@ -422,6 +423,27 @@ pub(crate) enum Cmd {
     Treasure {
         #[command(subcommand)]
         cmd: treasure::Cmd,
+    },
+    /// DMG chase tracker (`Saves/<slot>/chase.yaml`: 3+CON dashes, exhaustion, complications, escape)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Chase {
+        #[command(subcommand)]
+        cmd: chase::Cmd,
+    },
+    /// Skill challenge & complex trap tracker (`Saves/<slot>/challenges.yaml`)
+    ///
+    /// 存档启用成长协议后，本命令的写操作在写目标前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写目标文件；只读用法仍可用。没有协议文件的存档保持既有行为，不自动初始化。
+    Challenge {
+        #[command(subcommand)]
+        cmd: challenge::Cmd,
+    },
+    /// Read-only scene perception brief (effective passive Perception under bright/dim/dark + Darkvision)
+    PerceptionBrief(director::PerceptionBriefArgs),
+    /// Read-only DM pacing director (dormant quests, urgent clocks, NPC voice/agenda, resource pressure, spotlight)
+    Director {
+        #[command(subcommand)]
+        cmd: director::DirectorCmd,
     },
     /// Embedded SQLite + FTS5 shadow read-only index (`Saves/<slot>/save.db`)
     ///

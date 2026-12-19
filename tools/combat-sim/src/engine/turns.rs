@@ -246,7 +246,14 @@ pub(super) fn start_turn(
         combatant.once_used.remove(TURN_OTHER_SPELL);
         combatant.once_used.remove(TURN_SLOT_SPELL);
     }
-    let speed = effective_speed(state, index);
+    let mut speed = effective_speed(state, index);
+    let encumbrance_pen = forms_env::encumbrance_speed_penalty(state, index);
+    if encumbrance_pen > 0 {
+        speed = (speed - encumbrance_pen).max(0);
+    }
+    if state.is_underwater() && !forms_env::has_swim_speed(&state.combatants[index]) {
+        speed /= 2;
+    }
     {
         let combatant = &mut state.combatants[index];
         combatant.action_used = false;
@@ -256,6 +263,7 @@ pub(super) fn start_turn(
         combatant.extra_unarmed_strikes = 0;
         combatant.reaction_round = None;
         combatant.legendary_after_turn_token = None;
+        combatant.weapon_swapped = false;
         combatant.speed_left = speed;
         combatant
             .once_used
@@ -324,6 +332,7 @@ pub(super) fn end_turn(
     expire_conditions(state, index, rng, log)?;
     expire_subject_conditions(state, index, UntilPhase::End, log);
     expire_bonus_dice(state, index, log);
+    forms_env::tick_summon_durations(state, index, log);
     state.turn_token = state.turn_token.saturating_add(1);
     let ended_name = state.combatants[index].name.clone();
     let available: Vec<String> = (0..state.combatants.len())

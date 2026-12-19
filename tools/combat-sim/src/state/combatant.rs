@@ -103,6 +103,71 @@ pub struct CombatantState {
     /// Consumable bonus dice currently held by this combatant (e.g. Bardic Inspiration). Additive.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bonus_dice: Vec<BonusDieState>,
+    /// Active shapechange overlay (Wild Shape / Polymorph). Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<FormOverlay>,
+    /// Summoner combatant name if this combatant was conjured. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summoner_id: Option<String>,
+    /// Concentration ability id on the summoner that sustains this summon. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linked_concentration: Option<String>,
+    /// Remaining rounds before a timed summon expires. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summon_remaining_rounds: Option<u32>,
+    /// Mounted state linking rider to mount. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mount: Option<MountLink>,
+    /// Dynamic light source carried by this combatant. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub light_source: Option<AttachedLight>,
+    /// Whether this combatant already used its free weapon draw/stow for the current attack/turn. Additive.
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub weapon_swapped: bool,
+    /// Currently drawn weapon attack id. Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_weapon: Option<String>,
+    /// Optional carried weight in pounds (used only when `encounter_options.encumbrance` is enabled). Additive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_weight_lb: Option<f64>,
+}
+
+/// Shapechange mode for [`FormOverlay`].
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FormMode {
+    WildShape,
+    Polymorph,
+}
+
+/// Persisted base-form snapshot while a combatant is transformed.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct FormOverlay {
+    pub mode: FormMode,
+    pub form_id: String,
+    pub edition: String,
+    pub base_creature: Arc<Creature>,
+    pub base_hp: i32,
+    pub base_max_hp: i32,
+    /// True when 2024 rules keep base HP and track form resilience via temp HP.
+    #[serde(default)]
+    pub keep_base_hp: bool,
+}
+
+/// Mounted link between a rider and a mount combatant.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct MountLink {
+    pub mount_name: String,
+    /// Controlled mounts share initiative and are restricted to Dash/Disengage/Dodge.
+    pub controlled: bool,
+}
+
+/// Dynamic light source carried by a combatant (updates `can_see` as the carrier moves).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct AttachedLight {
+    pub label: String,
+    pub bright_ft: i32,
+    pub dim_ft: i32,
 }
 
 /// A consumable bonus die granted by a feature (e.g. Bardic Inspiration).

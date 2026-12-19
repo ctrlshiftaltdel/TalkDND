@@ -10,10 +10,10 @@ use crate::cli_helpers::{
 };
 use crate::{
     advancement_derivation, advancement_identity, advancement_preview, advancement_selection,
-    advancement_sidecar, advancement_submit, adventure, audit, bastion, bookindex, charsheet,
-    check, checkpoint, clocks, diff, entity, graph, handout, identify, known, library, memory,
-    migrate, oracle, original, print_audit, progress, reveal, rolls, sandbox, save, savedb, secret,
-    service, settings, start, supplies, travel, treasure, worldtime,
+    advancement_sidecar, advancement_submit, adventure, audit, bastion, bookindex, challenge,
+    charsheet, chase, check, checkpoint, clocks, diff, director, entity, graph, handout, identify,
+    known, library, memory, migrate, oracle, original, print_audit, progress, reveal, rolls,
+    sandbox, save, savedb, secret, service, settings, start, supplies, travel, treasure, worldtime,
 };
 use anyhow::{bail, Context, Result};
 use combat_sim::dice::DiceRng;
@@ -367,6 +367,22 @@ pub(crate) fn dispatch(
         Cmd::Treasure { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             println!("{}", treasure::run(&s, cmd, cli.seed)?);
+        }
+        Cmd::Chase { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            chase::run(&root, &s, cmd)?;
+        }
+        Cmd::Challenge { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            challenge::run(&root, &s, cmd)?;
+        }
+        Cmd::PerceptionBrief(args) => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            println!("{}", director::run_perception_brief(&s, args)?);
+        }
+        Cmd::Director { cmd } => {
+            let s = save::resolve_slot(&root, cli.save.as_deref())?;
+            println!("{}", director::run_director(&s, cmd)?);
         }
         Cmd::Db { cmd } => {
             let s = save::resolve_slot(&root, cli.save.as_deref())?;

@@ -230,6 +230,7 @@ pub(super) struct EncounterOptionOverrides {
     pub massive_damage: Option<bool>,
     pub morale: Option<bool>,
     pub spell_points: Option<bool>,
+    pub encumbrance: Option<bool>,
     pub options_from: Option<PathBuf>,
 }
 
@@ -271,6 +272,7 @@ fn merge_encounter_options(
         massive_damage: overrides.massive_damage.unwrap_or(base.massive_damage),
         morale: overrides.morale.unwrap_or(base.morale),
         spell_points: overrides.spell_points.unwrap_or(base.spell_points),
+        encumbrance: overrides.encumbrance.unwrap_or(base.encumbrance),
     }
 }
 
