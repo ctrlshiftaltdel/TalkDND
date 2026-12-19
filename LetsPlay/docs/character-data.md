@@ -74,6 +74,7 @@ combat 块的 `actions:` / `features:` 除了法术 ref，还写职业按等级�
 - `talkdnd level-up` 直接改数据块并追加升级记录；下次 `char` 命令把数据块和尾部读回 yaml，所以不会丢。
 - 手改角色卡会被下一次 `char` 覆盖（除了数据块和尾部），存档校验也会报警告。**DM 不手改角色卡。**
 - **物品来源**：`item add` 只接受规则数据里的武器、护甲、盾牌和常见装备；书里特有或原创物品要用 `--canon`（查过书）或 `--original O-xxx`（已登记的原创物品），说明见 `docs/deviation.md`。原创标记只留在 `sheets/*.yaml`，不会写进给玩家看的角色卡。
+- **充能魔法物品（L3.2）**：`item add <物品> --charges-max N [--recharge-dice 1d6+1] [--break-on-zero]` 记录充能上限、充能骰与归零损坏规则；`item charge <物品> [--qty N]` 扣除充能（不足失败关闭、零副作用；若开启 `--break-on-zero` 且降至 0，自动掷 `d20` 并写入 `rolls.log`，掷出 1 则标记 `已损坏` 并拒绝后续充能/使用）；`item recharge <物品> [--qty N]` 按充能骰或指定数量恢复至上限并写日志。
 
 ## 自动计算
 

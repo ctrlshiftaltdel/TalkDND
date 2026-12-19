@@ -50,7 +50,7 @@ const KEEP: usize = 10;
 const LOCK: &str = ".talkdnd.lock";
 const BACKUP_DIR: &str = "_backups";
 /// Top-level files covered by a checkpoint (each one when it exists).
-const COVERED_FILES: [&str; 13] = [
+const COVERED_FILES: [&str; 14] = [
     "progress.yaml",
     "reveals.yaml",
     "save-meta.yaml",
@@ -61,6 +61,7 @@ const COVERED_FILES: [&str; 13] = [
     "sandbox.yaml",
     "clocks.yaml",
     "supplies.yaml",
+    "bastion.yaml",
     "entities.yaml",
     "relations.yaml",
     "memory.yaml",

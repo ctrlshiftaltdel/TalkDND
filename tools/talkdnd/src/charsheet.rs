@@ -26,6 +26,17 @@ fn one() -> i32 {
     1
 }
 
+/// Charge tracking for charged magic items (`sheets/<id>.yaml`, Phase L3.2).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ItemCharges {
+    pub current: i32,
+    pub max: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recharge_dice: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub break_on_zero: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Item {
     pub name: String,
@@ -47,6 +58,12 @@ pub struct Item {
     /// DM-only: never rendered onto the player-facing sheet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
+    /// Optional charge ledger for charged magic items.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub charges: Option<ItemCharges>,
+    /// True when a charged magic item failed its zero-charge d20=1 break check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub broken: bool,
 }
 
 fn is_zero(v: &i32) -> bool {
@@ -946,6 +963,9 @@ mod tests {
             bonus: None,
             ac_bonus: None,
             ammo: false,
+            charges_max: None,
+            recharge_dice: None,
+            break_on_zero: false,
             canon,
             original: original.map(str::to_string),
         };
@@ -1128,6 +1148,254 @@ mod tests {
                 .any(|l| l.contains("死亡豁免") && l.contains("d20=")),
             "{rolls:?}"
         );
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn charged_magic_item_spend_fail_closed_recharge_and_break() {
+        struct SeqRng(Vec<u32>);
+        impl DiceRng for SeqRng {
+            fn roll_die(&mut self, _sides: u32) -> u32 {
+                if self.0.is_empty() {
+                    1
+                } else {
+                    self.0.remove(0)
+                }
+            }
+        }
+
+        let d = std::env::temp_dir().join(format!("talkdnd-charges-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for sub in ["Characters", "Sessions", "combat", "sheets"] {
+            fs::create_dir_all(d.join(sub)).unwrap();
+        }
+        fs::write(d.join("save-meta.yaml"), "schema: 10\nruleset: 5.5e-srd\n").unwrap();
+        fs::write(d.join("Sessions/s1.md"), "# log\n").unwrap();
+
+        let book = Book::srd("2024");
+        let mut c = cf("2024");
+        let mut ps = PartyState::default();
+        ps.members.insert(
+            "tess".into(),
+            Member {
+                name: "Tess".into(),
+                hp: 12,
+                max_hp: 12,
+                ..Default::default()
+            },
+        );
+        let mut out = Vec::new();
+        let mut rng = SeqRng(vec![2, 15, 1]);
+
+        apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "add".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: None,
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: Some(3),
+                recharge_dice: Some("1d3".into()),
+                break_on_zero: true,
+                canon: true,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap();
+
+        let wand = c
+            .inventory
+            .iter()
+            .find(|i| i.name == "Wand of Fireballs")
+            .unwrap();
+        assert_eq!(wand.charges.as_ref().unwrap().current, 3);
+        assert_eq!(wand.charges.as_ref().unwrap().max, 3);
+        assert!(render(&c, None).contains("充能 3/3"));
+
+        let before = c.inventory.clone();
+        let err = apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "charge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: Some(4),
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("不足"), "{err}");
+        assert_eq!(c.inventory, before);
+
+        apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "charge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: Some(2),
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(c.inventory[0].charges.as_ref().unwrap().current, 1);
+
+        apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "recharge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: None,
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(c.inventory[0].charges.as_ref().unwrap().current, 3);
+
+        apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "charge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: Some(3),
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(c.inventory[0].charges.as_ref().unwrap().current, 0);
+        assert!(!c.inventory[0].broken);
+
+        apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "recharge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: Some(1),
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap();
+        apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "charge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: Some(1),
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .unwrap();
+        assert!(c.inventory[0].broken);
+        assert!(render(&c, None).contains("已损坏"));
+
+        assert!(apply(
+            &d,
+            &mut c,
+            &mut ps,
+            &book,
+            Op::Item {
+                action: "recharge".into(),
+                name: vec!["Wand of Fireballs".into()],
+                qty: Some(1),
+                equip: false,
+                bonus: None,
+                ac_bonus: None,
+                ammo: false,
+                charges_max: None,
+                recharge_dice: None,
+                break_on_zero: false,
+                canon: false,
+                original: None,
+            },
+            &mut rng,
+            &mut out,
+        )
+        .is_err());
+
         let _ = fs::remove_dir_all(&d);
     }
 }

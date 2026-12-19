@@ -589,11 +589,104 @@ pub(in crate::engine) fn use_resolved_ability(
             ability.activation
         };
 
+    // Spell Scroll pre-spend validation (Phase L3.2): validate spell metadata,
+    // class-list eligibility, incompatible flags, and scroll resource availability
+    // before any action or state mutation occurs.
+    let mut scroll_resource_key: Option<String> = None;
+    let mut scroll_check_dc: Option<i32> = None;
+    if cast.scroll {
+        if cast.slot_level.is_some() || cast.sustain {
+            bail!("--scroll cannot be combined with --slot or --sustain");
+        }
+        let spell = ability.spell.as_ref().ok_or_else(|| {
+            anyhow!(
+                "`{}` is not a spell and cannot be cast from a scroll",
+                ability.display_name()
+            )
+        })?;
+        // Data-driven class-list check (no hardcoded class names):
+        let known_classes: BTreeSet<String> = state
+            .content
+            .abilities
+            .iter()
+            .filter_map(|(_, a)| a.spell.as_ref())
+            .flat_map(|s| s.classes.iter().map(|c| c.to_ascii_lowercase()))
+            .collect();
+        let combatant = &state.combatants[actor];
+        let caster_classes: Vec<String> = combatant
+            .creature
+            .tags
+            .iter()
+            .flatten()
+            .map(|t| t.to_ascii_lowercase())
+            .filter(|t| known_classes.contains(t))
+            .collect();
+        let has_casting = combatant.creature.spellcasting.is_some()
+            || combatant.resources.keys().any(|k| {
+                cost_slot_level(k).is_some()
+                    || casting::cost_arcanum_level(k).is_some()
+                    || k == "spell-points"
+            });
+        let owns_spell = combatant
+            .find_owned_ability(&state.content, &ability.id)
+            .is_ok();
+        if !has_casting && caster_classes.is_empty() && !owns_spell {
+            bail!(
+                "`{}` cannot cast `{}` from a spell scroll: no spellcasting or matching class list",
+                combatant.name,
+                ability.display_name()
+            );
+        }
+        if !spell.classes.is_empty() && !caster_classes.is_empty() {
+            let matches_class = caster_classes
+                .iter()
+                .any(|c| spell.classes.iter().any(|sc| sc.eq_ignore_ascii_case(c)));
+            if !matches_class {
+                bail!(
+                    "`{}` cannot cast `{}` from a spell scroll: spell is not on the caster's class list",
+                    combatant.name,
+                    ability.display_name()
+                );
+            }
+        }
+        let specific_key = format!("scroll-{}", ability.id);
+        let key = if combatant.resources.contains_key(&specific_key) {
+            Some(specific_key)
+        } else if combatant.resources.contains_key("spell-scroll") {
+            Some("spell-scroll".to_string())
+        } else {
+            None
+        };
+        if let Some(ref k) = key {
+            if combatant.resources.get(k).is_none_or(|r| r.current < 1) {
+                bail!("`{}` has no remaining scroll (`{k}`)", combatant.name);
+            }
+        }
+        scroll_resource_key = key;
+        let max_castable_level = combatant
+            .resources
+            .iter()
+            .filter(|(_, r)| r.max > 0)
+            .filter_map(|(k, _)| cost_slot_level(k).or_else(|| casting::cost_arcanum_level(k)))
+            .max()
+            .unwrap_or_else(|| {
+                if combatant.resources.contains_key("spell-points") {
+                    ((combatant.creature.level() + 1) / 2).clamp(1, 9)
+                } else {
+                    0
+                }
+            });
+        let spell_level = i32::from(spell.level);
+        if spell_level > 0 && spell_level > max_castable_level {
+            scroll_check_dc = Some(10 + spell_level);
+        }
+    }
+
     // Spell settlement (v1.6 T4): validate slot/material/casting-time rules
     // for abilities that carry spell metadata and compute the effective cost
     // before any state mutation. Abilities without spell metadata and prepaid
     // casts (Ready) behave exactly as before.
-    let plan = if ability.spell.is_some() && !settlement.cost_paid {
+    let plan = if ability.spell.is_some() && !settlement.cost_paid && !cast.scroll {
         Some(plan_spell_cast(state, actor, resolved, cast, log)?)
     } else {
         None
@@ -603,10 +696,13 @@ pub(in crate::engine) fn use_resolved_ability(
         plan.as_ref().is_some_and(|plan| plan.manual_followup),
         cast.manual_confirmation,
     )?;
-    let mut effective_cost = plan
-        .as_ref()
-        .and_then(|plan| plan.cost.clone())
-        .or_else(|| ability.cost.clone());
+    let mut effective_cost = if cast.scroll {
+        None
+    } else {
+        plan.as_ref()
+            .and_then(|plan| plan.cost.clone())
+            .or_else(|| ability.cost.clone())
+    };
     let mut slot_scale_steps: Option<(u32, String)> = None;
     let mut slot_scale_level: Option<i32> = None;
     if ability.spell.is_none() {
@@ -702,6 +798,49 @@ pub(in crate::engine) fn use_resolved_ability(
             action_tags.push("magic".to_string());
         }
         spend_action_with_tags(state, actor, effective_activation, &action_tags, log)?;
+    }
+    if cast.scroll {
+        if let Some(ref key) = scroll_resource_key {
+            let cost = AbilityCost {
+                resource: key.clone(),
+                amount: 1,
+                variable: false,
+                min_amount: None,
+            };
+            let _ = spend_cost(state, actor, &cost, log)?;
+        }
+        log.log(format_args!(
+            "SCROLL CONSUMED: {} uses a spell scroll of {}",
+            state.combatants[actor].name,
+            ability.display_name()
+        ));
+        if let Some(dc) = scroll_check_dc {
+            let sc_ability = state.combatants[actor]
+                .creature
+                .spellcasting
+                .as_ref()
+                .map(|sc| sc.ability)
+                .unwrap_or(AbilityName::Int);
+            let modifier = state.combatants[actor]
+                .creature
+                .ability_modifier(sc_ability);
+            let roll = rng.roll_die(20) as i32;
+            let total = roll + modifier;
+            if total < dc {
+                log.log(format_args!(
+                    "SCROLL FIZZLED: {} fails DC {dc} {} check (d20={roll} {modifier:+} = {total}); scroll of {} is consumed with no effect",
+                    state.combatants[actor].name,
+                    sc_ability.as_str(),
+                    ability.display_name()
+                ));
+                return Ok(());
+            }
+            log.log(format_args!(
+                "SCROLL CHECK PASSED: {} passes DC {dc} {} check (d20={roll} {modifier:+} = {total})",
+                state.combatants[actor].name,
+                sc_ability.as_str()
+            ));
+        }
     }
     if let Some(cost) = &effective_cost {
         if !settlement.cost_paid {

@@ -5,8 +5,8 @@ use crate::cli_defs::{
     IntegrityCmd, LootCmd, NpcCmd, OriginalCmd, RevealCmd, SecretCmd, SettingsCmd, XpCmd,
 };
 use crate::{
-    bookindex, charsheet, checkpoint, clocks, entity, graph, handout, knowledge, library, memory,
-    rolls, sandbox, save, savedb, service, settings, start, supplies, travel, worldtime,
+    bastion, bookindex, charsheet, checkpoint, clocks, entity, graph, handout, knowledge, library,
+    memory, rolls, sandbox, save, savedb, service, settings, start, supplies, travel, worldtime,
 };
 use std::path::{Path, PathBuf};
 
@@ -272,6 +272,18 @@ pub(crate) fn gate_entry(cli: &Cli) -> &'static str {
             supplies::DowntimeCmd::List { .. } => "talkdnd:downtime-list",
             supplies::DowntimeCmd::Log { .. } => "talkdnd:downtime-log",
         },
+        Cmd::Bastion { cmd } => match cmd {
+            bastion::Cmd::Show { .. }
+            | bastion::Cmd::Facility {
+                cmd: bastion::FacilityCmd::List { .. },
+            } => "talkdnd:bastion-read",
+            bastion::Cmd::Init { .. }
+            | bastion::Cmd::Turn { .. }
+            | bastion::Cmd::Facility {
+                cmd: bastion::FacilityCmd::Add { .. } | bastion::FacilityCmd::Upgrade { .. },
+            } => "talkdnd:bastion-write",
+        },
+        Cmd::Treasure { .. } => "talkdnd:treasure-roll",
         Cmd::Db { cmd } => match cmd {
             savedb::Cmd::Status { .. }
             | savedb::Cmd::Verify { .. }

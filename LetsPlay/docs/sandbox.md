@@ -73,3 +73,30 @@ bin/talkdnd clock tick CLK-001 --steps -1 --reason "玩家截获内应密信"
 bin/talkdnd clock resolve CLK-001 --outcome "内应被捕，盗贼团转入地下"
 ```
 
+## 4. 2024 堡垒系统（`talkdnd bastion`，L3.1）
+
+2024 DMG 堡垒系统存储在 `Saves/<slot>/bastion.yaml`（纳入完整性清单与检查点，5 级起可用；2014 存档默认拒绝，除非在 `house-rules.md` 声明或传 `--allow-house-rule`）：
+
+```bash
+# 初始化角色堡垒并建造设施（基础设施不受特殊设施上限限制；特殊设施上限按等级 L5:2 / L9:4 / L13:5 / L17:6）
+bin/talkdnd bastion init --owner <角色ID> --name "灰溪堡"
+bin/talkdnd bastion facility add --owner <角色ID> --kind special --name "Armory"
+bin/talkdnd bastion facility add --owner <角色ID> --kind basic --name "Bedroom"
+
+# 下达堡垒指令（Craft / Empower / Harvest / Maintain / Recruit / Research / Trade）
+bin/talkdnd bastion order --owner <角色ID> --facility "Armory" --order craft --note "铸造盾牌"
+
+# 执行堡垒回合（自动校验 world-time.yaml 7 天周期，Maintain 时掷 d100 堡垒事件表并记入 rolls.log）
+bin/talkdnd bastion turn --owner <角色ID>
+bin/talkdnd bastion show --owner <角色ID>
+```
+
+## 5. DMG 宝藏生成（`talkdnd treasure roll`，L3.2）
+
+支持 2014（Tables A–I）与 2024（Arcana / Armaments / Implements / Relics）SRD 宝藏池，全部掷骰经统一 RNG 并写入 `rolls.log`；加 `--into-loot` 可直接将货币与物品入账至 `progress.yaml` 公共池（`party`）：
+
+```bash
+bin/talkdnd treasure roll --cr 5-10 --kind hoard --into-loot
+bin/talkdnd treasure roll --cr 3 --kind individual --edition 2014 --json
+```
+

@@ -97,6 +97,12 @@ pub fn render_with(
             if it.ac_bonus != 0 {
                 st.push(format!("AC {:+}", it.ac_bonus));
             }
+            if let Some(c) = &it.charges {
+                st.push(format!("充能 {}/{}", c.current, c.max));
+            }
+            if it.broken {
+                st.push("已损坏".into());
+            }
             md += &format!(
                 "| {} | {} | {} |\n",
                 item_display_name(it, ledger),

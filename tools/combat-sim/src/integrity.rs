@@ -228,6 +228,7 @@ pub fn snapshot(save: &Path) -> BTreeMap<String, String> {
         "sandbox.yaml",
         "clocks.yaml",
         "supplies.yaml",
+        "bastion.yaml",
     ] {
         let p = save.join(f);
         if p.is_file() {

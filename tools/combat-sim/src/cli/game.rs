@@ -790,6 +790,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         sustain,
                         amount,
                         metamagic: metamagic.map(Into::into),
+                        scroll: false,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_entry_with_manual_confirmation(
@@ -866,6 +867,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         sustain: false,
                         amount: None,
                         metamagic: None,
+                        scroll: false,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_legendary_action_with_manual_confirmation(
@@ -939,6 +941,7 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
                         sustain: false,
                         amount: None,
                         metamagic: None,
+                        scroll: false,
                     };
                     state.nonlethal_request = nonlethal;
                     engine::use_lair_action_with_manual_confirmation(
@@ -1672,6 +1675,7 @@ fn run_service_command(
             sustain,
             amount,
             metamagic,
+            scroll,
         } => {
             let request = crate::service::CastRequest {
                 who: who.clone(),
@@ -1697,6 +1701,7 @@ fn run_service_command(
                 sustain: *sustain,
                 amount: *amount,
                 metamagic: metamagic.map(Into::into),
+                scroll: *scroll,
             };
             let response = crate::service::cast(ctx, request).map_err(service_error)?;
             render_combat(&response, observation);

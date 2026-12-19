@@ -172,6 +172,9 @@ pub struct CastRequest {
     /// `cast --metamagic`: applied Metamagic kind.
     #[serde(default)]
     pub metamagic: Option<crate::content::schema::MetamagicKind>,
+    /// `cast --scroll`: cast from a Spell Scroll.
+    #[serde(default)]
+    pub scroll: bool,
 }
 
 /// Answer to a pending reaction.
@@ -314,6 +317,7 @@ impl CastRequest {
                 "sustain": self.sustain,
                 "amount": self.amount,
                 "metamagic": self.metamagic,
+                "scroll": self.scroll,
             }
         })
     }
@@ -556,6 +560,7 @@ fn run_cast(
                 sustain: request.sustain,
                 amount: request.amount,
                 metamagic: request.metamagic,
+                scroll: request.scroll,
             };
             state.nonlethal_request = request.nonlethal;
             engine::use_ability_with_manual_confirmation(

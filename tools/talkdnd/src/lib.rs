@@ -22,6 +22,7 @@ pub mod advancement_submit;
 pub mod advancement_validation;
 pub mod adventure;
 pub mod audit;
+pub mod bastion;
 pub mod bookindex;
 pub mod chargen;
 pub mod charsheet;
@@ -57,6 +58,7 @@ pub mod settings;
 pub mod start;
 pub mod supplies;
 pub mod travel;
+pub mod treasure;
 pub mod update;
 pub mod worldtime;
 

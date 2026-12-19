@@ -213,6 +213,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         sustain: false,
         amount: None,
         metamagic: None,
+        scroll: false,
     };
     let cli = combat_sim::cli::Command::Cast {
         who: cast.who.clone(),
@@ -238,6 +239,7 @@ fn request_json_matches_the_cli_reaction_protocol() {
         sustain: cast.sustain,
         amount: cast.amount,
         metamagic: None,
+        scroll: cast.scroll,
     };
     assert_eq!(
         cast.to_command_json(),
@@ -497,6 +499,7 @@ fn cast_goes_through_the_service_layer() {
             sustain: false,
             amount: None,
             metamagic: None,
+            scroll: false,
         },
     )
     .expect("cast resolves");

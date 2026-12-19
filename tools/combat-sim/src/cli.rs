@@ -643,6 +643,10 @@ pub enum Command {
         #[arg(long, value_enum)]
         #[serde(default)]
         metamagic: Option<MetamagicArg>,
+        /// Cast from a Spell Scroll (consumes scroll instead of a spell slot; checks class list & DC 10+level).
+        #[arg(long)]
+        #[serde(default)]
+        scroll: bool,
     },
 
     /// Use an owned ability or a creature attack.
