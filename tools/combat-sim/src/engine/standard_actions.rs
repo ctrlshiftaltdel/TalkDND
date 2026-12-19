@@ -182,7 +182,7 @@ pub fn dodge(
     let actor = state
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
-    ensure_can_act(state, actor)?;
+    ensure_mobile_actor(state, actor)?;
     let activation = if bonus {
         Activation::Bonus
     } else {
@@ -240,7 +240,7 @@ pub fn disengage(
     let actor = state
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
-    ensure_can_act(state, actor)?;
+    ensure_mobile_actor(state, actor)?;
     let activation = if bonus {
         Activation::Bonus
     } else {
@@ -291,7 +291,7 @@ pub fn dash(
     let actor = state
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
-    ensure_can_act(state, actor)?;
+    ensure_mobile_actor(state, actor)?;
     let activation = if bonus {
         Activation::Bonus
     } else {

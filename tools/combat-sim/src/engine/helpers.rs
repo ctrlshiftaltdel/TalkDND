@@ -436,7 +436,26 @@ pub(super) fn effects_have_damage(effects: &[Effect]) -> bool {
     })
 }
 
+pub(crate) fn is_controlled_mount(state: &EncounterState, index: usize) -> bool {
+    state.combatants.iter().any(|rider| {
+        rider.mount.as_ref().is_some_and(|link| {
+            link.controlled
+                && link
+                    .mount_name
+                    .eq_ignore_ascii_case(&state.combatants[index].name)
+        })
+    })
+}
+
 pub(super) fn ensure_can_act(state: &EncounterState, index: usize) -> Result<()> {
+    ensure_mobile_actor(state, index)?;
+    if is_controlled_mount(state, index) {
+        bail!("a controlled mount can only Dash, Disengage or Dodge");
+    }
+    Ok(())
+}
+
+pub(super) fn ensure_mobile_actor(state: &EncounterState, index: usize) -> Result<()> {
     let combatant = &state.combatants[index];
     if combatant.dormant {
         bail!(

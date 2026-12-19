@@ -561,7 +561,7 @@ pub(super) fn forecast_profile(
         source_has_any_component: false,
     };
     let mut has_advantage = false;
-    let mut has_disadvantage = false;
+    let mut has_disadvantage = heavy_encumbrance(state, attacker, attack_ability);
     let mut auto_crit = false;
     if !fast_path {
         for collected in collect_modifiers(
@@ -708,7 +708,11 @@ pub fn simple_attack_forecast(
     let mut in_range = true;
     let mut total_cover = false;
     let mut has_advantage = false;
-    let mut has_disadvantage = false;
+    let mut has_disadvantage = heavy_encumbrance(
+        state,
+        attacker,
+        ability_name_from_attack_kind(kind, &state.combatants[attacker]),
+    );
     let attacker_position = state.combatants[attacker].position_ref();
     let target_position = state.combatants[target].position_ref();
     if let Some(space) = space.as_ref() {
@@ -867,7 +871,7 @@ pub fn save_fail_chance(
 ) -> f64 {
     let combatant = &state.combatants[target];
     let mut has_advantage = false;
-    let mut has_disadvantage = false;
+    let mut has_disadvantage = heavy_encumbrance(state, target, Some(ability));
     let mut auto_fail = false;
     let mut bonus = 0.0;
     if has_modifier_sources(state, target) {

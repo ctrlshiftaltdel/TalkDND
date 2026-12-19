@@ -466,7 +466,7 @@ fn effective_speed_with_halving(
     {
         return 0;
     }
-    let mut speed = base;
+    let mut speed = base.saturating_sub(encumbrance_speed_penalty(state, index));
     if has_modifier_sources(state, index) {
         let modifiers = collect_modifiers(
             state,

@@ -1051,6 +1051,7 @@ pub(super) fn opportunity_attacks(
                 && combatant.is_active()
                 && combatant.side != state.combatants[mover].side
                 && combatant.has_reaction(state.round)
+                && !is_controlled_mount(state, *index)
                 && !has_flag(state, *index, ConditionFlag::NoReactions)
                 && !has_flag(state, *index, ConditionFlag::NoOpportunityAttacks)
                 && !is_incapacitated(state, *index)

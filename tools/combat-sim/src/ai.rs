@@ -502,6 +502,14 @@ impl Ai {
                 return Ok(());
             }
         }
+        if engine::is_controlled_mount(state, actor) {
+            let mount = &state.combatants[actor];
+            if !mount.action_used && mount.speed_left > 0 {
+                let name = mount.name.clone();
+                engine::dodge(state, &name, false, rng, log)?;
+            }
+            return Ok(());
+        }
         let plan = &self.plans[actor];
         if self.strategy == AiStrategy::Search {
             let config = self.search.clone().unwrap_or_default();

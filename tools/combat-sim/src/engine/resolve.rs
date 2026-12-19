@@ -119,6 +119,10 @@ pub(super) fn resolve_attack_inner(
     let attack_ability = profile
         .ability
         .or_else(|| ability_name_from_attack_kind(profile.kind, &state.combatants[attacker]));
+    if heavy_encumbrance(state, attacker, attack_ability) {
+        has_disadvantage = true;
+        disadvantage_sources.push("heavy encumbrance".to_string());
+    }
     let attacker_context = PredicateContext {
         self_idx: attacker,
         actor: attacker,
