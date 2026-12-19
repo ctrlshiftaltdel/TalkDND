@@ -39,7 +39,7 @@ pub(super) fn gate_entry(command: &Command) -> &'static str {
         Command::LongCast { .. } | Command::Encounter { .. } => "combat-sim:state-write",
         Command::Roll { .. } => "combat-sim:roll",
         Command::Status { .. } => "combat-sim:status",
-        Command::Scene => "combat-sim:scene",
+        Command::Scene | Command::Map { .. } => "combat-sim:scene",
         Command::Log { .. } => "combat-sim:log",
         Command::Simulate { .. } => "combat-sim:simulate",
         Command::Budget { .. } | Command::Aoe { .. } => "combat-sim:content-read",

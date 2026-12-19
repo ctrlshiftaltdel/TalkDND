@@ -24,6 +24,7 @@ $CS --state v13 zone escape <区域 id> <生物名> [--force]            # 区�
 $CS --state v13 cast <施法者> <区域技能> --unanchored               # 未锚定区域在施法者下回合开始时消失
 $CS --state v13 cast <施法者> <区域技能> [目标] --facing north|east|south|west --side near|far --ring  # 直线墙区域（如 wall-of-fire / wall-of-force / wall-of-stone / blade-barrier / wall-of-ice / wall-of-thorns）
 $CS --state v13 scene                               # 区域、距离、高度、可交互物
+$CS --state v13 [--player] map [--radius N] [--center WHO|X,Y] [--json]  # 战术 ASCII 地图（网格/ToTM；--player 按队伍感官启用战争迷雾并遮蔽未识别敌人）
 $CS --state v13 attack Will "Museum Guard 2" longsword [--adv|--dis] [--nonlethal]
 $CS --state v13 cast Sera cure-wounds Sera [--slot N]  # 施法自动扣法术位；--slot 升环
 $CS --state v13 cast Sera bestow-curse "Guard 1" --option 1  # 多分支法术选分支（1 起编号）
@@ -116,12 +117,15 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 
 ## 玩家视图：未识别怪物的名称遮蔽
 
-`status`、`log`、`simulate` 默认是 DM 视图，显示真实名字。要给玩家看同一份内容时加 `--player`：
+`status`、`map`、`log`、`simulate` 默认是 DM 视图，显示真实名字。要给玩家看同一份内容时加 `--player`：
 
 ```
 $CS --campaign "$COMBAT_SIM_CAMPAIGN" --player log --tail 20
 $CS --campaign "$COMBAT_SIM_CAMPAIGN" --player status
+$CS --campaign "$COMBAT_SIM_CAMPAIGN" --player map
 ```
+
+- `--player map` 只显示至少一名存活玩家角色（或 party 成员）通过 `can_see` 看见或震颤感知定位到的敌人，不泄露视野外敌人的位置、姓名或 HP；已可见但未识别的敌人标为 `M1`/`M2`… 并附外观描述，`--center <目标>` 指向不可见敌人时直接报错，不充当迷雾探测。
 
 - 未识别的怪物显示 `appearance`（creature 数据里的字段），或 `$T identify --appearance <东西> "<描述>"` 写的覆盖值，否则用「一只大型野兽」这样的体型+类型描述。
 - 玩家查看 `log` 或 `status` 时，可以加 `--hide-dc` 单独隐藏检定 DC。日志仍显示骰值和成败，JSON 中的持续状态仍显示豁免属性。原始数值保留在本地存档。

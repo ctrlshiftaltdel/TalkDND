@@ -73,3 +73,30 @@ pub(super) fn print_scene(state_path: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+pub(super) fn print_map(
+    state_path: &Path,
+    player: bool,
+    json: bool,
+    radius: Option<i32>,
+    center: Option<String>,
+    mask: &crate::player::PlayerMask,
+) -> Result<()> {
+    let state = EncounterState::load(state_path)
+        .with_context(|| format!("failed to load state {}", state_path.display()))?;
+    let report = engine::render_map(
+        &state,
+        mask,
+        &engine::MapOptions {
+            player,
+            radius,
+            center,
+        },
+    )?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print_lines(&report.render_lines());
+    }
+    Ok(())
+}

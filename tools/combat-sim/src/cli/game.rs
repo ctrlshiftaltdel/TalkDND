@@ -1093,6 +1093,14 @@ pub(super) fn run_game(cli: Cli, observation: &mut ReactionObservation) -> Resul
             )
         }
         Command::Scene => print_scene(&state_path(&sources, state.as_deref())),
+        Command::Map { radius, center } => print_map(
+            &state_path(&sources, state.as_deref()),
+            player,
+            json,
+            radius,
+            center,
+            &mask,
+        ),
         Command::Deathsave { who } => {
             let path = state_path(&sources, state.as_deref());
             run_state_command(
