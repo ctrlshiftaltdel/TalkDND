@@ -4,6 +4,44 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.23.0 — 2026-12-19
+
+### 新功能
+
+- **Phase K1：战术 AI 不对称对局升级与真实 2014 结构化法术基准（PR #587）**：
+  - 新增扣费前 fail-closed `engine::dash_at`（`tools/combat-sim/src/engine/actions.rs`）并升级 `Utility` / `Search` 战术规划器（`tools/combat-sim/src/ai/tactics/{planner,execute,ai_impl}.rs`）：支持移动 + 多重攻击组合规划与目标可达性校验、克隆预演校验与按最大近战 `reach` 门控（排除 `cannot_target_others`）的近战 Dash 追击、`toward_positions` 围绕掩体侧切、网格边界安全风筝（`away_position`）、`SelfTarget` 附赠防御动作 OA 安全保护以及空中飞行高度保留，附 7 项单元测试（`tools/combat-sim/tests/ai_tactics.rs`）。
+  - 在 `tools/combat-sim/tests/ai_tactics_bench.rs` 保留原 `phase_d1_tactical_benchmark` 6 场景评分口径不变，新增基于真实 2014 内容层（`spell-slot-1`/`spell-slot-2` 与 `Spellcasting`）的 5 场景结构化法术战术基准 `phase_k1_structured_spell_benchmark`（`misty_step_escape`、`silence_avoidance`、`globe_barrier_bypass`、`temp_hp_non_stacking`、`sustained_reactivation`）及含逐场景规则行为断言的确定性 CI 冒烟测试 `all_five_structured_spell_scenarios_run_cleanly_and_deterministically`（结构化法术 YAML 保持 2014: 145 / 2024: 150 封板不变）。
+- **Phase K2.2：双版真实 `combat-sim` CLI 法术与反应联动端到端回归（PR #587）**：
+  - 在 `tools/talkdnd/tests/walkthrough_v2_e2e.rs` 新增 `walkthrough_v2_cli_spell_reaction_linkage_2014` 与 `walkthrough_v2_cli_spell_reaction_linkage_2024`，通过真实 `combat-sim` 子进程跨 `--state` 续档验证 `darkness` → `daylight` 驱散、`flaming-sphere` 当回合 `zone move` 失败关闭与次回合撞击、`bestow-curse --option 4` → `remove-curse` 关联 `bestow-curse-rider` 清理及 `counterspell` 反应挂起/确认与 2014/2024 法术位返还差异。
+
+### 变更
+
+- **Phase K2.3：CLI 与库级默认战斗 AI 统一切换为有界 `Search`（PR #588）**：
+  - 经项目所有者批准，将库级默认（`AiStrategy::default` / `Ai::prepare`）与 CLI 默认（`AiStrategyArg::default` / `combat-sim simulate --ai`）统一切换为 `AiStrategy::Search`（`search`，保留 `--ai utility|legacy` 与 `Ai::prepare_with` 显式选择，并内置 `Search → Utility → LegacyHeuristic` 自动回退链），同时更新 `LetsPlay/docs/combat.md`、`tools/combat-sim/docs/AI-TACTICS.md` 与 `docs/PROJECT-CHARTER.md`。
+  - 在 `--release` 双基准与 10 线程 `--runs 2000` 实测（`0 err / 0 to / 0 fb`）中，`phase_d1_tactical_benchmark` 达 `search_vs_legacy 62/96 (64.6%)`、`search_vs_search 61/96 (63.5%)`（均优于 `legacy_vs_legacy 60/96 / 62.5%`）；`phase_k1_structured_spell_benchmark` 达 `search_vs_search 40/80 (50.0%)`、`search_vs_legacy 39/80 (48.8%)`（均优于 `legacy_vs_legacy 37/80 / 46.2%`）；`simulate --encounter ai-fight --party ai-striker,ai-ranger --runs 2000` 默认 `search` 耗时 `0.093s (21,542 runs/s)`、`--ai utility` `0.025s (79,879 runs/s)`、`--ai legacy` `0.014s (146,458 runs/s)`。
+- **Phase K2.1：三大近 2,000 行生产文件预防性拆分（PR #587）**：
+  - 零 `pub` API 变更、零生产 `.unwrap()` 拆分 `tools/talkdnd/src/settings.rs`（2,014 → `123` + 6 个子模块 `221–619` 行）、`tools/combat-sim/src/space/movement.rs`（1,976 → `698` + `stepping.rs` `695` + `planning.rs` `592`）与 `tools/talkdnd/src/advancement_recovery.rs`（1,949 → `565` + 4 个子模块 `177–601` 行）；全工作区最大生产 `.rs` 文件降至 `tools/combat-sim/src/content/loader.rs`（1,752 行）。
+- **Phase K0：`v1.22.0` 文档校准与仓库分支卫生收尾（PR #587）**：
+  - 校准 `CHANGELOG.md` `v1.22.0` 与 `2026-12-18-v1-22-0-53eu-acceptance.md` 测试数（`2,048` → `2,050`）并补记 PR `#586` 审后修复；删除本地遗留空目录 `temp/` 与 8 个已合入远端分支（`#542`–`#549`）。
+- 工作区零新增第三方依赖，`LetsPlay/AGENTS.md` 保持 150 行上限，`tools/combat-sim/src` 维持只读（`0` 可写文件）。
+
+### 修复
+
+- **战术规划器有害持续区域相对增量规避、`opening` 重放与友方 `Buff` 估值（PR #588）**：
+  - 在 `tools/combat-sim/src/ai/tactics/planner.rs` 新增相对当前格的 `zone_threat_delta`（`engine::zone_threat_at`，无持续区域时零开销跳过）并按 `zone_threat_at` 稳定排序 approach 候选，使 `Search`/`Utility` 在避开有害持续区域时保持等威胁格确定性并让 `silence_avoidance` 在 `search_vs_search` 与 `utility_vs_utility` 均达到 `16/16`；
+  - 在 `execute.rs` 为 `profile.opening` 补上 `!opening_used` 门控，在 `planner.rs` 将友方 `AiRole::Buff` 的 `outcome.control` 纳入 `ally_risk_reduction` 并过滤零机械收益的非防御动作，确保 `opening` 能力只施放一次而不被无收益刷新（`tests/ai.rs` 15/15、`tests/zones_ai.rs` 2/2 全部通过）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.23.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变（单职业 1、兼职 2）。
+- 四 crate 版本同步从 `1.22.0` 升至 `1.23.0`；全工作区测试 **2,061 passed / 0 failed / 11 ignored**（129 suites），隔离 53-EU 复跑 `total=53, fails=0, not_run=0, S=95.4738`（见 `docs/decisions/2026-12-19-v1-23-0-53eu-acceptance.md`）。
+
+### 已知限制
+
+- 默认战斗 AI 已切换为 `search`（`Search → Utility → Legacy` 自动回退）；如需更高吞吐的大批量 `--runs 2000` 推演可显式指定 `--ai utility` 或 `--ai legacy`。
+- 区域近似：`fire-storm` 的十个 10 尺立方按 30 尺立方结算；`meteor-swarm` 每次施放只建一个 40 尺球；`wall-of-thorns` 环墙按 10 尺高（直墙高度）近似；`wall-of-ice` 的结构 HP 与破口后的寒冷气流由 DM 裁定。
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.22.0 — 2026-12-18
 
 ### 新功能
