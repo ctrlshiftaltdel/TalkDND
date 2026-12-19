@@ -678,7 +678,7 @@ fn quantitative_comparison_reports_improvement_and_parity() {
 
     let mut legacy_objective = objective_state.clone();
     let mut utility_objective = objective_state.clone();
-    let legacy_ai = Ai::prepare(&legacy_objective);
+    let legacy_ai = Ai::prepare_with(&legacy_objective, AiStrategy::LegacyHeuristic);
     let utility_ai = Ai::prepare_with(&utility_objective, AiStrategy::Utility);
     let mut rng = dice::seeded_rng(21);
     let mut log = Vec::new();
@@ -697,7 +697,7 @@ fn quantitative_comparison_reports_improvement_and_parity() {
     begin(&mut melee_state, "Striker X");
     let mut legacy_melee = melee_state.clone();
     let mut utility_melee = melee_state.clone();
-    let legacy_ai = Ai::prepare(&legacy_melee);
+    let legacy_ai = Ai::prepare_with(&legacy_melee, AiStrategy::LegacyHeuristic);
     let utility_ai = Ai::prepare_with(&utility_melee, AiStrategy::Utility);
     let mut rng = dice::seeded_rng(22);
     legacy_ai
@@ -894,7 +894,7 @@ fn j2_untargetable_target_is_skipped_by_utility_and_legacy() {
     );
 
     let mut legacy_state = state.clone();
-    let legacy_ai = Ai::prepare(&legacy_state);
+    let legacy_ai = Ai::prepare_with(&legacy_state, AiStrategy::LegacyHeuristic);
     let mut rng = dice::seeded_rng(42);
     let mut log = Vec::new();
     legacy_ai

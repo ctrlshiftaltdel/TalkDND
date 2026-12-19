@@ -862,8 +862,8 @@ pub enum Command {
         #[arg(long)]
         #[serde(default)]
         in_lair: bool,
-        /// AI strategy for automated turns (`legacy`, `utility`, or `search`).
-        #[arg(long, value_enum, default_value_t = AiStrategyArg::Legacy)]
+        /// AI strategy for automated turns (`search` default, or `utility` / `legacy`).
+        #[arg(long, value_enum, default_value_t = AiStrategyArg::Search)]
         #[serde(default)]
         ai: AiStrategyArg,
     },
@@ -1175,9 +1175,9 @@ impl AoeDensityArg {
 #[derive(Debug, Default, Clone, Copy, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AiStrategyArg {
-    #[default]
     Legacy,
     Utility,
+    #[default]
     Search,
 }
 

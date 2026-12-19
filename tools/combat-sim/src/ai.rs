@@ -29,21 +29,22 @@ use crate::state::EncounterState;
 const DEFAULT_RESOURCE_THRESHOLD: f64 = 1.2;
 const NEGATIVE: f64 = -1.0e9;
 
-/// Which decision procedure a caller opts into.
+/// Which decision procedure a caller uses.
 ///
-/// The legacy heuristic remains the default until P8 (quality gate) decides
-/// whether the utility planner can become the default. Keeping the switch in
-/// `ai.rs` lets benchmarks compare both without touching the save schema.
+/// [`AiStrategy::Search`] (bounded P7 lookahead over P6 utility candidates,
+/// with automatic fallback to [`AiStrategy::Utility`] and then
+/// [`AiStrategy::LegacyHeuristic`]) is the default. Callers can still select
+/// `Utility` or `LegacyHeuristic` explicitly via [`Ai::prepare_with`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum AiStrategy {
-    /// The pre-P6 heuristic. This is also the execution-failure fallback.
-    #[default]
+    /// The pre-P6 heuristic. Still available explicitly and as execution fallback.
     LegacyHeuristic,
     /// Structured candidate generation and utility scoring.
     Utility,
-    /// P7 bounded search over the same P6 candidates. Opt-in only; any search
+    /// P7 bounded search over the same P6 candidates (default). Any search
     /// failure falls back to [`AiStrategy::Utility`] and then the legacy
     /// heuristic.
+    #[default]
     Search,
 }
 
@@ -51,9 +52,9 @@ pub enum AiStrategy {
 pub struct Ai {
     plans: Vec<CombatantPlan>,
     strategy: AiStrategy,
-    /// Present only when the caller explicitly opted into bounded search.
-    /// `prepare` and `prepare_with(Utility)` leave this `None`, so the default
-    /// behaviour is unchanged.
+    /// Search configuration used when [`Self::strategy`] is [`AiStrategy::Search`].
+    /// [`Self::prepare`] populates [`tactics::SearchConfig::default`];
+    /// `prepare_with(Utility | LegacyHeuristic)` leaves this `None`.
     search: Option<tactics::SearchConfig>,
 }
 
@@ -226,9 +227,10 @@ enum TargetChoice {
 }
 
 impl Ai {
-    /// Builds one plan per combatant from the encounter template.
+    /// Builds one plan per combatant from the encounter template using the
+    /// default bounded search strategy ([`AiStrategy::Search`]).
     pub fn prepare(state: &EncounterState) -> Self {
-        Self::prepare_with(state, AiStrategy::LegacyHeuristic)
+        Self::prepare_with(state, AiStrategy::Search)
     }
 
     /// Builds plans and selects the decision procedure explicitly.
@@ -247,12 +249,11 @@ impl Ai {
         }
     }
 
-    /// Explicitly opts into the P7 bounded search planner.
+    /// Configures the P7 bounded search planner with a custom [`tactics::SearchConfig`].
     ///
-    /// This is the only way to enable search besides
-    /// `prepare_with(state, AiStrategy::Search)` (which uses the default
-    /// config). `Ai::prepare` keeps the legacy heuristic and
-    /// `Ai::prepare_with(state, AiStrategy::Utility)` keeps the P6 planner.
+    /// [`Ai::prepare`] uses [`AiStrategy::Search`] with
+    /// [`tactics::SearchConfig::default`]; `Ai::prepare_with` keeps explicit
+    /// `Utility` or `LegacyHeuristic` strategies selectable.
     pub fn prepare_with_search(state: &EncounterState, config: tactics::SearchConfig) -> Self {
         let mut ai = Self::prepare_with(state, AiStrategy::Search);
         ai.search = Some(config);

@@ -1,23 +1,28 @@
 # Tactical utility AI (P6 / TASK-0091)
 
-Status: P6 implementation, opt-in. The legacy heuristic remains the default
-until the P8 quality gate (TASK-0093) decides whether to enable the planner by
-default.
+Status: P6 utility planner & P7 bounded search (`AiStrategy::Search` is now the
+default for `Ai::prepare` and `combat-sim simulate`, with automatic fallback
+`Search → Utility → LegacyHeuristic`). `AiStrategy::Utility` and
+`AiStrategy::LegacyHeuristic` remain explicitly selectable.
 
-This document describes `tools/combat-sim/src/ai.rs`. It does not change the
+This document describes `tools/combat-sim/src/ai.rs` and `tools/combat-sim/src/ai/tactics/`. It does not change the
 combat rules, the save schema, or the content format.
 
 ## Public entry points
 
 ```rust
-let ai = Ai::prepare_with(&state, AiStrategy::Utility);
-let preview = ai.preview_turn(&state);       // no mutation, no dice
-ai.take_turn(&mut state, &mut rng, &mut log); // plans and executes
+let ai = Ai::prepare(&state);                             // default: AiStrategy::Search
+let utility = Ai::prepare_with(&state, AiStrategy::Utility);
+let legacy = Ai::prepare_with(&state, AiStrategy::LegacyHeuristic);
+let preview = ai.preview_turn(&state);                    // no mutation, no dice
+ai.take_turn(&mut state, &mut rng, &mut log);             // plans and executes
 ```
 
-- `Ai::prepare` keeps `AiStrategy::LegacyHeuristic`; existing callers and save
-  files are unchanged.
-- `Ai::prepare_with(state, AiStrategy::Utility)` opts in.
+- `Ai::prepare` and `combat-sim simulate` default to `AiStrategy::Search`
+  (with `SearchConfig::default()` and automatic fallback to `Utility` then
+  `LegacyHeuristic`).
+- `Ai::prepare_with(state, AiStrategy::Utility | AiStrategy::LegacyHeuristic)`
+  selects `Utility` or `LegacyHeuristic` explicitly; save files are unchanged.
 - `Ai::preview_turn` returns a `TacticalPlan` with the behaviour profile, legal
   candidates, rejected candidates with reasons, and the deterministic order.
 - `Ai::execute_tactical_plan` is the P7-facing execution seam: every candidate
