@@ -4,6 +4,33 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.25.0 — 2026-12-19
+
+### 新功能
+
+- **Phase L2.1：核心职业特性去 `note` 化与 2024 武职/激励原语（PR #594）**：
+  - 扩充纯数据驱动引擎原语：`Effect::GrantAction`（支持 `Action Surge`，2024 排除 `magic`/`spell` 标签）、`Trigger::OnDamageTaken` 玩家反应减伤窗口（覆盖 `Uncanny Dodge` 与 `Deflect Missiles` / 2024 `Deflect Attacks`）、`PassiveAura` 友军空间光环聚合（覆盖 `Aura of Protection` / `Aura of Courage`）、`--amount N` 可变资源池与 `bonus_die` 辅助骰池（`Lay on Hands` / `Bardic Inspiration`）、`--metamagic quickened|subtle|empowered` 超魔修饰符。
+  - 双版机械化 `Flurry of Blows`、`Stunning Strike`、`Divine Smite` / `Paladin's Smite`（`--slot N` 升环与不死/邪魔追加 `+1d8`、2024 附赠与单槽限制）、2024 `Cunning Strike` / `Brutal Strike` / `Tactical Shift` / `Indomitable`，并将 2014 `--use-inspiration` 与 2024 `--use-heroic-inspiration` 统一接入掷骰管线。
+- **Phase L2.2：SRD/FULL 怪物生态结构化与退役旧 2014 YAML（PR #595）**：
+  - 扩充 `combat-sim content import-srd-pack` 确定性提取怪物施法（2014 法术位表 vs 2024 At Will / N/Day）、可充能吐息/武器（`Recharge 5-6` / `Recharge 6` 回合开始自动回充并接入 `Search` AI）以及 `Pack Tactics`、`Magic Resistance`、`Regeneration`、`Undead Fortitude`、`Avoidance`、`Legendary Actions / Resistances` 与 2024 命中直附条件。
+  - 将 `2014/srd/srd-monsters.yaml` 全部 `hover`/`burrow` 空间字段并入 `srd-5.1-monsters.pack.json` 后正式退役 939 KB 历史冗余文件 `LetsPlay/Rules/combat/2014/srd/srd-monsters.yaml`（`spatial_flight.rs` 全过）。
+- **Phase L2.3–L2.4：Top 15 高频专长机械化与残血感知遭遇调平（PR #596）**：
+  - 在 `feats` 数据契约与 `char features sync` 机械化 Top 15 高频专长（含 2024 起源专长 `alert`、`tough`、`lucky`、`musician`、`savage-attacker`、`tavern-brawler` 及核心战斗/施法专长 `war-caster`、`great-weapon-master`、`sharpshooter`、`sentinel`、`polearm-master`、`resilient`、`mobile`/`speedy`、`heavy-armor-master`、`spell-sniper`），严格区分 2014 vs 2024 差异。
+  - 新增只读子命令 `combat-sim balance --foe <id[:N],...> [--from-party-state] [--runs 200] [--target-tier ...] [--json]`：读取 `party-state.yaml` 真实残血与剩余资源，结合 2014/2024 静态难度预算与默认 `Search` AI 蒙特卡洛模拟，输出胜率、预期血量消耗、倒地概率、团灭预警（TPK Alert）与怪物数量微调建议。
+
+### 变更
+
+- 同步更新 `LetsPlay/docs/{combat,combat-actions,character-data}.md`、`LetsPlay/Rules/combat/README.md` 与 `docs/PROJECT-CHARTER.md` Decision Log；`LetsPlay/AGENTS.md` 保持 150 行上限，工作区零新增第三方依赖，`tools/combat-sim/src` 维持只读（`0` 可写文件）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.25.0` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 1，主存档 schema 保持 10（Linux ext4 成长协议存档保持 11），`CharFile.version` 规则不变。
+- 四 crate 版本同步从 `1.24.0` 升至 `1.25.0`。
+
+### 已知限制
+
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.24.0 — 2026-12-19
 
 ### 新功能
