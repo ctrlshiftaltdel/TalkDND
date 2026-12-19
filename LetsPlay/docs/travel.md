@@ -27,8 +27,9 @@
   - `--navigate`（导航：生存检定 vs 地形 DC 10/15，失败迷航损失 `1d6` 小时，额外时间和行程一起计入本次提交）
   - `--weather`（DMG 天气三表：气温/风力/降水）
   - `--encounter-check`（随机遭遇检定：`1d20 >= 18` 触发）
-  - `--forced-march`（强行军 CON 豁免：`DC = 10 + 超出小时数`，失败提示 +1 力竭）
+  - `--forced-march` 对 `--miles` 行程按含迷航延迟的总时长计算，超出 8 小时的部分向上取整到小时。按最高 DC 掷一次体质豁免，其余豁免与力竭由 DM 裁定。未超过 8 小时不掷骰。`--days` 包含休息，连续行军时长由 DM 裁定。
   - 可配合 `--check-mod N` 与 `--seed N`（复现/测试）。
+- 含迷航时间超过单段 7 天上限时，提交失败，时钟与日志保持不变。请拆段后重试。
 - **跨日标签**：程序不做历法算术；跨日后由 DM 显式执行 `talkdnd time set --date <新日期>`。
 - **检查点回退**：`travel commit` 写入 v2 精确时钟，v2 快照（`checkpoint snapshot`）包含 `world-time.yaml`、`chase.yaml` 与 `challenges.yaml`，可在需要时用 `checkpoint restore <id> --yes` 显式回退。
 
