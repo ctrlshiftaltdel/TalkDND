@@ -4,7 +4,7 @@ If you are here to PLAY / run the game as DM: go to `LetsPlay/` and start your a
 
 TalkDND is a standalone CLI D&D play kit (`LetsPlay/` + Rust CLI tools). Web RPG development has moved to the independent `WebDND` project. No workflow-orchestration lock-in applies here: use whatever planning, subagent, or local workflow best fits the task and your tools.
 
-> **Active Milestone (`v1.23.0` · Steady-State Maintenance)**: Phase J0–J2 shipped in `v1.22.0` (`main` `83ceda2` / PR `#586`; structured spell batch waves closed at 2014: 145 / 2024: 150), and Phase K0–K2 (tactical AI gap-closing, default `Search` AI, preventive module splits, and dual-edition CLI E2E) shipped in `v1.23.0` (PR `#587`, PR `#588`). Repository maintenance follows [docs/EXECUTION-PLAN.md](docs/EXECUTION-PLAN.md), while Phase J3 remains frozen.
+> **Active Milestone (`v1.23.0` Shipped · Phase L Planning Ready)**: Phase J0–J2 shipped in `v1.22.0` (`main` `83ceda2` / PR `#586`; structured spell batch waves closed at 2014: 145 / 2024: 150), and Phase K0–K2 shipped in `v1.23.0` (`main` `dcedec4`, PR `#587` / `#588` / `#589`: tactical AI gap-closing, default `Search` AI, preventive module splits, and dual-edition CLI E2E). Next-phase engineering roadmap (**Phase L0–L3**: tactical minimap + fog of war, `step-ai`/standard combat actions, class/feat mechanics, monster spellcasting extraction, DMG Bastions/treasures, and AI DM director tools) lives in [docs/EXECUTION-PLAN.md](docs/EXECUTION-PLAN.md) (archived J0–K2 plan in [docs/archive/V1.22-V1.23-EXECUTION-PLAN.md](docs/archive/V1.22-V1.23-EXECUTION-PLAN.md)), while Phase J3 remains frozen.
 
 ## Repository Map
 

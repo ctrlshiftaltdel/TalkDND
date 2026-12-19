@@ -231,6 +231,11 @@ Validation is the leak check, `check-letsplay`, and the workspace test commands 
 
 历史记录（2026-11-18 及更早）按日期归档到 [docs/decisions/](decisions/README.md)，每条保留原文，旧标题到新位置的映射见该索引；原 Change history 表归档在 [变更历史](decisions/CHANGE-HISTORY.md)。本节日志只保留当前阶段（2026-11-25 起）仍生效或仍在推进的决定。
 
+### 2026-12-19 — Phase L roadmap (5e/5.5e rule depth & AI DM experience) and Phase L0 repository cleanup
+
+- Published `v1.23.0` (`PR #589`, merge commit `dcedec4`, tag `v1.23.0`), archived the completed `v1.22.0`–`v1.23.0` execution plan to `docs/archive/V1.22-V1.23-EXECUTION-PLAN.md`, and authored the Phase L (`L0 → L1 → L2 → L3`, targeting `v1.24.0`–`v1.26.0`) design & implementation plan in `docs/EXECUTION-PLAN.md` (with `docs/EXECUTION-PROMPT.md`, `AGENTS.md`, `docs/PLAN.md`, and `LetsPlay/Rules/combat/README.md` pointers updated).
+- Completed Phase L0 hygiene cleanup: removed local untracked clutter (`tools/combat-sim/.codegraph`, `.DS_Store`, `pdf2md` `.pytest_cache` / `__pycache__`), removed the redundant `tools/combat-sim/.gitignore` (already covered by root `.gitignore`), and pruned 10 zero-inbound-reference superseded pre-v1.9.0 CLI micro-reports / `v1.12.1` intermediate acceptance snapshot (~197 KB). Kept `LetsPlay/Rules/combat/2014/srd/srd-monsters.yaml` temporarily until `L2.2` migrates its `hover`/`burrow` fields and `spatial_flight.rs` assertions. Phase J3 remains strictly frozen.
+
 ### 2026-12-19 — v1.23.0 Phase K0–K2 milestone release
 
 - Bumped workspace version (`advancement-lock`, `combat-sim`, `talkdnd`, `talkdnd-dev`) from `1.22.0` to `1.23.0`, installed local `LetsPlay/bin/{talkdnd,combat-sim}` (`1.23.0`), and finalized `CHANGELOG.md` `v1.23.0` covering Phase K0–K2.2 (`PR #587`: tactical AI asymmetric melee/spell benchmarks, 3 near-2,000-line module splits, dual-edition CLI spell/reaction E2E, `v1.22.0` doc/branch reconciliation) and Phase K2.3 (`PR #588`: unified default `AiStrategy::Search` switch + `zone_threat_delta` / `opening_used` / `Buff` tactical hardening).
