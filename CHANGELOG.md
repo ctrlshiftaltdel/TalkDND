@@ -4,6 +4,35 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.26.1 — 2026-12-19
+
+### 修复
+
+- **检查点安全与恢复回滚（PR #602）**：创建检查点时遇到不可读目录、非 UTF-8 文件名或特殊文件立即失败；恢复时删除快照后新增文件失败将触发回滚并报错，JSON 模式也不再写入成功基线。
+- **玩家信息隔离与 SQLite 影子索引（PR #602）**：玩家视图（`snapshot diff`、`savedb` FTS/LIKE 搜索与结构化查询 `query_entities`/`query_clocks`/`query_memory`、`knowledge search`）统一过滤隐藏时钟、标记 `［DM］` 的会话记录、NPC 秘密议程与非 `player-confirmed` 记忆；实体/时钟/事件及 DM-only 或含隐藏端点的关系日志统一补齐 `［DM］` 标记并清洗换行；投影指纹升级自动失效旧索引，损坏 YAML 停止重建并保留上次有效索引。
+- **CLI 规则边界与战术 AI（PR #602）**：`turn-brief` 限 DM 使用（玩家请用 `--player map`）；显式 `--rules` 透传至 `new`、`quick`、`simulate --encounter` 与 `content pack`；战术 AI 在移动前按计划终点校验交互，到达后再次复核。
+- **战斗与规则细节（PR #602）**：
+  - 2014 变形按本体剩余 HP 与有效最大 HP 判定即死溢出伤害；法术卷轴施法要求库存并支持专用→通用卷轴回退。
+  - 召唤在改变专注前校验指定位置与占地；骑乘要求同阵营且 5 英尺内可达并按占地计算掩蔽；受控坐骑限制动作与借机攻击、允许受控飞行坐骑起降、骑手倒地/失能/阵亡自动解除受控，AI 闪避改为校验 `!action_used && effective_speed > 0 && !SpeedZero`。
+  - 变体负重从生物定义读取 `carried_weight_lb` 并按 `STR×5` / `STR×10` 严格阈值判定，法术与心智属性武器攻击豁免重载劣势，先攻（DEX）正常计入重载劣势。
+  - 2014 堡垒需要在 `house-rules.md` 单独声明 `bastion: enabled`（或 `堡垒：启用`）或传 `--allow-house-rule`；导航迷航损失时间与行程一并提交，并计入同次 `--forced-march` 豁免 DC 及超 8 小时/跨日提醒。
+  - `balance` 逐场统计全员死亡（`tpk_pct`）并与 `enemy_win_pct` 分离；风险分级、单怪 `weaken` 建议与 `[HIGH DEFEAT RISK]` 标记同时参考 `enemy_win_pct`。
+
+### 变更
+
+- 修正 `LetsPlay/docs/{combat,sandbox,travel}.md` 与 `README.md` 示例及提示文案，补充 CLI 示例回归测试与 `query_clocks`/`query_memory` `include_dm` 参数对齐。
+- 归档已结项的 Phase L 执行规划至 `docs/archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md`，更新 `AGENTS.md`、`docs/EXECUTION-PLAN.md`、`docs/PLAN.md` 与 `docs/PROJECT-CHARTER.md` 稳态维护基线。
+- 完成 `v1.26.1` 隔离 Clean-Root 53-EU 验收复跑（`total=53, fails=0, not_run=0, S=95.4738`，报告见 `docs/decisions/2026-12-19-v1-26-1-53eu-acceptance.md`）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.26.1` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 `1`，主存档 schema 保持 `10`（Linux ext4 成长协议存档保持 `11`）。
+- 四 crate 版本同步从 `1.26.0` 升至 `1.26.1`。
+
+### 已知限制
+
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.26.0 — 2026-12-19
 
 ### 新功能
