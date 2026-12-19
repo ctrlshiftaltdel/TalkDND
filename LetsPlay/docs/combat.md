@@ -113,7 +113,7 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 - **形态变换、召唤、骑乘、光源与换装（L3.3）**：
   - 使用 `$CS --state <名字> form Hero goblin-sneak --mode wild-shape --temp-hp 8` 变形，模式也可选 `polymorph`。2014 的溢出伤害转入本体，2024 保留本体 HP，可用 `--temp-hp` 指定临时 HP。用 `form Hero --revert` 还原。
   - 使用 `$CS --state <名字> summon Hero goblin-sneak --cell 4,1 --concentration summon-beast` 召唤一个生物。网格须选可用格，区域地图改用 `--zone <区域id>`。可选 `--alias <名字>`、`--level N`、`--duration <轮数>`。绑定专注后，专注中断时召唤物消散。
-  - 使用 `$CS --state <名字> mount <骑手> <坐骑> [--independent]` 骑乘 5 英尺内可触及的同阵营坐骑。受控坐骑只能疾走、撤离或闪避，独立坐骑可自主行动。用 `dismount <骑手>` 下马。
+  - 使用 `$CS --state <名字> mount <骑手> <坐骑> [--independent]` 骑乘 5 英尺内可触及的同阵营坐骑。受控坐骑只能疾走、撤离或闪避，独立坐骑可自主行动。飞行时用坐骑执行起飞、升降和降落，骑手随坐骑同步高度，保留自己的占地和朝向。空中移动受控坐骑会消耗坐骑的移动力，独立坐骑需直接指挥坐骑移动。用 `dismount <骑手>` 下马，空中下马时无法自行飞行的骑手会坠落。若飞行召唤坐骑消散，按日志提示用 `fall` 结算坠落。
   - 使用 `$CS --state <名字> light Hero --label torch --bright 20 --dim 20` 携带光源，用 `light Hero --off` 熄灭。
   - 使用 `$CS --state <名字> swap Hero sword` 切换到角色已有的武器攻击。示例中的生物、武器和格位请按本场数据替换。
   - **水下战斗**：场景或单元格标记 `underwater: true` 时自动执行水下近战劣势（非短剑/长矛/三叉戟/匕首/标枪且无游泳速度）、远程超正常射程自动落空与火焰伤害抗性。
