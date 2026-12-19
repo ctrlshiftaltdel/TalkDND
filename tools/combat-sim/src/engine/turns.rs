@@ -34,43 +34,69 @@ pub fn init_with_modes(
         lair.noticed_round = None;
     }
 
-    let mut rows: Vec<(usize, i32, bool)> = Vec::new();
-    for (index, combatant) in state.combatants.iter_mut().enumerate() {
-        combatant.initiative_total = None;
-        combatant.legendary_after_turn_token = None;
-        if combatant.dormant || combatant.is_dead() {
+    let mut rows: Vec<(usize, i32, i32, bool)> = Vec::new();
+    let count = state.combatants.len();
+    for index in 0..count {
+        state.combatants[index].initiative_total = None;
+        state.combatants[index].legendary_after_turn_token = None;
+        if state.combatants[index].dormant || state.combatants[index].is_dead() {
             continue;
         }
+        let base_init = state.combatants[index].creature.init_bonus();
         if let Some((_, total)) = overrides.iter().find(|(target, _)| *target == index) {
-            combatant.initiative_total = Some(*total);
-            rows.push((index, *total, true));
+            state.combatants[index].initiative_total = Some(*total);
+            rows.push((index, *total, base_init, true));
             continue;
         }
-        let has_advantage = modes
+        let mut has_advantage = modes
             .iter()
             .any(|(target, mode)| *target == index && *mode == RollMode::Advantage);
-        let has_disadvantage = modes
+        let mut has_disadvantage = modes
             .iter()
             .any(|(target, mode)| *target == index && *mode == RollMode::Disadvantage);
+        let mut extra_bonus = 0i32;
+        if has_modifier_sources(state, index) {
+            let context = PredicateContext::for_owner(index);
+            let collected =
+                collect_modifiers(state, index, ModifierApplies::Initiative, &context, None);
+            for item in &collected {
+                match item.modifier.effect {
+                    ModifierEffect::Advantage => has_advantage = true,
+                    ModifierEffect::Disadvantage => has_disadvantage = true,
+                    ModifierEffect::Bonus | ModifierEffect::Penalty => {
+                        if let Some(value) = &item.modifier.value {
+                            let expr_owner = item.expr_owner.unwrap_or(index);
+                            let expr_ctx = score_context(&state.combatants[expr_owner]);
+                            let (_, expr) = evaluate_value(&expr_ctx, value)?;
+                            let mut delta = expr.roll(rng).total;
+                            if let Some(min_val) = item.modifier.min_value {
+                                delta = delta.max(min_val);
+                            }
+                            if item.modifier.effect == ModifierEffect::Penalty {
+                                delta = -delta;
+                            }
+                            extra_bonus += delta;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         let mode = RollMode::from_flags(has_advantage, has_disadvantage);
-        let roll = D20Roll::roll(combatant.creature.init_bonus(), mode, rng);
-        combatant.initiative_total = Some(roll.total);
+        let effective_init = base_init + extra_bonus;
+        let roll = D20Roll::roll(effective_init, mode, rng);
+        state.combatants[index].initiative_total = Some(roll.total);
         log.log(format_args!(
             "Initiative {}: {}",
-            combatant.name,
+            state.combatants[index].name,
             roll.text()
         ));
-        rows.push((index, roll.total, false));
+        rows.push((index, roll.total, effective_init, false));
     }
 
     rows.sort_by(|a, b| {
         b.1.cmp(&a.1)
-            .then_with(|| {
-                state.combatants[b.0]
-                    .creature
-                    .init_bonus()
-                    .cmp(&state.combatants[a.0].creature.init_bonus())
-            })
+            .then_with(|| b.2.cmp(&a.2))
             .then_with(|| {
                 state.combatants[b.0]
                     .creature
@@ -83,11 +109,11 @@ pub fn init_with_modes(
             })
             .then_with(|| a.0.cmp(&b.0))
     });
-    state.initiative = rows.iter().map(|(index, _, _)| *index).collect();
+    state.initiative = rows.iter().map(|(index, _, _, _)| *index).collect();
     if state.initiative.is_empty() {
         bail!("no non-dormant combatants to roll initiative for");
     }
-    for (index, total, set) in rows {
+    for (index, total, _, set) in rows {
         if set {
             log.log(format_args!(
                 "Initiative {}: {total} (set)",

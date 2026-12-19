@@ -54,6 +54,7 @@ $CS --state v13 batch "<cmd1>; <cmd2>; ..."         # 单进程顺序执行多�
 $CS --state v13 turn-brief [WHO] [--json]           # 只读单屏回合简报（行动经济、剩余额外攻击、专注、武器精通、关键资源、周边/自身区域）
 $CS --state v13 log --tail 30
 $CS --rules 2024 budget --party 5,5,5,5 --monsters troll:2,mage:1 [--cr 3:2] [--json]  # 只读遭遇难度评估
+$CS balance --foe goblin:4,ogre:1 [--from-party-state] [--runs 200] [--target-tier moderate] [--json]  # 只读动态遭遇平衡（静态 XP 预算 + 真实队伍状态蒙特卡洛胜率/TPK 预警与增减建议）
 $CS simulate --encounter v13-gemstone-guards --runs 2000 [--in-lair] [--ai search|utility|legacy]  # 胜率预估（默认 search；只给 DM 参考；大批量推演需更高吞吐可显式 --ai utility|legacy）
 $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
 ```
@@ -121,6 +122,10 @@ $CS roll 1d20+7 --adv --dc 12                       # 战斗外的任意掷骰
   - 示例：`$CS --rules 2014 budget --party 5,5,5,5 --monsters troll:2,mage:1`、`$CS --rules 2024 budget --party 17,17,17,17 --monsters adult-red-dragon:1`、`$CS --rules 2024 budget --party 5,5,5,5 --cr 3:2,5:1 --json`。
   - `--monsters` 与 `--cr` 可单独使用也可组合；怪物优先读取 `xp`，缺省时按 `cr` 查同版本 CR→XP 表（全部 SRD 怪物开箱即用）。
   - 2014 按每名 PC 的 `Easy`/`Medium`/`Hard`/`Deadly` 阈值累计，并根据怪物总数与队伍人数乘数（`<3` 人升一档上限 `×4.0`，`>=6` 人降一档下限 `×0.5`）评为 `Trivial`/`Easy`/`Medium`/`Hard`/`Deadly`；2024 无数量乘数，直接累加原始 XP 对比 `Low`/`Moderate`/`High` 预算，输出 `Below Low`/`Low`/`Moderate`/`High`/`Above High` 与剩余预算空间。
+- **动态遭遇平衡（`combat-sim balance`，只读）**：在静态 XP 预算之外直接跑蒙特卡洛推演（默认 200 局），结合队伍真实残血与资源消耗评估胜率与灭团风险，只给 DM 参考、不写任何文件：
+  - 示例：`$CS balance --foe goblin:4,bugbear:1 --from-party-state --target-tier moderate --json`。
+  - `--from-party-state` 自动读取 `<存档>/combat/party-state.yaml`（缺失时报错拒绝，不静默退回满血）；输出包含 `party_win_pct`、`tpk_pct`、`avg_rounds`、`avg_party_hp_remaining_pct`、`tpk_alert`（TPK ≥ 10% 预警）及具体增减怪物数量建议（`suggestions`）。
+- **高频专长机械化（Top 15）**：`Rules/combat/{2014,2024}/features.yaml` 已按版本内置 15 项核心专长（Alert、Tough、Lucky、Savage Attacker、Tavern Brawler、War Caster、Great Weapon Master、Sharpshooter、Sentinel、Polearm Master、Resilient、Heavy Armor Master、Spell Sniper，以及 2014 Mobile / 2024 Speedy & Musician），由 `talkdnd char <名字> features sync` 自动写入角色卡 combat 块（Lucky 同步发放 `luck-points` 资源池）。
 
 ## 登记与结束遭遇
 

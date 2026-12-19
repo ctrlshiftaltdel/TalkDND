@@ -1473,8 +1473,15 @@ fn m_keys(combat: &Value) -> String {
 /// refs and params are kept.
 fn features_sync(cf: &mut CharFile, book: &Book, out: &mut Vec<String>) -> Result<String> {
     let classes = cf.effective_classes();
-    let lines =
+    let mut lines =
         crate::classdata::sync_combat_feature_refs(&mut cf.combat, book, &cf.ruleset, &classes)?;
+    let prof = (cf.level().clamp(1, 20) - 1) / 4 + 2;
+    lines.extend(crate::classdata::sync_feat_combat_refs(
+        &mut cf.combat,
+        &cf.ruleset,
+        &cf.feats,
+        prof,
+    )?);
     let count = lines.len();
     if count == 0 {
         out.push("combat block: class features already in sync".into());

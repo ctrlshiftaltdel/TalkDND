@@ -251,3 +251,118 @@ abilities:
     activation: passive
     extra_attacks: 3
     source: "SRD 5.1 Fighter L20: your number of attacks increases to four when you reach 20th level in this class"
+  # Top 15 Feats (2014 rules).
+  - id: feat-alert
+    name: Alert
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: initiative, effect: bonus, value: 5}
+    manual: "2014 Alert: +5 to initiative, can't be surprised while conscious, and unseen creatures don't gain advantage on attacks against you."
+    source: "PHB 2014 Alert: +5 initiative, cannot be surprised while conscious, unseen attackers do not gain advantage"
+  - id: feat-tough
+    name: Tough
+    tags: [feat]
+    activation: passive
+    manual: "2014 Tough: +2 max HP per character level (derived on character sheet)."
+    source: "PHB 2014 Tough: HP maximum increases by 2 per level"
+  - id: feat-lucky
+    name: Lucky
+    tags: [feat]
+    activation: free
+    cost: {resource: luck-points, amount: 1}
+    target: {type: self}
+    effects: [{note: "Lucky (2014): spend 1 luck point to roll an additional d20 on an attack roll, ability check, saving throw, or incoming attack roll and choose which d20 is used."}]
+    source: "PHB 2014 Lucky: 3 luck points per long rest; spend 1 to roll an extra d20 and choose"
+  - id: feat-savage-attacker
+    name: Savage Attacker
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: damage_roll, effect: advantage, once_per: turn}
+    source: "PHB 2014 Savage Attacker: once per turn when you roll damage for a melee weapon attack, reroll the weapon's damage dice and use either total"
+  - id: feat-tavern-brawler
+    name: Tavern Brawler
+    tags: [feat]
+    activation: passive
+    manual: "2014 Tavern Brawler: +1 STR/CON, improvised weapon proficiency, 1d4 unarmed strike, and bonus-action grapple after hitting with an unarmed strike or improvised weapon."
+    source: "PHB 2014 Tavern Brawler"
+  - id: feat-war-caster
+    name: War Caster
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: save, effect: advantage, filter: {ability: [con], tags: [concentration]}}
+    manual: "2014 War Caster: advantage on CON saves to maintain concentration; perform somatic components with hands full; cast a single-target spell as an opportunity attack."
+    source: "PHB 2014 War Caster: advantage on concentration CON saves, somatic with weapons/shield, spell opportunity attack"
+  - id: feat-great-weapon-master
+    name: Great Weapon Master
+    tags: [feat]
+    activation: free
+    target: {type: self}
+    effects: [{apply_condition: {condition: gwm-power-attack, to: self, duration: {until: start_of_source_next_turn}}}]
+    manual: "2014 GWM: toggle -5 attack / +10 damage with heavy melee weapons; on crit or reducing a creature to 0 HP, make one melee weapon attack as a bonus action."
+    source: "PHB 2014 Great Weapon Master: -5 to hit / +10 damage with heavy melee weapons; bonus-action attack on crit or kill"
+  - id: feat-sharpshooter
+    name: Sharpshooter
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: attack_roll, effect: ignore_cover, filter: {attack_kind: [ranged]}}
+    manual: "2014 Sharpshooter: ignore half and three-quarters cover on ranged weapon attacks; no long-range disadvantage; use feat-sharpshooter-power-shot for -5/+10."
+    source: "PHB 2014 Sharpshooter: ignore half/three-quarters cover, no long-range disadvantage, optional -5/+10"
+  - id: feat-sharpshooter-power-shot
+    name: "Sharpshooter: Power Shot"
+    tags: [feat]
+    activation: free
+    target: {type: self}
+    effects: [{apply_condition: {condition: ss-power-shot, to: self, duration: {until: start_of_source_next_turn}}}]
+    source: "PHB 2014 Sharpshooter: optional -5 to hit / +10 damage on ranged weapon attacks"
+  - id: feat-sentinel
+    name: Sentinel
+    tags: [feat]
+    activation: passive
+    manual: "2014 Sentinel: hitting with an opportunity attack reduces target speed to 0 (apply sentinel-halted); creatures provoke OAs even if they Disengage; reaction melee attack when an adjacent creature attacks another target."
+    source: "PHB 2014 Sentinel"
+  - id: feat-polearm-master
+    name: Polearm Master
+    tags: [feat]
+    activation: bonus
+    range: 10
+    target: {type: creature, side: enemy}
+    effects:
+      - attack:
+          to_hit: "{str}+{prof}"
+          kind: melee
+          damage: [{dice: "1d4+{str}", type: bludgeoning}]
+    ai: {role: damage}
+    source: "PHB 2014 Polearm Master: bonus action butt-end attack (1d4 + STR bludgeoning) after attacking with a glaive, halberd, quarterstaff, or spear; OA when a creature enters your reach"
+  - id: feat-resilient
+    name: Resilient
+    tags: [feat]
+    activation: passive
+    manual: "2014 Resilient: +1 to one ability score and saving throw proficiency in that ability (already reflected on character sheet)."
+    source: "PHB 2014 Resilient"
+  - id: feat-mobile
+    name: Mobile
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: speed, effect: bonus, value: 10}
+    manual: "2014 Mobile: +10 ft speed; Dash ignores difficult terrain; making a melee attack against a creature prevents it from making OAs against you for the rest of the turn."
+    source: "PHB 2014 Mobile: +10 ft speed, Dash ignores difficult terrain, melee target cannot OA you"
+  - id: feat-heavy-armor-master
+    name: Heavy Armor Master
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: damage_taken, effect: penalty, value: 3, filter: {damage_type: [bludgeoning, piercing, slashing]}}
+    source: "PHB 2014 Heavy Armor Master: while wearing heavy armor, nonmagical bludgeoning, piercing, and slashing damage from weapons is reduced by 3"
+  - id: feat-spell-sniper
+    name: Spell Sniper
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: attack_roll, effect: ignore_cover, filter: {tags: [spell]}}
+    manual: "2014 Spell Sniper: spell attacks ignore half and three-quarters cover, double range of attack-roll spells, and learn one attack-roll cantrip."
+    source: "PHB 2014 Spell Sniper: ignore half/three-quarters cover on spell attacks, double range"

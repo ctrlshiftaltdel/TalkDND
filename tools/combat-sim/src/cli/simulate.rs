@@ -167,6 +167,63 @@ pub(super) fn run_aoe(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_balance(
+    sources: &ContentSources,
+    rules_override: Option<&str>,
+    seed: Option<u64>,
+    json: bool,
+    foes: Vec<String>,
+    party: Option<String>,
+    from_party_state: bool,
+    runs: u32,
+    max_rounds: u32,
+    target_tier: Option<String>,
+    distance: i32,
+    light: String,
+    in_lair: bool,
+    ai_strategy: AiStrategy,
+    threads: Option<usize>,
+) -> Result<()> {
+    let registry = load_content_with_ruleset(sources, rules_override)?;
+    let party_ids = resolve_party(sources, party)?;
+    let party_state = if from_party_state {
+        let ps_path = party_state_path(sources).ok_or_else(|| {
+            anyhow!(
+                "--from-party-state requested, but no `party-state.yaml` was found for this campaign/save"
+            )
+        })?;
+        Some(crate::party::PartyState::load(&ps_path)?)
+    } else {
+        None
+    };
+
+    let request = crate::balance::BalanceRequest {
+        foes,
+        party: party_ids,
+        party_state,
+        runs,
+        max_rounds,
+        target_tier,
+        distance,
+        light,
+        in_lair,
+        ai_strategy,
+        threads,
+        seed,
+    };
+    let report = crate::balance::evaluate_balance(&registry, &request)?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).context("failed to serialize balance report")?
+        );
+    } else {
+        println!("{}", crate::balance::format_balance_report(&report));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct EncounterOptionOverrides {
     pub flanking: Option<bool>,

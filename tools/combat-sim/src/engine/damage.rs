@@ -518,8 +518,56 @@ pub(super) fn mitigate(
     damage_type: &str,
     source_tags: &[String],
 ) -> Result<i32> {
+    let mut adjusted = amount;
+    if has_modifier_sources(state, target) {
+        let context = PredicateContext {
+            self_idx: target,
+            actor: target,
+            target: Some(target),
+            attacker: Some(source),
+            linked: None,
+            source: None,
+            attack: AttackFacts::default(),
+            has_advantage: false,
+            has_disadvantage: false,
+            damage_dealt: amount,
+            slot_level: None,
+            current_attack_total: None,
+            current_ac: None,
+            ability: None,
+            skill: None,
+            damage_type: Some(damage_type.to_string()),
+            source_tags: source_tags.to_vec(),
+            source_has_any_component: false,
+        };
+        let mut flat_delta = 0i32;
+        for collected in
+            collect_modifiers(state, target, ModifierApplies::DamageTaken, &context, None)
+        {
+            if matches!(
+                collected.modifier.effect,
+                ModifierEffect::Penalty | ModifierEffect::Bonus
+            ) {
+                if let Some(value) = &collected.modifier.value {
+                    let expr_owner = collected.expr_owner.unwrap_or(target);
+                    let expr_ctx = score_context(&state.combatants[expr_owner]);
+                    let (_, expr) = evaluate_value(&expr_ctx, value)?;
+                    let mut val = expr.modifier;
+                    if let Some(min_val) = collected.modifier.min_value {
+                        val = val.max(min_val);
+                    }
+                    if collected.modifier.effect == ModifierEffect::Penalty {
+                        flat_delta -= val;
+                    } else {
+                        flat_delta += val;
+                    }
+                }
+            }
+        }
+        adjusted = (adjusted + flat_delta).max(0);
+    }
     let multiplier = damage_multiplier(state, target, Some(source), damage_type, source_tags);
-    Ok(((amount as f64) * multiplier).floor() as i32)
+    Ok(((adjusted as f64) * multiplier).floor() as i32)
 }
 
 pub(super) fn knock_out(

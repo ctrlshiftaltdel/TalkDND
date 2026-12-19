@@ -772,6 +772,149 @@ pub fn sync_combat_feature_refs(
     Ok(lines)
 }
 
+/// Normalize a feat name recorded on a character sheet into a canonical slug
+/// (e.g. `"War Caster"` -> `"war-caster"`, `"Resilient (CON)"` -> `"resilient"`,
+/// `"feat-alert"` -> `"alert"`).
+fn normalize_feat_slug(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let base = trimmed
+        .split(['(', '（'])
+        .next()
+        .unwrap_or(trimmed)
+        .trim()
+        .to_ascii_lowercase();
+    let base = base.strip_prefix("feat-").unwrap_or(&base);
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in base.chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch);
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+    }
+    slug.trim_end_matches('-').to_string()
+}
+
+/// Ensure a resource entry exists in `block["resources"]` without overwriting
+/// an existing (possibly hand-edited) entry.
+fn ensure_resource(
+    block: &mut serde_norway::Value,
+    id: &str,
+    max: i32,
+    recharge: &str,
+) -> Result<bool> {
+    let serde_norway::Value::Mapping(map) = block else {
+        bail!("the combat block is not a mapping");
+    };
+    let res_key = serde_norway::Value::String("resources".into());
+    let resources = match map
+        .entry(res_key)
+        .or_insert_with(|| serde_norway::Value::Mapping(serde_norway::Mapping::new()))
+    {
+        serde_norway::Value::Mapping(m) => m,
+        _ => bail!("combat block `resources` is not a mapping"),
+    };
+    let id_key = serde_norway::Value::String(id.to_string());
+    if resources.contains_key(&id_key) {
+        return Ok(false);
+    }
+    let mut spec = serde_norway::Mapping::new();
+    spec.insert(
+        serde_norway::Value::String("max".into()),
+        serde_norway::Value::Number(serde_norway::Number::from(max)),
+    );
+    spec.insert(
+        serde_norway::Value::String("recharge".into()),
+        serde_norway::Value::String(recharge.to_string()),
+    );
+    resources.insert(id_key, serde_norway::Value::Mapping(spec));
+    Ok(true)
+}
+
+/// Idempotently add Top-15 feat combat refs (and `luck-points` resource for
+/// Lucky) to a sheet combat block based on `cf.feats` and `ruleset`.
+///
+/// Add-only: existing refs and resources are never duplicated, moved, or
+/// overwritten.
+pub fn sync_feat_combat_refs(
+    block: &mut serde_norway::Value,
+    ruleset: &str,
+    feats: &[String],
+    prof: i32,
+) -> Result<Vec<String>> {
+    if feats.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !matches!(block, serde_norway::Value::Mapping(_)) {
+        bail!("{ruleset} combat block is not a mapping");
+    }
+    let is_2024 = ruleset == "2024";
+    let mut lines = Vec::new();
+    for raw in feats {
+        let slug = normalize_feat_slug(raw);
+        let refs: Vec<(&'static str, &'static str)> = match slug.as_str() {
+            "alert" => vec![("feat-alert", "features")],
+            "tough" => vec![("feat-tough", "features")],
+            "lucky" => vec![("feat-lucky", "actions")],
+            "savage-attacker" => vec![("feat-savage-attacker", "features")],
+            "tavern-brawler" => vec![("feat-tavern-brawler", "features")],
+            "war-caster" => vec![("feat-war-caster", "features")],
+            "great-weapon-master" | "gwm" => {
+                if is_2024 {
+                    vec![("feat-great-weapon-master", "features")]
+                } else {
+                    vec![("feat-great-weapon-master", "actions")]
+                }
+            }
+            "sharpshooter" => {
+                if is_2024 {
+                    vec![("feat-sharpshooter", "features")]
+                } else {
+                    vec![
+                        ("feat-sharpshooter", "features"),
+                        ("feat-sharpshooter-power-shot", "actions"),
+                    ]
+                }
+            }
+            "sentinel" => vec![("feat-sentinel", "features")],
+            "polearm-master" | "pam" => vec![("feat-polearm-master", "features")],
+            "resilient" => vec![("feat-resilient", "features")],
+            "mobile" if !is_2024 => vec![("feat-mobile", "features")],
+            "speedy" if is_2024 => vec![("feat-speedy", "features")],
+            "musician" if is_2024 => vec![("feat-musician", "features")],
+            "heavy-armor-master" | "ham" => vec![("feat-heavy-armor-master", "features")],
+            "spell-sniper" => vec![("feat-spell-sniper", "features")],
+            _ => Vec::new(),
+        };
+        for (reference, target_list) in refs {
+            if let Some((found_list, _)) = find_ref(block, reference) {
+                if found_list != target_list {
+                    lines.push(format!(
+                        "combat block: {reference} is in {found_list} (kept; feat grants it as {target_list})"
+                    ));
+                }
+                continue;
+            }
+            append_ref(block, target_list, reference, None)?;
+            lines.push(format!(
+                "combat block: added {target_list} ref {reference} (feat {slug})"
+            ));
+        }
+        if slug == "lucky" {
+            let max = if is_2024 { prof.max(2) } else { 3 };
+            if ensure_resource(block, "luck-points", max, "long_rest")? {
+                lines.push(format!(
+                    "combat block: added resource luck-points (max {max}, recharge long_rest)"
+                ));
+            }
+        }
+    }
+    Ok(lines)
+}
+
 /// The sheet list mode for a class: `spellbook` (wizard), else `known`
 /// (2014 Bard/Ranger/Sorcerer/Warlock) or `prepared` (everything else),
 /// mirroring docs/SPELLCASTING.md §3.2. `None` for non-casters.

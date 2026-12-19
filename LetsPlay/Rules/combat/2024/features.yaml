@@ -304,3 +304,117 @@ abilities:
     activation: passive
     extra_attacks: 3
     source: "SRD 5.2.1 Fighter L20: attack four times instead of once whenever you take the Attack action on your turn"
+  # Top 15 Feats (2024 rules).
+  - id: feat-alert
+    name: Alert
+    tags: [feat, origin-feat]
+    activation: passive
+    modifiers:
+      - {applies: initiative, effect: bonus, value: "{prof}"}
+    manual: "2024 Alert (Origin Feat): add Proficiency Bonus to Initiative rolls; immediately after rolling Initiative, you can swap your Initiative with one willing ally."
+    source: "SRD 5.2.1 Alert: add Proficiency Bonus to Initiative; may swap Initiative with one willing ally"
+  - id: feat-tough
+    name: Tough
+    tags: [feat, origin-feat]
+    activation: passive
+    manual: "2024 Tough (Origin Feat): +2 max HP per character level (derived on character sheet)."
+    source: "SRD 5.2.1 Tough: HP maximum increases by 2 per level"
+  - id: feat-lucky
+    name: Lucky
+    tags: [feat, origin-feat]
+    activation: free
+    cost: {resource: luck-points, amount: 1}
+    target: {type: self}
+    effects: [{note: "Lucky (2024): spend 1 Luck Point to gain Advantage on a d20 Test or impose Disadvantage on an attack roll made against you."}]
+    source: "PHB 2024 Lucky (Origin Feat): Luck Points equal to Proficiency Bonus per Long Rest; spend 1 for Advantage on a d20 Test or Disadvantage on an incoming attack"
+  - id: feat-musician
+    name: Musician
+    tags: [feat, origin-feat]
+    activation: passive
+    manual: "2024 Musician (Origin Feat): proficiency with 3 musical instruments; after finishing a Short or Long Rest, grant Heroic Inspiration to up to PB allies who hear you play."
+    source: "PHB 2024 Musician (Origin Feat): grant Heroic Inspiration to up to PB allies after a Short or Long Rest"
+  - id: feat-savage-attacker
+    name: Savage Attacker
+    tags: [feat, origin-feat]
+    activation: passive
+    modifiers:
+      - {applies: damage_roll, effect: advantage, once_per: turn}
+    source: "SRD 5.2.1 Savage Attacker (Origin Feat): once per turn when you hit a target with a weapon, roll the weapon's damage dice twice and use either roll"
+  - id: feat-tavern-brawler
+    name: Tavern Brawler
+    tags: [feat, origin-feat]
+    activation: passive
+    manual: "2024 Tavern Brawler (Origin Feat): Unarmed Strike deals 1d4 + STR, reroll 1s on Unarmed Strike damage, improvised weapon proficiency, and once per turn push target 5 ft on Unarmed Strike hit."
+    source: "PHB 2024 Tavern Brawler (Origin Feat)"
+  - id: feat-war-caster
+    name: War Caster
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: save, effect: advantage, filter: {ability: [con], tags: [concentration]}}
+    manual: "2024 War Caster: +1 INT/WIS/CHA, Advantage on CON saves to maintain Concentration, Reactive Spell OA, and perform Somatic components with weapons or shield."
+    source: "PHB 2024 War Caster: Advantage on Concentration CON saves, Reactive Spell, Somatic Components"
+  - id: feat-great-weapon-master
+    name: Great Weapon Master
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: damage_roll, effect: bonus, value: "{prof}", when: {all: [{attack_kind: melee}, {attack_has_property: [heavy]}]}}
+    manual: "2024 Great Weapon Master: +1 STR; Heavy Weapon Mastery adds Proficiency Bonus to damage with Heavy weapons on the Attack action; Hew grants a Bonus Action melee attack on crit or reducing a creature to 0 HP."
+    source: "PHB 2024 Great Weapon Master: +PB damage with Heavy weapons; Hew bonus-action attack on crit or kill"
+  - id: feat-sharpshooter
+    name: Sharpshooter
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: attack_roll, effect: ignore_cover, filter: {attack_kind: [ranged]}}
+    manual: "2024 Sharpshooter: +1 DEX; ranged weapon attacks ignore Half and Three-Quarters Cover, incur no Disadvantage from adjacent enemies or Long Range."
+    source: "PHB 2024 Sharpshooter: ignore Half/Three-Quarters Cover, no close-quarters or long-range Disadvantage"
+  - id: feat-sentinel
+    name: Sentinel
+    tags: [feat]
+    activation: passive
+    manual: "2024 Sentinel: +1 STR/DEX; OA hit reduces target Speed to 0 (apply sentinel-halted); Guardian reaction when adjacent creature Disengages or attacks another target."
+    source: "PHB 2024 Sentinel"
+  - id: feat-polearm-master
+    name: Polearm Master
+    tags: [feat]
+    activation: bonus
+    range: 10
+    target: {type: creature, side: enemy}
+    effects:
+      - attack:
+          to_hit: "{str}+{prof}"
+          kind: melee
+          damage: [{dice: "1d4+{str}", type: bludgeoning}]
+    ai: {role: damage}
+    source: "PHB 2024 Polearm Master: +1 STR/DEX; Bonus Action Pole Strike (1d4 + STR bludgeoning) after Attack action with Quarterstaff/Spear/Heavy+Reach weapon; Reactive Strike when creature enters reach"
+  - id: feat-resilient
+    name: Resilient
+    tags: [feat]
+    activation: passive
+    manual: "2024 Resilient: +1 to chosen ability score and saving throw proficiency in that ability (already reflected on character sheet)."
+    source: "PHB 2024 Resilient"
+  - id: feat-speedy
+    name: Speedy
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: speed, effect: bonus, value: 10}
+    manual: "2024 Speedy: +1 DEX/CON; +10 ft Speed; Dash ignores Difficult Terrain; Opportunity Attacks against you have Disadvantage."
+    source: "PHB 2024 Speedy: +10 ft Speed, Dash ignores Difficult Terrain, OAs against you have Disadvantage"
+  - id: feat-heavy-armor-master
+    name: Heavy Armor Master
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: damage_taken, effect: penalty, value: "{prof}", filter: {damage_type: [bludgeoning, piercing, slashing]}}
+    source: "PHB 2024 Heavy Armor Master: +1 CON/STR; while wearing Heavy Armor, reduce Bludgeoning, Piercing, and Slashing damage taken from attacks by your Proficiency Bonus"
+  - id: feat-spell-sniper
+    name: Spell Sniper
+    tags: [feat]
+    activation: passive
+    modifiers:
+      - {applies: attack_roll, effect: ignore_cover, filter: {tags: [spell]}}
+    manual: "2024 Spell Sniper: +1 INT/WIS/CHA; spell attacks ignore Half and Three-Quarters Cover, no close-quarters Disadvantage, and +60 ft range on spell attacks with range >= 10 ft."
+    source: "PHB 2024 Spell Sniper: ignore Half/Three-Quarters Cover on spell attacks, +60 ft range, no melee Disadvantage"
