@@ -1,38 +1,53 @@
-# TalkDND 当前稳态维护基线（`v1.26.1` · Phase L 已结项）
+# TalkDND 稳态维护基线（`v1.26.2` · 正式进入稳定维护期）
 
-> **定位声明**：Phase L0–L3（`v1.24.0`–`v1.26.0`，PR `#590`–`#601`）及两轮审查问题修复补丁 `v1.26.1`（PR `#602` / `ec468d5`）已全部交付结项，完整 Phase L 执行规划已归档至 [archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md](archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md)。本文件作为现行稳态维护基线与待拍板事项索引，所有工作继续严格服从 [AGENTS.md](../AGENTS.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md)。
+> **定位声明**：TalkDND 核心功能与 Phase J–L 主线目标已全部达成并完成 `v1.26.2` 稳态维护封板。自本基线起，仓库正式进入**只修 Bug 的稳定维护期**：不再主动开启新 Feature Phase，所有变更严格服从 [AGENTS.md](../AGENTS.md)、[PROJECT-CHARTER.md](PROJECT-CHARTER.md) 与 [versioning.md](versioning.md)。
 
-## 一、已交付里程碑序列
+---
 
-| 阶段 | 版本 | 核心交付 | 归档与记录 |
-| --- | --- | --- | --- |
-| Phase J0–J2 | `v1.22.0` | 结构化法术批量波次封板（2014: 145 / 2024: 150）、引擎加固与静态校验收口 | [archive/V1.22-V1.23-EXECUTION-PLAN.md](archive/V1.22-V1.23-EXECUTION-PLAN.md) |
-| Phase K0–K2 | `v1.23.0` | 战术 AI 升级与默认 `Search` AI、模块预防性拆分、双版 CLI 联动回归 | [archive/V1.22-V1.23-EXECUTION-PLAN.md](archive/V1.22-V1.23-EXECUTION-PLAN.md)、[2026-12-19-v1-23-0-53eu-acceptance.md](decisions/2026-12-19-v1-23-0-53eu-acceptance.md) |
-| Phase L0–L3 | `v1.24.0`–`v1.26.0` | 战争迷雾战棋地图、`step-ai`/`batch`/`turn-brief`、标准动作 CLI、职业/专长/怪物生态机械化、`balance`、堡垒/宝藏/卷轴、变形/召唤/骑乘/水下、探索/追逐/技能挑战、感官与导演简报、跨平台轻量成长 RFC | [archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md](archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md) |
-| 审后修复补丁 | `v1.26.1` | PR `#602`（`ec468d5`）：检查点扫描与回滚、玩家信息隔离、法术/先攻负重、`balance` 敌方胜率风险分级、受控坐骑边界、导航迷航强行军 DC、关系日志脱敏、显式 `--rules` 透传与文档校准 | [CHANGELOG.md](../CHANGELOG.md)、[2026-12-19-v1-26-1-53eu-acceptance.md](decisions/2026-12-19-v1-26-1-53eu-acceptance.md) |
+## 一、当前稳态基线（`v1.26.2`）
 
-## 二、实测验收基线（`v1.26.1`）
+- **版本与架构不变式**：
+  - 工作区四 crate（`advancement-lock`、`combat-sim`、`talkdnd`、`talkdnd-dev`）版本同步为 **`1.26.2`**。
+  - `STATE_SCHEMA_VERSION = 1`；主存档 schema 保持 **`10`**（已验证本地 Linux ext4 成长协议存档保持 **`11`**）；`CharFile.version` 单职业 `1` / 兼职 `2`。
+  - 默认战斗 AI 为有界 `search`（`Search → Utility → LegacyHeuristic` 自动回退，保留 `--ai utility|legacy` 显式选项）。
+  - 结构化法术批量波次已封板（手写法术计数：**2014: 145 / 2024: 150**）。
+- **本轮实测验证基线（2026-12-20）**：
+  - `cargo test --workspace --no-fail-fast`：**2,166 passed / 0 failed / 11 ignored**（139 suites）。
+  - `uv run --locked --project LetsPlay/tools/pdf2md --group dev pytest -q LetsPlay/tools/pdf2md/tests`：**110 passed**。
+  - 双版 `combat-sim content check`：**2014: 0 error(s), 4 warning(s)**；**2024: 0 error(s), 6 warning(s)**。
+  - 隔离 Clean-Root 53-EU 验收复跑（含 `A9-04` 解锁 FULL pack）：**`total=53, fails=0, not_run=0, S=95.4738`**（见 [2026-12-20-v1-26-2-53eu-acceptance.md](decisions/2026-12-20-v1-26-2-53eu-acceptance.md)）。
+  - 卫生门禁：`tools/combat-sim/src` 可写文件数 `0`；[LetsPlay/AGENTS.md](../LetsPlay/AGENTS.md) 保持 `150` 行；`check-leaks`、`check-letsplay`、`cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings` 与离线 Markdown 相对链接检查（`broken=0`）全过。
 
-- **隔离 Clean-Root 53-EU 验收**：`total=53, fails=0, not_run=0, S=95.4738`（含本地 FULL 包验证 `A9-04`，见 [2026-12-19-v1-26-1-53eu-acceptance.md](decisions/2026-12-19-v1-26-1-53eu-acceptance.md)）。
-- **核心红线**：`LetsPlay/` 自包含、`LetsPlay/AGENTS.md` ≤ `150` 行、`tools/combat-sim/src` 维持只读（`0` 可写文件）、零新增未批第三方依赖、`STATE_SCHEMA_VERSION = 1`、主存档 schema `10`（Linux ext4 成长协议存档 `11`）。
+---
 
-## 三、待拍板事项与冻结边界
+## 二、稳态维护准则
 
-1. **Phase L3.6 跨平台轻量成长提交 RFC 审阅**：详见 [2026-12-19-cross-platform-advancement-rfc.md](decisions/2026-12-19-cross-platform-advancement-rfc.md) §5（三个待所有者拍板问题：Windows/macOS 启用方式、Windows `fs::rename` 是否短重试、是否永久与 Linux ext4 schema 11 隔离）。
-2. **Phase J3 继续严格冻结**：未经所有者显式批准，不解锁或修改 **SQLite Phase F3**、**兼职 Schema-12 D 协议派生**、**Windows/macOS POSIX ext4 元数据提交模拟**、**`#264`** 与 **`#343`**。
-3. **批量法术波次维持封板**：`2014: 145 / 2024: 150` 不重开批量波次；仅在真实跑团暴露单个必需法术缺陷时个案补修。
+1. **只响应真实维护需求**：仅处理真实跑团缺陷修复、隐私/防剧透回归、安全与依赖维护、以及文档漂移修正；不主动开启新 Feature Phase，不新增 CLI 子命令或第三方 crate 依赖（除非经所有者显式批准）。
+2. **核心红线不得违背**：
+   - 严守 [LetsPlay/](../LetsPlay/README.md) 自包含（不引用仓外路径）与 [LetsPlay/AGENTS.md](../LetsPlay/AGENTS.md) `<= 150` 行上限。
+   - 严守隐私与版权边界：绝不提交本地规则书、FULL pack、个人存档或 `dm-secrets.md`。
+   - `tools/combat-sim/src` 维持只读属性（编辑前 `chmod u+w`，验证后恢复 `chmod a-w`）。
+   - 绝不弱化、跳过或删除测试断言；写入文档的 SHA、测试数与验收分值必须来自真实命令输出。
+3. **补丁发版流程**：每次缺陷修复通过 PR 合入 `main` 且三平台 CI 全绿；需发布补丁版本（`v1.26.x`）时同步根 `Cargo.toml` / `Cargo.lock`、`CHANGELOG.md` 与治理文档，完成隔离 53-EU 复跑后在 `main` 打标签推送触发 `.github/workflows/release.yml`。
 
-## 八、全量验证命令
+---
 
-```bash
-find tools/combat-sim/src -type f -perm +0222 | wc -l   # 必须为 0
-wc -l LetsPlay/AGENTS.md                               # 必须 <= 150
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --no-fail-fast
-cargo run --package talkdnd-dev -- check-leaks
-cargo run --package talkdnd-dev -- check-letsplay
-cargo run --package combat-sim -- --campaign tools/combat-sim/tests/fixtures/rulesets/real-2014.yaml content check
-cargo run --package combat-sim -- --campaign tools/combat-sim/tests/fixtures/rulesets/real-2024.yaml content check
-uv run --locked --project LetsPlay/tools/pdf2md --group dev pytest -q LetsPlay/tools/pdf2md/tests
-```
+## 三、冻结边界（未经所有者显式拍板不得解锁）
+
+1. **Phase J3 继续严格冻结**：
+   - SQLite Phase F3 主库切换（当前 YAML/Markdown 仍为权威主源，`save.db` 为可重建影子索引）。
+   - 兼职 Schema-12 D 协议派生（兼职角色继续走 `talkdnd level-up` 与 `CharFile.version = 2`）。
+   - Windows / macOS 模拟 POSIX ext4 受保护成长提交（继续沿用 M3.5 审计手改）。
+   - 既有冻结跟踪项 `#264`、`#343`。
+2. **Phase L3.6 跨平台轻量成长提交 RFC 保持只读留档**：[2026-12-19-cross-platform-advancement-rfc.md](decisions/2026-12-19-cross-platform-advancement-rfc.md) 在稳态维护期暂缓实施，未经所有者拍板不改写其技术决策边界。
+3. **结构化法术批量波次保持封板**：维持 `2014: 145 / 2024: 150`，仅按需修补真实跑团缺陷，不重开批量波次。
+
+---
+
+## 四、历史归档索引
+
+- Phase L（`v1.24.0`–`v1.26.0`）执行规划：[archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md](archive/V1.24-V1.26-PHASE-L-EXECUTION-PLAN.md)
+- Phase J–K（`v1.22.0`–`v1.23.0`）执行规划：[archive/V1.22-V1.23-EXECUTION-PLAN.md](archive/V1.22-V1.23-EXECUTION-PLAN.md)
+- Phase H（`v1.13.0`–`v1.14.0`）执行规划：[archive/POST-V1.12-EXECUTION-PLAN.md](archive/POST-V1.12-EXECUTION-PLAN.md)
+- Phase A–G（`v1.9.1`–`v1.12.0`）路线图：[archive/POST-V1.9-ROADMAP.md](archive/POST-V1.9-ROADMAP.md)
+- 全部历史归档总索引：[archive/README.md](archive/README.md)

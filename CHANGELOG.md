@@ -4,6 +4,35 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.26.2 — 2026-12-20
+
+### 修复
+
+- **持久化、隐私隔离与排序加固（PR #606，修复 Issue #605）**：
+  - `combat-sim`：临时召唤物（`summoner_id`）不再写入 `party-state.yaml` 或参与队伍资源校验；2014 变形期间（`!keep_base_hp`）落盘本体 HP/max_hp/hit_die/con_mod 而非野兽形态数据；退场战斗者保留至 `removed_combatants`，确保 `--player` 视图继续遮蔽未识别退场怪物名。
+  - `talkdnd`（`savedb` / `original` / 审计）：未揭示原创 NPC 登记（含旧日志多行、标题/列表续行及名字含右引号 `」` 续行）从默认玩家 `db search` 中隔离；`save.db` 刷新失败不再跳过主写入后的 `audit::after_command`，并提示用 `talkdnd db rebuild` 恢复（锁定/BUSY 保留原文件 inode，损坏数据页走临时库校验重建）。
+  - `talkdnd`（持久化与排序）：同秒检查点按单调 `seq` 保留真实创建顺序并免疫时钟回拨与后缀溢出；`time advance` 在修改 `world-time.yaml` 或会话日志前校验 `clocks.yaml`；`memory remove` 删除最大 ID 后跨重载永不复用旧 ID。
+  - `pdf2md`：`worker.py` 的 `save_info` / `prioritise` 同时兼容新规则集值（`5e-srd`/`5e-full`/`5.5e-srd`/`5.5e-full`）与旧值（`2014`/`2024`）。
+- **旧会话隐私过滤、飞行骑乘同步与迷航强行军（PR #604）**：
+  - `talkdnd`（`savedb`）：过滤旧会话日志中的私密实体与关系记录，避免向默认玩家搜索泄漏；`savedb` 投影版本升至 `v8` 并同时保留 `#606` 与 `#604` 隐私修复。
+  - `combat-sim`：同步飞行骑乘状态与高度，覆盖移动、坠落、专注中断与遭遇重载。
+  - `talkdnd`（`travel`）：将导航迷航延误计入最终行程时长、强制行军豁免 DC 与日志记录。
+
+### 变更
+
+- 校准 `LetsPlay/README.md` 两处过时的默认战斗 AI 说明，使其与 `v1.23.0`（PR `#588`）及 `LetsPlay/docs/combat.md` 一致（默认有界 `search`，含自动回退与 `--ai utility|legacy` 显式选项）。
+- 移除退役的 `docs/EXECUTION-PROMPT.md` 并修正历史归档链接，将 `docs/EXECUTION-PLAN.md` 收敛为 `v1.26.2` 稳态维护基线，同步更新 `AGENTS.md`、`docs/PLAN.md` 与 `docs/PROJECT-CHARTER.md`。
+- 完成 `v1.26.2` 隔离 Clean-Root 53-EU 验收复跑（`total=53, fails=0, not_run=0, S=95.4738`，报告见 `docs/decisions/2026-12-20-v1-26-2-53eu-acceptance.md`）。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.26.2` 发布包覆盖到现有游玩目录，存档原样保留。`STATE_SCHEMA_VERSION` 保持 `1`，主存档 schema 保持 `10`（Linux ext4 成长协议存档保持 `11`）。
+- 四 crate 版本同步从 `1.26.1` 升至 `1.26.2`；全工作区实测 **2,166 passed / 0 failed / 11 ignored**（139 suites），`pdf2md` pytest **110 passed**，双版 `content check` 均为 `0 error(s)`（2014: 4 warnings，2024: 6 warnings）。
+
+### 已知限制
+
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.26.1 — 2026-12-19
 
 ### 修复

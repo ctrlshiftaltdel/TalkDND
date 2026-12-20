@@ -10,7 +10,7 @@ TalkDND 让 AI 助手在聊天窗口里给你当地下城主（DM），按 **D&D
 
 **先确认你手上的版本**：发布包文件名带版本标签（形如 `talkdnd-letsplay-<标签>-linux-x86_64.tar.gz`）；解包后在本目录运行 `bin/talkdnd --version` 或 `bin/combat-sim --version`（Windows 为 `bin\talkdnd.exe --version`、`bin\combat-sim.exe --version`），会打印实际安装的版本号，两个程序应当一致。每个版本改了什么、已知限制有哪些，见该标签对应的 [GitHub Release](https://github.com/ctrlshiftaltdel/TalkDND/releases) 说明。仓库里的 `CHANGELOG.md` 是包外开发文档，**不随游玩包分发**，离线游玩不需要它。
 
-游戏内容：法术列表与准备（`char <名字> spells`、`prepare` / `learn` / `scribe` / `ritual`）、战斗内施法结算（升环 `--slot`、戏法成长、契约槽与 Mystic Arcanum、材料声明、长施法边界）与两版常用法术的结构化数据，玩法见 `docs/spellcasting.md`；角色卡带 `spells` 法术列表块。默认战斗 AI 仍是 legacy，四规则集与完整书 pack 可选资产不变。存档结构版本以 `Saves/<存档>/save-meta.yaml` 为准，升级时程序会报告；迁移步骤见下文「更新到新版本」。
+游戏内容：法术列表与准备（`char <名字> spells`、`prepare` / `learn` / `scribe` / `ritual`）、战斗内施法结算（升环 `--slot`、戏法成长、契约槽与 Mystic Arcanum、材料声明、长施法边界）与两版常用法术的结构化数据，玩法见 `docs/spellcasting.md`；角色卡带 `spells` 法术列表块。默认战斗 AI 为有界 `search`（内置 `search → utility → legacy` 自动回退，大批量推演可显式选 `--ai utility|legacy`），四规则集与完整书 pack 可选资产不变。存档结构版本以 `Saves/<存档>/save-meta.yaml` 为准，升级时程序会报告；迁移步骤见下文「更新到新版本」。
 
 要玩：留在本目录。本目录的 `AGENTS.md` 是 DM 手册。开发与改代码在仓库根，不在这里。
 
@@ -198,7 +198,7 @@ v1.5 的四组战斗规则按需查：`docs/combat-actions.md`（擒抱、推撞
 
 v1.6 施法按需查 `docs/spellcasting.md`：法术数据在哪、战斗内外怎么施法、`--slot` 升环与成分声明、哪些效果自动结算、哪些由 DM 手动，以及 2014/2024 差异。tracked 内容包里的其余法术没有结构化数据，新增结构化法术改手写层 `Rules/combat/<edition>/spells.yaml`。
 
-战斗 AI 默认沿用原有 legacy heuristic。v1.2 的战术效用规划器与有界搜索只作为库 API 显式 opt-in，v1.3 / v1.4 / v1.5 / v1.6 未改默认；质量基准在合成团队战看到回退，所以玩家不需要设置。自动化开关、知识 API、v1.5 战斗规则与 v1.6 施法也不改变战斗 AI。
+自 `v1.23.0` 起，默认战斗 AI 已切换为有界 `search`（内置 `Search → Utility → LegacyHeuristic` 自动回退），仍保留 `--ai utility` / `--ai legacy` 显式选项供大批量推演使用；玩家控制的角色永远由玩家决定，不受战斗 AI 控制。
 
 ## 更新到新版本
 
