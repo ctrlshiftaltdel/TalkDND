@@ -583,3 +583,130 @@ fn issue_605_checkpoint_seq_order_survives_clock_rollback() {
 
     let _ = fs::remove_dir_all(&r);
 }
+
+/// PR #606 round-2 review item #1:
+/// Legacy multi-line `原创登记 O-` continuation lines starting with `# ` or
+/// `- [` inside `「...」` must still route to `dm_only`, never leak into default
+/// `db search` or adjacent public snippets, and remain searchable via
+/// `--include-dm`.
+#[test]
+fn issue_605_legacy_multiline_original_heading_and_bullet_continuations_hidden() {
+    let (r, save) = new_save("orig-multiline-prefix", &[]);
+    ok(&r, &["db", "rebuild"]);
+
+    let log_path = latest_session_log(&save);
+    let mut text = fs::read_to_string(&log_path).unwrap();
+    text.push_str("- [12:29] 北门巡逻开始\n");
+    text.push_str("- [12:30] 原创登记 O-001：NPC「Masked\n");
+    text.push_str("# NightWarden」（common，未分章）\n");
+    text.push_str("- [12:31] PublicSquare\n");
+    text.push_str("- [12:32] 原创登记 O-002：NPC「Veiled\n");
+    text.push_str("- [别名] DuskWatcher」（common，未分章）\n");
+    text.push_str("- [12:33] HarborMarket\n");
+    fs::write(&log_path, text).unwrap();
+
+    // Default player-safe search must not return any continuation tokens.
+    for query in ["NightWarden", "Masked", "DuskWatcher", "Veiled"] {
+        let out = ok(&r, &["db", "search", query, "--json"]);
+        let hits: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            hits.as_array().unwrap().len(),
+            0,
+            "default search for `{query}` leaked continuation line: {out}"
+        );
+    }
+
+    // Adjacent public lines remain searchable and must not quote DM continuations.
+    for (pub_term, leaked) in [
+        ("PublicSquare", "NightWarden"),
+        ("HarborMarket", "DuskWatcher"),
+    ] {
+        let out = ok(&r, &["db", "search", pub_term, "--json"]);
+        assert!(out.contains(pub_term), "{out}");
+        assert!(
+            !out.contains(leaked),
+            "public snippet for `{pub_term}` leaked `{leaked}`: {out}"
+        );
+    }
+
+    // `--include-dm` still finds both hidden multi-line entries.
+    for query in ["NightWarden", "DuskWatcher"] {
+        let dm_out = ok(&r, &["db", "search", query, "--include-dm", "--json"]);
+        let dm_hits: serde_json::Value = serde_json::from_str(&dm_out).unwrap();
+        assert!(
+            !dm_hits.as_array().unwrap().is_empty(),
+            "--include-dm should find `{query}`: {dm_out}"
+        );
+    }
+
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// PR #606 round-2 review item #2:
+/// Same-second checkpoints with large numeric suffixes (`u32::MAX`, `u64::MAX`)
+/// must never panic on overflow or overwrite existing checkpoint directories
+/// (such as `-0`), and `latest()` must pick the newly created snapshot by `seq`.
+#[test]
+fn issue_605_checkpoint_numeric_suffix_overflow_never_panics_or_overwrites() {
+    let (r, save) = new_save("cp-suffix-overflow", &[]);
+    let stamp = "20300601-120000";
+
+    let seed_zero_id = format!("{stamp}-0");
+    let seed_u32_max_id = format!("{stamp}-4294967295");
+    let seed_zero_manifest = format!(
+        "version: 1\nid: {seed_zero_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"0\"\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: 1\n"
+    );
+    let seed_u32_max_manifest = format!(
+        "version: 1\nid: {seed_u32_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"4294967295\"\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: 2\n"
+    );
+
+    let zero_dir = talkdnd::checkpoint::checkpoint_dir(&save, &seed_zero_id);
+    let u32_max_dir = talkdnd::checkpoint::checkpoint_dir(&save, &seed_u32_max_id);
+    fs::create_dir_all(&zero_dir).unwrap();
+    fs::create_dir_all(&u32_max_dir).unwrap();
+    fs::write(zero_dir.join("manifest.yaml"), &seed_zero_manifest).unwrap();
+    fs::write(u32_max_dir.join("manifest.yaml"), &seed_u32_max_manifest).unwrap();
+
+    // No-reason snapshot in the same second must not panic on u32::MAX + 1 or overwrite -0.
+    talkdnd::checkpoint::snapshot_injecting_stamp(&r, &save, None, stamp).unwrap();
+
+    let latest_after_u32 = talkdnd::checkpoint::latest(&save).unwrap();
+    assert_eq!(latest_after_u32.id, format!("{stamp}-4294967296"));
+    assert_eq!(
+        fs::read_to_string(zero_dir.join("manifest.yaml")).unwrap(),
+        seed_zero_manifest,
+        "-0 checkpoint manifest must remain untouched"
+    );
+    assert_eq!(
+        fs::read_to_string(u32_max_dir.join("manifest.yaml")).unwrap(),
+        seed_u32_max_manifest,
+        "-4294967295 checkpoint manifest must remain untouched"
+    );
+
+    // Pre-seed u64::MAX suffix in the same second and take another no-reason snapshot.
+    let seed_u64_max_id = format!("{stamp}-{}", u64::MAX);
+    let seed_u64_max_manifest = format!(
+        "version: 1\nid: {seed_u64_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"{}\"\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: 4\n",
+        u64::MAX
+    );
+    let u64_max_dir = talkdnd::checkpoint::checkpoint_dir(&save, &seed_u64_max_id);
+    fs::create_dir_all(&u64_max_dir).unwrap();
+    fs::write(u64_max_dir.join("manifest.yaml"), &seed_u64_max_manifest).unwrap();
+
+    talkdnd::checkpoint::snapshot_injecting_stamp(&r, &save, None, stamp).unwrap();
+
+    let latest_after_u64 = talkdnd::checkpoint::latest(&save).unwrap();
+    assert_eq!(latest_after_u64.id, format!("{stamp}-s5"));
+    assert_eq!(
+        fs::read_to_string(u64_max_dir.join("manifest.yaml")).unwrap(),
+        seed_u64_max_manifest,
+        "-u64::MAX checkpoint manifest must remain untouched"
+    );
+    assert_eq!(
+        fs::read_to_string(zero_dir.join("manifest.yaml")).unwrap(),
+        seed_zero_manifest,
+        "-0 checkpoint manifest must still remain untouched"
+    );
+
+    let _ = fs::remove_dir_all(&r);
+}

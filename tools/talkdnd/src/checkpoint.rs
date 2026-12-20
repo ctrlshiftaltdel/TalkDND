@@ -213,6 +213,28 @@ pub(crate) fn hold_lock(save: &Path) -> Result<Lock> {
 // ---------------------------------------------------------------- snapshot
 
 fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Result<()> {
+    snapshot_inner(root, save, reason, json, None)
+}
+
+/// Test-only entry: `snapshot` with the compact timestamp prefix forced.
+/// Production `snapshot` passes `None` and uses `stamp_compact()`.
+#[doc(hidden)]
+pub fn snapshot_injecting_stamp(
+    root: &Path,
+    save: &Path,
+    reason: Option<String>,
+    stamp: &str,
+) -> Result<()> {
+    snapshot_inner(root, save, reason, false, Some(stamp))
+}
+
+fn snapshot_inner(
+    root: &Path,
+    save: &Path,
+    reason: Option<String>,
+    json: bool,
+    stamp_override: Option<&str>,
+) -> Result<()> {
     let _lock = Lock::acquire(save)?;
     let world = campaign_time::WorldTime::load(save)?;
     if world
@@ -233,9 +255,15 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
     crate::savedb::checkpoint_if_present(save)?;
     let files = covered_hashes(save)?;
     let seq = next_seq(save);
-    let id = new_id(save, reason.as_deref());
+    let base = match stamp_override {
+        Some(s) => s.to_string(),
+        None => stamp_compact(),
+    };
+    let id = new_id_with_stamp(save, &base, reason.as_deref(), seq);
+    let cp_root = save.join(DIR);
+    fs::create_dir_all(&cp_root).with_context(|| format!("create {}", cp_root.display()))?;
     let dir = checkpoint_dir(save, &id);
-    fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
     for rel_path in files.keys() {
         let dst = dir.join(rel_path);
         if let Some(parent) = dst.parent() {
@@ -1139,13 +1167,13 @@ pub fn hash(bytes: &[u8]) -> String {
 
 // ------------------------------------------------------------------ helpers
 
-fn new_id(save: &Path, reason: Option<&str>) -> String {
-    let base = stamp_compact();
+fn new_id_with_stamp(save: &Path, base: &str, reason: Option<&str>, seq: u64) -> String {
     let first = match reason.map(slug).filter(|s| !s.is_empty()) {
         Some(s) => format!("{base}-{s}"),
-        None => base.clone(),
+        None => base.to_string(),
     };
-    let mut max_n = 0u32;
+    let mut max_n = 0u64;
+    let mut overflowed = false;
     if let Ok(rd) = fs::read_dir(save.join(DIR)) {
         let prefix = format!("{first}-");
         for entry in rd.flatten() {
@@ -1154,17 +1182,38 @@ fn new_id(save: &Path, reason: Option<&str>) -> String {
                 max_n = max_n.max(1);
             } else if let Some(rest) = name.strip_prefix(&prefix) {
                 if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
-                    if let Ok(n) = rest.parse::<u32>() {
-                        max_n = max_n.max(n);
+                    match rest.parse::<u64>() {
+                        Ok(n) => max_n = max_n.max(n),
+                        Err(_) => overflowed = true,
                     }
                 }
             }
         }
     }
-    if max_n == 0 {
-        first
-    } else {
-        format!("{first}-{}", max_n + 1)
+    if !overflowed {
+        if max_n == 0 && !checkpoint_dir(save, &first).exists() {
+            return first;
+        }
+        let mut next = max_n.checked_add(1);
+        while let Some(n) = next {
+            let cand = format!("{first}-{n}");
+            if !checkpoint_dir(save, &cand).exists() {
+                return cand;
+            }
+            next = n.checked_add(1);
+        }
+    }
+    let fallback = format!("{first}-s{seq}");
+    if !checkpoint_dir(save, &fallback).exists() {
+        return fallback;
+    }
+    let mut k = 2u64;
+    loop {
+        let cand = format!("{fallback}-{k}");
+        if !checkpoint_dir(save, &cand).exists() {
+            return cand;
+        }
+        k = k.saturating_add(1);
     }
 }
 

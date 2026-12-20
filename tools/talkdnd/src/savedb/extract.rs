@@ -74,7 +74,7 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 pub(super) fn fingerprint_from_files(files: &[(String, Vec<u8>)]) -> String {
     let mut hasher = Sha256::new();
     // Rebuild old shadow indexes even when no source files changed.
-    hasher.update(b"talkdnd-public-projection-v5\0");
+    hasher.update(b"talkdnd-public-projection-v6\0");
     for (rel, bytes) in files {
         hasher.update(rel.as_bytes());
         hasher.update([0u8]);
@@ -483,42 +483,71 @@ fn is_new_session_entry_or_heading(trimmed: &str) -> bool {
         || trimmed.starts_with("- [")
 }
 
+fn find_original_closing_line(
+    lines: &[&str],
+    start_idx: usize,
+    mut unclosed: usize,
+) -> Option<usize> {
+    for (idx, line) in lines.iter().enumerate().skip(start_idx + 1) {
+        unclosed = unclosed
+            .saturating_add(line.matches('「').count())
+            .saturating_sub(line.matches('」').count());
+        if unclosed == 0 {
+            return Some(idx);
+        }
+    }
+    None
+}
+
 fn index_session(text: &str, rel: &str, docs: &mut Vec<IndexDoc>) {
     // Split before tokenization: even a public hit must not quote a DM
     // line in its surrounding snippet. Keep those lines for --include-dm.
+    let lines: Vec<&str> = text.lines().collect();
     let mut public = String::new();
     let mut private = String::new();
     let mut in_dm_entry = false;
-    let mut unclosed_original_quotes: usize = 0;
-    for line in text.lines() {
+    let mut original_private_until: Option<usize> = None;
+    let mut unclosed_fallback_quotes: usize = 0;
+    for (idx, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
         let starts_dm =
             line.contains("［DM］") || line.contains("[DM]") || line.contains("原创登记 O-");
-        let is_private = if starts_dm {
-            in_dm_entry = true;
+        let is_private = if let Some(end_idx) = original_private_until {
+            if idx >= end_idx {
+                original_private_until = None;
+                in_dm_entry = false;
+            }
+            true
+        } else if starts_dm {
             if line.contains("原创登记 O-") {
-                let opens = line.matches('「').count();
-                let closes = line.matches('」').count();
-                unclosed_original_quotes = opens.saturating_sub(closes);
-                if unclosed_original_quotes == 0 {
+                let unclosed = line
+                    .matches('「')
+                    .count()
+                    .saturating_sub(line.matches('」').count());
+                if unclosed > 0 {
+                    if let Some(end_idx) = find_original_closing_line(&lines, idx, unclosed) {
+                        original_private_until = Some(end_idx);
+                        unclosed_fallback_quotes = 0;
+                        in_dm_entry = false;
+                    } else {
+                        unclosed_fallback_quotes = unclosed;
+                        in_dm_entry = true;
+                    }
+                } else {
+                    unclosed_fallback_quotes = 0;
                     in_dm_entry = false;
                 }
             } else {
-                unclosed_original_quotes = 0;
+                unclosed_fallback_quotes = 0;
+                in_dm_entry = true;
             }
             true
-        } else if unclosed_original_quotes > 0 {
+        } else if unclosed_fallback_quotes > 0 {
             if is_new_session_entry_or_heading(trimmed) {
-                unclosed_original_quotes = 0;
+                unclosed_fallback_quotes = 0;
                 in_dm_entry = false;
                 false
             } else {
-                unclosed_original_quotes = unclosed_original_quotes
-                    .saturating_add(line.matches('「').count())
-                    .saturating_sub(line.matches('」').count());
-                if unclosed_original_quotes == 0 {
-                    in_dm_entry = false;
-                }
                 true
             }
         } else if in_dm_entry {
