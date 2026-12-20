@@ -717,15 +717,18 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
                     fmt_days(add)
                 )
             };
-            store(save, &wt)?;
-            log_line(save, &line)?;
-            println!("{line}");
             let current_elapsed_days = if let Some(clock) = &wt.clock {
                 combat_sim::campaign_time::as_days(clock.elapsed_seconds)
             } else {
                 wt.elapsed_days
             };
-            for clock_line in crate::clocks::advance_on_world_time(save, current_elapsed_days)? {
+            // Validate and plan any linked faction-clock updates before writing
+            // world-time.yaml or the session log.
+            let clock_plan = crate::clocks::plan_advance_on_world_time(save, current_elapsed_days)?;
+            store(save, &wt)?;
+            log_line(save, &line)?;
+            println!("{line}");
+            for clock_line in crate::clocks::apply_advance_plan(save, clock_plan)? {
                 println!("{clock_line}");
             }
         }

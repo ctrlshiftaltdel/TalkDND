@@ -59,21 +59,21 @@ impl PlayerMask {
     /// Name to print for one combatant in the player view. `None` means the
     /// real name is fine (identified, or a PC/NPC the party already knows).
     pub fn name_for(&self, combatant: &CombatantState) -> Option<String> {
-        if matches!(
-            combatant.creature.kind(),
-            CreatureKind::Pc | CreatureKind::Npc
-        ) {
+        self.name_for_identity(&combatant.name, &combatant.creature)
+    }
+
+    fn name_for_identity(&self, name: &str, creature: &Creature) -> Option<String> {
+        if matches!(creature.kind(), CreatureKind::Pc | CreatureKind::Npc) {
             return None;
         }
-        let masked = self.name_for_parts(&combatant.name, &combatant.creature)?;
+        let masked = self.name_for_parts(name, creature)?;
         // "Wolf 1" / "Wolf 2" must stay distinguishable: carry the instance
         // number over to the description ("一只中型野兽 #1").
-        let suffix = combatant
-            .name
+        let suffix = name
             .rsplit_once(' ')
             .map(|(_, n)| n)
             .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-            .filter(|n| !combatant.creature.display_name().ends_with(*n));
+            .filter(|n| !creature.display_name().ends_with(*n));
         Some(match suffix {
             Some(n) => format!("{masked} #{n}"),
             None => masked,
@@ -111,15 +111,23 @@ impl PlayerMask {
     }
 
     /// `(real, masked)` replacements, longest real name first so a name that
-    /// is a prefix of another does not corrupt the longer one.
+    /// is a prefix of another does not corrupt the longer one. Covers both
+    /// active combatants and dismissed/removed ones (e.g. expired summons) so
+    /// re-reading `--player log` after removal never leaks unidentified names.
     pub fn replacements(&self, state: &EncounterState) -> Vec<(String, String)> {
-        let mut out = Vec::new();
-        for c in &state.combatants {
-            if let Some(masked) = self.name_for(c) {
-                if masked != c.name {
-                    out.push((c.name.clone(), masked));
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut push_if_masked = |name: &str, creature: &Creature| {
+            if let Some(masked) = self.name_for_identity(name, creature) {
+                if masked != name && !out.iter().any(|(real, _)| real == name) {
+                    out.push((name.to_string(), masked));
                 }
             }
+        };
+        for c in &state.combatants {
+            push_if_masked(&c.name, &c.creature);
+        }
+        for dismissed in &state.removed_combatants {
+            push_if_masked(&dismissed.name, &dismissed.creature);
         }
         out.sort_by_key(|(real, _)| std::cmp::Reverse(real.chars().count()));
         out

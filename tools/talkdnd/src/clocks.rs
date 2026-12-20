@@ -256,11 +256,24 @@ fn next_id(clocks: &[Clock]) -> String {
     format!("CLK-{:03}", max + 1)
 }
 
-/// Called by `worldtime::run` (`Cmd::Advance`) after world time moves forward.
-/// Never creates `clocks.yaml` if none exists.
-pub fn advance_on_world_time(save: &Path, elapsed_days: f64) -> Result<Vec<String>> {
+/// Planned clock updates for a world-time advance, validated before writing
+/// `world-time.yaml` so an incompatible or broken `clocks.yaml` aborts cleanly
+/// without leaving world time partially updated.
+pub struct WorldTimeAdvancePlan {
+    data: ClocksFile,
+    lines: Vec<String>,
+    changed: bool,
+}
+
+/// Validates `clocks.yaml` (if present) and computes the updates that will
+/// occur when world time reaches `elapsed_days`, without writing anything.
+pub fn plan_advance_on_world_time(save: &Path, elapsed_days: f64) -> Result<WorldTimeAdvancePlan> {
     if !path(save).is_file() {
-        return Ok(Vec::new());
+        return Ok(WorldTimeAdvancePlan {
+            data: ClocksFile::default(),
+            lines: Vec::new(),
+            changed: false,
+        });
     }
     let mut data = load(save)?;
     let mut lines = Vec::new();
@@ -305,13 +318,30 @@ pub fn advance_on_world_time(save: &Path, elapsed_days: f64) -> Result<Vec<Strin
         }
     }
 
-    if changed {
-        store(save, &data)?;
-        for line in &lines {
+    Ok(WorldTimeAdvancePlan {
+        data,
+        lines,
+        changed,
+    })
+}
+
+/// Applies a validated [`WorldTimeAdvancePlan`] to `clocks.yaml` and the
+/// session log.
+pub fn apply_advance_plan(save: &Path, plan: WorldTimeAdvancePlan) -> Result<Vec<String>> {
+    if plan.changed {
+        store(save, &plan.data)?;
+        for line in &plan.lines {
             log_line(save, line)?;
         }
     }
-    Ok(lines)
+    Ok(plan.lines)
+}
+
+/// Called by `worldtime::run` (`Cmd::Advance`) after world time moves forward.
+/// Never creates `clocks.yaml` if none exists.
+pub fn advance_on_world_time(save: &Path, elapsed_days: f64) -> Result<Vec<String>> {
+    let plan = plan_advance_on_world_time(save, elapsed_days)?;
+    apply_advance_plan(save, plan)
 }
 
 pub fn run(save: &Path, cmd: Cmd) -> Result<()> {

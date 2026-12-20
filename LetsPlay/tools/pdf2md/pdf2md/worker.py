@@ -57,6 +57,15 @@ def current_save(root):
     return os.path.join(saves, slots[-1]) if slots else None
 
 
+def _normalize_ruleset(raw):
+    value = raw.strip().strip("'\"").lower()
+    if value in ("2014", "5e-srd", "5e-full"):
+        return "2014"
+    if value in ("2024", "5.5e-srd", "5.5e-full"):
+        return "2024"
+    return "2024"
+
+
 def save_info(save):
     """(ruleset, [adventure dirs]) from Saves/<slot>/combat/campaign.yaml (no YAML dependency)."""
     if not save:
@@ -67,8 +76,8 @@ def save_info(save):
             text = f.read()
     except OSError:
         return "2024", []
-    m = re.search(r'^ruleset:\s*"?(\d{4})"?', text, re.M)
-    ruleset = m.group(1) if m else "2024"
+    m = re.search(r"^ruleset:\s*([^\n#]+)", text, re.M)
+    ruleset = _normalize_ruleset(m.group(1)) if m else "2024"
     dirs = []
     m = re.search(r"^adventures:\s*\[(.*?)\]", text, re.M)
     if m:
