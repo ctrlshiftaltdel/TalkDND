@@ -216,18 +216,6 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
     snapshot_inner(root, save, reason, json, None)
 }
 
-/// Test-only entry: `snapshot` with the compact timestamp prefix forced.
-/// Production `snapshot` passes `None` and uses `stamp_compact()`.
-#[doc(hidden)]
-pub fn snapshot_injecting_stamp(
-    root: &Path,
-    save: &Path,
-    reason: Option<String>,
-    stamp: &str,
-) -> Result<()> {
-    snapshot_inner(root, save, reason, false, Some(stamp))
-}
-
 fn snapshot_inner(
     root: &Path,
     save: &Path,
@@ -1847,6 +1835,75 @@ mod lock_tests {
         let held = Lock::acquire(&save).unwrap();
         drop(held);
         drop(save_lock);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn snapshot_numeric_suffix_overflow_never_panics_or_overwrites() {
+        let root = scratch("suffix-overflow");
+        let save = root.join("Saves").join("slot");
+        fs::create_dir_all(save.join("Sessions")).unwrap();
+        fs::write(save.join("Sessions/s1.md"), "# Session 1\n").unwrap();
+        fs::write(save.join("progress.yaml"), "version: 1\n").unwrap();
+        let stamp = "20300601-120000";
+
+        let seed_zero_id = format!("{stamp}-0");
+        let seed_u32_max_id = format!("{stamp}-4294967295");
+        let seed_zero_manifest = format!(
+            "version: 1\nid: {seed_zero_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"0\"\nschema: 10\nlog_file: s1.md\nlog_lines: 1\nfiles: {{}}\nseq: 1\n"
+        );
+        let seed_u32_max_manifest = format!(
+            "version: 1\nid: {seed_u32_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"4294967295\"\nschema: 10\nlog_file: s1.md\nlog_lines: 1\nfiles: {{}}\nseq: 2\n"
+        );
+
+        let zero_dir = checkpoint_dir(&save, &seed_zero_id);
+        let u32_max_dir = checkpoint_dir(&save, &seed_u32_max_id);
+        fs::create_dir_all(&zero_dir).unwrap();
+        fs::create_dir_all(&u32_max_dir).unwrap();
+        fs::write(zero_dir.join(MANIFEST), &seed_zero_manifest).unwrap();
+        fs::write(u32_max_dir.join(MANIFEST), &seed_u32_max_manifest).unwrap();
+
+        // No-reason snapshot in the same second must not panic on u32::MAX + 1 or overwrite -0.
+        snapshot_inner(&root, &save, None, false, Some(stamp)).unwrap();
+
+        let latest_after_u32 = latest(&save).unwrap();
+        assert_eq!(latest_after_u32.id, format!("{stamp}-4294967296"));
+        assert_eq!(
+            fs::read_to_string(zero_dir.join(MANIFEST)).unwrap(),
+            seed_zero_manifest,
+            "-0 checkpoint manifest must remain untouched"
+        );
+        assert_eq!(
+            fs::read_to_string(u32_max_dir.join(MANIFEST)).unwrap(),
+            seed_u32_max_manifest,
+            "-4294967295 checkpoint manifest must remain untouched"
+        );
+
+        // Pre-seed u64::MAX suffix in the same second and take another no-reason snapshot.
+        let seed_u64_max_id = format!("{stamp}-{}", u64::MAX);
+        let seed_u64_max_manifest = format!(
+            "version: 1\nid: {seed_u64_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"{}\"\nschema: 10\nlog_file: s1.md\nlog_lines: 1\nfiles: {{}}\nseq: 4\n",
+            u64::MAX
+        );
+        let u64_max_dir = checkpoint_dir(&save, &seed_u64_max_id);
+        fs::create_dir_all(&u64_max_dir).unwrap();
+        fs::write(u64_max_dir.join(MANIFEST), &seed_u64_max_manifest).unwrap();
+
+        snapshot_inner(&root, &save, None, false, Some(stamp)).unwrap();
+
+        let latest_after_u64 = latest(&save).unwrap();
+        assert_eq!(latest_after_u64.id, format!("{stamp}-s5"));
+        assert_eq!(
+            fs::read_to_string(u64_max_dir.join(MANIFEST)).unwrap(),
+            seed_u64_max_manifest,
+            "-u64::MAX checkpoint manifest must remain untouched"
+        );
+        assert_eq!(
+            fs::read_to_string(zero_dir.join(MANIFEST)).unwrap(),
+            seed_zero_manifest,
+            "-0 checkpoint manifest must still remain untouched"
+        );
+
         let _ = fs::remove_dir_all(&root);
     }
 }

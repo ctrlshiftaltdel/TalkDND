@@ -642,71 +642,91 @@ fn issue_605_legacy_multiline_original_heading_and_bullet_continuations_hidden()
     let _ = fs::remove_dir_all(&r);
 }
 
-/// PR #606 round-2 review item #2:
-/// Same-second checkpoints with large numeric suffixes (`u32::MAX`, `u64::MAX`)
-/// must never panic on overflow or overwrite existing checkpoint directories
-/// (such as `-0`), and `latest()` must pick the newly created snapshot by `seq`.
+/// PR #606 round-3 review item #1:
+/// Legacy original entries whose name itself contains a closing quote `」` and
+/// a newline (e.g. `守望者」\nShadowKeeper`) must not end private routing early,
+/// both when present in `original.yaml` and when the ledger entry is missing,
+/// and stale v6 indexes must auto-refresh to v7 without source edits.
 #[test]
-fn issue_605_checkpoint_numeric_suffix_overflow_never_panics_or_overwrites() {
-    let (r, save) = new_save("cp-suffix-overflow", &[]);
-    let stamp = "20300601-120000";
+fn issue_605_legacy_original_name_with_closing_quote_hidden_and_v6_refreshes() {
+    let (r, save) = new_save("orig-quote-newline", &["--scope", "2", "--ratio", "25"]);
+    ok(&r, &["db", "rebuild"]);
 
-    let seed_zero_id = format!("{stamp}-0");
-    let seed_u32_max_id = format!("{stamp}-4294967295");
-    let seed_zero_manifest = format!(
-        "version: 1\nid: {seed_zero_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"0\"\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: 1\n"
-    );
-    let seed_u32_max_manifest = format!(
-        "version: 1\nid: {seed_u32_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"4294967295\"\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: 2\n"
-    );
+    // Seed original.yaml matching legacy 1.26.1 output for `守望者」\nShadowKeeper`.
+    fs::write(
+        save.join("original.yaml"),
+        "version: 2\nentries:\n  - id: O-002\n    type: npc\n    name: |-\n      守望者」\n      ShadowKeeper\n    rarity: common\n    chapter: 未分章\n    hidden: Secret\n    logged: \"2030-06-01 16:18\"\n",
+    )
+    .unwrap();
 
-    let zero_dir = talkdnd::checkpoint::checkpoint_dir(&save, &seed_zero_id);
-    let u32_max_dir = talkdnd::checkpoint::checkpoint_dir(&save, &seed_u32_max_id);
-    fs::create_dir_all(&zero_dir).unwrap();
-    fs::create_dir_all(&u32_max_dir).unwrap();
-    fs::write(zero_dir.join("manifest.yaml"), &seed_zero_manifest).unwrap();
-    fs::write(u32_max_dir.join("manifest.yaml"), &seed_u32_max_manifest).unwrap();
+    let log_path = latest_session_log(&save);
+    let mut text = fs::read_to_string(&log_path).unwrap();
+    text.push_str("- [16:18] 原创登记 O-002：NPC「守望者」\n");
+    text.push_str("ShadowKeeper」（common，未分章）\n");
+    text.push_str("- [16:18] PublicSquare\n");
+    // Also test a legacy entry missing from original.yaml using the tail fallback.
+    text.push_str("- [16:19] 原创登记 O-099：NPC「幽影」\n");
+    text.push_str("GhostLedgerMissing」（rare，未分章）\n");
+    text.push_str("- [16:19] LanternPlaza\n");
+    fs::write(&log_path, text).unwrap();
 
-    // No-reason snapshot in the same second must not panic on u32::MAX + 1 or overwrite -0.
-    talkdnd::checkpoint::snapshot_injecting_stamp(&r, &save, None, stamp).unwrap();
+    // Build index, then simulate a stale v6 save.db where ShadowKeeper was
+    // previously misindexed as `public` under an older fingerprint without
+    // modifying any source files.
+    ok(&r, &["db", "rebuild"]);
+    {
+        let conn = rusqlite::Connection::open(save.join("save.db")).unwrap();
+        conn.execute(
+            "UPDATE meta SET value = 'stale-v6-fingerprint' WHERE key = 'source_fingerprint'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO docs(source_kind, source_id, visibility, title, body) VALUES ('session', 'Sessions/stale.md', 'public', 'stale', 'ShadowKeeper')",
+            [],
+        )
+        .unwrap();
+    }
 
-    let latest_after_u32 = talkdnd::checkpoint::latest(&save).unwrap();
-    assert_eq!(latest_after_u32.id, format!("{stamp}-4294967296"));
-    assert_eq!(
-        fs::read_to_string(zero_dir.join("manifest.yaml")).unwrap(),
-        seed_zero_manifest,
-        "-0 checkpoint manifest must remain untouched"
-    );
-    assert_eq!(
-        fs::read_to_string(u32_max_dir.join("manifest.yaml")).unwrap(),
-        seed_u32_max_manifest,
-        "-4294967295 checkpoint manifest must remain untouched"
-    );
+    // Without touching any source files, default `db search` must auto-refresh
+    // from the stale v6 fingerprint to v7 and return 0 public hits.
+    for query in ["ShadowKeeper", "GhostLedgerMissing"] {
+        let out = ok(&r, &["db", "search", query, "--json"]);
+        let hits: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            hits.as_array().unwrap().len(),
+            0,
+            "default search for `{query}` leaked multi-line original with `」`: {out}"
+        );
+    }
 
-    // Pre-seed u64::MAX suffix in the same second and take another no-reason snapshot.
-    let seed_u64_max_id = format!("{stamp}-{}", u64::MAX);
-    let seed_u64_max_manifest = format!(
-        "version: 1\nid: {seed_u64_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"{}\"\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: 4\n",
-        u64::MAX
-    );
-    let u64_max_dir = talkdnd::checkpoint::checkpoint_dir(&save, &seed_u64_max_id);
-    fs::create_dir_all(&u64_max_dir).unwrap();
-    fs::write(u64_max_dir.join("manifest.yaml"), &seed_u64_max_manifest).unwrap();
+    // Adjacent public lines remain searchable and must not leak hidden names.
+    for (pub_term, leaked) in [
+        ("PublicSquare", "ShadowKeeper"),
+        ("LanternPlaza", "GhostLedgerMissing"),
+    ] {
+        let out = ok(&r, &["db", "search", pub_term, "--json"]);
+        assert!(out.contains(pub_term), "{out}");
+        assert!(
+            !out.contains(leaked),
+            "public snippet for `{pub_term}` leaked `{leaked}`: {out}"
+        );
+    }
 
-    talkdnd::checkpoint::snapshot_injecting_stamp(&r, &save, None, stamp).unwrap();
-
-    let latest_after_u64 = talkdnd::checkpoint::latest(&save).unwrap();
-    assert_eq!(latest_after_u64.id, format!("{stamp}-s5"));
-    assert_eq!(
-        fs::read_to_string(u64_max_dir.join("manifest.yaml")).unwrap(),
-        seed_u64_max_manifest,
-        "-u64::MAX checkpoint manifest must remain untouched"
-    );
-    assert_eq!(
-        fs::read_to_string(zero_dir.join("manifest.yaml")).unwrap(),
-        seed_zero_manifest,
-        "-0 checkpoint manifest must still remain untouched"
-    );
+    // `--include-dm` finds both entries and marks them `dm_only`.
+    for query in ["ShadowKeeper", "GhostLedgerMissing"] {
+        let dm_out = ok(&r, &["db", "search", query, "--include-dm", "--json"]);
+        let dm_hits: serde_json::Value = serde_json::from_str(&dm_out).unwrap();
+        let arr = dm_hits.as_array().unwrap();
+        assert!(
+            !arr.is_empty(),
+            "--include-dm should find `{query}`: {dm_out}"
+        );
+        assert!(
+            arr.iter().all(|h| h["visibility"] == "dm_only"),
+            "all hits for `{query}` must be dm_only: {dm_out}"
+        );
+    }
 
     let _ = fs::remove_dir_all(&r);
 }
