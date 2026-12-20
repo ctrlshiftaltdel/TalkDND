@@ -479,7 +479,6 @@ fn remove_combatant_indices(
         }
     }
     state.combatants = new_combatants;
-
     let old_turn = state.turn;
     let mut new_init = Vec::with_capacity(state.initiative.len());
     let mut new_turn = 0usize;
@@ -504,6 +503,25 @@ fn remove_combatant_indices(
         }
     }
     state.rebuild_caches();
+    for index in 0..state.combatants.len() {
+        let rider = &mut state.combatants[index];
+        if rider.mount.as_ref().is_some_and(|link| {
+            removed_names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(&link.mount_name))
+        }) {
+            rider.mount = None;
+            let name = rider.name.clone();
+            // Recheck the rider's own flight after reindexing. Dismissal has
+            // no dice stream, so keep the origin for the existing fall command.
+            if flight_check(state, &name).is_ok_and(|check| check.falls) {
+                if let Some(vertical) = &mut state.combatants[index].vertical {
+                    vertical.flight = FlightState::Falling;
+                    log.log(format_args!("{name} loses mount support; resolve fall"));
+                }
+            }
+        }
+    }
     removed_names.len()
 }
 
@@ -562,17 +580,14 @@ pub fn mount_creature(
     {
         bail!("mount must be reachable within 5 feet");
     }
-    let mount_zone = state.combatants[mount_idx].zone.clone();
     let mount_canonical = state.combatants[mount_idx].name.clone();
     let rider_canonical = state.combatants[rider_idx].name.clone();
 
-    state.combatants[rider_idx].pose = None;
-    state.combatants[rider_idx].pos = Some(mount_pos);
-    state.combatants[rider_idx].zone = mount_zone;
     state.combatants[rider_idx].mount = Some(MountLink {
         mount_name: mount_canonical.clone(),
         controlled: !independent,
     });
+    state.sync_riders(mount_idx);
 
     if log.enabled() {
         let mode = if independent {
@@ -659,43 +674,55 @@ pub fn dismount_creature(
             link.mount_name
         ));
     }
+    // The mount no longer supports the rider. Use the normal flight rules
+    // (including natural flight and hover) before allowing further movement.
+    maybe_fall_after_condition(state, rider_idx, rng, log)?;
     Ok(())
 }
 
-/// Synchronizes rider/mount coordinates when either moves.
-pub(super) fn sync_mounted_position(state: &mut EncounterState, moved_idx: usize) {
-    let moved_name = state.combatants[moved_idx].name.clone();
-    let moved_pos = state.combatants[moved_idx].pos.clone();
-    let moved_zone = state.combatants[moved_idx].zone.clone();
-
-    // If a mount moved, pull any riders mounted on it.
-    for idx in 0..state.combatants.len() {
-        if idx == moved_idx {
-            continue;
-        }
-        let rides_moved = state.combatants[idx]
-            .mount
-            .as_ref()
-            .is_some_and(|m| m.mount_name.eq_ignore_ascii_case(&moved_name));
-        if rides_moved {
-            state.combatants[idx].pose = None;
-            state.combatants[idx].pos = moved_pos.clone();
-            state.combatants[idx].zone = moved_zone.clone();
-        }
+/// A forced move or teleport targets one creature. A moved mount carries
+/// its riders, but a displaced rider cannot drag the mount or keep its lift.
+pub(super) fn after_displacement(
+    state: &mut EncounterState,
+    index: usize,
+    rng: &mut dyn DiceRng,
+    log: &mut dyn LogSink,
+) -> Result<()> {
+    if state.combatants[index].mount.take().is_some() {
+        maybe_fall_after_condition(state, index, rng, log)?;
+    } else {
+        state.sync_riders(index);
     }
-    // If a rider with a controlled mount moved, pull the mount along.
-    if let Some(link) = state.combatants[moved_idx].mount.clone() {
-        if link.controlled {
-            if let Some(mount_idx) = state
+    Ok(())
+}
+
+/// Horizontal movement initiated by a controlled rider moves the mount;
+/// the mount remains authoritative for altitude and flight.
+pub(super) fn sync_mounted_position(state: &mut EncounterState, moved_idx: usize) {
+    let moved = &state.combatants[moved_idx];
+    let controlled = moved
+        .mount
+        .as_ref()
+        .filter(|link| link.controlled)
+        .and_then(|link| {
+            state
                 .combatants
                 .iter()
                 .position(|c| c.name.eq_ignore_ascii_case(&link.mount_name))
-            {
-                state.combatants[mount_idx].pose = None;
-                state.combatants[mount_idx].pos = moved_pos;
-                state.combatants[mount_idx].zone = moved_zone;
-            }
+        });
+    if let Some(mount) = controlled {
+        let pos = moved.pos.clone();
+        let zone = moved.zone.clone();
+        let cell = moved.pose.map(|p| p.cell);
+        let target = &mut state.combatants[mount];
+        target.pos = pos;
+        target.zone = zone;
+        if let (Some(pose), Some(cell)) = (&mut target.pose, cell) {
+            pose.cell = cell;
         }
+        state.sync_riders(mount);
+    } else {
+        state.sync_riders(moved_idx);
     }
 }
 

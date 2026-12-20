@@ -1284,3 +1284,488 @@ fn issue_605_dismissed_summon_case_variants_both_masked_after_reload() {
 
     let _ = std::fs::remove_file(&tmp);
 }
+
+#[test]
+fn flying_mount_carries_rider() {
+    let yaml = base_yaml("", "bright").replace("speed: {walk: 60}", "speed: {walk: 60, fly: 60}");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let mut log = vec![];
+    mount_creature(&mut st, "Hero", "Warhorse", false, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+    let rider = &st.combatants[st.find_index("Hero").unwrap()];
+    let mount = &st.combatants[st.find_index("Warhorse").unwrap()];
+    assert_eq!(
+        rider.spatial_pose().unwrap().cell.z,
+        mount.spatial_pose().unwrap().cell.z,
+        "rider z vs mount z {log:?}"
+    );
+}
+
+fn flying_pair(independent: bool) -> EncounterState {
+    let yaml = base_yaml("", "bright").replace(
+        "speed: {walk: 60}",
+        "size: large\n    speed: {walk: 60, fly: 60}",
+    );
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let horse = st.find_index("Warhorse").unwrap();
+    st.combatants[horse].set_cell(1, 0, "start");
+    let mut log = vec![];
+    mount_creature(&mut st, "Hero", "Warhorse", independent, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+    st
+}
+
+fn check_pair(st: &EncounterState, z: i32) {
+    let rider = st.get("Hero").unwrap();
+    let mount = st.get("Warhorse").unwrap();
+    assert_eq!(rider.cell(), mount.cell());
+    assert_eq!(
+        rider.spatial_pose().unwrap().cell,
+        mount.spatial_pose().unwrap().cell
+    );
+    assert_eq!(rider.spatial_pose().unwrap().cell.z, z);
+    assert_eq!(rider.vertical_state().altitude_ft, z);
+    assert_eq!(rider.vertical_state().flight, mount.vertical_state().flight);
+    assert_eq!(rider.spatial_footprint().width, 1);
+    assert_eq!(mount.spatial_footprint().width, 2);
+    let map = engine::render_map(st, &Default::default(), &Default::default()).unwrap();
+    assert_eq!(
+        map.combatants
+            .iter()
+            .find(|entry| entry.name == "Hero")
+            .unwrap()
+            .altitude_ft,
+        z
+    );
+}
+
+#[test]
+fn mounted_flight_keeps_pose_map_and_saved_state_in_sync() {
+    for independent in [false, true] {
+        let mut st = flying_pair(independent);
+        let mut log = vec![];
+        check_pair(&st, 10);
+        let mut rng = seeded_rng(5);
+        st.get_mut("Hero").unwrap().pose.as_mut().unwrap().facing =
+            Some(combat_sim::space::Facing::West);
+        assert!(!engine::flight_check(&st, "Hero").unwrap().falls);
+        assert!(engine::fly(&mut st, "Hero", 0, &mut log).is_err());
+        engine::fly(&mut st, "Warhorse", 20, &mut log).unwrap();
+        let rider_speed = st.get("Hero").unwrap().speed_left;
+        let mount_speed = st.get("Warhorse").unwrap().speed_left;
+        if independent {
+            assert!(move_to(
+                &mut st,
+                "Hero",
+                &MoveTarget::Cell(3, 0),
+                true,
+                &mut rng,
+                &mut log
+            )
+            .is_err());
+            assert_eq!(st.get("Warhorse").unwrap().cell(), Some([1, 0]));
+        }
+        let mover = if independent { "Warhorse" } else { "Hero" };
+        move_to(
+            &mut st,
+            mover,
+            &MoveTarget::Cell(3, 0),
+            true,
+            &mut rng,
+            &mut log,
+        )
+        .unwrap();
+        check_pair(&st, 20);
+        assert_eq!(st.get("Hero").unwrap().speed_left, rider_speed);
+        assert_eq!(st.get("Warhorse").unwrap().speed_left, mount_speed - 10);
+        assert_eq!(st.get("Hero").unwrap().cell(), Some([3, 0]));
+        assert_eq!(
+            st.get("Hero").unwrap().pose.unwrap().facing,
+            Some(combat_sim::space::Facing::West)
+        );
+        let path = std::env::temp_dir().join(format!(
+            "td-mounted-{}-{independent}.json",
+            std::process::id()
+        ));
+        st.save(&path).unwrap();
+        let mut loaded = EncounterState::load(&path).unwrap();
+        check_pair(&loaded, 20);
+        // A pre-fix file can have a grounded rider even after take-off.
+        loaded.get_mut("Hero").unwrap().pose = None;
+        loaded.get_mut("Hero").unwrap().vertical = None;
+        loaded.save(&path).unwrap();
+        let mut repaired = EncounterState::load(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        check_pair(&repaired, 20);
+        engine::fly(&mut repaired, "Warhorse", 0, &mut log).unwrap();
+        check_pair(&repaired, 0);
+        dismount_creature(&mut repaired, "Hero", false, &mut rng, &mut log).unwrap();
+        engine::fly(&mut repaired, "Warhorse", 10, &mut log).unwrap();
+        assert_eq!(
+            repaired.get("Hero").unwrap().vertical_state().altitude_ft,
+            0
+        );
+    }
+}
+
+#[test]
+fn mount_fall_and_airborne_dismount_do_not_leave_floating_riders() {
+    let mut log = vec![];
+    let mut rng = seeded_rng(55);
+    let mut st = flying_pair(false);
+    let mut separated = st.clone();
+    engine::apply_fall(&mut st, "Warhorse", &Default::default(), &mut rng, &mut log)
+        .unwrap()
+        .unwrap();
+    check_pair(&st, 0);
+    assert_eq!(st.get("Hero").unwrap().vertical_state().fall_distance_ft, 0);
+    dismount_creature(&mut separated, "Hero", false, &mut rng, &mut log).unwrap();
+    let hero = separated.get("Hero").unwrap();
+    assert!(hero.mount.is_none());
+    assert_eq!(hero.vertical_state().altitude_ft, 0, "{log:?}");
+    assert_eq!(hero.vertical_state().fall_distance_ft, 10);
+    assert_eq!(
+        separated
+            .get("Warhorse")
+            .unwrap()
+            .vertical_state()
+            .altitude_ft,
+        10
+    );
+}
+
+#[test]
+fn disappearing_flying_summon_leaves_a_resolvable_fall_for_its_rider() {
+    let yaml = base_yaml("", "bright").replace("speed: {walk: 40}", "speed: {walk: 40, fly: 40}");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(7);
+    st.get_mut("Warhorse").unwrap().set_cell(3, 0, "start");
+    summon_creature(
+        &mut st,
+        "Warhorse",
+        "spirit_wolf",
+        None,
+        None,
+        None,
+        Some("summon-beast"),
+        None,
+        Some([1, 0]),
+        &mut log,
+    )
+    .unwrap();
+    mount_creature(&mut st, "Hero", "Spirit Wolf", false, &mut log).unwrap();
+    engine::fly(&mut st, "Spirit Wolf", 10, &mut log).unwrap();
+    damage(
+        &mut st,
+        "Warhorse",
+        "35",
+        Some("force"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(st.find_index("Spirit Wolf").is_err());
+    let hero = st.get("Hero").unwrap();
+    assert!(hero.mount.is_none());
+    assert_eq!(
+        hero.vertical_state().flight,
+        combat_sim::space::FlightState::Falling
+    );
+    assert_eq!(hero.spatial_pose().unwrap().cell.z, 10);
+    engine::apply_fall(&mut st, "Hero", &Default::default(), &mut rng, &mut log)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        st.get("Hero").unwrap().vertical_state().fall_distance_ft,
+        10
+    );
+}
+
+#[test]
+fn two_step_push_carries_a_rider_or_separates_them_and_resolves_one_fall() {
+    let yaml = base_yaml("", "bright")
+        .replace("speed: {walk: 60}", "speed: {walk: 60, fly: 60}")
+        .replace(
+            "name: Foe",
+            "name: Foe
+    actions:
+      - id: shove
+        name: Shove
+        activation: action
+        target: {type: creature}
+        effects: [{forced_move: {distance: 10, direction: away}}]",
+        );
+    for target in ["Hero", "Warhorse"] {
+        let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+        let mut log = Vec::new();
+        let mut rng = seeded_rng(8);
+        st.get_mut("Hero").unwrap().set_cell(3, 0, "start");
+        st.get_mut("Warhorse").unwrap().set_cell(4, 0, "start");
+        mount_creature(&mut st, "Hero", "Warhorse", false, &mut log).unwrap();
+        engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+        engine::use_ability(
+            &mut st,
+            "Foe",
+            "shove",
+            &engine::UseOptions {
+                targets: vec![target.into()],
+                ..Default::default()
+            },
+            &mut rng,
+            &mut log,
+        )
+        .unwrap();
+        let hero = st.get("Hero").unwrap();
+        let mount = st.get("Warhorse").unwrap();
+        assert_eq!(hero.cell(), Some([2, 0]), "{log:?}");
+        assert_eq!(mount.vertical_state().altitude_ft, 10);
+        if target == "Hero" {
+            assert!(hero.mount.is_none());
+            assert_eq!(hero.vertical_state().fall_distance_ft, 10);
+            assert_eq!(hero.spatial_pose().unwrap().cell.z, 0);
+            assert_eq!(mount.cell(), Some([4, 0]));
+        } else {
+            assert!(hero.mount.is_some());
+            assert_eq!(hero.vertical_state().altitude_ft, 10);
+            assert_eq!(mount.cell(), hero.cell());
+        }
+    }
+}
+
+#[test]
+fn non_summoned_flying_mount_death_dismounts_and_drops_rider_and_flight_check_rejects_dead_or_grounded_mount(
+) {
+    let mut st = flying_pair(false);
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(19);
+
+    // Dead mount cannot support an airborne rider in flight_check.
+    let mut dead_check = st.clone();
+    dead_check.get_mut("Warhorse").unwrap().dead = true;
+    assert!(engine::flight_check(&dead_check, "Hero").unwrap().falls);
+
+    // Grounded mount cannot support an airborne rider in flight_check.
+    let mut grounded_check = st.clone();
+    grounded_check
+        .get_mut("Warhorse")
+        .unwrap()
+        .vertical
+        .as_mut()
+        .unwrap()
+        .flight = combat_sim::space::FlightState::Grounded;
+    assert!(engine::flight_check(&grounded_check, "Hero").unwrap().falls);
+
+    // Killing the flying non-summoned mount dismounts Hero and resolves the 10 ft fall.
+    damage(
+        &mut st,
+        "Warhorse",
+        "30",
+        Some("slashing"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(st.get("Warhorse").unwrap().is_dead());
+    let hero = st.get("Hero").unwrap();
+    assert!(hero.mount.is_none(), "{log:?}");
+    assert_eq!(hero.vertical_state().altitude_ft, 0, "{log:?}");
+    assert_eq!(hero.vertical_state().fall_distance_ft, 10, "{log:?}");
+    assert_eq!(hero.spatial_pose().unwrap().cell.z, 0, "{log:?}");
+}
+
+#[test]
+fn grounded_controlled_large_mount_uses_mount_speed_and_footprint() {
+    let yaml = base_yaml("", "bright")
+        .replace(
+            "speed: {walk: 60}",
+            "size: large\n    speed: {walk: 60, fly: 60}",
+        )
+        .replace(
+            "        - \"a.....b\"\n        - \".......\"",
+            "        - \"a...#.b\"\n        - \".......\"",
+        )
+        .replace("legend:", "legend:\n        \"#\": {wall: true}");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(23);
+    st.get_mut("Warhorse").unwrap().set_cell(1, 0, "start");
+    mount_creature(&mut st, "Hero", "Warhorse", false, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 0, &mut log).unwrap();
+    check_pair(&st, 0);
+
+    let rider_speed_before = st.get("Hero").unwrap().speed_left;
+    let mount_speed_before = st.get("Warhorse").unwrap().speed_left;
+    // Valid 2x2 move on the ground: (1,0) -> (2,0), occupies (2,0)-(3,1).
+    move_to(
+        &mut st,
+        "Hero",
+        &MoveTarget::Cell(2, 0),
+        true,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    check_pair(&st, 0);
+    assert_eq!(st.get("Hero").unwrap().cell(), Some([2, 0]));
+    assert_eq!(st.get("Hero").unwrap().speed_left, rider_speed_before);
+    assert_eq!(
+        st.get("Warhorse").unwrap().speed_left,
+        mount_speed_before - 5
+    );
+
+    // 1-cell gap at (4,1) below wall (4,0) cannot fit a Large 2x2 mount.
+    assert!(move_to(
+        &mut st,
+        "Hero",
+        &MoveTarget::Cell(4, 1),
+        true,
+        &mut rng,
+        &mut log,
+    )
+    .is_err());
+
+    // Bottom edge (y=1) would push a 2x2 mount out of bounds (y=2).
+    assert!(move_to(
+        &mut st,
+        "Hero",
+        &MoveTarget::Cell(2, 1),
+        true,
+        &mut rng,
+        &mut log,
+    )
+    .is_err());
+    assert_eq!(st.get("Warhorse").unwrap().cell(), Some([2, 0]));
+}
+
+#[test]
+fn falling_rider_cannot_move_before_resolving_fall() {
+    let yaml = base_yaml("", "bright").replace("speed: {walk: 40}", "speed: {walk: 40, fly: 40}");
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(29);
+    st.get_mut("Warhorse").unwrap().set_cell(3, 0, "start");
+    summon_creature(
+        &mut st,
+        "Warhorse",
+        "spirit_wolf",
+        None,
+        None,
+        None,
+        Some("summon-beast"),
+        None,
+        Some([1, 0]),
+        &mut log,
+    )
+    .unwrap();
+    mount_creature(&mut st, "Hero", "Spirit Wolf", false, &mut log).unwrap();
+    engine::fly(&mut st, "Spirit Wolf", 10, &mut log).unwrap();
+    damage(
+        &mut st,
+        "Warhorse",
+        "35",
+        Some("force"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(
+        st.get("Hero").unwrap().vertical_state().flight,
+        combat_sim::space::FlightState::Falling
+    );
+    let err = move_to(
+        &mut st,
+        "Hero",
+        &MoveTarget::Cell(2, 0),
+        true,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("fall"), "{err}");
+    let hero = st.get("Hero").unwrap();
+    assert_eq!(
+        hero.vertical_state().flight,
+        combat_sim::space::FlightState::Falling
+    );
+    assert_eq!(hero.spatial_pose().unwrap().cell.z, 10);
+    engine::apply_fall(&mut st, "Hero", &Default::default(), &mut rng, &mut log)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        st.get("Hero").unwrap().vertical_state().fall_distance_ft,
+        10
+    );
+}
+
+#[test]
+fn forced_move_stops_when_mid_step_trigger_drops_airborne_target() {
+    let yaml = base_yaml("", "bright")
+        .replace("speed: {walk: 60}", "speed: {walk: 60, fly: 60}")
+        .replace(
+            "name: Foe",
+            "name: Foe
+    actions:
+      - id: shove
+        name: Shove
+        activation: action
+        target: {type: creature}
+        effects: [{forced_move: {distance: 10, direction: away}}]",
+        )
+        .replace(
+            "        \"b\": {zone: far}",
+            "        \"b\": {zone: far}\n        \"t\": {zone: trap}",
+        )
+        .replace("        - \"a.....b\"", "        - \"a..t..b\"")
+        .replace(
+            "encounters:",
+            "    triggers:
+      - id: trip-airborne
+        on: on_enter_area
+        zone: trap
+        effects:
+          - apply_condition: {condition: prone, to: target, duration: {permanent: true}}
+encounters:",
+        );
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let mut log = Vec::new();
+    let mut rng = seeded_rng(31);
+    st.get_mut("Hero").unwrap().set_cell(4, 0, "start");
+    st.get_mut("Warhorse").unwrap().set_cell(4, 0, "start");
+    mount_creature(&mut st, "Hero", "Warhorse", false, &mut log).unwrap();
+    engine::fly(&mut st, "Warhorse", 10, &mut log).unwrap();
+
+    // Foe at (6,0) pushes Hero away (left): step 1 is (3,0) which is `trap` -> applies prone -> drops to z=0.
+    // Loop must stop at (3,0) instead of pulling Hero back to z=10 at (2,0) and falling a second time.
+    engine::use_ability(
+        &mut st,
+        "Foe",
+        "shove",
+        &engine::UseOptions {
+            targets: vec!["Hero".into()],
+            ..Default::default()
+        },
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    let hero = st.get("Hero").unwrap();
+    assert!(hero.mount.is_none(), "{log:?}");
+    assert_eq!(hero.cell(), Some([3, 0]), "{log:?}");
+    assert_eq!(hero.spatial_pose().unwrap().cell.z, 0, "{log:?}");
+    assert_eq!(
+        hero.vertical_state().flight,
+        combat_sim::space::FlightState::Grounded,
+        "{log:?}"
+    );
+    assert_eq!(hero.vertical_state().fall_distance_ft, 10, "{log:?}");
+    let fall_lines = log
+        .iter()
+        .filter(|line| line.contains("Hero falls "))
+        .count();
+    assert_eq!(fall_lines, 1, "expected exactly one fall: {log:?}");
+}

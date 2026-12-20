@@ -16,7 +16,7 @@ use std::sync::Arc;
 use crate::content::schema::{ConditionDef, LairActionsSpec, Rules, SceneMode, SceneTrigger, Side};
 use crate::content::ContentRegistry;
 use crate::dice::{D20Roll, DiceRng, RollMode};
-use crate::space::{GridMap, GridSpace, SpaceCache, SpaceView, ZoneGraph};
+use crate::space::{GridMap, GridSpace, Space, SpaceCache, SpaceView, ZoneGraph};
 
 impl EncounterState {
     /// Builds a state from an encounter id in `content`.
@@ -693,6 +693,55 @@ impl EncounterState {
         entry.fired = true;
     }
 
+    /// Update every linked rider after moving the mount.
+    pub(crate) fn sync_riders(&mut self, mount: usize) {
+        for rider in 0..self.combatants.len() {
+            if self.combatants[rider].mount.as_ref().is_some_and(|link| {
+                link.mount_name
+                    .eq_ignore_ascii_case(&self.combatants[mount].name)
+            }) {
+                self.follow_mount(rider, mount);
+            }
+        }
+    }
+
+    // Share the location and flight state, never the other creature's size,
+    // facing, movement budget or personal fall history. Preserve implicit
+    // positions on legacy grids so mounting alone doesn't enable 3D rules.
+    fn follow_mount(&mut self, rider: usize, mount: usize) {
+        let source = &self.combatants[mount];
+        let zone = source.zone.clone();
+        let pos = source.pos.clone();
+        // An implicit cell may be on a raised floor. Only materialize it
+        // if the rider already has an explicit pose to preserve.
+        let pose = source.pose.or_else(|| {
+            self.combatants[rider].pose?;
+            let mut pose = source.spatial_pose()?;
+            pose.cell.z = self
+                .space()?
+                .elevation(&source.position())
+                .saturating_add(source.vertical_state().altitude_ft);
+            Some(pose)
+        });
+        let vertical = source.vertical;
+        let target = &mut self.combatants[rider];
+        target.zone = zone;
+        target.pos = pos;
+        let footprint = target.spatial_footprint();
+        let facing = target.pose.and_then(|p| p.facing);
+        target.pose = pose.map(|p| crate::space::SpatialPose {
+            cell: p.cell,
+            footprint,
+            facing,
+        });
+        let fall_distance_ft = target.vertical_state().fall_distance_ft;
+        target.vertical =
+            (vertical.is_some() || fall_distance_ft != 0).then(|| crate::space::VerticalState {
+                fall_distance_ft,
+                ..vertical.unwrap_or_default()
+            });
+    }
+
     /// Paths in state files are not implicitly relative to the campaign.
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
@@ -719,6 +768,18 @@ impl EncounterState {
             }
         }
         state.rebuild_caches();
+        // Older files only synchronized the horizontal coordinates.
+        for rider in 0..state.combatants.len() {
+            if let Some(link) = &state.combatants[rider].mount {
+                if let Some(mount) = state
+                    .combatants
+                    .iter()
+                    .position(|c| c.name.eq_ignore_ascii_case(&link.mount_name))
+                {
+                    state.follow_mount(rider, mount);
+                }
+            }
+        }
         Ok(state)
     }
 

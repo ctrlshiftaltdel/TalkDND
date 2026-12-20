@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+pub(super) const PROJECTION: &str = "talkdnd-public-projection-v8";
+
 /// Collect all existing indexed source files in deterministic sorted relative-path order.
 pub(super) fn collect_source_files(save_dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     const ROOT_FILES: [&str; 9] = [
@@ -75,7 +77,8 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 pub(super) fn fingerprint_from_files(files: &[(String, Vec<u8>)]) -> String {
     let mut hasher = Sha256::new();
     // Rebuild old shadow indexes even when no source files changed.
-    hasher.update(b"talkdnd-public-projection-v7\0");
+    hasher.update(PROJECTION.as_bytes());
+    hasher.update([0]);
     for (rel, bytes) in files {
         hasher.update(rel.as_bytes());
         hasher.update([0u8]);
@@ -652,10 +655,71 @@ fn find_original_closing_line(
     None
 }
 
+// Pre-1.26.1 session writers did not mark private relations. Resolve their
+// IDs against the same immutable ledger bytes used for the index fingerprint.
+// Require positive evidence of visibility for historical free-text records.
+#[derive(Default)]
+struct SessionVisibility {
+    entities: HashMap<String, bool>,
+    relations: HashMap<String, bool>,
+}
+
+fn visibility_by_id(
+    value: &YamlValue,
+    key: &str,
+    visible: impl Fn(&serde_norway::Mapping) -> bool,
+) -> HashMap<String, bool> {
+    let mut result = HashMap::new();
+    let rows = value.get(key).unwrap_or(value).as_sequence();
+    for row in rows.into_iter().flatten().filter_map(YamlValue::as_mapping) {
+        if let Some(id) = yaml_str(row, "id") {
+            let public = !is_dm_only_mapping(row)
+                && (!row.contains_key("dm_only") || yaml_bool(row, "dm_only") == Some(false))
+                && visible(row);
+            // Ambiguous IDs never establish visibility.
+            result
+                .entry(id)
+                .and_modify(|v| *v = false)
+                .or_insert(public);
+        }
+    }
+    result
+}
+
+impl SessionVisibility {
+    fn private_record(&self, text: &str) -> bool {
+        for (prefix, id_prefix, ids) in [
+            ("关系 ", "R-", &self.relations),
+            ("实体 ", "E-", &self.entities),
+        ] {
+            if let Some(id) = text
+                .strip_prefix(prefix)
+                .and_then(|s| s.split([' ', '（']).next())
+            {
+                if id.starts_with(id_prefix) {
+                    return ids.get(id) != Some(&true);
+                }
+            }
+        }
+        false
+    }
+}
+
+fn is_hh_mm(stamp: &str) -> bool {
+    let bytes = stamp.as_bytes();
+    bytes.len() == 5
+        && bytes[0].is_ascii_digit()
+        && bytes[1].is_ascii_digit()
+        && bytes[2] == b':'
+        && bytes[3].is_ascii_digit()
+        && bytes[4].is_ascii_digit()
+}
+
 fn index_session(
     text: &str,
     rel: &str,
     originals: &HashMap<String, OriginalMeta>,
+    visibility: &SessionVisibility,
     docs: &mut Vec<IndexDoc>,
 ) {
     // Split before tokenization: even a public hit must not quote a DM
@@ -668,8 +732,20 @@ fn index_session(
     let mut unclosed_fallback_quotes: usize = 0;
     for (idx, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
-        let starts_dm =
-            line.contains("［DM］") || line.contains("[DM]") || line.contains("原创登记 O-");
+        let entry = trimmed
+            .strip_prefix("- [")
+            .and_then(|s| s.split_once("] "))
+            .filter(|(stamp, _)| is_hh_mm(stamp));
+        let body = entry
+            .map(|(_, body)| body)
+            .or_else(|| line.strip_prefix("- "))
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("+ "))
+            .unwrap_or(trimmed);
+        let starts_dm = line.contains("［DM］")
+            || line.contains("[DM]")
+            || line.contains("原创登记 O-")
+            || visibility.private_record(body.trim_start());
         let is_private = if let Some(end_idx) = original_private_until {
             if idx >= end_idx {
                 original_private_until = None;
@@ -712,7 +788,7 @@ fn index_session(
                 }
             } else {
                 unclosed_fallback_quotes = 0;
-                in_dm_entry = true;
+                in_dm_entry = !trimmed.starts_with('#');
             }
             true
         } else if unclosed_fallback_quotes > 0 {
@@ -725,10 +801,11 @@ fn index_session(
             }
         } else if in_dm_entry {
             if trimmed.is_empty()
-                || is_new_session_entry_or_heading(trimmed)
-                || trimmed.starts_with("- ")
-                || trimmed.starts_with("* ")
-                || trimmed.starts_with("+ ")
+                || trimmed.starts_with('#')
+                || entry.is_some()
+                || line.starts_with("- ")
+                || line.starts_with("* ")
+                || line.starts_with("+ ")
             {
                 in_dm_entry = false;
                 false
@@ -762,6 +839,9 @@ fn index_session(
 pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Result<Vec<IndexDoc>> {
     let originals = parse_original_ledger(files);
     let mut docs = Vec::new();
+    let mut visibility = SessionVisibility::default();
+    let mut relations = None;
+    let mut sessions = Vec::new();
     for (rel, bytes) in files {
         let text = String::from_utf8_lossy(bytes);
         // An unparseable ledger has unknown visibility. Never index its raw text.
@@ -770,7 +850,12 @@ pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Result<Vec<IndexDoc>>
                 .map_err(|_| anyhow::anyhow!("无法解析 {rel}，索引未更新"))
         };
         match rel.as_str() {
-            "entities.yaml" => index_entities_yaml(&parse()?, &mut docs),
+            "entities.yaml" => {
+                let ledger = parse()?;
+                visibility.entities = visibility_by_id(&ledger, "entities", |_| true);
+                index_entities_yaml(&ledger, &mut docs);
+            }
+            "relations.yaml" => relations = Some(parse()?),
             "memory.yaml" => index_memory_yaml(&parse()?, &mut docs),
             "sandbox.yaml" => index_sandbox_yaml(&parse()?, &mut docs),
             "clocks.yaml" => index_clocks_yaml(&parse()?, &mut docs),
@@ -801,10 +886,27 @@ pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Result<Vec<IndexDoc>>
                     && other.ends_with(".md")
                     && !text.trim().is_empty() =>
             {
-                index_session(&text, other, &originals, &mut docs);
+                sessions.push((other, text));
             }
             _ => {}
         }
+    }
+    if let Some(ledger) = relations {
+        visibility.relations = visibility_by_id(&ledger, "relations", |row| {
+            ["from", "to"].iter().all(|key| {
+                yaml_str(row, key).is_some_and(|id| {
+                    // graph::ResolvedEndpoint uses char:<id> for public sheet
+                    // references. They do not have rows in entities.yaml.
+                    visibility.entities.get(&id).copied().unwrap_or_else(|| {
+                        id.strip_prefix("char:")
+                            .is_some_and(|cid| !cid.trim().is_empty())
+                    })
+                })
+            })
+        });
+    }
+    for (rel, text) in sessions {
+        index_session(&text, rel, &originals, &visibility, &mut docs);
     }
     Ok(docs)
 }

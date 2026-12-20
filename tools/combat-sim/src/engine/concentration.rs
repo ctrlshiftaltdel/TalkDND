@@ -159,6 +159,37 @@ pub(super) fn on_death_with_rng(
             ));
         }
     }
+
+    let riders: Vec<String> = state
+        .combatants
+        .iter()
+        .filter(|combatant| {
+            !combatant.dormant
+                && !combatant.is_dead()
+                && combatant.hp > 0
+                && combatant
+                    .mount
+                    .as_ref()
+                    .is_some_and(|link| link.mount_name.eq_ignore_ascii_case(&name))
+        })
+        .map(|combatant| combatant.name.clone())
+        .collect();
+    for rider_name in riders {
+        let Ok(rider_idx) = state.find_index(&rider_name) else {
+            continue;
+        };
+        if state.combatants[rider_idx].dormant
+            || state.combatants[rider_idx].is_dead()
+            || state.combatants[rider_idx].hp <= 0
+        {
+            continue;
+        }
+        state.combatants[rider_idx].mount = None;
+        log.log(format_args!(
+            "{rider_name} is dismounted because {name} died"
+        ));
+        let _ = maybe_fall_after_condition(state, rider_idx, rng, log);
+    }
 }
 
 pub(super) fn casting_actor(state: &EncounterState, caster_id: &str) -> Result<usize> {

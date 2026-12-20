@@ -76,6 +76,26 @@ pub fn flight_check(state: &EncounterState, who: &str) -> Result<FlightCheck> {
             )],
         });
     }
+    if let Some(link) = &combatant.mount {
+        if state.combatants.iter().any(|mount| {
+            mount.name.eq_ignore_ascii_case(&link.mount_name)
+                && !mount.dormant
+                && !mount.is_dead()
+                && mount.hp > 0
+                && matches!(
+                    mount.vertical_state().flight,
+                    FlightState::Flying | FlightState::Hovering
+                )
+        }) {
+            return Ok(FlightCheck {
+                edition: rules.edition,
+                falls: false,
+                reason: None,
+                rule_kind: FallRuleKind::Raw,
+                explain: vec![Explain::new("mounted", "supported by the mount")],
+            });
+        }
+    }
     let capability = effective_flight_capability(state, index);
     let fly_speed_ft = effective_fly_speed(state, index);
     let conditions = FlightConditions {
@@ -203,6 +223,7 @@ pub fn apply_fall(
     falling
         .validate()
         .map_err(|error| anyhow!(error.to_string()))?;
+    state.combatants[index].mount = None;
     state.combatants[index].vertical = Some(falling);
     let name = state.combatants[index].name.clone();
     log.log(format_args!(
@@ -309,6 +330,7 @@ pub fn apply_fall(
         *x = resolution.landing.cell.x;
         *y = resolution.landing.cell.y;
     }
+    state.sync_riders(index);
     let new_pos = state.combatants[index].position();
     let new_z_ft = resolution.landing.cell.z;
     zones::fire_move(
@@ -443,6 +465,9 @@ pub fn fly(
         .find_index(who)
         .map_err(|error| anyhow!(error.to_string()))?;
     ensure_mobile_actor(state, index)?;
+    if state.combatants[index].mount.is_some() {
+        bail!("change altitude on the mount or dismount first");
+    }
     let scene = state
         .scene
         .as_deref()
@@ -501,6 +526,7 @@ pub fn fly(
             },
             ..pose
         });
+        state.sync_riders(index);
         log.log(format_args!("{name} lands at {landing_z} ft"));
         return Ok(());
     }
@@ -548,6 +574,7 @@ pub fn fly(
         },
         ..pose
     });
+    state.sync_riders(index);
     log.log(format_args!(
         "{name} flies to {} ft above the floor ({} ft absolute)",
         vertical.altitude_ft, movement.allowed_elevation_ft

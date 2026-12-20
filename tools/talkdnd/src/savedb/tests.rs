@@ -629,6 +629,7 @@ fn public_projection_filters_session_lines_agendas_and_private_rows() {
 #[test]
 fn invalid_yaml_never_replaces_an_existing_public_index() {
     for name in [
+        "relations.yaml",
         "entities.yaml",
         "clocks.yaml",
         "memory.yaml",
@@ -679,5 +680,211 @@ fn legacy_index_is_rebuilt_even_when_source_files_have_not_changed() {
     assert!(search_shadow_index(&dir, "ObsoleteSecret", false, 10)
         .unwrap()
         .is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn old_relation_records_follow_ledger_visibility_and_keep_public_neighbors() {
+    let dir = temp_save("legacy-relations");
+    let session = dir.join("Sessions/history.md");
+    let raw = "# History
+- [12:04] 实体 E-001（Alice）PublicUpdate
+- [12:05] 实体 E-002 登记：npc「SecretName」
+- [12:06] 关系 R-001 登记：旧秘密
+- [12:07] 关系 R-001 结束于昨天；PrivateMemo
+HiddenContinuation
+- [12:08] 关系 R-002 登记：PublicAlly
+- [12:09] 关系 R-009 结束于昨天；UnknownMemo
+- [12:10] PublicScene
+- [12:11] 关系 R-003 登记：PartyLink
+- [12:12] 关系 R-004 登记：UnresolvedEndpoint";
+    fs::write(&session, raw).unwrap();
+    fs::write(
+        dir.join("entities.yaml"),
+        "entities:
+  - {id: E-001, name: Alice}
+  - {id: E-002, name: Bob, dm_only: true}
+  - {id: E-003, name: Charlie}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("relations.yaml"),
+        "relations:
+  - {id: R-001, from: E-001, to: E-002}
+  - {id: R-002, from: E-001, to: E-003}
+  - {id: R-003, from: 'char:rin', to: E-001}
+  - {id: R-004, from: E-001, to: E-099}",
+    )
+    .unwrap();
+    rebuild_shadow_index(&dir).unwrap();
+    for secret in [
+        "SecretName",
+        "旧秘密",
+        "PrivateMemo",
+        "HiddenContinuation",
+        "UnknownMemo",
+        "UnresolvedEndpoint",
+    ] {
+        assert!(
+            search_shadow_index(&dir, secret, false, 10)
+                .unwrap()
+                .is_empty(),
+            "{secret}"
+        );
+        assert!(
+            !search_shadow_index(&dir, secret, true, 10)
+                .unwrap()
+                .is_empty(),
+            "{secret}"
+        );
+    }
+    for public in ["PublicAlly", "PublicScene", "PublicUpdate", "PartyLink"] {
+        let hits = search_shadow_index(&dir, public, false, 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(!hits[0].snippet.contains("Memo") && !hits[0].snippet.contains("旧秘密"));
+    }
+    // Losing the relation ledger removes proof of visibility, not DM access.
+    fs::remove_file(dir.join("relations.yaml")).unwrap();
+    assert!(refresh_if_present(&dir).unwrap());
+    assert!(search_shadow_index(&dir, "PublicAlly", false, 10)
+        .unwrap()
+        .is_empty());
+    assert!(!search_shadow_index(&dir, "PublicAlly", true, 10)
+        .unwrap()
+        .is_empty());
+    assert_eq!(fs::read_to_string(&session).unwrap(), raw);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn previous_projection_is_stale_and_cannot_serve_unfiltered_sessions() {
+    let dir = temp_save("v2-projection");
+    fs::write(dir.join("Sessions/old.md"), "PublicScene").unwrap();
+    rebuild_shadow_index(&dir).unwrap();
+    let mut bytes = b"talkdnd-public-projection-v2\0".to_vec();
+    for (path, content) in super::extract::collect_source_files(&dir).unwrap() {
+        bytes.extend_from_slice(path.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(&(content.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&content);
+        bytes.push(b'\n');
+    }
+    {
+        let conn = open_rw(&db_path(&dir)).unwrap();
+        conn.execute("DELETE FROM meta WHERE key='projection'", [])
+            .unwrap();
+        conn.execute(
+            "UPDATE meta SET value=?1 WHERE key='source_fingerprint'",
+            [sha256_hex(&bytes)],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE docs SET body='OldMemo 旧秘密' WHERE source_kind='session'",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO fts_knowledge(fts_knowledge) VALUES('rebuild')",
+            [],
+        )
+        .unwrap();
+    }
+    assert_eq!(status(&dir).unwrap().freshness, Freshness::Stale);
+    for secret in ["OldMemo", "旧秘密"] {
+        assert!(!search_shadow_index(&dir, secret, true, 10)
+            .unwrap()
+            .is_empty());
+        assert!(search_shadow_index(&dir, secret, false, 10)
+            .unwrap()
+            .is_empty());
+    }
+    assert!(refresh_if_present(&dir).unwrap());
+    assert_eq!(status(&dir).unwrap().freshness, Freshness::Fresh);
+    assert!(!search_shadow_index(&dir, "PublicScene", false, 10)
+        .unwrap()
+        .is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn session_dm_lines_and_private_records_do_not_swallow_following_public_content() {
+    let dir = temp_save("session-public-reset");
+    fs::write(
+        dir.join("entities.yaml"),
+        "entities:
+  - {id: E-001, name: Alice}
+  - {id: E-002, name: Bob, dm_only: true}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("relations.yaml"),
+        "relations:
+  - {id: R-001, from: E-001, to: E-002}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Sessions/dm-first.md"),
+        "# DM First\n- ［DM］NightPlot\n- daytime\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Sessions/checkpoint-after-private.md"),
+        "# Session 02
+- [12:07] 关系 R-001 结束于昨天；PrivateMemo
+HiddenContinuation
+
+## 存档点（2030-01-02）
+PublicNarrative paragraph after checkpoint.
+- PublicBullet item
+## ［DM］SecretHeading
+AfterHeadingPublic narrative
+",
+    )
+    .unwrap();
+    rebuild_shadow_index(&dir).unwrap();
+
+    for secret in [
+        "NightPlot",
+        "PrivateMemo",
+        "HiddenContinuation",
+        "SecretHeading",
+    ] {
+        assert!(
+            search_shadow_index(&dir, secret, false, 10)
+                .unwrap()
+                .is_empty(),
+            "secret `{secret}` must stay hidden from player search"
+        );
+        assert!(
+            !search_shadow_index(&dir, secret, true, 10)
+                .unwrap()
+                .is_empty(),
+            "secret `{secret}` must remain searchable with --include-dm"
+        );
+    }
+
+    for public in [
+        "daytime",
+        "存档点",
+        "PublicNarrative",
+        "PublicBullet",
+        "AfterHeadingPublic",
+    ] {
+        let hits = search_shadow_index(&dir, public, false, 10).unwrap();
+        assert!(
+            !hits.is_empty(),
+            "public text `{public}` must remain visible to players"
+        );
+        assert!(
+            hits.iter().all(|h| {
+                !h.snippet.contains("NightPlot")
+                    && !h.snippet.contains("PrivateMemo")
+                    && !h.snippet.contains("HiddenContinuation")
+                    && !h.snippet.contains("SecretHeading")
+            }),
+            "public snippet for `{public}` leaked private text: {hits:?}"
+        );
+    }
+
     fs::remove_dir_all(dir).unwrap();
 }

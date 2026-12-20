@@ -124,6 +124,7 @@ fn write_sync_to_db(path: &Path, data: &PreparedSync) -> Result<()> {
             meta_stmt.execute(params!["schema_version", SCHEMA_VERSION])?;
             meta_stmt.execute(params!["built_at", &data.timestamp])?;
             meta_stmt.execute(params!["source_fingerprint", &data.source_fingerprint])?;
+            meta_stmt.execute(params!["projection", super::extract::PROJECTION])?;
         }
 
         {
