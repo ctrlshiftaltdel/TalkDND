@@ -268,3 +268,47 @@ def test_write_atomic_flushes_and_leaves_no_temp(tmp_path, monkeypatch):
     assert not list(p.parent.glob("*.tmp"))
     convert._write_atomic(str(p), b'{"ok": false}')
     assert json.loads(p.read_text(encoding="utf-8")) == {"ok": False}
+
+
+@pytest.mark.parametrize(
+    ("raw_ruleset", "expected"),
+    [
+        ("5e-srd", "2014"),
+        ('"5e-srd"', "2014"),
+        ("5e-full", "2014"),
+        ("2014", "2014"),
+        ('"2014"', "2014"),
+        ("5.5e-srd", "2024"),
+        ("5.5e-full", "2024"),
+        ("2024", "2024"),
+        ('"2024"', "2024"),
+    ],
+)
+def test_save_info_and_prioritise_handle_new_and_legacy_rulesets(
+    tmp_path, raw_ruleset, expected
+):
+    root = tmp_path / "LetsPlay"
+    save = root / "Saves" / "2030-01-01-01"
+    (save / "combat").mkdir(parents=True)
+    (save / "combat" / "campaign.yaml").write_text(
+        f"ruleset: {raw_ruleset}\nparty: [hero]\n", encoding="utf-8"
+    )
+    (root / "Rules" / "2014").mkdir(parents=True)
+    (root / "Rules" / "2024").mkdir(parents=True)
+    pdf_2014 = root / "Rules" / "2014" / "SRD-2014.pdf"
+    pdf_2024 = root / "Rules" / "2024" / "SRD-2024.pdf"
+    pdf_2014.write_bytes(b"")
+    pdf_2024.write_bytes(b"")
+
+    ruleset, adv_dirs = worker.save_info(str(save))
+    assert ruleset == expected
+    assert adv_dirs == []
+
+    ordered = worker.prioritise(
+        str(root), [str(pdf_2014), str(pdf_2024)], save=str(save)
+    )
+    if expected == "2014":
+        assert ordered == [str(pdf_2014), str(pdf_2024)]
+    else:
+        assert ordered == [str(pdf_2024), str(pdf_2014)]
+

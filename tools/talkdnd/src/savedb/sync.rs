@@ -26,31 +26,81 @@ struct SyncOutcome {
     counts_by_kind: BTreeMap<String, usize>,
 }
 
-fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
-    let files = collect_source_files(save_dir)?;
-    let source_fingerprint = fingerprint_from_files(&files);
-    let docs = collect_docs(&files)?;
-    let ledgers = collect_ledgers(&files)?;
+struct PreparedSync {
+    timestamp: String,
+    source_fingerprint: String,
+    docs: Vec<super::IndexDoc>,
+    ledgers: Vec<super::extract::LedgerSnapshot>,
+    entity_rows: Vec<super::EntityRow>,
+    clock_rows: Vec<super::ClockRow>,
+    memory_rows: Vec<super::MemoryRow>,
+    sandbox_poi_rows: Vec<super::SandboxPoiRow>,
+}
 
-    let mut entity_rows = Vec::new();
-    let mut clock_rows = Vec::new();
-    let mut memory_rows = Vec::new();
-    let mut sandbox_poi_rows = Vec::new();
+fn is_sqlite_corruption(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        let Some(rusqlite::Error::SqliteFailure(sqlite_err, _)) =
+            cause.downcast_ref::<rusqlite::Error>()
+        else {
+            return false;
+        };
+        matches!(
+            sqlite_err.code,
+            rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt
+        )
+    })
+}
 
-    for ledger in &ledgers {
-        match ledger.ledger_name.as_str() {
-            "entities.yaml" => entity_rows = extract_entity_rows(&ledger.content_yaml),
-            "clocks.yaml" => clock_rows = extract_clock_rows(&ledger.content_yaml),
-            "memory.yaml" => memory_rows = extract_memory_rows(&ledger.content_yaml),
-            "sandbox.yaml" => sandbox_poi_rows = extract_sandbox_poi_rows(&ledger.content_yaml),
-            _ => {}
-        }
+fn remove_if_exists(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err).with_context(|| format!("remove {}", path.display())),
     }
+}
 
-    let timestamp = Utc::now().to_rfc3339();
-    let path = db_path(save_dir);
+fn cleanup_temp_db(tmp: &Path) {
+    let _ = fs::remove_file(tmp);
+    let mut wal = tmp.as_os_str().to_os_string();
+    wal.push("-wal");
+    let _ = fs::remove_file(wal);
+    let mut shm = tmp.as_os_str().to_os_string();
+    shm.push("-shm");
+    let _ = fs::remove_file(shm);
+}
 
-    let conn = open_rw(&path)?;
+fn replace_db_file(tmp: &Path, dest: &Path) -> Result<()> {
+    #[cfg(windows)]
+    {
+        remove_if_exists(dest)?;
+    }
+    fs::rename(tmp, dest)
+        .with_context(|| format!("replace {} with {}", dest.display(), tmp.display()))
+}
+
+fn verify_temp_db(path: &Path) -> Result<()> {
+    let conn = open_ro(path)?;
+    let mut stmt = conn
+        .prepare("PRAGMA integrity_check;")
+        .context("prepare PRAGMA integrity_check on rebuilt temp save.db")?;
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .context("run PRAGMA integrity_check on rebuilt temp save.db")?;
+    let mut msgs = Vec::new();
+    for row in rows {
+        msgs.push(row.context("read PRAGMA integrity_check row")?);
+    }
+    if msgs.len() != 1 || !msgs[0].eq_ignore_ascii_case("ok") {
+        bail!(
+            "rebuilt temporary save.db failed integrity_check: {}",
+            msgs.join("; ")
+        );
+    }
+    Ok(())
+}
+
+fn write_sync_to_db(path: &Path, data: &PreparedSync) -> Result<()> {
+    let conn = open_rw(path)?;
     conn.execute_batch("BEGIN IMMEDIATE;")
         .context("begin immediate transaction")?;
 
@@ -72,8 +122,8 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                 .prepare("INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)")
                 .context("prepare meta upsert")?;
             meta_stmt.execute(params!["schema_version", SCHEMA_VERSION])?;
-            meta_stmt.execute(params!["built_at", &timestamp])?;
-            meta_stmt.execute(params!["source_fingerprint", &source_fingerprint])?;
+            meta_stmt.execute(params!["built_at", &data.timestamp])?;
+            meta_stmt.execute(params!["source_fingerprint", &data.source_fingerprint])?;
             meta_stmt.execute(params!["projection", super::extract::PROJECTION])?;
         }
 
@@ -84,12 +134,12 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                      VALUES (?1, ?2, ?3, ?4)",
                 )
                 .context("prepare ledgers insert")?;
-            for ledger in &ledgers {
+            for ledger in &data.ledgers {
                 ledger_stmt.execute(params![
                     &ledger.ledger_name,
                     &ledger.content_yaml,
                     &ledger.content_sha256,
-                    &timestamp
+                    &data.timestamp
                 ])?;
             }
         }
@@ -101,7 +151,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                      VALUES (?1, ?2, ?3, ?4, ?5)",
                 )
                 .context("prepare entities insert")?;
-            for row in &entity_rows {
+            for row in &data.entity_rows {
                 entity_stmt.execute(params![
                     &row.id,
                     &row.kind,
@@ -119,7 +169,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 )
                 .context("prepare clocks insert")?;
-            for row in &clock_rows {
+            for row in &data.clock_rows {
                 clock_stmt.execute(params![
                     &row.id,
                     &row.title,
@@ -139,7 +189,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                      VALUES (?1, ?2, ?3, ?4)",
                 )
                 .context("prepare memory_entries insert")?;
-            for row in &memory_rows {
+            for row in &data.memory_rows {
                 mem_stmt.execute(params![&row.id, &row.kind, &row.summary, &row.payload_json])?;
             }
         }
@@ -151,7 +201,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                      VALUES (?1, ?2, ?3, ?4, ?5)",
                 )
                 .context("prepare sandbox_pois insert")?;
-            for row in &sandbox_poi_rows {
+            for row in &data.sandbox_poi_rows {
                 poi_stmt.execute(params![
                     &row.id,
                     &row.name,
@@ -169,7 +219,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
                      VALUES (?1, ?2, ?3, ?4, ?5)",
                 )
                 .context("prepare docs insert")?;
-            for doc in &docs {
+            for doc in &data.docs {
                 doc_stmt.execute(params![
                     &doc.source_kind,
                     &doc.source_id,
@@ -200,39 +250,115 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
     }
 
     checkpoint_wal(&conn)?;
+    Ok(())
+}
+
+fn recover_corrupt_db(save_dir: &Path, path: &Path, data: &PreparedSync) -> Result<()> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp = save_dir.join(format!(
+        ".{}.rebuild.{}.{nanos}.tmp",
+        super::DB_FILE,
+        std::process::id()
+    ));
+
+    let res = (|| -> Result<()> {
+        write_sync_to_db(&tmp, data)?;
+        verify_temp_db(&tmp)?;
+        let mut tmp_wal = tmp.as_os_str().to_os_string();
+        tmp_wal.push("-wal");
+        let _ = fs::remove_file(tmp_wal);
+        let mut tmp_shm = tmp.as_os_str().to_os_string();
+        tmp_shm.push("-shm");
+        let _ = fs::remove_file(tmp_shm);
+
+        remove_if_exists(&save_dir.join(super::DB_WAL_FILE))?;
+        remove_if_exists(&save_dir.join(super::DB_SHM_FILE))?;
+        replace_db_file(&tmp, path)?;
+        Ok(())
+    })();
+
+    if res.is_err() {
+        cleanup_temp_db(&tmp);
+    }
+    res
+}
+
+fn sync_save_db(save_dir: &Path, allow_replace_corrupt: bool) -> Result<SyncOutcome> {
+    let files = collect_source_files(save_dir)?;
+    let source_fingerprint = fingerprint_from_files(&files);
+    let docs = collect_docs(&files)?;
+    let ledgers = collect_ledgers(&files)?;
+
+    let mut entity_rows = Vec::new();
+    let mut clock_rows = Vec::new();
+    let mut memory_rows = Vec::new();
+    let mut sandbox_poi_rows = Vec::new();
+
+    for ledger in &ledgers {
+        match ledger.ledger_name.as_str() {
+            "entities.yaml" => entity_rows = extract_entity_rows(&ledger.content_yaml),
+            "clocks.yaml" => clock_rows = extract_clock_rows(&ledger.content_yaml),
+            "memory.yaml" => memory_rows = extract_memory_rows(&ledger.content_yaml),
+            "sandbox.yaml" => sandbox_poi_rows = extract_sandbox_poi_rows(&ledger.content_yaml),
+            _ => {}
+        }
+    }
+
+    let prepared = PreparedSync {
+        timestamp: Utc::now().to_rfc3339(),
+        source_fingerprint,
+        docs,
+        ledgers,
+        entity_rows,
+        clock_rows,
+        memory_rows,
+        sandbox_poi_rows,
+    };
+    let path = db_path(save_dir);
+
+    if let Err(err) = write_sync_to_db(&path, &prepared) {
+        if allow_replace_corrupt && path.is_file() && is_sqlite_corruption(&err) {
+            recover_corrupt_db(save_dir, &path, &prepared)?;
+        } else {
+            return Err(err);
+        }
+    }
 
     let mut counts_by_kind = BTreeMap::new();
-    for doc in &docs {
+    for doc in &prepared.docs {
         *counts_by_kind.entry(doc.source_kind.clone()).or_insert(0) += 1;
     }
 
     let mut ledger_map = BTreeMap::new();
-    for ledger in &ledgers {
+    for ledger in &prepared.ledgers {
         ledger_map.insert(ledger.ledger_name.clone(), ledger.content_sha256.clone());
     }
 
     let mut table_counts = BTreeMap::new();
-    table_counts.insert("ledgers".to_string(), ledgers.len());
-    table_counts.insert("entities".to_string(), entity_rows.len());
-    table_counts.insert("clocks".to_string(), clock_rows.len());
-    table_counts.insert("memory_entries".to_string(), memory_rows.len());
-    table_counts.insert("sandbox_pois".to_string(), sandbox_poi_rows.len());
-    table_counts.insert("docs".to_string(), docs.len());
+    table_counts.insert("ledgers".to_string(), prepared.ledgers.len());
+    table_counts.insert("entities".to_string(), prepared.entity_rows.len());
+    table_counts.insert("clocks".to_string(), prepared.clock_rows.len());
+    table_counts.insert("memory_entries".to_string(), prepared.memory_rows.len());
+    table_counts.insert("sandbox_pois".to_string(), prepared.sandbox_poi_rows.len());
+    table_counts.insert("docs".to_string(), prepared.docs.len());
 
     Ok(SyncOutcome {
         path: path.display().to_string(),
-        timestamp,
-        source_fingerprint,
+        timestamp: prepared.timestamp,
+        source_fingerprint: prepared.source_fingerprint,
         ledgers: ledger_map,
         table_counts,
-        total_docs: docs.len(),
+        total_docs: prepared.docs.len(),
         counts_by_kind,
     })
 }
 
 /// Rebuild `Saves/<slot>/save.db` inside `BEGIN IMMEDIATE ... COMMIT` and flush WAL.
 pub fn rebuild_shadow_index(save_dir: &Path) -> Result<RebuildSummary> {
-    let out = sync_save_db(save_dir)?;
+    let out = sync_save_db(save_dir, true)?;
     Ok(RebuildSummary {
         path: out.path,
         schema_version: SCHEMA_VERSION.to_string(),
@@ -255,13 +381,13 @@ pub fn refresh_if_present(save_dir: &Path) -> Result<bool> {
     if st.freshness == Freshness::Fresh {
         return Ok(false);
     }
-    rebuild_shadow_index(save_dir)?;
+    sync_save_db(save_dir, false)?;
     Ok(true)
 }
 
 /// Import all present YAML ledgers + index documents into `save.db` atomically.
 pub fn import_yaml_ledgers(save_dir: &Path) -> Result<ImportSummary> {
-    let out = sync_save_db(save_dir)?;
+    let out = sync_save_db(save_dir, false)?;
     Ok(ImportSummary {
         path: out.path,
         schema_version: SCHEMA_VERSION.to_string(),

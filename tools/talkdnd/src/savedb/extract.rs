@@ -4,11 +4,11 @@ use super::{ClockRow, EntityRow, IndexDoc, MemoryRow, SandboxPoiRow, LEDGER_FILE
 use anyhow::{Context, Result};
 use serde_norway::Value as YamlValue;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(super) const PROJECTION: &str = "talkdnd-public-projection-v3";
+pub(super) const PROJECTION: &str = "talkdnd-public-projection-v8";
 
 /// Collect all existing indexed source files in deterministic sorted relative-path order.
 pub(super) fn collect_source_files(save_dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
@@ -480,21 +480,196 @@ fn markdown_title(content: &str, fallback: &str) -> String {
     fallback.to_string()
 }
 
+fn is_new_session_entry_or_heading(trimmed: &str) -> bool {
+    trimmed.starts_with("# ")
+        || trimmed.starts_with("## ")
+        || trimmed.starts_with("### ")
+        || trimmed.starts_with("- [")
+}
+
+struct OriginalMeta {
+    name: String,
+    rarity: String,
+    chapter: String,
+    player_hook: bool,
+}
+
+fn parse_original_ledger(files: &[(String, Vec<u8>)]) -> HashMap<String, OriginalMeta> {
+    let mut map = HashMap::new();
+    let Some((_, bytes)) = files.iter().find(|(rel, _)| rel == "original.yaml") else {
+        return map;
+    };
+    let Ok(val) = serde_norway::from_slice::<YamlValue>(bytes) else {
+        return map;
+    };
+    let Some(entries) = val
+        .as_mapping()
+        .and_then(|m| m.get(YamlValue::String("entries".to_string())))
+        .and_then(YamlValue::as_sequence)
+    else {
+        return map;
+    };
+    for item in entries {
+        let Some(m) = item.as_mapping() else {
+            continue;
+        };
+        let Some(id) = yaml_str(m, "id") else {
+            continue;
+        };
+        let Some(name) = m
+            .get(YamlValue::String("name".to_string()))
+            .and_then(YamlValue::as_str)
+            .map(str::to_string)
+        else {
+            continue;
+        };
+        let rarity = yaml_str(m, "rarity").unwrap_or_default();
+        let chapter = yaml_str(m, "chapter").unwrap_or_default();
+        let player_hook = yaml_bool(m, "player_hook").unwrap_or(false);
+        map.insert(
+            id,
+            OriginalMeta {
+                name,
+                rarity,
+                chapter,
+                player_hook,
+            },
+        );
+    }
+    map
+}
+
+fn parse_original_reg_id(line: &str) -> Option<&str> {
+    let rest = line.split_once("原创登记 ")?.1;
+    let id = rest.split(['：', ':', ' ', '\t']).next()?;
+    if id.starts_with("O-") && id.len() > 2 && id[2..].bytes().all(|b| b.is_ascii_digit()) {
+        Some(id)
+    } else {
+        None
+    }
+}
+
+fn has_original_registration_tail(line: &str) -> bool {
+    let trimmed = line.trim_end();
+    if !trimmed.ends_with('）') {
+        return false;
+    }
+    const RARITY_TAILS: [&str; 5] = [
+        "」（common，",
+        "」（uncommon，",
+        "」（rare，",
+        "」（very-rare，",
+        "」（legendary，",
+    ];
+    RARITY_TAILS.iter().any(|marker| trimmed.contains(marker))
+}
+
+fn match_original_from_ledger(
+    lines: &[&str],
+    start_idx: usize,
+    originals: &HashMap<String, OriginalMeta>,
+) -> Option<usize> {
+    let line = lines[start_idx];
+    let id = parse_original_reg_id(line)?;
+    let meta = originals.get(id)?;
+    let after_reg = line.split_once("原创登记 ")?.1;
+    let after_open = after_reg.split_once('「')?.1;
+    let hook = if meta.player_hook {
+        "，玩家钩子"
+    } else {
+        ""
+    };
+    let expected_tail = format!("」（{}，{}{hook}）", meta.rarity, meta.chapter);
+
+    let normalized = meta.name.replace("\r\n", "\n").replace('\r', "\n");
+    let name_lines: Vec<&str> = normalized.split('\n').collect();
+    if name_lines.len() == 1 {
+        if let Some(rest) = after_open.strip_prefix(name_lines[0]) {
+            if rest.trim_end() == expected_tail || rest.starts_with("」（") {
+                return Some(start_idx);
+            }
+        }
+        return None;
+    }
+
+    // Multi-line name sanitized to one line by newer CLI versions.
+    let sanitized = meta.name.replace(['\r', '\n'], " ");
+    if let Some(rest) = after_open.strip_prefix(&sanitized) {
+        if rest.trim_end() == expected_tail || rest.starts_with("」（") {
+            return Some(start_idx);
+        }
+    }
+
+    // Multi-line legacy registration spanning `name_lines.len()` lines.
+    let end_idx = start_idx + name_lines.len() - 1;
+    if end_idx >= lines.len() || after_open != name_lines[0] {
+        return None;
+    }
+    for (offset, expected) in name_lines
+        .iter()
+        .enumerate()
+        .skip(1)
+        .take(name_lines.len() - 2)
+    {
+        if lines[start_idx + offset] != *expected {
+            return None;
+        }
+    }
+    let last_expected = name_lines[name_lines.len() - 1];
+    if let Some(rest) = lines[end_idx].strip_prefix(last_expected) {
+        if rest.trim_end() == expected_tail || rest.starts_with("」（") {
+            return Some(end_idx);
+        }
+    }
+    None
+}
+
+fn find_original_tail_line(lines: &[&str], start_idx: usize) -> Option<usize> {
+    for (idx, line) in lines.iter().enumerate().skip(start_idx + 1) {
+        if line.contains("原创登记 O-") {
+            return None;
+        }
+        if has_original_registration_tail(line) {
+            return Some(idx);
+        }
+    }
+    None
+}
+
+fn find_original_closing_line(
+    lines: &[&str],
+    start_idx: usize,
+    mut unclosed: usize,
+) -> Option<usize> {
+    for (idx, line) in lines.iter().enumerate().skip(start_idx + 1) {
+        if line.contains("原创登记 O-") {
+            return None;
+        }
+        unclosed = unclosed
+            .saturating_add(line.matches('「').count())
+            .saturating_sub(line.matches('」').count());
+        if unclosed == 0 {
+            return Some(idx);
+        }
+    }
+    None
+}
+
 // Pre-1.26.1 session writers did not mark private relations. Resolve their
 // IDs against the same immutable ledger bytes used for the index fingerprint.
 // Require positive evidence of visibility for historical free-text records.
 #[derive(Default)]
 struct SessionVisibility {
-    entities: BTreeMap<String, bool>,
-    relations: BTreeMap<String, bool>,
+    entities: HashMap<String, bool>,
+    relations: HashMap<String, bool>,
 }
 
 fn visibility_by_id(
     value: &YamlValue,
     key: &str,
     visible: impl Fn(&serde_norway::Mapping) -> bool,
-) -> BTreeMap<String, bool> {
-    let mut result = BTreeMap::new();
+) -> HashMap<String, bool> {
+    let mut result = HashMap::new();
     let rows = value.get(key).unwrap_or(value).as_sequence();
     for row in rows.into_iter().flatten().filter_map(YamlValue::as_mapping) {
         if let Some(id) = yaml_str(row, "id") {
@@ -540,32 +715,107 @@ fn is_hh_mm(stamp: &str) -> bool {
         && bytes[4].is_ascii_digit()
 }
 
-fn index_session(text: &str, rel: &str, visibility: &SessionVisibility, docs: &mut Vec<IndexDoc>) {
+fn index_session(
+    text: &str,
+    rel: &str,
+    originals: &HashMap<String, OriginalMeta>,
+    visibility: &SessionVisibility,
+    docs: &mut Vec<IndexDoc>,
+) {
     // Split before tokenization: even a public hit must not quote a DM
     // line in its surrounding snippet. Keep those lines for --include-dm.
+    let lines: Vec<&str> = text.lines().collect();
     let mut public = String::new();
     let mut private = String::new();
-    let mut private_record = false;
-    for line in text.lines() {
-        // Old notes could contain line breaks. Keep continuations with their
-        // originating record until a blank line, heading, new top-level bullet,
-        // or the next timestamped log entry.
+    let mut in_dm_entry = false;
+    let mut original_private_until: Option<usize> = None;
+    let mut unclosed_fallback_quotes: usize = 0;
+    for (idx, line) in lines.iter().enumerate() {
         let trimmed = line.trim_start();
-        let line_dm = line.contains("［DM］") || line.contains("[DM]");
         let entry = trimmed
             .strip_prefix("- [")
             .and_then(|s| s.split_once("] "))
             .filter(|(stamp, _)| is_hh_mm(stamp));
-        if let Some((_, body)) = entry {
-            private_record = line_dm || visibility.private_record(body.trim_start());
-        } else if trimmed.is_empty() || trimmed.starts_with('#') {
-            private_record = false;
-        } else if let Some(body) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
-            private_record = line_dm || visibility.private_record(body.trim_start());
-        } else if line_dm || visibility.private_record(trimmed) {
-            private_record = true;
-        }
-        let dest = if private_record || line_dm {
+        let body = entry
+            .map(|(_, body)| body)
+            .or_else(|| line.strip_prefix("- "))
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("+ "))
+            .unwrap_or(trimmed);
+        let starts_dm = line.contains("［DM］")
+            || line.contains("[DM]")
+            || line.contains("原创登记 O-")
+            || visibility.private_record(body.trim_start());
+        let is_private = if let Some(end_idx) = original_private_until {
+            if idx >= end_idx {
+                original_private_until = None;
+                in_dm_entry = false;
+            }
+            true
+        } else if starts_dm {
+            if line.contains("原创登记 O-") {
+                let end_idx = match_original_from_ledger(&lines, idx, originals).or_else(|| {
+                    if has_original_registration_tail(line) {
+                        Some(idx)
+                    } else {
+                        find_original_tail_line(&lines, idx)
+                    }
+                });
+                if let Some(end_idx) = end_idx {
+                    if end_idx > idx {
+                        original_private_until = Some(end_idx);
+                    }
+                    unclosed_fallback_quotes = 0;
+                    in_dm_entry = false;
+                } else {
+                    let unclosed = line
+                        .matches('「')
+                        .count()
+                        .saturating_sub(line.matches('」').count());
+                    if unclosed > 0 {
+                        if let Some(close_idx) = find_original_closing_line(&lines, idx, unclosed) {
+                            original_private_until = Some(close_idx);
+                            unclosed_fallback_quotes = 0;
+                            in_dm_entry = false;
+                        } else {
+                            unclosed_fallback_quotes = unclosed;
+                            in_dm_entry = true;
+                        }
+                    } else {
+                        unclosed_fallback_quotes = 0;
+                        in_dm_entry = false;
+                    }
+                }
+            } else {
+                unclosed_fallback_quotes = 0;
+                in_dm_entry = !trimmed.starts_with('#');
+            }
+            true
+        } else if unclosed_fallback_quotes > 0 {
+            if is_new_session_entry_or_heading(trimmed) {
+                unclosed_fallback_quotes = 0;
+                in_dm_entry = false;
+                false
+            } else {
+                true
+            }
+        } else if in_dm_entry {
+            if trimmed.is_empty()
+                || trimmed.starts_with('#')
+                || entry.is_some()
+                || line.starts_with("- ")
+                || line.starts_with("* ")
+                || line.starts_with("+ ")
+            {
+                in_dm_entry = false;
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        };
+        let dest = if is_private {
             &mut private
         } else {
             &mut public
@@ -587,6 +837,7 @@ fn index_session(text: &str, rel: &str, visibility: &SessionVisibility, docs: &m
 }
 
 pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Result<Vec<IndexDoc>> {
+    let originals = parse_original_ledger(files);
     let mut docs = Vec::new();
     let mut visibility = SessionVisibility::default();
     let mut relations = None;
@@ -655,7 +906,7 @@ pub(super) fn collect_docs(files: &[(String, Vec<u8>)]) -> Result<Vec<IndexDoc>>
         });
     }
     for (rel, text) in sessions {
-        index_session(&text, rel, &visibility, &mut docs);
+        index_session(&text, rel, &originals, &visibility, &mut docs);
     }
     Ok(docs)
 }

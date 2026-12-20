@@ -153,6 +153,10 @@ pub struct Manifest {
     pub log_lines: usize,
     /// Relative path -> `sha256:<hex>` for every covered data copy.
     pub files: BTreeMap<String, String>,
+    /// Monotonic creation sequence so same-second checkpoints preserve true
+    /// creation order regardless of reason slugs or numeric suffixes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
 }
 
 /// One checkpoint as reported by `list` / `show` (never fatal for the others).
@@ -209,6 +213,16 @@ pub(crate) fn hold_lock(save: &Path) -> Result<Lock> {
 // ---------------------------------------------------------------- snapshot
 
 fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Result<()> {
+    snapshot_inner(root, save, reason, json, None)
+}
+
+fn snapshot_inner(
+    root: &Path,
+    save: &Path,
+    reason: Option<String>,
+    json: bool,
+    stamp_override: Option<&str>,
+) -> Result<()> {
     let _lock = Lock::acquire(save)?;
     let world = campaign_time::WorldTime::load(save)?;
     if world
@@ -228,9 +242,16 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
     let schema = migrate::detect(save)?;
     crate::savedb::checkpoint_if_present(save)?;
     let files = covered_hashes(save)?;
-    let id = new_id(save, reason.as_deref());
+    let seq = next_seq(save);
+    let base = match stamp_override {
+        Some(s) => s.to_string(),
+        None => stamp_compact(),
+    };
+    let id = new_id_with_stamp(save, &base, reason.as_deref(), seq);
+    let cp_root = save.join(DIR);
+    fs::create_dir_all(&cp_root).with_context(|| format!("create {}", cp_root.display()))?;
     let dir = checkpoint_dir(save, &id);
-    fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
+    fs::create_dir(&dir).with_context(|| format!("create {}", dir.display()))?;
     for rel_path in files.keys() {
         let dst = dir.join(rel_path);
         if let Some(parent) = dst.parent() {
@@ -247,6 +268,7 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
         },
         id: id.clone(),
         created: stamp(),
+        seq: Some(seq),
         reason,
         schema,
         log_file,
@@ -960,17 +982,100 @@ pub fn entry(save: &Path, id: &str) -> Entry {
     e
 }
 
+fn timestamp_prefix(id: &str) -> Option<&str> {
+    let bytes = id.as_bytes();
+    if bytes.len() >= 15
+        && bytes[..8].iter().all(u8::is_ascii_digit)
+        && bytes[8] == b'-'
+        && bytes[9..15].iter().all(u8::is_ascii_digit)
+    {
+        Some(&id[..15])
+    } else {
+        None
+    }
+}
+
+fn manifest_seq(save: &Path, id: &str) -> Option<u64> {
+    let p = checkpoint_dir(save, id).join(MANIFEST);
+    let text = fs::read_to_string(p).ok()?;
+    let m: Manifest = serde_norway::from_str(&text).ok()?;
+    m.seq
+}
+
+fn next_seq(save: &Path) -> u64 {
+    let Ok(rd) = fs::read_dir(save.join(DIR)) else {
+        return 1;
+    };
+    let max_seq = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| !bad_id(n))
+        .filter_map(|id| manifest_seq(save, &id))
+        .max()
+        .unwrap_or(0);
+    max_seq.saturating_add(1)
+}
+
+fn split_legacy_numeric_suffix(id: &str) -> (&str, u64) {
+    let min_base = timestamp_prefix(id).map(|p| p.len()).unwrap_or(0);
+    if let Some((base, tail)) = id.rsplit_once('-') {
+        if base.len() >= min_base && !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = tail.parse::<u64>() {
+                return (base, n);
+            }
+        }
+    }
+    (id, 1)
+}
+
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+enum CheckpointOrderKey {
+    Legacy {
+        missing_ts: bool,
+        ts: String,
+        base: String,
+        num: u64,
+        id: String,
+    },
+    Sequenced {
+        seq: u64,
+        ts: String,
+        id: String,
+    },
+}
+
 fn checkpoint_ids(save: &Path) -> Vec<String> {
     let Ok(rd) = fs::read_dir(save.join(DIR)) else {
         return Vec::new();
     };
-    let mut v: Vec<String> = rd
+    let mut v: Vec<(CheckpointOrderKey, String)> = rd
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| !bad_id(n))
+        .map(|id| {
+            let ts_opt = timestamp_prefix(&id).map(str::to_string);
+            let key = match manifest_seq(save, &id) {
+                Some(seq) => CheckpointOrderKey::Sequenced {
+                    seq,
+                    ts: ts_opt.unwrap_or_default(),
+                    id: id.clone(),
+                },
+                None => {
+                    let (base, num) = split_legacy_numeric_suffix(&id);
+                    CheckpointOrderKey::Legacy {
+                        missing_ts: ts_opt.is_none(),
+                        ts: ts_opt.unwrap_or_default(),
+                        base: base.to_string(),
+                        num,
+                        id: id.clone(),
+                    }
+                }
+            };
+            (key, id)
+        })
         .collect();
     v.sort();
-    v
+    v.into_iter().map(|(_, id)| id).collect()
 }
 
 fn bad_id(id: &str) -> bool {
@@ -1050,19 +1155,54 @@ pub fn hash(bytes: &[u8]) -> String {
 
 // ------------------------------------------------------------------ helpers
 
-fn new_id(save: &Path, reason: Option<&str>) -> String {
-    let base = stamp_compact();
+fn new_id_with_stamp(save: &Path, base: &str, reason: Option<&str>, seq: u64) -> String {
     let first = match reason.map(slug).filter(|s| !s.is_empty()) {
         Some(s) => format!("{base}-{s}"),
-        None => base.clone(),
+        None => base.to_string(),
     };
-    let mut id = first.clone();
-    let mut n = 2;
-    while checkpoint_dir(save, &id).exists() {
-        id = format!("{first}-{n}");
-        n += 1;
+    let mut max_n = 0u64;
+    let mut overflowed = false;
+    if let Ok(rd) = fs::read_dir(save.join(DIR)) {
+        let prefix = format!("{first}-");
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == first {
+                max_n = max_n.max(1);
+            } else if let Some(rest) = name.strip_prefix(&prefix) {
+                if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
+                    match rest.parse::<u64>() {
+                        Ok(n) => max_n = max_n.max(n),
+                        Err(_) => overflowed = true,
+                    }
+                }
+            }
+        }
     }
-    id
+    if !overflowed {
+        if max_n == 0 && !checkpoint_dir(save, &first).exists() {
+            return first;
+        }
+        let mut next = max_n.checked_add(1);
+        while let Some(n) = next {
+            let cand = format!("{first}-{n}");
+            if !checkpoint_dir(save, &cand).exists() {
+                return cand;
+            }
+            next = n.checked_add(1);
+        }
+    }
+    let fallback = format!("{first}-s{seq}");
+    if !checkpoint_dir(save, &fallback).exists() {
+        return fallback;
+    }
+    let mut k = 2u64;
+    loop {
+        let cand = format!("{fallback}-{k}");
+        if !checkpoint_dir(save, &cand).exists() {
+            return cand;
+        }
+        k = k.saturating_add(1);
+    }
 }
 
 /// ASCII lowercase letters/digits/hyphens digest of a reason (max 24 chars).
@@ -1695,6 +1835,75 @@ mod lock_tests {
         let held = Lock::acquire(&save).unwrap();
         drop(held);
         drop(save_lock);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn snapshot_numeric_suffix_overflow_never_panics_or_overwrites() {
+        let root = scratch("suffix-overflow");
+        let save = root.join("Saves").join("slot");
+        fs::create_dir_all(save.join("Sessions")).unwrap();
+        fs::write(save.join("Sessions/s1.md"), "# Session 1\n").unwrap();
+        fs::write(save.join("progress.yaml"), "version: 1\n").unwrap();
+        let stamp = "20300601-120000";
+
+        let seed_zero_id = format!("{stamp}-0");
+        let seed_u32_max_id = format!("{stamp}-4294967295");
+        let seed_zero_manifest = format!(
+            "version: 1\nid: {seed_zero_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"0\"\nschema: 10\nlog_file: s1.md\nlog_lines: 1\nfiles: {{}}\nseq: 1\n"
+        );
+        let seed_u32_max_manifest = format!(
+            "version: 1\nid: {seed_u32_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"4294967295\"\nschema: 10\nlog_file: s1.md\nlog_lines: 1\nfiles: {{}}\nseq: 2\n"
+        );
+
+        let zero_dir = checkpoint_dir(&save, &seed_zero_id);
+        let u32_max_dir = checkpoint_dir(&save, &seed_u32_max_id);
+        fs::create_dir_all(&zero_dir).unwrap();
+        fs::create_dir_all(&u32_max_dir).unwrap();
+        fs::write(zero_dir.join(MANIFEST), &seed_zero_manifest).unwrap();
+        fs::write(u32_max_dir.join(MANIFEST), &seed_u32_max_manifest).unwrap();
+
+        // No-reason snapshot in the same second must not panic on u32::MAX + 1 or overwrite -0.
+        snapshot_inner(&root, &save, None, false, Some(stamp)).unwrap();
+
+        let latest_after_u32 = latest(&save).unwrap();
+        assert_eq!(latest_after_u32.id, format!("{stamp}-4294967296"));
+        assert_eq!(
+            fs::read_to_string(zero_dir.join(MANIFEST)).unwrap(),
+            seed_zero_manifest,
+            "-0 checkpoint manifest must remain untouched"
+        );
+        assert_eq!(
+            fs::read_to_string(u32_max_dir.join(MANIFEST)).unwrap(),
+            seed_u32_max_manifest,
+            "-4294967295 checkpoint manifest must remain untouched"
+        );
+
+        // Pre-seed u64::MAX suffix in the same second and take another no-reason snapshot.
+        let seed_u64_max_id = format!("{stamp}-{}", u64::MAX);
+        let seed_u64_max_manifest = format!(
+            "version: 1\nid: {seed_u64_max_id}\ncreated: \"2030-06-01 12:00\"\nreason: \"{}\"\nschema: 10\nlog_file: s1.md\nlog_lines: 1\nfiles: {{}}\nseq: 4\n",
+            u64::MAX
+        );
+        let u64_max_dir = checkpoint_dir(&save, &seed_u64_max_id);
+        fs::create_dir_all(&u64_max_dir).unwrap();
+        fs::write(u64_max_dir.join(MANIFEST), &seed_u64_max_manifest).unwrap();
+
+        snapshot_inner(&root, &save, None, false, Some(stamp)).unwrap();
+
+        let latest_after_u64 = latest(&save).unwrap();
+        assert_eq!(latest_after_u64.id, format!("{stamp}-s5"));
+        assert_eq!(
+            fs::read_to_string(u64_max_dir.join(MANIFEST)).unwrap(),
+            seed_u64_max_manifest,
+            "-u64::MAX checkpoint manifest must remain untouched"
+        );
+        assert_eq!(
+            fs::read_to_string(zero_dir.join(MANIFEST)).unwrap(),
+            seed_zero_manifest,
+            "-0 checkpoint manifest must still remain untouched"
+        );
+
         let _ = fs::remove_dir_all(&root);
     }
 }

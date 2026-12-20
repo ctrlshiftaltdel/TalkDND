@@ -491,18 +491,19 @@ pub fn add(save_dir: &Path, new: &New<'_>) -> Result<Vec<String>> {
     } else {
         ""
     };
+    let safe_name = entry.name.replace(['\r', '\n'], " ");
     let line = format!(
         "原创登记 {}：{}「{}」（{}，{}{hook}）",
         entry.id,
         kind.zh(),
-        entry.name,
+        safe_name,
         rarity.id(),
         ctx.chapter
     );
     if let Some(log) = save::latest_log(save_dir) {
         save::append(
             &log,
-            &format!("- [{}] {line}", chrono::Local::now().format("%H:%M")),
+            &format!("- [{}] ［DM］{line}", chrono::Local::now().format("%H:%M")),
         )?;
     }
     let mut out = vec![line];
