@@ -470,7 +470,7 @@ fn remove_combatant_indices(
         } else if !state
             .removed_combatants
             .iter()
-            .any(|existing| existing.name.eq_ignore_ascii_case(&c.name))
+            .any(|existing| existing.name == c.name)
         {
             state.removed_combatants.push(DismissedCombatant {
                 name: c.name,

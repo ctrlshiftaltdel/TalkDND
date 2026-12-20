@@ -74,7 +74,7 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 pub(super) fn fingerprint_from_files(files: &[(String, Vec<u8>)]) -> String {
     let mut hasher = Sha256::new();
     // Rebuild old shadow indexes even when no source files changed.
-    hasher.update(b"talkdnd-public-projection-v4\0");
+    hasher.update(b"talkdnd-public-projection-v5\0");
     for (rel, bytes) in files {
         hasher.update(rel.as_bytes());
         hasher.update([0u8]);
@@ -476,19 +476,71 @@ fn markdown_title(content: &str, fallback: &str) -> String {
     fallback.to_string()
 }
 
+fn is_new_session_entry_or_heading(trimmed: &str) -> bool {
+    trimmed.starts_with("# ")
+        || trimmed.starts_with("## ")
+        || trimmed.starts_with("### ")
+        || trimmed.starts_with("- [")
+}
+
 fn index_session(text: &str, rel: &str, docs: &mut Vec<IndexDoc>) {
     // Split before tokenization: even a public hit must not quote a DM
     // line in its surrounding snippet. Keep those lines for --include-dm.
     let mut public = String::new();
     let mut private = String::new();
+    let mut in_dm_entry = false;
+    let mut unclosed_original_quotes: usize = 0;
     for line in text.lines() {
-        let dest =
-            if line.contains("［DM］") || line.contains("[DM]") || line.contains("原创登记 O-")
-            {
-                &mut private
+        let trimmed = line.trim_start();
+        let starts_dm =
+            line.contains("［DM］") || line.contains("[DM]") || line.contains("原创登记 O-");
+        let is_private = if starts_dm {
+            in_dm_entry = true;
+            if line.contains("原创登记 O-") {
+                let opens = line.matches('「').count();
+                let closes = line.matches('」').count();
+                unclosed_original_quotes = opens.saturating_sub(closes);
+                if unclosed_original_quotes == 0 {
+                    in_dm_entry = false;
+                }
             } else {
-                &mut public
-            };
+                unclosed_original_quotes = 0;
+            }
+            true
+        } else if unclosed_original_quotes > 0 {
+            if is_new_session_entry_or_heading(trimmed) {
+                unclosed_original_quotes = 0;
+                in_dm_entry = false;
+                false
+            } else {
+                unclosed_original_quotes = unclosed_original_quotes
+                    .saturating_add(line.matches('「').count())
+                    .saturating_sub(line.matches('」').count());
+                if unclosed_original_quotes == 0 {
+                    in_dm_entry = false;
+                }
+                true
+            }
+        } else if in_dm_entry {
+            if trimmed.is_empty()
+                || is_new_session_entry_or_heading(trimmed)
+                || trimmed.starts_with("- ")
+                || trimmed.starts_with("* ")
+                || trimmed.starts_with("+ ")
+            {
+                in_dm_entry = false;
+                false
+            } else {
+                true
+            }
+        } else {
+            false
+        };
+        let dest = if is_private {
+            &mut private
+        } else {
+            &mut public
+        };
         dest.push_str(line);
         dest.push('\n');
     }

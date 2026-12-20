@@ -1078,3 +1078,209 @@ fn issue_605_dismissed_summon_stays_masked_in_player_log_after_reload() {
 
     let _ = std::fs::remove_file(&tmp);
 }
+
+/// PR #606 review follow-up for issue #605 item #4:
+/// Independent case with NO formal party member sharing the `spirit_wolf`
+/// template: verify `spirit_wolf` never appears in `party-state.yaml` across
+/// save/reload during active summon, after expiry, and after concentration break.
+#[test]
+fn issue_605_temporary_summons_without_matching_party_member_never_persisted() {
+    use combat_sim::party::PartyState;
+    let tmp = std::env::temp_dir().join(format!(
+        "combat-sim-issue605-item4-no-formal-{}.yaml",
+        std::process::id()
+    ));
+
+    let mut st = load_ruleset_state("real-2024.yaml", &base_yaml("", "bright"));
+    let mut rng = seeded_rng(29);
+    let mut log = Vec::new();
+    engine::init(&mut st, &[], &mut rng, &mut log).unwrap();
+
+    summon_creature(
+        &mut st,
+        "Hero",
+        "spirit_wolf",
+        Some("Wisp"),
+        None,
+        None,
+        Some("summon-wisp"),
+        None,
+        Some([3, 0]),
+        &mut log,
+    )
+    .unwrap();
+    summon_creature(
+        &mut st,
+        "Hero",
+        "spirit_wolf",
+        Some("Echo"),
+        None,
+        Some(1),
+        None,
+        None,
+        Some([4, 0]),
+        &mut log,
+    )
+    .unwrap();
+
+    // 1. While summons are active: save & reload -> no `spirit_wolf` key.
+    let mut party = PartyState::default();
+    party.record(&st);
+    party.save(&tmp).unwrap();
+    let active_reloaded = PartyState::load(&tmp).unwrap();
+    assert!(
+        !active_reloaded.members.contains_key("spirit_wolf"),
+        "active summon must not create `spirit_wolf` entry: {:?}",
+        active_reloaded.members
+    );
+
+    // 2. After duration expiry of Echo: save & reload -> no `spirit_wolf` key.
+    let hero_idx = st.find_index("Hero").unwrap();
+    while st.current_index() != Some(hero_idx) {
+        next_turn(&mut st, &mut rng, &mut log).unwrap();
+    }
+    next_turn(&mut st, &mut rng, &mut log).unwrap();
+    assert!(st.find_index("Echo").is_err());
+    let mut party_after_expiry = active_reloaded;
+    party_after_expiry.record(&st);
+    party_after_expiry.save(&tmp).unwrap();
+    let expiry_reloaded = PartyState::load(&tmp).unwrap();
+    assert!(
+        !expiry_reloaded.members.contains_key("spirit_wolf"),
+        "post-expiry state must not contain `spirit_wolf`: {:?}",
+        expiry_reloaded.members
+    );
+
+    // 3. After concentration break dismisses Wisp: save & reload -> no `spirit_wolf` key.
+    damage(
+        &mut st,
+        "Hero",
+        "40",
+        Some("force"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(st.find_index("Wisp").is_err());
+    let mut party_after_break = expiry_reloaded;
+    party_after_break.record(&st);
+    party_after_break.save(&tmp).unwrap();
+    let final_reloaded = PartyState::load(&tmp).unwrap();
+    assert!(
+        !final_reloaded.members.contains_key("spirit_wolf"),
+        "post-concentration-break state must not contain `spirit_wolf`: {:?}",
+        final_reloaded.members
+    );
+
+    let _ = std::fs::remove_file(&tmp);
+}
+
+/// PR #606 review follow-up for issue #605 item #5:
+/// When two summons with names differing only in ASCII case ("spirit wolf" vs
+/// "Spirit Wolf") are dismissed in the same encounter, both spellings must
+/// stay masked in player view after save/reload while DM view keeps originals.
+#[test]
+fn issue_605_dismissed_summon_case_variants_both_masked_after_reload() {
+    use combat_sim::player::PlayerMask;
+    let tmp = std::env::temp_dir().join(format!(
+        "combat-sim-issue605-item5-case-{}.state.json",
+        std::process::id()
+    ));
+
+    let mut st = load_ruleset_state("real-2024.yaml", &base_yaml("", "bright"));
+    let mut rng = seeded_rng(31);
+    let mut log = Vec::new();
+    engine::init(&mut st, &[], &mut rng, &mut log).unwrap();
+    st.log.append(&mut log);
+
+    summon_creature(
+        &mut st,
+        "Foe",
+        "spirit_wolf",
+        Some("spirit wolf"),
+        None,
+        None,
+        Some("A"),
+        None,
+        Some([5, 0]),
+        &mut log,
+    )
+    .unwrap();
+    st.log.append(&mut log);
+
+    // Switching concentration to B dismisses lowercase "spirit wolf".
+    summon_creature(
+        &mut st,
+        "Foe",
+        "bear_form",
+        None,
+        None,
+        None,
+        Some("B"),
+        None,
+        Some([4, 0]),
+        &mut log,
+    )
+    .unwrap();
+    st.log.append(&mut log);
+
+    // Switching concentration to C summons title-case "Spirit Wolf".
+    summon_creature(
+        &mut st,
+        "Foe",
+        "spirit_wolf",
+        None,
+        None,
+        None,
+        Some("C"),
+        None,
+        Some([5, 0]),
+        &mut log,
+    )
+    .unwrap();
+    st.log.append(&mut log);
+
+    // Dropping Foe breaks concentration C and dismisses "Spirit Wolf".
+    damage(
+        &mut st,
+        "Foe",
+        "50",
+        Some("force"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    st.log.append(&mut log);
+
+    st.save(&tmp).unwrap();
+    let reloaded = EncounterState::load(&tmp).unwrap();
+
+    let dm_log = reloaded.log.join("\n");
+    assert!(dm_log.contains("spirit wolf"), "{dm_log}");
+    assert!(dm_log.contains("Spirit Wolf"), "{dm_log}");
+
+    let mask = PlayerMask::load(None);
+    let rep = mask.replacements(&reloaded);
+    let player_log = reloaded
+        .log
+        .iter()
+        .map(|l| mask.line(l, &rep))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !player_log.contains("spirit wolf"),
+        "lowercase spelling leaked:\n{player_log}"
+    );
+    assert!(
+        !player_log.contains("Spirit Wolf"),
+        "title-case spelling leaked:\n{player_log}"
+    );
+    assert!(
+        !player_log.contains("Brown Bear"),
+        "bear_form spelling leaked:\n{player_log}"
+    );
+
+    let _ = std::fs::remove_file(&tmp);
+}

@@ -353,3 +353,233 @@ fn issue_605_memory_remove_highest_id_never_reuses_ids() {
 
     let _ = fs::remove_dir_all(&r);
 }
+
+/// PR #606 review item #2:
+/// Legacy session logs with multi-line original names must route continuation
+/// lines to `dm_only`, keep following public lines searchable, and auto-refresh
+/// existing indexes via the bumped projection fingerprint.
+#[test]
+fn issue_605_legacy_multiline_original_name_hidden_from_public_search() {
+    let (r, save) = new_save("orig-multiline", &[]);
+    ok(&r, &["db", "rebuild"]);
+
+    let log_path = latest_session_log(&save);
+    let mut text = fs::read_to_string(&log_path).unwrap();
+    text.push_str("- [12:29] 队伍进入北门酒馆\n");
+    text.push_str("- [12:30] 原创登记 O-001：NPC「Masked\n");
+    text.push_str("NightWarden」（common，未分章）\n");
+    text.push_str("- [12:31] 队伍离开前往广场\n");
+    fs::write(&log_path, text).unwrap();
+
+    // Auto-rebuild on `db search` must hide both lines of the legacy entry.
+    for query in ["NightWarden", "Masked"] {
+        let out = ok(&r, &["db", "search", query, "--json"]);
+        let hits: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(
+            hits.as_array().unwrap().len(),
+            0,
+            "default search for `{query}` leaked multi-line legacy original: {out}"
+        );
+    }
+
+    // Adjacent public entries remain searchable and their snippets do not leak.
+    let pub_out = ok(&r, &["db", "search", "广场", "--json"]);
+    assert!(pub_out.contains("队伍离开前往广场"), "{pub_out}");
+    assert!(!pub_out.contains("NightWarden"), "{pub_out}");
+    assert!(!pub_out.contains("Masked"), "{pub_out}");
+
+    // `--include-dm` still finds the multi-line entry.
+    let dm_out = ok(
+        &r,
+        &["db", "search", "NightWarden", "--include-dm", "--json"],
+    );
+    let dm_hits: serde_json::Value = serde_json::from_str(&dm_out).unwrap();
+    assert!(!dm_hits.as_array().unwrap().is_empty(), "{dm_out}");
+
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// PR #606 review item #1:
+/// SQLite BUSY/LOCKED errors must preserve the existing `save.db` (same file /
+/// inode) and return the original error rather than deleting and replacing it.
+#[test]
+fn issue_605_locked_sqlite_db_is_not_replaced_on_rebuild() {
+    let (r, save) = new_save("db-locked", &[]);
+    ok(&r, &["db", "rebuild"]);
+    let db_file = save.join("save.db");
+
+    let lock_conn = rusqlite::Connection::open(&db_file).unwrap();
+    lock_conn
+        .execute_batch("PRAGMA journal_mode = DELETE;\nBEGIN EXCLUSIVE;")
+        .unwrap();
+
+    #[cfg(unix)]
+    let ino_before = {
+        use std::os::unix::fs::MetadataExt;
+        fs::metadata(&db_file).unwrap().ino()
+    };
+
+    let err = talkdnd::savedb::rebuild_shadow_index(&save)
+        .expect_err("rebuild must fail while another connection holds BEGIN EXCLUSIVE");
+    let msg = format!("{err:#}");
+    assert!(
+        msg.to_ascii_lowercase().contains("locked") || msg.to_ascii_lowercase().contains("busy"),
+        "expected SQLite lock/busy error, got: {msg}"
+    );
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let ino_after = fs::metadata(&db_file).unwrap().ino();
+        assert_eq!(
+            ino_after, ino_before,
+            "locked save.db must not be unlinked and recreated"
+        );
+    }
+
+    lock_conn.execute_batch("ROLLBACK;").unwrap();
+    drop(lock_conn);
+
+    // After releasing the lock, the original database is still valid and rebuildable.
+    let verify = talkdnd::savedb::verify(&save).unwrap();
+    assert!(verify.ok, "{verify:?}");
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// PR #606 review item #4:
+/// Corrupting an internal data page (`docs` root page) while leaving the SQLite
+/// header intact causes transactional failure during `refresh_if_present`, and
+/// the advised `talkdnd db rebuild` must recover safely via temp DB + verify.
+#[test]
+fn issue_605_corrupt_docs_root_page_recovers_via_db_rebuild() {
+    let (r, save) = new_save("db-page-corrupt", &[]);
+    ok(&r, &["time", "enable"]);
+    ok(&r, &["log", "银松哨站发出信号"]);
+    ok(&r, &["db", "rebuild"]);
+    let db_file = save.join("save.db");
+
+    // Locate `docs` root page and page size, then corrupt only that data page.
+    let (page_size, root_page): (usize, usize) = {
+        let conn = rusqlite::Connection::open(&db_file).unwrap();
+        let ps: i64 = conn
+            .query_row("PRAGMA page_size;", [], |row| row.get(0))
+            .unwrap();
+        let rp: i64 = conn
+            .query_row(
+                "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'docs'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        (ps as usize, rp as usize)
+    };
+    assert!(
+        root_page >= 2,
+        "docs rootpage should be >= 2, got {root_page}"
+    );
+    let mut bytes = fs::read(&db_file).unwrap();
+    let start = (root_page - 1) * page_size;
+    let end = (start + page_size).min(bytes.len());
+    for b in &mut bytes[start..end] {
+        *b = 0xFF;
+    }
+    fs::write(&db_file, &bytes).unwrap();
+
+    // Primary command succeeds and audits, while shadow refresh fails and points to `db rebuild`.
+    let (good, stdout, stderr) = run_cli(&r, &["time", "advance", "--days", "1"]);
+    assert!(!good, "expected refresh failure on corrupt docs page");
+    let combined = format!("{stdout}{stderr}");
+    assert!(
+        combined.contains("已生效") && combined.contains("db rebuild"),
+        "{combined}"
+    );
+    let check_out = ok(&r, &["check"]);
+    assert!(check_out.contains("integrity: OK"), "{check_out}");
+
+    // `db rebuild` recovers cleanly from the data-page corruption.
+    ok(&r, &["db", "rebuild"]);
+    let verify_out = ok(&r, &["db", "verify", "--json"]);
+    let verify_json: serde_json::Value = serde_json::from_str(&verify_out).unwrap();
+    assert_eq!(verify_json["ok"], true, "{verify_out}");
+
+    let search_out = ok(&r, &["db", "search", "银松哨站", "--json"]);
+    assert!(search_out.contains("银松哨站"), "{search_out}");
+
+    // Integrity remains OK and time/log only advanced once.
+    let check_after = ok(&r, &["check"]);
+    assert!(check_after.contains("integrity: OK"), "{check_after}");
+    let show = ok(&r, &["time", "show"]);
+    assert!(show.contains("已过天数：1"), "{show}");
+    let log = fs::read_to_string(latest_session_log(&save)).unwrap();
+    let advance_lines = log.lines().filter(|l| l.contains("已过天数 0 → 1")).count();
+    assert_eq!(advance_lines, 1, "{log}");
+
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// PR #606 review item #5:
+/// Sequenced checkpoints must sort by `seq` even when the local wall clock
+/// moves backward (e.g. timezone switch or NTP step-back), and legacy
+/// unsequenced checkpoints must sort before sequenced ones.
+#[test]
+fn issue_605_checkpoint_seq_order_survives_clock_rollback() {
+    let (r, save) = new_save("cp-clock-rollback", &[]);
+
+    // Plant 1 legacy unsequenced checkpoint + 10 sequenced checkpoints with
+    // far-future timestamps (2035) so a newly created snapshot has an earlier
+    // wall-clock timestamp than all 10 existing sequenced checkpoints.
+    let legacy_dir = talkdnd::checkpoint::checkpoint_dir(&save, "20250101-000000-legacy");
+    fs::create_dir_all(&legacy_dir).unwrap();
+    fs::write(
+        legacy_dir.join("manifest.yaml"),
+        "version: 1\nid: 20250101-000000-legacy\ncreated: \"2025-01-01 00:00\"\nreason: legacy\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {}\n",
+    )
+    .unwrap();
+
+    for seq in 1..=10u64 {
+        let id = format!("20351220-2300{:02}-future-{seq:02}", seq);
+        let dir = talkdnd::checkpoint::checkpoint_dir(&save, &id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("manifest.yaml"),
+            format!(
+                "version: 1\nid: {id}\ncreated: \"2035-12-20 23:00\"\nreason: future-{seq:02}\nschema: 10\nlog_file: x.md\nlog_lines: 1\nfiles: {{}}\nseq: {seq}\n"
+            ),
+        )
+        .unwrap();
+    }
+
+    // Snapshot now (current local clock < 2035): gets seq = 11 and must NOT be pruned.
+    let snap_out = ok(
+        &r,
+        &["checkpoint", "snapshot", "--reason", "newest", "--json"],
+    );
+    let snap_json: serde_json::Value = serde_json::from_str(&snap_out).unwrap();
+    let newest_id = snap_json["id"].as_str().unwrap().to_string();
+    assert_eq!(snap_json["seq"], 11, "{snap_out}");
+
+    let entries = talkdnd::checkpoint::entries(&save);
+    assert_eq!(entries.len(), 10, "retention must keep newest 10");
+    assert_eq!(
+        entries.first().unwrap().id,
+        "20351220-230002-future-02",
+        "legacy and seq=1 must be pruned first"
+    );
+    assert_eq!(
+        entries.last().unwrap().id,
+        newest_id,
+        "newly created seq=11 snapshot must be last despite earlier wall-clock timestamp"
+    );
+    assert_eq!(
+        talkdnd::checkpoint::latest(&save).unwrap().id,
+        newest_id,
+        "latest() must return seq=11 snapshot"
+    );
+    assert_eq!(
+        talkdnd::checkpoint::latest_usable(&save).unwrap().id,
+        newest_id,
+        "latest_usable() must return seq=11 snapshot"
+    );
+
+    let _ = fs::remove_dir_all(&r);
+}

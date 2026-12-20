@@ -1012,24 +1012,54 @@ fn split_legacy_numeric_suffix(id: &str) -> (&str, u64) {
     (id, 1)
 }
 
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+enum CheckpointOrderKey {
+    Legacy {
+        missing_ts: bool,
+        ts: String,
+        base: String,
+        num: u64,
+        id: String,
+    },
+    Sequenced {
+        seq: u64,
+        ts: String,
+        id: String,
+    },
+}
+
 fn checkpoint_ids(save: &Path) -> Vec<String> {
     let Ok(rd) = fs::read_dir(save.join(DIR)) else {
         return Vec::new();
     };
-    let mut v: Vec<(bool, String, Option<u64>, String, u64, String)> = rd
+    let mut v: Vec<(CheckpointOrderKey, String)> = rd
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| !bad_id(n))
         .map(|id| {
-            let ts = timestamp_prefix(&id).map(str::to_string);
-            let seq = manifest_seq(save, &id);
-            let (base, num) = split_legacy_numeric_suffix(&id);
-            let base = base.to_string();
-            (ts.is_none(), ts.unwrap_or_default(), seq, base, num, id)
+            let ts_opt = timestamp_prefix(&id).map(str::to_string);
+            let key = match manifest_seq(save, &id) {
+                Some(seq) => CheckpointOrderKey::Sequenced {
+                    seq,
+                    ts: ts_opt.unwrap_or_default(),
+                    id: id.clone(),
+                },
+                None => {
+                    let (base, num) = split_legacy_numeric_suffix(&id);
+                    CheckpointOrderKey::Legacy {
+                        missing_ts: ts_opt.is_none(),
+                        ts: ts_opt.unwrap_or_default(),
+                        base: base.to_string(),
+                        num,
+                        id: id.clone(),
+                    }
+                }
+            };
+            (key, id)
         })
         .collect();
     v.sort();
-    v.into_iter().map(|(_, _, _, _, _, id)| id).collect()
+    v.into_iter().map(|(_, id)| id).collect()
 }
 
 fn bad_id(id: &str) -> bool {
