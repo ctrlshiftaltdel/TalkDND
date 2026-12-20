@@ -107,10 +107,12 @@ impl PartyState {
     }
 
     /// Copy the party-side combatants' current values into the file data.
+    /// Temporary summons (`summoner_id.is_some()`) are never written into the
+    /// persistent party roster.
     pub fn record(&mut self, state: &EncounterState) {
         let mut seen = Vec::new();
         for combatant in &state.combatants {
-            if combatant.side.as_str() != "party" {
+            if combatant.side.as_str() != "party" || combatant.summoner_id.is_some() {
                 continue;
             }
             let id = combatant.creature_id().to_string();
@@ -133,7 +135,7 @@ impl PartyState {
     /// already spent or recovered in the party sidecar during exploration.
     pub fn verify_encounter_resources(&self, state: &EncounterState) -> Result<()> {
         for actor in &state.combatants {
-            if actor.side.as_str() != "party" {
+            if actor.side.as_str() != "party" || actor.summoner_id.is_some() {
                 continue;
             }
             let Some(member) = self.members.get(actor.creature_id()) else {
@@ -217,10 +219,22 @@ impl Member {
     }
 
     pub fn from_combatant(c: &CombatantState) -> Self {
+        // While transformed under 2014 rules (`!keep_base_hp`), `c.hp`/`c.max_hp`
+        // belong to the beast/polymorph form; persist the base creature's HP and
+        // base stats so closing an encounter never drains the character's true HP.
+        let (hp, max_hp, base_creature) = match &c.form {
+            Some(overlay) if !overlay.keep_base_hp => (
+                overlay.base_hp,
+                overlay.base_max_hp,
+                overlay.base_creature.as_ref(),
+            ),
+            Some(overlay) => (c.hp, c.max_hp, overlay.base_creature.as_ref()),
+            None => (c.hp, c.max_hp, c.creature.as_ref()),
+        };
         Self {
             name: c.name.clone(),
-            hp: c.hp,
-            max_hp: c.max_hp,
+            hp,
+            max_hp,
             temp_hp: c.temp_hp,
             resources: c.resources.clone(),
             conditions: c
@@ -231,8 +245,8 @@ impl Member {
                 .collect(),
             death_saves: c.death_saves,
             dead: c.is_dead(),
-            hit_die: hit_die_of(&c.creature),
-            con_mod: c.creature.ability_modifier(AbilityName::Con),
+            hit_die: hit_die_of(base_creature),
+            con_mod: base_creature.ability_modifier(AbilityName::Con),
         }
     }
 

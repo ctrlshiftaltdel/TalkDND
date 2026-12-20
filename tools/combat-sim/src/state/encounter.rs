@@ -245,6 +245,7 @@ impl EncounterState {
             lair,
             encounter_options: EncounterOptions::default(),
             morale: MoraleRuntimeState::default(),
+            removed_combatants: Vec::new(),
             reaction_replay: None,
         };
         state.refresh_initial_conditions()?;

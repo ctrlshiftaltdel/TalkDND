@@ -26,7 +26,7 @@ struct SyncOutcome {
     counts_by_kind: BTreeMap<String, usize>,
 }
 
-fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
+fn sync_save_db(save_dir: &Path, allow_replace_corrupt: bool) -> Result<SyncOutcome> {
     let files = collect_source_files(save_dir)?;
     let source_fingerprint = fingerprint_from_files(&files);
     let docs = collect_docs(&files)?;
@@ -50,7 +50,16 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
     let timestamp = Utc::now().to_rfc3339();
     let path = db_path(save_dir);
 
-    let conn = open_rw(&path)?;
+    let conn = match open_rw(&path) {
+        Ok(c) => c,
+        Err(_) if allow_replace_corrupt && path.is_file() => {
+            let _ = fs::remove_file(&path);
+            let _ = fs::remove_file(save_dir.join(super::DB_WAL_FILE));
+            let _ = fs::remove_file(save_dir.join(super::DB_SHM_FILE));
+            open_rw(&path)?
+        }
+        Err(err) => return Err(err),
+    };
     conn.execute_batch("BEGIN IMMEDIATE;")
         .context("begin immediate transaction")?;
 
@@ -231,7 +240,7 @@ fn sync_save_db(save_dir: &Path) -> Result<SyncOutcome> {
 
 /// Rebuild `Saves/<slot>/save.db` inside `BEGIN IMMEDIATE ... COMMIT` and flush WAL.
 pub fn rebuild_shadow_index(save_dir: &Path) -> Result<RebuildSummary> {
-    let out = sync_save_db(save_dir)?;
+    let out = sync_save_db(save_dir, true)?;
     Ok(RebuildSummary {
         path: out.path,
         schema_version: SCHEMA_VERSION.to_string(),
@@ -254,13 +263,13 @@ pub fn refresh_if_present(save_dir: &Path) -> Result<bool> {
     if st.freshness == Freshness::Fresh {
         return Ok(false);
     }
-    rebuild_shadow_index(save_dir)?;
+    sync_save_db(save_dir, false)?;
     Ok(true)
 }
 
 /// Import all present YAML ledgers + index documents into `save.db` atomically.
 pub fn import_yaml_ledgers(save_dir: &Path) -> Result<ImportSummary> {
-    let out = sync_save_db(save_dir)?;
+    let out = sync_save_db(save_dir, false)?;
     Ok(ImportSummary {
         path: out.path,
         schema_version: SCHEMA_VERSION.to_string(),

@@ -771,3 +771,310 @@ fn controlled_mount_ai_flying_rider_drop_and_large_cover() {
     )
     .unwrap();
 }
+
+/// Issue #605 item #1:
+/// In 2014 rules, ending or recording an encounter while in Wild Shape / Polymorph
+/// must persist the creature's base HP/max HP (not the form's HP pool), across
+/// untouched form, damaged-not-broken form, overflow damage, and voluntary revert.
+#[test]
+fn issue_605_2014_wild_shape_persists_base_hp_to_party_state() {
+    use combat_sim::party::PartyState;
+    let tmp = std::env::temp_dir().join(format!(
+        "combat-sim-issue605-item1-{}.yaml",
+        std::process::id()
+    ));
+
+    // 1. Untouched form -> reload party-state -> next encounter sees 30/30.
+    let mut s1 = load_ruleset_state("real-2014.yaml", &base_yaml("", "bright"));
+    let mut log = Vec::new();
+    apply_form(
+        &mut s1,
+        "Hero",
+        "bear_form",
+        FormMode::WildShape,
+        None,
+        &mut log,
+    )
+    .unwrap();
+    let mut party = PartyState::default();
+    party.record(&s1);
+    party.save(&tmp).unwrap();
+    let reloaded = PartyState::load(&tmp).unwrap();
+    let mut next_enc = load_ruleset_state("real-2014.yaml", &base_yaml("", "bright"));
+    let hero_idx = next_enc.find_index("Hero").unwrap();
+    reloaded.members["hero"].apply(&mut next_enc.combatants[hero_idx]);
+    assert_eq!(next_enc.combatants[hero_idx].hp, 30);
+    assert_eq!(next_enc.combatants[hero_idx].max_hp, 30);
+
+    // 2. Damaged-not-broken form (15 -> 8) -> base HP remains 30/30.
+    let mut rng = seeded_rng(42);
+    damage(
+        &mut s1,
+        "Hero",
+        "7",
+        Some("bludgeoning"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert_eq!(s1.combatants[s1.find_index("Hero").unwrap()].hp, 8);
+    let mut party2 = PartyState::default();
+    party2.record(&s1);
+    party2.save(&tmp).unwrap();
+    let reloaded2 = PartyState::load(&tmp).unwrap();
+    assert_eq!(reloaded2.members["hero"].hp, 30);
+    assert_eq!(reloaded2.members["hero"].max_hp, 30);
+
+    // 3. Overflow damage (remaining 8 form HP takes 13 -> 5 overflow -> base HP 25/30).
+    damage(
+        &mut s1,
+        "Hero",
+        "13",
+        Some("bludgeoning"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    let mut party3 = PartyState::default();
+    party3.record(&s1);
+    party3.save(&tmp).unwrap();
+    let reloaded3 = PartyState::load(&tmp).unwrap();
+    assert_eq!(reloaded3.members["hero"].hp, 25);
+    assert_eq!(reloaded3.members["hero"].max_hp, 30);
+
+    // 4. Voluntary revert after taking form damage -> base HP remains 30/30.
+    let mut s4 = load_ruleset_state("real-2014.yaml", &base_yaml("", "bright"));
+    apply_form(
+        &mut s4,
+        "Hero",
+        "bear_form",
+        FormMode::WildShape,
+        None,
+        &mut log,
+    )
+    .unwrap();
+    damage(
+        &mut s4,
+        "Hero",
+        "5",
+        Some("bludgeoning"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    revert_form(&mut s4, "Hero", "voluntary", &mut log).unwrap();
+    let mut party4 = PartyState::default();
+    party4.record(&s4);
+    party4.save(&tmp).unwrap();
+    let reloaded4 = PartyState::load(&tmp).unwrap();
+    assert_eq!(reloaded4.members["hero"].hp, 30);
+    assert_eq!(reloaded4.members["hero"].max_hp, 30);
+
+    let _ = std::fs::remove_file(&tmp);
+}
+
+/// Issue #605 item #4:
+/// Temporary summons must never be persisted into `party-state.yaml`, while
+/// formal party members (including one using the same template or uninvolved
+/// in the encounter) are preserved across concentration break and expiry.
+#[test]
+fn issue_605_temporary_summons_never_persisted_to_party_state() {
+    use combat_sim::party::{Member, PartyState};
+    let tmp = std::env::temp_dir().join(format!(
+        "combat-sim-issue605-item4-{}.yaml",
+        std::process::id()
+    ));
+
+    // Include a formal party member using `spirit_wolf` alongside Hero and Warhorse.
+    let yaml = base_yaml("", "bright").replace(
+        "      - {creature: warhorse, count: 1, zone: start}",
+        "      - {creature: warhorse, count: 1, zone: start}\n      - {creature: spirit_wolf, count: 1, zone: start}",
+    );
+    let mut st = load_ruleset_state("real-2024.yaml", &yaml);
+    let mut rng = seeded_rng(19);
+    let mut log = Vec::new();
+    engine::init(&mut st, &[], &mut rng, &mut log).unwrap();
+
+    // Seed an uninvolved party member already in party-state.yaml.
+    let mut party = PartyState::default();
+    party.members.insert(
+        "bard".into(),
+        Member {
+            name: "Bard".into(),
+            hp: 22,
+            max_hp: 22,
+            ..Default::default()
+        },
+    );
+
+    // Summon a concentration-linked spirit_wolf ("Wisp") and a 1-round duration summon ("Echo").
+    summon_creature(
+        &mut st,
+        "Hero",
+        "spirit_wolf",
+        Some("Wisp"),
+        None,
+        None,
+        Some("summons"),
+        None,
+        Some([3, 0]),
+        &mut log,
+    )
+    .unwrap();
+    summon_creature(
+        &mut st,
+        "Hero",
+        "spirit_wolf",
+        Some("Echo"),
+        None,
+        Some(1),
+        None,
+        None,
+        Some([4, 0]),
+        &mut log,
+    )
+    .unwrap();
+
+    // Even while summons are active, PartyState::record must not add them.
+    party.record(&st);
+    party.save(&tmp).unwrap();
+    let reloaded = PartyState::load(&tmp).unwrap();
+    assert!(reloaded.members.contains_key("hero"));
+    assert!(reloaded.members.contains_key("warhorse"));
+    assert!(reloaded.members.contains_key("bard"));
+    assert!(
+        reloaded.members.contains_key("spirit_wolf"),
+        "formal party member using same template must be kept"
+    );
+    assert!(
+        !reloaded
+            .members
+            .values()
+            .any(|m| m.name == "Wisp" || m.name == "Echo"),
+        "temporary summons must never enter party-state.yaml: {:?}",
+        reloaded.members
+    );
+
+    // Expire Echo by advancing Hero's turn, then break concentration by dropping Hero to 0 HP.
+    let hero_idx = st.find_index("Hero").unwrap();
+    while st.current_index() != Some(hero_idx) {
+        next_turn(&mut st, &mut rng, &mut log).unwrap();
+    }
+    next_turn(&mut st, &mut rng, &mut log).unwrap();
+    assert!(st.find_index("Echo").is_err(), "Echo should expire");
+    damage(
+        &mut st,
+        "Hero",
+        "40",
+        Some("force"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    assert!(
+        st.find_index("Wisp").is_err(),
+        "Wisp should dismiss on concentration break"
+    );
+
+    let mut party_after = reloaded;
+    party_after.record(&st);
+    party_after.save(&tmp).unwrap();
+    let final_party = PartyState::load(&tmp).unwrap();
+    assert!(final_party.members.contains_key("bard"));
+    assert!(final_party.members.contains_key("spirit_wolf"));
+    assert!(!final_party
+        .members
+        .values()
+        .any(|m| m.name == "Wisp" || m.name == "Echo"));
+
+    let _ = std::fs::remove_file(&tmp);
+}
+
+/// Issue #605 item #5:
+/// After an unidentified enemy summon is dismissed and the encounter state is
+/// reloaded from disk, `--player log` must continue masking its real name on
+/// both the summon and dismissal lines while DM view keeps the real name.
+#[test]
+fn issue_605_dismissed_summon_stays_masked_in_player_log_after_reload() {
+    use combat_sim::player::PlayerMask;
+    let tmp = std::env::temp_dir().join(format!(
+        "combat-sim-issue605-item5-{}.state.json",
+        std::process::id()
+    ));
+
+    let mut st = load_ruleset_state("real-2024.yaml", &base_yaml("", "bright"));
+    let mut rng = seeded_rng(23);
+    let mut log = Vec::new();
+    engine::init(&mut st, &[], &mut rng, &mut log).unwrap();
+    st.log.append(&mut log);
+
+    summon_creature(
+        &mut st,
+        "Foe",
+        "spirit_wolf",
+        Some("Spirit Wolf"),
+        None,
+        None,
+        Some("conjure-wolf"),
+        None,
+        Some([5, 0]),
+        &mut log,
+    )
+    .unwrap();
+    st.log.append(&mut log);
+
+    // Before dismissal: unidentified summon is masked in player view.
+    let mask = PlayerMask::load(None);
+    let rep_before = mask.replacements(&st);
+    let player_before: Vec<String> = st.log.iter().map(|l| mask.line(l, &rep_before)).collect();
+    assert!(
+        !player_before.join("\n").contains("Spirit Wolf"),
+        "summon leaked before dismissal: {player_before:?}"
+    );
+
+    // Drop Foe to 0 HP -> Spirit Wolf dismissed.
+    damage(
+        &mut st,
+        "Foe",
+        "50",
+        Some("force"),
+        false,
+        &mut rng,
+        &mut log,
+    )
+    .unwrap();
+    st.log.append(&mut log);
+    assert!(st.find_index("Spirit Wolf").is_err());
+
+    // Save and reload encounter state from disk.
+    st.save(&tmp).unwrap();
+    let reloaded = EncounterState::load(&tmp).unwrap();
+
+    // DM log still shows the real name on both summon and dismiss lines.
+    let dm_log = reloaded.log.join("\n");
+    assert!(dm_log.contains("SUMMONED:") && dm_log.contains("Spirit Wolf"));
+    assert!(dm_log.contains("SUMMON DISMISSED: Spirit Wolf"));
+
+    // Player-view masked log hides the real name on both lines after reload.
+    let rep_after = mask.replacements(&reloaded);
+    let player_after = reloaded
+        .log
+        .iter()
+        .map(|l| mask.line(l, &rep_after))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        !player_after.contains("Spirit Wolf"),
+        "dismissed summon real name leaked after reload:\n{player_after}"
+    );
+    assert!(
+        player_after.contains("一只中型生物"),
+        "dismissed summon should be replaced with generic description:\n{player_after}"
+    );
+
+    let _ = std::fs::remove_file(&tmp);
+}

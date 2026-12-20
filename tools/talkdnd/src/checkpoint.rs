@@ -153,6 +153,10 @@ pub struct Manifest {
     pub log_lines: usize,
     /// Relative path -> `sha256:<hex>` for every covered data copy.
     pub files: BTreeMap<String, String>,
+    /// Monotonic creation sequence so same-second checkpoints preserve true
+    /// creation order regardless of reason slugs or numeric suffixes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
 }
 
 /// One checkpoint as reported by `list` / `show` (never fatal for the others).
@@ -228,6 +232,7 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
     let schema = migrate::detect(save)?;
     crate::savedb::checkpoint_if_present(save)?;
     let files = covered_hashes(save)?;
+    let seq = next_seq(save);
     let id = new_id(save, reason.as_deref());
     let dir = checkpoint_dir(save, &id);
     fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
@@ -247,6 +252,7 @@ fn snapshot(root: &Path, save: &Path, reason: Option<String>, json: bool) -> Res
         },
         id: id.clone(),
         created: stamp(),
+        seq: Some(seq),
         reason,
         schema,
         log_file,
@@ -960,17 +966,70 @@ pub fn entry(save: &Path, id: &str) -> Entry {
     e
 }
 
+fn timestamp_prefix(id: &str) -> Option<&str> {
+    let bytes = id.as_bytes();
+    if bytes.len() >= 15
+        && bytes[..8].iter().all(u8::is_ascii_digit)
+        && bytes[8] == b'-'
+        && bytes[9..15].iter().all(u8::is_ascii_digit)
+    {
+        Some(&id[..15])
+    } else {
+        None
+    }
+}
+
+fn manifest_seq(save: &Path, id: &str) -> Option<u64> {
+    let p = checkpoint_dir(save, id).join(MANIFEST);
+    let text = fs::read_to_string(p).ok()?;
+    let m: Manifest = serde_norway::from_str(&text).ok()?;
+    m.seq
+}
+
+fn next_seq(save: &Path) -> u64 {
+    let Ok(rd) = fs::read_dir(save.join(DIR)) else {
+        return 1;
+    };
+    let max_seq = rd
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| !bad_id(n))
+        .filter_map(|id| manifest_seq(save, &id))
+        .max()
+        .unwrap_or(0);
+    max_seq.saturating_add(1)
+}
+
+fn split_legacy_numeric_suffix(id: &str) -> (&str, u64) {
+    let min_base = timestamp_prefix(id).map(|p| p.len()).unwrap_or(0);
+    if let Some((base, tail)) = id.rsplit_once('-') {
+        if base.len() >= min_base && !tail.is_empty() && tail.bytes().all(|b| b.is_ascii_digit()) {
+            if let Ok(n) = tail.parse::<u64>() {
+                return (base, n);
+            }
+        }
+    }
+    (id, 1)
+}
+
 fn checkpoint_ids(save: &Path) -> Vec<String> {
     let Ok(rd) = fs::read_dir(save.join(DIR)) else {
         return Vec::new();
     };
-    let mut v: Vec<String> = rd
+    let mut v: Vec<(bool, String, Option<u64>, String, u64, String)> = rd
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| !bad_id(n))
+        .map(|id| {
+            let ts = timestamp_prefix(&id).map(str::to_string);
+            let seq = manifest_seq(save, &id);
+            let (base, num) = split_legacy_numeric_suffix(&id);
+            let base = base.to_string();
+            (ts.is_none(), ts.unwrap_or_default(), seq, base, num, id)
+        })
         .collect();
     v.sort();
-    v
+    v.into_iter().map(|(_, _, _, _, _, id)| id).collect()
 }
 
 fn bad_id(id: &str) -> bool {
@@ -1056,13 +1115,27 @@ fn new_id(save: &Path, reason: Option<&str>) -> String {
         Some(s) => format!("{base}-{s}"),
         None => base.clone(),
     };
-    let mut id = first.clone();
-    let mut n = 2;
-    while checkpoint_dir(save, &id).exists() {
-        id = format!("{first}-{n}");
-        n += 1;
+    let mut max_n = 0u32;
+    if let Ok(rd) = fs::read_dir(save.join(DIR)) {
+        let prefix = format!("{first}-");
+        for entry in rd.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == first {
+                max_n = max_n.max(1);
+            } else if let Some(rest) = name.strip_prefix(&prefix) {
+                if !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()) {
+                    if let Ok(n) = rest.parse::<u32>() {
+                        max_n = max_n.max(n);
+                    }
+                }
+            }
+        }
     }
-    id
+    if max_n == 0 {
+        first
+    } else {
+        format!("{first}-{}", max_n + 1)
+    }
 }
 
 /// ASCII lowercase letters/digits/hyphens digest of a reason (max 24 chars).

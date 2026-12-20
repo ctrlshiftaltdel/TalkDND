@@ -328,6 +328,21 @@ fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()>
     };
     let before = tracked.as_deref().map(combat_sim::integrity::snapshot);
     let result = dispatch(root, cli, rng, created);
+    // Complete integrity auditing for the primary write before refreshing the
+    // optional SQLite shadow index (`save.db`), so an index error never leaves
+    // an already-applied primary write looking like an out-of-band edit.
+    let result = if let (Some(s), Some(before)) = (tracked.as_deref(), before.as_ref()) {
+        if s.is_dir() {
+            match result {
+                Ok(()) => audit::after_command(s, before),
+                Err(err) => Err(err),
+            }
+        } else {
+            result
+        }
+    } else {
+        result
+    };
     // Keep an existing `save.db` fresh after ledger/log writes while SAVE lock
     // is still held; never creates `save.db` on YAML-only saves.
     let result = if result.is_ok() {
@@ -347,24 +362,17 @@ fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()>
                     | Cmd::Scene { .. }
                     | Cmd::Checkpoint { .. }
             ) {
-                savedb::refresh_if_present(s).map(|_| ())
+                savedb::refresh_if_present(s).map(|_| ()).with_context(|| {
+                    format!(
+                        "主存档写入与完整性审计均已生效（请勿重试原命令，避免重复写入）；但可选 SQLite 索引 `{}` 刷新失败，请单独运行 `talkdnd db rebuild` 重建索引",
+                        savedb::DB_FILE
+                    )
+                })
             } else {
                 Ok(())
             }
         } else {
             Ok(())
-        }
-    } else {
-        result
-    };
-    let result = if let (Some(s), Some(before)) = (tracked.as_deref(), before.as_ref()) {
-        if s.is_dir() {
-            match result {
-                Ok(()) => audit::after_command(s, before),
-                Err(err) => Err(err),
-            }
-        } else {
-            result
         }
     } else {
         result

@@ -6,7 +6,9 @@
 
 use super::*;
 use crate::content::schema::{AbilityName, Creature, Light};
-use crate::state::{AttachedLight, ConcentrationState, FormMode, FormOverlay, MountLink};
+use crate::state::{
+    AttachedLight, ConcentrationState, DismissedCombatant, FormMode, FormOverlay, MountLink,
+};
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------
@@ -465,6 +467,15 @@ fn remove_combatant_indices(
             let next_idx = new_combatants.len();
             old_to_new[old_idx] = Some(next_idx);
             new_combatants.push(c);
+        } else if !state
+            .removed_combatants
+            .iter()
+            .any(|existing| existing.name.eq_ignore_ascii_case(&c.name))
+        {
+            state.removed_combatants.push(DismissedCombatant {
+                name: c.name,
+                creature: c.creature,
+            });
         }
     }
     state.combatants = new_combatants;

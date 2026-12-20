@@ -16,7 +16,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use crate::content::schema::{
-    AbilityName, Duration, DurationUntil, LairActionsSpec, Scene, Side, ZoneSide, ZoneTag,
+    AbilityName, Creature, Duration, DurationUntil, LairActionsSpec, Scene, Side, ZoneSide, ZoneTag,
 };
 use crate::content::ContentRegistry;
 use crate::space::{
@@ -62,6 +62,10 @@ pub struct EncounterState {
     pub party_zone: Option<String>,
     #[serde(default)]
     pub combatants: Vec<CombatantState>,
+    /// Identity snapshots of combatants removed mid-encounter (e.g. dismissed summons)
+    /// so player-view log masking still hides their real names after reload.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_combatants: Vec<DismissedCombatant>,
     /// Indices into `combatants`, in initiative order.
     #[serde(default)]
     pub initiative: Vec<usize>,
@@ -160,6 +164,7 @@ impl PartialEq for EncounterState {
             && self.encounter_name == other.encounter_name
             && self.party_zone == other.party_zone
             && self.combatants == other.combatants
+            && self.removed_combatants == other.removed_combatants
             && self.initiative == other.initiative
             && self.turn == other.turn
             && self.round == other.round
@@ -181,6 +186,14 @@ impl PartialEq for EncounterState {
             && self.morale == other.morale
             && self.extra == other.extra
     }
+}
+
+/// Minimal identity snapshot of a combatant removed mid-encounter (such as a
+/// dismissed summon) so `--player log` keeps masking its real name after reload.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct DismissedCombatant {
+    pub name: String,
+    pub creature: Arc<Creature>,
 }
 
 /// Optional-rule switches frozen onto an encounter when created via `new` or `quick`.

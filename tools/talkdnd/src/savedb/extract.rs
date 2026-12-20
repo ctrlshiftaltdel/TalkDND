@@ -74,7 +74,7 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 pub(super) fn fingerprint_from_files(files: &[(String, Vec<u8>)]) -> String {
     let mut hasher = Sha256::new();
     // Rebuild old shadow indexes even when no source files changed.
-    hasher.update(b"talkdnd-public-projection-v2\0");
+    hasher.update(b"talkdnd-public-projection-v4\0");
     for (rel, bytes) in files {
         hasher.update(rel.as_bytes());
         hasher.update([0u8]);
@@ -482,11 +482,13 @@ fn index_session(text: &str, rel: &str, docs: &mut Vec<IndexDoc>) {
     let mut public = String::new();
     let mut private = String::new();
     for line in text.lines() {
-        let dest = if line.contains("［DM］") || line.contains("[DM]") {
-            &mut private
-        } else {
-            &mut public
-        };
+        let dest =
+            if line.contains("［DM］") || line.contains("[DM]") || line.contains("原创登记 O-")
+            {
+                &mut private
+            } else {
+                &mut public
+            };
         dest.push_str(line);
         dest.push('\n');
     }

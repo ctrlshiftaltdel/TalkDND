@@ -92,11 +92,18 @@ pub struct Entry {
     pub tags: Vec<String>,
 }
 
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Memory {
     /// On-disk schema; 0 and 1 are compatible, newer versions are refused.
     #[serde(default)]
     pub version: u32,
+    /// High-water next numeric ID so deleting the highest entry never reuses an old ID.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub next_id: u32,
     #[serde(default)]
     pub entries: Vec<Entry>,
 }
@@ -135,16 +142,24 @@ fn store(save: &Path, m: &Memory) -> Result<()> {
     atomic_write(path(save), text.as_bytes())
 }
 
-/// The next sequential id. Ids are never reused: removing an entry does not
-/// lower the counter.
-fn next_id(entries: &[Entry]) -> String {
-    let max = entries
+fn max_entry_num(entries: &[Entry]) -> u32 {
+    entries
         .iter()
         .filter_map(|e| e.id.strip_prefix("M-"))
         .filter_map(|n| n.parse::<u32>().ok())
         .max()
-        .unwrap_or(0);
-    format!("M-{:03}", max + 1)
+        .unwrap_or(0)
+}
+
+fn effective_next_num(m: &Memory) -> u32 {
+    m.next_id.max(max_entry_num(&m.entries).saturating_add(1))
+}
+
+/// The next sequential id. Ids are never reused: removing an entry does not
+/// lower the counter.
+#[cfg(test)]
+fn next_id(m: &Memory) -> String {
+    format!("M-{:03}", effective_next_num(m))
 }
 
 /// Record one memory. `source` must be one of [`SOURCES`]; empty text is
@@ -158,8 +173,9 @@ pub fn add(save: &Path, text: &str, source: &str, tags: &[String]) -> Result<Ent
         bail!("source 只能是 player-confirmed、import、manual（收到 `{source}`）；存档未改动");
     }
     let mut m = load(save)?;
+    let num = effective_next_num(&m);
     let entry = Entry {
-        id: next_id(&m.entries),
+        id: format!("M-{num:03}"),
         text: text.to_string(),
         source: source.to_string(),
         added_at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
@@ -169,6 +185,7 @@ pub fn add(save: &Path, text: &str, source: &str, tags: &[String]) -> Result<Ent
             .filter(|t| !t.is_empty())
             .collect(),
     };
+    m.next_id = num.saturating_add(1);
     m.entries.push(entry.clone());
     store(save, &m)?;
     Ok(entry)
@@ -237,11 +254,13 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
         Cmd::Remove { id } => {
             let id = id.trim();
             let mut m = load(save)?;
+            let next_num = effective_next_num(&m);
             let before = m.entries.len();
             m.entries.retain(|e| e.id != id);
             if m.entries.len() == before {
                 bail!("记忆 {id} 不存在（`talkdnd memory list --all` 看全部 id）；存档未改动");
             }
+            m.next_id = next_num;
             store(save, &m)?;
             println!("已删除记忆 {id}");
         }
@@ -450,7 +469,7 @@ mod tests {
         let mut m = load(&save).unwrap();
         m.entries.retain(|e| e.id != "M-001");
         store(&save, &m).unwrap();
-        assert_eq!(next_id(&load(&save).unwrap().entries), "M-003");
+        assert_eq!(next_id(&load(&save).unwrap()), "M-003");
 
         // A newer sidecar version is refused.
         fs::write(path(&save), "version: 2\nentries: []\n").unwrap();
