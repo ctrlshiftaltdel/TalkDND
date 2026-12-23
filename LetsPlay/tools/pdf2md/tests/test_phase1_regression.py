@@ -398,3 +398,22 @@ def test_book_manifest_and_assets_lock_schema_v1(tmp_path):
     # Reject credentials in URL
     bad_lock = dict(lock, bundles=[dict(lock["bundles"][0], url="https://user:pass@example.invalid/core.zip")])
     assert any("credentials" in e for e in release_pack.validate_assets_lock(bad_lock))
+
+
+def test_statblock_bolded_pairs_and_long_table_cr():
+    """Bolded 2014 ability pairs and Challenge lines beyond 40 lines (after multi-row tables)."""
+    spacer = "\n".join(["| col1 | col2 |" for _ in range(38)])
+    md = f"""<a id="p147"></a>
+### MARID
+**Armor Class** 17 (natural armor)
+**Hit Points** 229 (17d12 + 119)
+**Speed** 30 ft., fly 60 ft., swim 90 ft.
+**STR DEX CON INT WIS CHA** 22 (+6) 12 **(+1)** 24 (+7) 18 (+4) 17 (+3) 18 (+4)
+{spacer}
+**Challenge** 11 (7,200 XP)
+"""
+    _, res = sb.annotate(md)
+    assert len(res) == 1
+    assert res[0]["name"] == "Marid"
+    assert res[0]["status"] == "ok", res[0]
+

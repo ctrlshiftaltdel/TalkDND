@@ -184,7 +184,7 @@ def parse(text):
             out["cr"], out["xp"] = cr_raw, _n(m.group(2))
             if m.group(3):
                 out["pb"] = _n(m.group(3))
-    cleaned = _HTML_TAG_RE.sub(" ", text).replace("|", " ")
+    cleaned = _HTML_TAG_RE.sub(" ", text).replace("|", " ").replace("*", "").replace("_", "")
     cleaned = _SPACED_ABIL_RE.sub(lambda m: "".join(g for g in m.groups() if g), cleaned)
     flat = " ".join(cleaned.split())
     ab_list, ab_map = _parse_abilities(flat)
@@ -295,7 +295,7 @@ def annotate(md, known=None):
                 starts.append(i)
     results, inserts = [], {}
     for k, s in enumerate(starts):
-        end = min(starts[k + 1] if k + 1 < len(starts) else len(lines), s + 40)
+        end = min(starts[k + 1] if k + 1 < len(starts) else len(lines), s + 65)
         text = "\n".join(lines[s:end])
         b = parse(text)
         if "hp" not in b and "cr" not in b:
