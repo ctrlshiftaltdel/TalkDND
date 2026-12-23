@@ -356,8 +356,11 @@ class Book:
                 text_pages.append(p)
             if chars < FIGURE_MAX_CHARS and cover >= FIGURE_MIN_COVER:
                 info[p]["flags"].append("figure")
-            elif cover >= SCAN_COVER and len(page.get_images()) <= 1:
-                info[p]["flags"].append("scan")  # art is inside the page bitmap: image stage
+            else:
+                from . import figures as _figures
+
+                if _figures.needs_composite_extraction(page, SCAN_COVER):
+                    info[p]["flags"].append("scan")  # composite/scanned page: crop from rendered page
         md_by_page = {}
         if text_pages:
             # `set_cropbox` updates the page inside `self.doc`, and pymupdf4llm
@@ -525,7 +528,9 @@ class Book:
     def place_images(self, text, p, info):
         """Keep embedded images where they sit on the page: convert each to
         img/pNNNN-KK.webp, caption it with a nearby `MAP x.y: ...` line, drop tiny
-        decorations. The page's own text stays around it."""
+        decorations. For composite/scanned pages (`scan` flag), drop raw embedded
+        dumps so `scan_art` crops clean full-page composites instead."""
+        composite = "scan" in info.get("flags", []) or "figure" in info.get("flags", [])
         lines = text.split("\n")
         out, k = [], 0
         for i, ln in enumerate(lines):
@@ -534,6 +539,12 @@ class Book:
                 out.append(ln)
                 continue
             src = m.group(1)
+            if composite:
+                try:
+                    os.remove(src)
+                except OSError:
+                    pass
+                continue
             rel = self._store_image(src, p, k)
             if not rel:
                 continue

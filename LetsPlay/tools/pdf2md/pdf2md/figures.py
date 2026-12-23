@@ -254,6 +254,54 @@ def analyse(page):
     return ink, lines, dens, tg
 
 
+def has_fullpage_bg(page, min_cover=0.90):
+    """True when one or more embedded images cover nearly the whole page
+    (e.g. scanned pages or 2014-series digital-native pages with full-page
+    parchment/art background layers)."""
+    area = abs(page.rect) or 1.0
+    cover = 0.0
+    try:
+        for info in page.get_image_info():
+            r = info.get("bbox")
+            if not r:
+                continue
+            x0, y0, x1, y1 = r
+            a = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+            if a / area >= min_cover:
+                return True
+            cover += a
+    except Exception:  # pragma: no cover
+        return False
+    return min(1.0, cover / area) >= min_cover
+
+
+def needs_composite_extraction(page, min_cover=0.90):
+    """True when art on `page` must be cropped from the rendered composite
+    page rather than extracted as raw embedded bitmaps.
+
+    Covers:
+    1. Scanned pages and digital-native pages with full-page background layers
+       (including 2014 PHB's 2 full-page layers where `len(get_images()) > 1`).
+    2. Digital-native composite pages with multiple tiled/masked bitmaps
+       (e.g. layered maps with vector titles/scales/soft masks).
+    """
+    if has_fullpage_bg(page, min_cover=min_cover):
+        return True
+    try:
+        infos = [i for i in page.get_image_info() if i.get("bbox")]
+        if len(infos) >= 2:
+            area = abs(page.rect) or 1.0
+            total = 0.0
+            for i in infos:
+                x0, y0, x1, y1 = i["bbox"]
+                total += max(0.0, x1 - x0) * max(0.0, y1 - y0)
+            if total / area >= 0.35:
+                return True
+    except Exception:  # pragma: no cover
+        return False
+    return False
+
+
 def full_page_art(page, ink=None, lines=None):
     """Mostly-picture page: ink cover >= 20% and long-line (>= 40 chars) text <= 3%."""
     if ink is None:

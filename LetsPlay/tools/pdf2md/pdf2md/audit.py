@@ -45,10 +45,46 @@ def unknown_words(text):
     return sum(1 for w in lw if w not in repair.WORDS), len(lw)
 
 
+def collapse_small_caps(text):
+    """Collapse tracked small-caps single-letter runs (e.g. ``l e v e l`` -> ``level``,
+    ``B u i l d i n g B r u e n o r`` -> ``Building Bruenor``) and PDF kerning splits
+    (e.g. ``w isdom`` -> ``wisdom``) when backed by the word list."""
+    def _join_run(m):
+        tokens = m.group(0).split()
+        words_out = []
+        cur = [tokens[0]]
+        for tok in tokens[1:]:
+            if cur[-1][-1].islower() and tok[0].isupper():
+                words_out.append("".join(cur))
+                cur = [tok]
+            else:
+                cur.append(tok)
+        words_out.append("".join(cur))
+        return " ".join(words_out)
+
+    text = re.sub(r"\b[A-Za-z]{1,2}(?: [A-Za-z]){2,}\b", _join_run, text)
+    if repair.WORDS:
+        def _join_pair(m):
+            a, b = m.group(1), m.group(2)
+            al, bl = a.lower(), b.lower()
+            comb = al + bl
+            if comb in repair.WORDS:
+                a_bad = (len(al) == 1 and al not in ("a", "i")) or (len(al) >= 2 and al not in repair.WORDS)
+                b_bad = (len(bl) == 1 and bl not in ("a", "i")) or (len(bl) >= 2 and bl not in repair.WORDS)
+                if a_bad or b_bad:
+                    return a + b
+            return m.group(0)
+
+        for _ in range(2):
+            text = re.sub(r"\b([A-Za-z]+) ([a-z]+)\b", _join_pair, text)
+    return text
+
+
 def normalize_ref(text):
-    """Join words hyphenated across line ends in the PDF text layer ("materi-\\nalizing")."""
+    """Join words hyphenated across line ends and tracked small-caps splits in the PDF text layer."""
     text = text.replace("\u00ad\n", "").replace("\u00ad", "")
-    return re.sub(r"(?<=[A-Za-z])[-\u2010]\s*\n\s*(?=[a-z])", "", text)
+    text = re.sub(r"(?<=[A-Za-z])[-\u2010]\s*\n\s*(?=[a-z])", "", text)
+    return collapse_small_caps(text)
 
 
 def score_page(pdf_text, md, info=None):
