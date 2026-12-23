@@ -281,10 +281,159 @@ fn store(dir: &Path, r: &Registry) -> Result<()> {
     Ok(())
 }
 
-/// All registries of the adventure, built on first use.
-fn registries(dirs: &[PathBuf]) -> Result<Vec<(PathBuf, Registry)>> {
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+struct OverridesFile {
+    #[serde(default = "overrides_version")]
+    version: u32,
+    #[serde(default)]
+    book_id: String,
+    #[serde(default)]
+    entries: Vec<HandoutOverride>,
+}
+
+fn overrides_version() -> u32 {
+    1
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+struct HandoutOverride {
+    id: String,
+    /// SHA-256 of the image file at the time this override was saved.
+    /// If the bundled image changes on upgrade, prior player authorization
+    /// is automatically revoked until re-reviewed.
+    file_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    visibility: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    crop: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    note: String,
+}
+
+fn overrides_path(root: &Path, book_id: &str) -> PathBuf {
+    crate::asset::overrides_dir_for_book(root, book_id).join(REGISTRY)
+}
+
+fn load_overrides(root: &Path, book_id: &str) -> Result<OverridesFile> {
+    let p = overrides_path(root, book_id);
+    if !p.is_file() {
+        return Ok(OverridesFile {
+            version: 1,
+            book_id: book_id.to_string(),
+            entries: Vec::new(),
+        });
+    }
+    serde_norway::from_str(&fs::read_to_string(&p)?)
+        .with_context(|| format!("invalid {}", p.display()))
+}
+
+fn save_overrides(root: &Path, book_id: &str, ov: &OverridesFile) -> Result<()> {
+    let p = overrides_path(root, book_id);
+    let text = format!(
+        "# TalkDND bundled-book handout overrides (local, keyed by id + sha256; never commit).\n{}",
+        serde_norway::to_string(ov)?
+    );
+    atomic_write(&p, text.as_bytes())?;
+    Ok(())
+}
+
+/// Build an effective in-memory registry for a bundled book from its verified
+/// `book.manifest.json` + `.talkdnd/overrides/<book-id>/handouts.yaml`.
+/// Never writes into the managed book directory and never auto-promotes by caption.
+fn bundled_registry(
+    root: &Path,
+    index_dir: &Path,
+) -> Result<Option<(Registry, crate::asset::BookManifest)>> {
+    let book_dir = index_dir.parent().unwrap_or(index_dir);
+    if !crate::asset::is_bundled_book_dir(root, book_dir) {
+        return Ok(None);
+    }
+    let Some(manifest) = crate::asset::load_verified_book_manifest(root, book_dir)? else {
+        return Ok(None);
+    };
+    let ov = load_overrides(root, &manifest.id)?;
+    let mut entries = Vec::with_capacity(manifest.images.len());
+    for img in &manifest.images {
+        let rel_from_index = img
+            .path
+            .strip_prefix("index/")
+            .unwrap_or(&img.path)
+            .to_string();
+        let file_sha = manifest
+            .files
+            .get(&img.path)
+            .map(|f| f.sha256.as_str())
+            .unwrap_or("");
+        let base_vis = if img.visibility == "player" {
+            "player"
+        } else {
+            "dm"
+        };
+        let mut entry = Entry {
+            id: img.id.clone(),
+            img: rel_from_index,
+            page: img.page,
+            kind: img.kind.clone().unwrap_or_else(|| "figure".to_string()),
+            caption: img.title.clone().unwrap_or_default(),
+            area: String::new(),
+            visibility: base_vis.to_string(),
+            crop: None,
+            note: String::new(),
+            missing: false,
+        };
+        if let Some(o) = ov.entries.iter().find(|o| o.id == img.id) {
+            if !file_sha.is_empty() && o.file_sha256.eq_ignore_ascii_case(file_sha) {
+                if let Some(c) = &o.crop {
+                    entry.crop = Some(c.clone());
+                }
+                if let Some(cap) = &o.caption {
+                    entry.caption = cap.clone();
+                }
+                if !o.note.is_empty() {
+                    entry.note = o.note.clone();
+                }
+                if let Some(vis) = &o.visibility {
+                    if vis == "player" {
+                        // Anti-spoiler invariant: a DM-only original image can
+                        // only become player-visible with an explicit crop.
+                        if base_vis == "player" || entry.crop.is_some() {
+                            entry.visibility = "player".to_string();
+                        }
+                    } else if vis == "dm" {
+                        entry.visibility = "dm".to_string();
+                    }
+                }
+            } else {
+                // Image hash changed on upgrade: auto-revoke player override.
+                entry.visibility = base_vis.to_string();
+                if o.visibility.as_deref() == Some("player") {
+                    entry.note = "[原图已更新，旧玩家授权已自动撤销，需重新复核]".to_string();
+                }
+            }
+        }
+        entries.push(entry);
+    }
+    entries.sort_by(|a, b| (a.page, &a.id).cmp(&(b.page, &b.id)));
+    Ok(Some((
+        Registry {
+            book: manifest.slug.clone(),
+            entries,
+        },
+        manifest,
+    )))
+}
+
+/// All registries of the adventure, built on first use (or loaded from verified
+/// `book.manifest.json` + local overrides for bundled books).
+fn registries(root: &Path, dirs: &[PathBuf]) -> Result<Vec<(PathBuf, Registry)>> {
     let mut out = Vec::new();
     for d in dirs {
+        if let Some((r, _)) = bundled_registry(root, d)? {
+            out.push((d.clone(), r));
+            continue;
+        }
         let r = if d.join(REGISTRY).is_file() {
             load(d)?
         } else {
@@ -396,7 +545,7 @@ pub fn show(
     o: &ShowOpts,
 ) -> Result<Vec<String>> {
     let dirs = book_dirs(root, save, book)?;
-    let regs = registries(&dirs)?;
+    let regs = registries(root, &dirs)?;
     let (dir, e) = find(&regs, q)?;
     if !chargen::valid_id(&e.id) {
         bail!(
@@ -535,8 +684,14 @@ pub fn list(root: &Path, save: &Path, book: Option<&str>, dm: bool) -> Result<Ve
     }
     let dirs = book_dirs(root, save, book)?;
     let mut out = Vec::new();
-    for (d, r) in registries(&dirs)? {
-        out.push(format!("# {}（{}）", r.book, d.join(REGISTRY).display()));
+    for (d, r) in registries(root, &dirs)? {
+        let book_dir = d.parent().unwrap_or(&d);
+        let header_path = if crate::asset::is_bundled_book_dir(root, book_dir) {
+            book_dir.join("book.manifest.json").display().to_string()
+        } else {
+            d.join(REGISTRY).display().to_string()
+        };
+        out.push(format!("# {}（{}）", r.book, header_path));
         for e in &r.entries {
             out.push(format!(
                 "{} [{}] p.{} {} {}{}{}{}",
@@ -564,6 +719,18 @@ pub fn list(root: &Path, save: &Path, book: Option<&str>, dm: bool) -> Result<Ve
 pub fn rebuild(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for d in book_dirs(root, save, book)? {
+        if let Some((r, manifest)) = bundled_registry(root, &d)? {
+            let p = r.entries.iter().filter(|e| e.player()).count();
+            out.push(format!(
+                "{}: {} images (bundled manifest verified), {} player-safe, {} DM-only (overrides: {})",
+                r.book,
+                r.entries.len(),
+                p,
+                r.entries.len() - p,
+                overrides_path(root, &manifest.id).display()
+            ));
+            continue;
+        }
         let (r, new) = build(&d)?;
         let missing = r.entries.iter().filter(|e| e.missing).count();
         let p = r
@@ -599,9 +766,79 @@ pub struct Mark<'a> {
 
 pub fn mark(root: &Path, save: &Path, book: Option<&str>, id: &str, m: &Mark) -> Result<String> {
     let dirs = book_dirs(root, save, book)?;
-    let regs = registries(&dirs)?;
+    let regs = registries(root, &dirs)?;
     let (dir, _) = find(&regs, id)?;
     let dir = dir.clone();
+    if let Some((_, manifest)) = bundled_registry(root, &dir)? {
+        let img = manifest
+            .images
+            .iter()
+            .find(|i| i.id == id)
+            .with_context(|| {
+                format!("use the exact id (`talkdnd handout list --dm`), not `{id}`")
+            })?;
+        let file_sha = manifest
+            .files
+            .get(&img.path)
+            .map(|f| f.sha256.clone())
+            .ok_or_else(|| anyhow::anyhow!("image `{id}` missing sha256 in book.manifest.json"))?;
+        let mut ov = load_overrides(root, &manifest.id)?;
+        let existing = ov.entries.iter().find(|o| o.id == id).cloned();
+        let mut next_crop = existing.as_ref().and_then(|o| o.crop.clone());
+        if let Some(c) = m.crop {
+            if c.is_empty() {
+                next_crop = None;
+            } else {
+                crop_rect(c, 10_000, 10_000)?;
+                next_crop = Some(c.to_string());
+            }
+        }
+        // §6.2 #6: DM-only original image in a bundled book cannot be marked
+        // player-visible without an explicit crop.
+        if m.player && img.visibility != "player" && next_crop.is_none() {
+            bail!(
+                "handout {id} is a DM-only original image in bundled book `{}`; supply `--crop x,y,w,h` to authorize a player-safe crop only (DM original cannot be marked --player directly)",
+                manifest.id
+            );
+        }
+        let vis = if m.player { "player" } else { "dm" }.to_string();
+        let next_caption = m
+            .caption
+            .map(str::to_string)
+            .or_else(|| existing.as_ref().and_then(|o| o.caption.clone()));
+        let next_note = m.note.map(str::to_string).unwrap_or_else(|| {
+            existing
+                .as_ref()
+                .map(|o| o.note.clone())
+                .unwrap_or_default()
+        });
+        ov.entries.retain(|o| o.id != id);
+        ov.entries.push(HandoutOverride {
+            id: id.to_string(),
+            file_sha256: file_sha,
+            visibility: Some(vis.clone()),
+            crop: next_crop.clone(),
+            caption: next_caption.clone(),
+            note: next_note,
+        });
+        save_overrides(root, &manifest.id, &ov)?;
+        let title = next_caption
+            .or_else(|| img.title.clone())
+            .unwrap_or_else(|| format!("p.{}", img.page));
+        let ov_path = overrides_path(root, &manifest.id);
+        let ov_rel = ov_path
+            .strip_prefix(root)
+            .unwrap_or(&ov_path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        return Ok(format!(
+            "handout {id} → {vis}{}：{title}（本地覆盖：{ov_rel}）",
+            next_crop
+                .as_deref()
+                .map(|c| format!(" crop={c}"))
+                .unwrap_or_default(),
+        ));
+    }
     let mut r = load(&dir)?;
     let e =
         r.entries.iter_mut().find(|e| e.id == id).with_context(|| {

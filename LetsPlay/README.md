@@ -16,24 +16,30 @@ TalkDND 让 AI 助手在聊天窗口里给你当地下城主（DM），按 **D&D
 
 ## 你需要准备什么
 
-本目录包含程序说明、原创文档和内置的 SRD 5.1 / 5.2.1 内容包（CC-BY-4.0）。SRD 内容已内置，**不需要自己下载 SRD PDF 也能玩**。冒险书仍需自备。
+本目录包含程序说明、原创文档和内置的 SRD 5.1 / 5.2.1 内容包（CC-BY-4.0）。SRD 内容已内置，**开箱即可离线游玩**；需要 FULL 完整规则书或冒险书时，默认通过内置资产命令一键安装（**无需自备 PDF，也无需安装 Python / `uv`**），同时也保留自备 PDF 导入作为可选路径。
 
-### 1. 选择规则集
+### 1. 选择规则集与安装内置资产（默认路径）
 
-| 玩家选项 | 存档里写 | 内置内容 | 玩家书 / PDF 放在 |
+| 玩家选项 | 存档里写 | 内置内容 | 完整书来源（默认内置资产，自备 PDF 可选） |
 |----------|----------|----------|-------------------|
-| 5.5e FULL | `ruleset: "5.5e-full"` | SRD 5.2.1 + 2024 规则章节 | `Rules/2024/` + 已解锁的 `Rules/packs/full-2024-*.pack.json` |
-| 5e FULL | `ruleset: "5e-full"` | SRD 5.1 | `Rules/2014/` + 已解锁的 `Rules/packs/full-2014-*.pack.json` |
-| 5.5e SRD | `ruleset: "5.5e-srd"` | SRD 5.2.1 全量内容包 + 2024 规则章节 | 只用内置 SRD；`Rules/2024/` 可选 |
-| 5e SRD | `ruleset: "5e-srd"` | SRD 5.1 全量内容包 | 只用内置 SRD；`Rules/2014/` 可选 |
+| 5.5e FULL | `ruleset: "5.5e-full"` | SRD 5.2.1 + 2024 规则章节 | `bin/talkdnd asset install core`（或 `Rules/2024/` 自备 PDF + pack） |
+| 5e FULL | `ruleset: "5e-full"` | SRD 5.1 | `bin/talkdnd asset install core`（或 `Rules/2014/` 自备 PDF + pack） |
+| 5.5e SRD | `ruleset: "5.5e-srd"` | SRD 5.2.1 全量内容包 + 2024 规则章节 | 只用内置 SRD；无需额外下载 |
+| 5e SRD | `ruleset: "5e-srd"` | SRD 5.1 全量内容包 | 只用内置 SRD；无需额外下载 |
 
-放入 SRD PDF 是可选的：`bin/talkdnd start` 会为它建立 pdf2md 索引，DM 在缺图、地图或原文不清时回退查看。**FULL 必须在对应 edition 至少解锁一本完整书**（PHB/DMG/MM，PDF 放进 `Rules/2014/` 或 `Rules/2024/` 的书文件夹，构建好的内容包放进 `Rules/packs/`）；缺书、未解锁或内容包损坏时 `start` 与 `content check` 会失败并指出缺什么，不会静默退回 SRD。`*-srd` 永不加载完整书内容包。旧存档里的 `ruleset: "2014"` / `"2024"` 仍可读取，分别按 `5e-srd` / `5.5e-srd` 处理，并在下一次写 manifest 时迁移。每个存档只用一套规则，DM 不会混用 5e 与 5.5e。
-
-完整书 pack 是**单独的发布资产**（`talkdnd-full-packs-<标签>.tar.gz`），不在普通游戏包内；托管 CI 不构建、不上传，由项目所有者另行提供。需要完整书内容时，把它解压到 `Rules/packs/`，把你自己的匹配 PDF 放进 `Rules/<edition>/` 的书文件夹，再运行 `bin/talkdnd library scan` 解锁；若提示歧义，按输出用 `bin/talkdnd library choose ...` 指定书型。只用 SRD 的玩家不需要任何额外步骤。
+- **安装与校验内置资产**（支持在线下载或 `--from-dir <本地归档目录>` 离线导入）：
+  - `bin/talkdnd asset list`：查看 `assets-lock.json` 中可用的资产包（`core`、各 `adventure-<slug>`）与当前状态；
+  - `bin/talkdnd asset install core`：安装核心规则书与 FULL 内容包，校验通过后自动解锁 `5e-full` / `5.5e-full`，无需 PDF；
+  - `bin/talkdnd asset install adventure-<slug>`（或 `all`）：安装对应冒险书的预构建文本、索引与已分级资料图；
+  - `bin/talkdnd asset verify`：离线逐文件核对 SHA-256 与清单；若受管文件损坏，重新运行 `bin/talkdnd asset install <id>` 修复；
+  - `bin/talkdnd asset uninstall <id>`：移除未改动的受管文件，自动保留 `Saves/` 与 `.talkdnd/overrides/`。
+- **FULL 失败关闭**：**FULL 必须在对应 edition 至少解锁一本完整书**；缺书、未解锁或受管资产校验失败时 `start` 与 `content check` 会直接报错并提示恢复命令，不会静默退回 SRD。`*-srd` 永不加载完整书内容包。旧存档里的 `ruleset: "2014"` / `"2024"` 仍可读取，分别按 `5e-srd` / `5.5e-srd` 处理。每个存档只用一套规则，DM 不会混用 5e 与 5.5e。
+- **可选：自备 PDF 导入**：如果你使用不在资产目录中的自有规则书或传统 `full-*.pack.json`，仍可将 PDF 放进 `Rules/<edition>/<slug>/`、将 pack 放进 `Rules/packs/`，再用 `bin/talkdnd library scan`（歧义时 `library choose`）解锁。
 
 ### 2. 准备冒险书
 
-把你自己合法拥有的冒险书 PDF 放进 `Adventures/`。直接丢在 `Adventures/` 下也行：每次 `bin/talkdnd start`（或 `bin/talkdnd library tidy`）都会把它整理进它自己的文件夹 `Adventures/<slug>/`，并报告移动了什么。冒险的战斗数据由 AI DM 按书建在同一文件夹的 `combat/` 里。
+- **默认**：运行 `bin/talkdnd asset list` 查看可用冒险包，用 `bin/talkdnd asset install adventure-<slug>` 安装，无需 PDF 即可按场景检索、建索引与展示玩家资料图。
+- **可选（自备 PDF）**：也可把你自己合法拥有的冒险书 PDF 放进 `Adventures/`，每次 `bin/talkdnd start`（或 `bin/talkdnd library tidy`）会自动整理进 `Adventures/<slug>/` 并启动后台 `pdf2md` 转换。内置受管目录不受书库整理和 `pdf2md` 影响。
 
 ### 3. 放置位置
 
@@ -58,19 +64,19 @@ bin/
   combat-sim                         # 本机程序，不入库。Windows 文件名是 combat-sim.exe
 ```
 
-- **只需要放 PDF**，不用自己转 Markdown；文字版由 pdf2md 自动生成在书文件夹的 `index/` 里。
-- 规则书、冒险书和存档除 README 外都在 `.gitignore` 中，不会被提交，只留在你本地。
+- **默认无需 PDF 与 Python**：通过 `bin/talkdnd asset install` 安装的内置书已包含校验过的 Markdown、索引、图片与 `book.manifest.json`，开箱即用。
+- **自备 PDF（可选）**：仅当你放入自定义 PDF 时才需要 `tools/pdf2md` 转换；规则书、冒险书和存档除 README 与 `assets-lock.json` 外均不入库。
 
 ### 4. 其他
 
 - 一个能执行命令行的 AI 助手（能读写本目录文件、运行 shell）。
-- combat-sim 程序，见下一节。玩的时候不需要编译器。
+- `bin/talkdnd` 与 `bin/combat-sim` 程序，见下一节。玩的时候不需要编译器或 Python。
 
-## 书籍转文字（自动，后台）
+## 书籍转文字（仅自备 PDF 可选）
 
-你只需要放 PDF。AI DM 会用 `tools/pdf2md` 在后台把 PDF 逐步转成可搜索的 Markdown（放在书文件夹的 `index/` 里：`<书名>.pages.md`，`<a id="pN"></a>` = PDF 第 N 页），先转当前冒险，再转规则书；不会打断游戏，PDF 始终是权威来源。扫描版里没有文字层的页面会自动 OCR。
+使用 `bin/talkdnd asset install` 安装的内置资产**已经预构建完成，完全不需要 `uv` 或 `tools/pdf2md`**；若内置书文件损坏，用 `bin/talkdnd asset verify` 与 `bin/talkdnd asset install <id>` 修复。
 
-第一次需要安装 [uv](https://docs.astral.sh/uv/)（AI DM 会按 `docs/pdf2md.md` 自己装），并联网下载依赖（约 500 MB，含 PyMuPDF 与 RapidOCR，不随本项目分发）。
+只有当你额外放入**自备 PDF** 时，`talkdnd start` 才会提示或后台启动 `tools/pdf2md` 将其转成可搜索的 Markdown（`<书名>.pages.md`，`<a id="pN"></a>` = PDF 第 N 页）。此时才需要安装 [uv](https://docs.astral.sh/uv/)（按 `docs/pdf2md.md` 配置依赖）；没有 `uv` 时只会提示受影响的自导入书，不影响内置资产开局。
 
 ## 获取 combat-sim
 
@@ -219,7 +225,7 @@ schema 10 → 11（成长身份）不是自动步骤：程序会停在 schema 10
 
 自动化开关不需要预先设置：不配置时按章程默认，要改随时用 `bin/talkdnd settings automation ...`，说明见 `docs/automation.md`。v1.6 把存档结构升到 schema 10（自动迁移并整份备份，见上一步），schema 10 → 11 需按上一段的确认流程单独完成；战斗状态仍是 schema 1，旧 `combat/*.state.json` 直接加载，不需要迁移。四组战斗规则没有额外设置，玩法说明见 `docs/combat-actions.md`、`docs/combat-conditions.md`、`docs/combat-ready.md`、`docs/combat-senses.md`；施法说明见 `docs/spellcasting.md`。知识 API 只读、不需要额外设置，书籍/冒险索引缺失时搜索返回空结果，可先运行 `bin/talkdnd adventure index build --book "<书名>"`。四规则集和完整书 pack 的用法与 v1.2.0 相同。
 
-完整书 pack 不在普通发布包内。需要时，从项目所有者另行提供的 `talkdnd-full-packs-<标签>.tar.gz` 解压到 `Rules/packs/`，把匹配 PDF 放进 `Rules/<edition>/` 后用 `bin/talkdnd library scan` 解锁；没有它也能用 5e SRD / 5.5e SRD 完整游玩。
+授权完整书与冒险资产不在普通发布包内。需要时，运行 `bin/talkdnd asset list` 与 `bin/talkdnd asset install core`（或 `--from-dir <目录>` 离线导入）即可自动校验并解锁 FULL，无需 PDF；也可继续沿用自备 PDF + `Rules/packs/` + `bin/talkdnd library scan` 路径。没有它们也能用 5e SRD / 5.5e SRD 完整游玩。
 
 发布包里**没有**任何用户数据：存档（只有 `Saves/README.md`）、规则书和冒险书（只有 README）、本地导入、`fixes/`、资料图登记表、你自己的规则裁定都不会被覆盖，打包时会自动检查。确认迁移没问题后，`Saves/_backups/` 里的备份可以自行删除。每个版本改了什么、已知限制有哪些，见该版本标签对应的 [GitHub Release](https://github.com/ctrlshiftaltdel/TalkDND/releases) 说明；仓库里的 `CHANGELOG.md` 属于包外开发文档，不随游玩包分发。
 

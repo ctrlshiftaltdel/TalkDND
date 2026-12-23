@@ -439,12 +439,57 @@ fn has_pdf(folder: &Path) -> bool {
 }
 
 /// Scan `Rules/2014/` and `Rules/2024/` and identify each converted book from
-/// its first pages. The folder and file names are never used as evidence.
+/// its first pages (or verified `book.manifest.json` for bundled assets).
+/// The folder and file names are never used as evidence.
 pub fn scan_books(root: &Path) -> Result<Vec<BookRecord>> {
     let mut out = Vec::new();
+    let mut seen_managed = std::collections::BTreeSet::new();
     for layer in EDITIONS {
         let category = root.join("Rules").join(layer);
         for folder in book_folders(&category) {
+            let folder_rel = rel_dir(root, &folder);
+            let folder_key = folder_rel.trim_end_matches('/').to_string();
+            if let Some(check) = crate::asset::verify_managed_book(root, &folder_key) {
+                seen_managed.insert(folder_key);
+                if check.ok {
+                    if let Some(manifest) = check.manifest {
+                        let edition = manifest.edition.clone().or_else(|| Some(layer.to_string()));
+                        let book = manifest.book_kind.clone();
+                        let stamp = format!(
+                            "bundled:{}:{}",
+                            manifest.asset_version, check.locked.manifest_sha256
+                        );
+                        out.push(BookRecord {
+                            edition,
+                            book,
+                            status: BookStatus::Identified,
+                            source: folder_rel,
+                            method: "bundled_manifest".into(),
+                            evidence: format!(
+                                "bundle={} asset_version={} book_id={}",
+                                check.bundle_id, manifest.asset_version, manifest.id
+                            ),
+                            stamp,
+                            candidates: Vec::new(),
+                        });
+                        continue;
+                    }
+                }
+                out.push(BookRecord {
+                    edition: None,
+                    book: None,
+                    status: BookStatus::Unknown,
+                    source: folder_rel,
+                    method: "bundled_error".into(),
+                    evidence: check
+                        .error
+                        .unwrap_or_else(|| "managed_asset_verification_failed".into()),
+                    stamp: String::new(),
+                    candidates: Vec::new(),
+                });
+                continue;
+            }
+
             let indexes = book_indexes(&folder);
             let pdf = has_pdf(&folder);
             if indexes.is_empty() {
@@ -453,7 +498,7 @@ pub fn scan_books(root: &Path) -> Result<Vec<BookRecord>> {
                         edition: None,
                         book: None,
                         status: BookStatus::MissingIndex,
-                        source: rel_dir(root, &folder),
+                        source: folder_rel,
                         method: "content".into(),
                         evidence: "pdf_without_index".into(),
                         stamp: String::new(),
@@ -523,6 +568,33 @@ pub fn scan_books(root: &Path) -> Result<Vec<BookRecord>> {
             }
         }
     }
+    for dir in crate::asset::managed_book_dirs(root) {
+        if seen_managed.contains(&dir) {
+            continue;
+        }
+        if !EDITIONS
+            .iter()
+            .any(|e| dir.starts_with(&format!("Rules/{e}/")))
+        {
+            continue;
+        }
+        if let Some(check) = crate::asset::verify_managed_book(root, &dir) {
+            if !check.ok {
+                out.push(BookRecord {
+                    edition: None,
+                    book: None,
+                    status: BookStatus::Unknown,
+                    source: format!("{dir}/"),
+                    method: "bundled_error".into(),
+                    evidence: check
+                        .error
+                        .unwrap_or_else(|| "managed_asset_missing".into()),
+                    stamp: String::new(),
+                    candidates: Vec::new(),
+                });
+            }
+        }
+    }
     out.sort_by(|a, b| a.source.cmp(&b.source));
     Ok(out)
 }
@@ -565,6 +637,9 @@ pub fn scan_and_register(root: &Path) -> Result<Vec<BookRecord>> {
     let old = load_books(root);
     let mut fresh = scan_books(root)?;
     for record in &mut fresh {
+        if record.method == "bundled_error" || record.method == "bundled_manifest" {
+            continue;
+        }
         if matches!(record.status, BookStatus::Ambiguous | BookStatus::Unknown) {
             if let Some(manual) = old.iter().find(|o| {
                 o.method == "manual"
@@ -626,6 +701,12 @@ pub fn choose_book(root: &Path, query: &str, edition: &str, kind: &str) -> Resul
         );
     }
     let i = hits[0];
+    if records[i].method == "bundled_manifest" || records[i].method == "bundled_error" {
+        bail!(
+            "{} 是内置受管资产，不能用 library choose 手动解锁；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>`",
+            records[i].source
+        );
+    }
     if records[i].status == BookStatus::SrdOnly {
         bail!("{} 是 SRD 索引，不能当作完整书解锁", records[i].source);
     }

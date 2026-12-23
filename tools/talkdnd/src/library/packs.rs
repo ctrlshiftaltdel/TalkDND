@@ -185,11 +185,44 @@ fn pack_statuses(root: &Path) -> Vec<PackStatus> {
                 }
             }
 
+            // Live-verify managed bundled assets so stale books.yaml cache can
+            // never keep a corrupted/removed managed pack unlocked.
+            let mut bundled_err: Option<String> = None;
             let identified = records.iter().any(|r| {
+                if r.method == "bundled_manifest" {
+                    if r.edition.as_deref() == Some(edition) && r.book.as_deref() == Some(book) {
+                        match crate::asset::verify_managed_book(root, &r.source) {
+                            Some(check) if check.ok => return true,
+                            Some(check) => {
+                                bundled_err =
+                                    Some(check.error.unwrap_or_else(|| {
+                                        "managed asset verification failed".into()
+                                    }));
+                                return false;
+                            }
+                            None => return false,
+                        }
+                    }
+                    return false;
+                }
                 r.status == BookStatus::Identified
                     && r.edition.as_deref() == Some(edition)
                     && r.book.as_deref() == Some(book)
             });
+            if bundled_err.is_none() {
+                if let Some(err_rec) = records.iter().find(|r| {
+                    r.method == "bundled_error"
+                        && r.source.starts_with(&format!("Rules/{edition}/"))
+                }) {
+                    bundled_err = Some(err_rec.evidence.clone());
+                }
+            }
+            if let Some(err) = bundled_err {
+                status.state = PackState::Invalid;
+                status.detail = format!("内置资产校验失败（{err}）");
+                out.push(status);
+                continue;
+            }
             if identified {
                 if status.file.is_some() {
                     status.state = PackState::Unlocked;

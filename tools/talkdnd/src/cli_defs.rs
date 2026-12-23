@@ -269,6 +269,11 @@ pub(crate) enum Cmd {
         #[command(subcommand)]
         cmd: oracle::Cmd,
     },
+    /// Bundled licensed assets: list, install, verify, uninstall
+    Asset {
+        #[command(subcommand)]
+        cmd: AssetCmd,
+    },
     /// Book library (Adventures/, Rules/<edition>/): one folder per book
     Library {
         #[command(subcommand)]
@@ -492,6 +497,46 @@ pub(crate) enum Cmd {
     Options {
         #[arg(long, default_value = "5.5e-srd")]
         ruleset: String,
+    },
+}
+
+#[derive(Subcommand, Clone)]
+pub(crate) enum AssetCmd {
+    /// List available and installed bundled asset packages (offline)
+    List {
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Install bundled asset package(s): core, adventure-<slug>, or all
+    Install {
+        /// Bundle ID (`core`, `adventure-<slug>`, or `all`)
+        id: String,
+        /// Offline local directory containing bundle zip archive(s) (never calls curl)
+        #[arg(long)]
+        from_dir: Option<PathBuf>,
+        /// Optional path to an alternate assets-lock.json
+        #[arg(long)]
+        lock: Option<PathBuf>,
+        /// Overwrite modified/corrupted managed files belonging to this bundle (never overwrites unmanaged files or PDFs)
+        #[arg(long)]
+        repair: bool,
+    },
+    /// Verify installed bundled assets offline against assets-lock.json and book.manifest.json
+    Verify {
+        /// Optional single bundle ID to verify (default: all installed bundles)
+        id: Option<String>,
+        /// Output machine-readable JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Uninstall a bundled asset package (preserves Saves/ and .talkdnd/overrides/)
+    Uninstall {
+        /// Bundle ID to uninstall
+        id: String,
+        /// Proceed even if existing saves reference this bundle
+        #[arg(long)]
+        force: bool,
     },
 }
 

@@ -40,6 +40,8 @@ struct Harness {
     lila_ready: bool,
     only: Option<BTreeSet<String>>,
     full_packs: Option<PathBuf>,
+    bundled_assets: Option<PathBuf>,
+    saved_lockfile: Option<Vec<u8>>,
     keep: bool,
     pre_saves: BTreeSet<String>,
     pre_adventures: BTreeSet<String>,
@@ -128,6 +130,8 @@ impl Harness {
             }
         });
         let full_packs = std::env::var_os("TALKDND_ACCEPT_FULL_PACKS").map(PathBuf::from);
+        let bundled_assets = std::env::var_os("TALKDND_ACCEPT_BUNDLED_ASSETS").map(PathBuf::from);
+        let saved_lockfile = fs::read(root.join("assets-lock.json")).ok();
         let keep = std::env::var("TALKDND_ACCEPT_KEEP").as_deref() == Ok("1");
 
         let pre_adventures = top_level(&root.join("Adventures"));
@@ -138,6 +142,9 @@ impl Harness {
         println!("{}", combat_version.stdout.trim());
         if let Some(path) = &full_packs {
             println!("full packs: {}", path.display());
+        }
+        if let Some(path) = &bundled_assets {
+            println!("bundled assets: {}", path.display());
         }
 
         Self {
@@ -152,6 +159,8 @@ impl Harness {
             lila_ready: false,
             only,
             full_packs,
+            bundled_assets,
+            saved_lockfile,
             keep,
             pre_saves,
             pre_adventures,
@@ -224,6 +233,18 @@ impl Harness {
         let backups = self.root.join("Saves").join("_backups");
         if backups.exists() {
             let _ = fs::remove_dir_all(&backups);
+        }
+        if self.bundled_assets.is_some() {
+            let _ = self
+                .runner
+                .talk_no_save(&["asset", "uninstall", "core", "--force"]);
+            let lock_path = self.root.join("assets-lock.json");
+            match &self.saved_lockfile {
+                Some(bytes) => {
+                    let _ = fs::write(&lock_path, bytes);
+                }
+                None => remove_any(&lock_path),
+            }
         }
         for path in self.created_paths.iter().rev() {
             remove_any(path);
@@ -1749,14 +1770,69 @@ fn eu_a9_04(h: &mut Harness) -> R {
     let fail24 = h.runner.talk(&save24, &["start", "--no-pdf2md"]);
     expect_code(&fail24, 1)?;
 
-    let Some(pack_dir) = h.full_packs.clone() else {
+    if let Some(bundle_dir) = h.bundled_assets.clone() {
+        let find_lock = |dir: &Path| -> Option<PathBuf> {
+            for name in ["assets-lock.json", "assets-lock.pilot.json"] {
+                let p = dir.join(name);
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+            let mut matches: Vec<PathBuf> = fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.is_file()
+                        && p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.starts_with("assets-lock") && n.ends_with(".json"))
+                })
+                .collect();
+            matches.sort();
+            if matches.len() == 1 {
+                matches.pop()
+            } else {
+                None
+            }
+        };
+        let lock_src = find_lock(&bundle_dir)
+            .or_else(|| bundle_dir.parent().and_then(find_lock))
+            .ok_or_else(|| format!("no assets-lock*.json found in {}", bundle_dir.display()))?;
+        fs::copy(&lock_src, h.root.join("assets-lock.json"))
+            .map_err(|err| format!("copy lockfile: {err}"))?;
+        let has_direct_zip = fs::read_dir(&bundle_dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                e.path().is_file()
+                    && e.path()
+                        .extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case("zip"))
+            });
+        let from_dir = if !has_direct_zip && bundle_dir.join("archives").is_dir() {
+            bundle_dir.join("archives")
+        } else {
+            bundle_dir.clone()
+        };
+        let dir_str = from_dir.to_string_lossy().into_owned();
+        let install = h
+            .runner
+            .talk_no_save(&["asset", "install", "core", "--from-dir", &dir_str]);
+        expect_code(&install, 0)?;
+        let verify = h.runner.talk_no_save(&["asset", "verify"]);
+        expect_code(&verify, 0)?;
+    } else if let Some(pack_dir) = h.full_packs.clone() {
+        copy_full_assets(h, &pack_dir)?;
+    } else {
         return Ok((
             Verdict::NotRun,
-            "missing FULL packs fail closed; set TALKDND_ACCEPT_FULL_PACKS=<dir with full-*.pack.json> to run the unlocked half".into(),
+            "missing FULL packs fail closed; set TALKDND_ACCEPT_BUNDLED_ASSETS=<dir> or TALKDND_ACCEPT_FULL_PACKS=<dir> to run the unlocked half".into(),
         ));
     };
 
-    copy_full_assets(h, &pack_dir)?;
     let scan = h.runner.talk(&save14, &["library", "scan"]);
     expect_code(&scan, 0)?;
     let packs = h.runner.talk(&save14, &["library", "packs"]);
@@ -1772,7 +1848,7 @@ fn eu_a9_04(h: &mut Harness) -> R {
         expect_code(&content, 0)?;
         expect_contains(&content, "content check: 0 error(s)")?;
     }
-    ok("missing packs fail closed; copied packs + identified books unlock both FULL rulesets and content check")
+    ok("missing packs fail closed; installed/unlocked packs pass both FULL rulesets and content check")
 }
 
 fn copy_full_assets(h: &mut Harness, pack_dir: &Path) -> Result<(), String> {

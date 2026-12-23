@@ -346,13 +346,33 @@ fn intake_line(dir: &Path) -> Option<String> {
 }
 
 /// `talkdnd adventure search <query>`: matching lines with PDF page numbers.
+fn verify_bundled_book_paths(root: &Path, paths: &[PathBuf]) -> Result<()> {
+    for path in paths {
+        let Some(index_dir) = path.parent() else {
+            continue;
+        };
+        let Some(book_dir) = index_dir.parent() else {
+            continue;
+        };
+        if crate::asset::is_bundled_book_dir(root, book_dir) {
+            crate::asset::load_verified_book_manifest(root, book_dir).map_err(|e| {
+                anyhow!(
+                    "内置冒险书资产校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
+                )
+            })?;
+        }
+    }
+    Ok(())
+}
+
 pub fn search(root: &Path, save_dir: &Path, query: &str, limit: usize) -> Result<Vec<String>> {
     let paths = book_paths(root, save_dir);
     if paths.is_empty() {
         bail!(
-            "没有找到本存档冒险的页码版 Markdown（Adventures/<slug>/index/<书名>.pages.md）；先按 docs/pdf2md.md 转换 PDF"
+            "没有找到本存档冒险的页码版 Markdown（Adventures/<slug>/index/<书名>.pages.md）；内置冒险请运行 `talkdnd asset list` / `talkdnd asset install`，自备 PDF 请按 docs/pdf2md.md 转换"
         );
     }
+    verify_bundled_book_paths(root, &paths)?;
     let q = normalize_for_search(query);
     if q.is_empty() {
         bail!("搜索词去掉标点后为空");
@@ -418,13 +438,15 @@ pub fn search(root: &Path, save_dir: &Path, query: &str, limit: usize) -> Result
 /// The adventure's paged Markdown (all parts joined, in order) and the first
 /// part's path.
 pub fn read_book(root: &Path, save_dir: &Path) -> Result<(PathBuf, String)> {
-    let path = book_path(root, save_dir).ok_or_else(|| {
+    let paths = book_paths(root, save_dir);
+    let path = paths.first().cloned().ok_or_else(|| {
         anyhow!(
-            "没有找到本存档冒险的本地 Markdown（Adventures/<slug>/index/<书名>.pages.md）；先按 docs/pdf2md.md 转换 PDF，或用 `talkdnd chargen set adventure \"<书名>\"` 确认冒险"
+            "没有找到本存档冒险的本地 Markdown（Adventures/<slug>/index/<书名>.pages.md）；内置冒险请运行 `talkdnd asset list` / `talkdnd asset install`，自备 PDF 请按 docs/pdf2md.md 转换，或用 `talkdnd chargen set adventure \"<书名>\"` 确认冒险"
         )
     })?;
+    verify_bundled_book_paths(root, &paths)?;
     let mut text = String::new();
-    for p in book_paths(root, save_dir) {
+    for p in paths {
         let part = fs::read_to_string(&p).unwrap_or_default();
         if !text.is_empty() && !text.ends_with('\n') {
             text.push('\n');

@@ -1,9 +1,10 @@
-# 书籍文本：pdf2md
+# 书籍文本：自备 PDF 导入（pdf2md）
 
 > 本文件是 `AGENTS.md` 的参考章节，按需查阅。路径都相对于游戏文件夹（解压出来的那个文件夹，名字随意）。
+>
+> **内置资产优先**：通过 `bin/talkdnd asset install <core|adventure-slug|all>` 安装的内置书已预构建完成、只读且带 SHA-256 校验，**无需 PDF，也无需安装 Python / `uv`**。内置书损坏时请运行 `bin/talkdnd asset verify` 与 `bin/talkdnd asset install <id>` 修复，**不要**用 `pdf2md` 改写受管目录。本文仅适用于玩家额外放入的**自备 PDF**。
 
-
-玩家只需把 PDF 放进 `Rules/2014/`、`Rules/2024/`、`Adventures/`。`talkdnd start` 先把每本书整理进自己的文件夹（`<slug>/`，见 `docs/layout.md`「书库」），`tools/pdf2md` 再在后台把 PDF 逐段转成便于搜索的 Markdown，放在书文件夹的 `index/` 里，文件名与 PDF 相同：
+对于自备 PDF，玩家只需把 PDF 放进 `Rules/2014/`、`Rules/2024/`、`Adventures/`。`talkdnd start` 先把未受管 PDF 整理进自己的文件夹（`<slug>/`，见 `docs/layout.md`「书库」），仅在存在待转换的自导入 PDF 时才启动 `tools/pdf2md` 在后台把 PDF 逐段转成便于搜索的 Markdown，放在书文件夹的 `index/` 里，文件名与 PDF 相同：
 
 ```
 Rules/2024/players-handbook-2024/Player's Handbook 2024.pdf
@@ -61,13 +62,13 @@ Rules/2024/players-handbook-2024/index/img/p0123-a1.webp                # 从扫
 Adventures/curse-of-strahd/index/structured.json  # version、book、source、headings、chapters、maps、figures、statblocks、low_quality_pages
 ```
 
-- **只存结构**：标题、PDF 页码、锚点（`pN`）和标签（地图图注、数据卡名），不存正文、页面图或抽出的句子。
-- **来源**：该书的 `index/index.json` 与 `index/<书名>.pages.md`；缺任何一个都会点名报错。`source` 记 PDF 的相对路径与 sha256（取不到时退化为 mtime 秒）。
+- **只存结构**：标题、页码、锚点（`pN`）和标签（地图图注、数据卡名），不存正文、页面图或抽出的句子。
+- **来源**：内置受管书使用预构建只读 `structured.json` 与 `content_digest` 来源指纹（无需 PDF；损坏时用 `bin/talkdnd asset verify` / `install` 修复）；自备 PDF 书从 `index/index.json` 与 `index/<书名>.pages.md` 构建，`source` 记 PDF 相对路径与 sha256（取不到时退化为 mtime 秒）。
 - **命令**：
-  - `bin/talkdnd adventure index build [--book <书名>]`（缺省本存档的冒险）：生成或刷新索引；源未变时输出跳过，只有 PDF 或索引内容变化才重建；幂等、顺序稳定（文档序）。
+  - `bin/talkdnd adventure index build [--book <书名>]`（缺省本存档的冒险）：对自导入书生成或刷新索引（内置受管书为只读，自动跳过重写并校验完整性）；
   - `bin/talkdnd adventure index show <书名>`：打印章节、节、地图、图、数据卡的标题、页码、锚点，不打印正文。
   - `bin/talkdnd adventure index search <书名> <查询>`：只匹配标题/章节/图示/数据卡标签，输出标题、页码、锚点；正文检索用 `adventure search`。
-- 重建只写 `structured.json` 一个文件，不改动 pdf2md 的任何输出；索引版本高于程序支持时拒绝并提示升级 talkdnd。
+- 重建只写 `structured.json` 一个文件，不改动 pdf2md 或受管资产的任何输出；索引版本高于程序支持时拒绝并提示升级 talkdnd。
 
 ## 0.6.0（pdf2md）/ TalkDND 0.10.0：一书一文件夹、只生成页码版
 

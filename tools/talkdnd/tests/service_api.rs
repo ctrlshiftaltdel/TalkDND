@@ -243,7 +243,8 @@ fn unavailable_save_is_structured() {
 }
 
 /// Plant the files that would trigger the old subprocess paths: a
-/// `bin/combat-sim` the content check would execute and a pdf2md project.
+/// `bin/combat-sim` the content check would execute, a pdf2md project, and a
+/// pending self-imported PDF awaiting conversion.
 fn plant_external_tools(root: &Path) {
     fs::create_dir_all(root.join("bin")).unwrap();
     let bin = root.join("bin").join(if cfg!(windows) {
@@ -254,6 +255,12 @@ fn plant_external_tools(root: &Path) {
     fs::write(bin, "fake combat-sim\n").unwrap();
     fs::create_dir_all(root.join("tools/pdf2md")).unwrap();
     fs::write(root.join("tools/pdf2md/pyproject.toml"), "synthetic\n").unwrap();
+    fs::create_dir_all(root.join("Adventures/synthetic-book")).unwrap();
+    fs::write(
+        root.join("Adventures/synthetic-book/synthetic.pdf"),
+        "%PDF-1.4\n",
+    )
+    .unwrap();
 }
 
 /// `service::start` must stay quiet: no timing on stderr, no content-check

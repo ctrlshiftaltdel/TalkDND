@@ -538,7 +538,22 @@ struct Input {
 
 fn read_input(index_dir: &Path) -> Result<Input> {
     let manifest_path = index_dir.join("manifest.json");
-    let manifest: Value = read_json(&manifest_path)?;
+    let manifest: Value = if manifest_path.is_file() {
+        read_json(&manifest_path)?
+    } else {
+        Value::Null
+    };
+    let book_manifest_path = index_dir.parent().map(|p| p.join("book.manifest.json"));
+    let book_manifest: Value = match book_manifest_path.as_deref() {
+        Some(path) if path.is_file() => read_json(path)?,
+        _ => Value::Null,
+    };
+    if manifest.is_null() && book_manifest.is_null() {
+        bail!(
+            "missing manifest.json or book.manifest.json in {}",
+            index_dir.display()
+        );
+    }
     let index_path = index_dir.join("index.json");
     let index: Value = read_json(&index_path)?;
     if !index.is_object() {
@@ -548,6 +563,7 @@ fn read_input(index_dir: &Path) -> Result<Input> {
     let pdf = manifest["pdf"]
         .as_str()
         .or_else(|| index["pdf"].as_str())
+        .or_else(|| index["book"].as_str())
         .unwrap_or("book.pdf");
     let pages_path = pages_markdown(index_dir, pdf, &index)?;
     let text = fs::read_to_string(&pages_path)
@@ -557,16 +573,96 @@ fn read_input(index_dir: &Path) -> Result<Input> {
         bail!("no page anchors in {}", pages_path.display());
     }
 
-    let page_count = manifest["page_count"]
+    let page_count = book_manifest["source_pages"]
         .as_u64()
+        .or_else(|| manifest["page_count"].as_u64())
         .or_else(|| index["page_count"].as_u64())
         .unwrap_or(pages.len() as u64) as u32;
     let done_pages = index["done_pages"].as_u64().unwrap_or(page_anchors as u64) as u32;
     let chapters = chapters(&index, &manifest);
 
+    let (images, unsafe_images) = collect_images(&book_manifest, &index, &pages);
+
+    let low_quality = pages_list(&index["low_quality_pages"]);
+    let statblocks = pages_list(&index["statblocks"]);
+    let sha256 = manifest["sha256"]
+        .as_str()
+        .or_else(|| book_manifest["content_digest"].as_str())
+        .map(str::trim)
+        .filter(|hash| hash.len() >= 12 && hash.chars().all(|ch| ch.is_ascii_hexdigit()))
+        .map(str::to_string);
+    let created = manifest["created"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+
+    Ok(Input {
+        pages,
+        page_anchors,
+        chapters,
+        images,
+        unsafe_images,
+        page_count,
+        done_pages,
+        empty_pages,
+        low_quality,
+        statblocks,
+        created,
+        sha256,
+    })
+}
+
+fn collect_images(
+    book_manifest: &Value,
+    index: &Value,
+    pages: &BTreeMap<u32, String>,
+) -> (Vec<PackImage>, usize) {
     let mut images = Vec::new();
     let mut seen_images = BTreeSet::new();
     let mut unsafe_images = 0;
+
+    // Prefer cleaned image references from `book.manifest.json` when present.
+    if let Some(items) = book_manifest["images"].as_array() {
+        for item in items {
+            let page = item["page"].as_u64().unwrap_or(0) as u32;
+            if page == 0 {
+                continue;
+            }
+            let Some(raw) = item["path"].as_str() else {
+                continue;
+            };
+            let trimmed = raw.strip_prefix("index/").unwrap_or(raw);
+            let Some(path) = safe_relative_path(trimmed) else {
+                unsafe_images += 1;
+                continue;
+            };
+            if !seen_images.insert(path.clone()) {
+                continue;
+            }
+            let id = item["id"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("img-p{page}-{}", images.len() + 1));
+            let caption = item["title"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string);
+            images.push(PackImage {
+                id,
+                page: Some(page as i32),
+                section: None,
+                caption,
+                path: Some(path),
+            });
+        }
+        return (images, unsafe_images);
+    }
+
+    // Fallback to legacy `index.json` figures/art/maps entries.
     for key in ["figures", "art", "maps"] {
         for item in index[key].as_array().into_iter().flatten() {
             let page = item["page"].as_u64().unwrap_or(0) as u32;
@@ -597,33 +693,51 @@ fn read_input(index_dir: &Path) -> Result<Input> {
         }
     }
 
-    let low_quality = pages_list(&index["low_quality_pages"]);
-    let statblocks = pages_list(&index["statblocks"]);
-    let sha256 = manifest["sha256"]
-        .as_str()
-        .map(str::trim)
-        .filter(|hash| hash.len() >= 12 && hash.chars().all(|ch| ch.is_ascii_hexdigit()))
-        .map(str::to_string);
-    let created = manifest["created"]
-        .as_str()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
+    // Final fallback: relative markdown image links from `.pages.md`.
+    if images.is_empty() {
+        for (&page, body) in pages {
+            for raw in markdown_image_paths(body) {
+                let Some(path) = safe_relative_path(&raw) else {
+                    unsafe_images += 1;
+                    continue;
+                };
+                if !seen_images.insert(path.clone()) {
+                    continue;
+                }
+                images.push(PackImage {
+                    id: format!("img-p{page}-{}", images.len() + 1),
+                    page: Some(page as i32),
+                    section: None,
+                    caption: None,
+                    path: Some(path),
+                });
+            }
+        }
+    }
 
-    Ok(Input {
-        pages,
-        page_anchors,
-        chapters,
-        images,
-        unsafe_images,
-        page_count,
-        done_pages,
-        empty_pages,
-        low_quality,
-        statblocks,
-        created,
-        sha256,
-    })
+    (images, unsafe_images)
+}
+
+fn markdown_image_paths(body: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = body;
+    while let Some(idx) = rest.find("![") {
+        rest = &rest[idx + 2..];
+        let Some(close_alt) = rest.find("](") else {
+            break;
+        };
+        rest = &rest[close_alt + 2..];
+        let Some(close_url) = rest.find(')') else {
+            break;
+        };
+        let target = rest[..close_url].trim();
+        let target = target.split_whitespace().next().unwrap_or("");
+        if !target.is_empty() {
+            out.push(target.to_string());
+        }
+        rest = &rest[close_url + 1..];
+    }
+    out
 }
 
 fn read_json(path: &Path) -> Result<Value> {
@@ -978,7 +1092,8 @@ fn tidy(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::release_file_name;
+    use super::{build_pack, release_file_name};
+    use std::fs;
     use std::path::Path;
 
     #[test]
@@ -998,5 +1113,45 @@ mod tests {
 
         let path = Path::new(OsStr::from_bytes(b"probe\xff.pack.json"));
         assert_eq!(release_file_name(path), "pack.json");
+    }
+
+    #[test]
+    fn build_pack_without_pdf2md_manifest_reads_book_manifest_images() {
+        let root = std::env::temp_dir().join(format!(
+            "combat-sim-full-pack-book-manifest-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let index_dir = root.join("index");
+        fs::create_dir_all(&index_dir).unwrap();
+        fs::write(
+            root.join("book.manifest.json"),
+            r#"{
+                "schema_version": 1,
+                "source_pages": 2,
+                "content_digest": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "images": [
+                    {"id": "p0001", "page": 1, "path": "index/img/p0001.webp", "title": "Cover"}
+                ]
+            }"#,
+        )
+        .unwrap();
+        fs::write(
+            index_dir.join("index.json"),
+            r#"{"book": "Sample.pages.md", "done_pages": 2, "chapters": [{"title": "Chapter 1", "page": 1}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            index_dir.join("Sample.pages.md"),
+            "<a id=\"p1\"></a>\n## Chapter 1\nIntro text.\n<a id=\"p2\"></a>\n### Rule\nMore text.\n",
+        )
+        .unwrap();
+
+        let (pack, report) = build_pack("2014", "phb", &index_dir).unwrap();
+        assert_eq!(report.images, 1);
+        assert_eq!(pack.index.images[0].id, "p0001");
+        assert_eq!(pack.index.images[0].path.as_deref(), Some("img/p0001.webp"));
+        assert_eq!(pack.index.images[0].caption.as_deref(), Some("Cover"));
+        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -99,6 +99,8 @@ struct Source {
     sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mtime: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    content_digest: Option<String>,
 }
 
 /// A Markdown heading with its PDF page.
@@ -183,6 +185,45 @@ fn index_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<PathBu
 
 /// Build one book's `structured.json`, or report that it is up to date.
 fn build_one(root: &Path, dir: &Path) -> Result<String> {
+    let book_dir = dir.parent().unwrap_or(dir);
+    if crate::asset::is_bundled_book_dir(root, book_dir) {
+        crate::asset::load_verified_book_manifest(root, book_dir).map_err(|e| {
+            anyhow!(
+                "内置书索引为只读且校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
+            )
+        })?;
+        let out = dir.join(STRUCTURED);
+        if !out.is_file() {
+            bail!(
+                "内置书缺少只读结构索引 {}；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复",
+                rel(root, &out)
+            );
+        }
+        let text = fs::read_to_string(&out).with_context(|| format!("read {}", out.display()))?;
+        let old: Index = serde_json::from_str(&text).map_err(|e| {
+            anyhow!(
+                "内置书结构索引 {} 损坏（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复",
+                rel(root, &out)
+            )
+        })?;
+        if old.version > VERSION {
+            bail!(
+                "{} 的版本是 {}，本程序只支持版本 {}；请升级 talkdnd",
+                out.display(),
+                old.version,
+                VERSION
+            );
+        }
+        return Ok(format!(
+            "内置书索引只读且已校验：{}（标题 {}、章节 {}、地图 {}、图 {}、数据卡 {}）",
+            rel(root, &out),
+            old.headings.len(),
+            old.chapters.len(),
+            old.maps.len(),
+            old.figures.len(),
+            old.statblocks.len(),
+        ));
+    }
     let fresh = derive(dir)?;
     let out = dir.join(STRUCTURED);
     if out.is_file() {
@@ -377,17 +418,22 @@ fn derive(dir: &Path) -> Result<Index> {
                 path: name,
                 sha256: Some(update::sha256_hex(&bytes)),
                 mtime: None,
+                content_digest: None,
             },
             Err(_) => Source {
                 path: name,
                 sha256: None,
                 mtime: Some(mtime_secs(&pdf)),
+                content_digest: None,
             },
         },
         None => Source {
             path: name,
             sha256: None,
             mtime: Some(mtime_secs(&pages)),
+            content_digest: dir
+                .parent()
+                .and_then(|p| crate::asset::compute_content_digest(p).ok()),
         },
     };
 
@@ -411,8 +457,23 @@ fn load_all(root: &Path, save: &Path, book: &str) -> Result<Vec<(PathBuf, Index)
     let dirs = index_dirs(root, save, Some(book))?;
     let mut out = Vec::new();
     for d in dirs {
+        let book_dir = d.parent().unwrap_or(&d);
+        let bundled = crate::asset::is_bundled_book_dir(root, book_dir);
+        if bundled {
+            crate::asset::load_verified_book_manifest(root, book_dir).map_err(|e| {
+                anyhow!(
+                    "内置书资产校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
+                )
+            })?;
+        }
         let p = d.join(STRUCTURED);
         if !p.is_file() {
+            if bundled {
+                bail!(
+                    "内置书 {} 缺少结构索引；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复",
+                    rel(root, &d)
+                );
+            }
             bail!(
                 "{} 还没有结构索引；先运行 `talkdnd adventure index build --book {book}`",
                 rel(root, &d)
@@ -420,10 +481,17 @@ fn load_all(root: &Path, save: &Path, book: &str) -> Result<Vec<(PathBuf, Index)
         }
         let text = fs::read_to_string(&p).with_context(|| format!("read {}", p.display()))?;
         let idx: Index = serde_json::from_str(&text).map_err(|e| {
-            anyhow!(
-                "{} 损坏（{e}）；请删除该文件后重新运行 `talkdnd adventure index build`",
-                p.display()
-            )
+            if bundled {
+                anyhow!(
+                    "内置书结构索引 {} 损坏（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复",
+                    rel(root, &p)
+                )
+            } else {
+                anyhow!(
+                    "{} 损坏（{e}）；请删除该文件后重新运行 `talkdnd adventure index build`",
+                    p.display()
+                )
+            }
         })?;
         if idx.version > VERSION {
             bail!(
@@ -657,10 +725,11 @@ fn mtime_secs(path: &Path) -> u64 {
 
 /// The recorded source fingerprint, short enough for one line.
 fn source_desc(s: &Source) -> String {
-    match (&s.sha256, s.mtime) {
-        (Some(h), _) => format!("sha256 {}…", h.get(..12).unwrap_or(h)),
-        (None, Some(m)) => format!("mtime {m}"),
-        (None, None) => "无来源记录".to_string(),
+    match (&s.content_digest, &s.sha256, s.mtime) {
+        (Some(d), _, _) => format!("content_digest {}…", d.get(..12).unwrap_or(d)),
+        (None, Some(h), _) => format!("sha256 {}…", h.get(..12).unwrap_or(h)),
+        (None, None, Some(m)) => format!("mtime {m}"),
+        (None, None, None) => "无来源记录".to_string(),
     }
 }
 
