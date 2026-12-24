@@ -356,7 +356,12 @@ pub fn sync_campaign_packs(root: &Path, save: &Path) -> Result<Vec<String>> {
         }
     }
     if replaced && out != text {
+        let has_manifest = combat_sim::integrity::path(save).is_file();
+        let before = has_manifest.then(|| combat_sim::integrity::snapshot(save));
         combat_sim::fsutil::atomic_write(&manifest, out.as_bytes())?;
+        if let Some(before) = before {
+            crate::audit::after_command(save, &before)?;
+        }
     }
     Ok(loaded)
 }

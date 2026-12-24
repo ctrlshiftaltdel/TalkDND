@@ -1194,4 +1194,76 @@ mod tests {
         assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), 2);
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn start_syncing_campaign_packs_updates_integrity_without_false_warning() {
+        let root = temp_root("sync-integrity");
+        let save = root.join("Saves/2030-03-04-01");
+        fs::write(
+            save.join("combat/campaign.yaml"),
+            "name: X\nruleset: \"5e-full\"\nlibrary: []\n",
+        )
+        .unwrap();
+        // Seed a minimal unlocked 2014 PHB full pack + registered book.
+        let pack_dir = root.join("Rules/packs");
+        fs::create_dir_all(&pack_dir).unwrap();
+        let pack = combat_sim::content::pack::ContentPack::new(
+            combat_sim::content::pack::PackMeta {
+                id: "full-2014-phb".into(),
+                name: Some("Full 2014 PHB".into()),
+                edition: "2014".into(),
+                source: Some("test".into()),
+                license: Some("licensed-bundled".into()),
+                distribution: combat_sim::content::Distribution::Full,
+                schema_version: combat_sim::content::pack::SCHEMA_VERSION,
+                content_hash: None,
+                created_at: None,
+                description: None,
+            },
+            combat_sim::content::schema::ContentFile::default(),
+        )
+        .unwrap();
+        fs::write(
+            pack_dir.join("full-2014-phb.pack.json"),
+            serde_json::to_string_pretty(&pack).unwrap(),
+        )
+        .unwrap();
+        let book_root = root.join("Rules/2014/2014-players-handbook");
+        let book_dir = book_root.join("index");
+        fs::create_dir_all(&book_dir).unwrap();
+        fs::write(book_root.join("phb.pdf"), "%PDF-1.4\n").unwrap();
+        fs::write(
+            book_dir.join("phb.pages.md"),
+            "<a id=\"p1\"></a>\nPlayer's Handbook\nFifth Edition\nDungeons & Dragons\nWizards of the Coast\n2014\n",
+        )
+        .unwrap();
+        // Establish clean integrity baseline just like `talkdnd new` does.
+        let r0 = crate::audit::audit(&save).unwrap();
+        assert!(r0.clean(), "{:?}", r0.lines());
+
+        // `start::digest` rewrites `combat/campaign.yaml` to add the unlocked
+        // full pack and must keep integrity clean (no false warning).
+        let d = digest(&root, &save, &Options { pdf2md: false }).unwrap();
+        let camp = fs::read_to_string(save.join("combat/campaign.yaml")).unwrap();
+        assert!(camp.contains("full-2014-phb.pack.json"), "{camp}");
+        assert!(
+            !d.contains("integrity:"),
+            "unexpected integrity warning after start:\n{d}"
+        );
+        assert!(crate::audit::audit(&save).unwrap().clean());
+
+        // A real hand edit to `combat/campaign.yaml` before `start` must still
+        // stay flagged (dirty files are never laundered).
+        fs::write(
+            save.join("combat/campaign.yaml"),
+            "name: HandEdited\nruleset: \"5e-full\"\nlibrary: []\n",
+        )
+        .unwrap();
+        let d2 = digest(&root, &save, &Options { pdf2md: false }).unwrap();
+        assert!(
+            d2.contains("integrity: combat/campaign.yaml: changed outside the tools"),
+            "hand edit was laundered:\n{d2}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
 }

@@ -264,6 +264,129 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         println!("combat-sim {ruleset} pack verify + content check OK");
     }
 
+    // Step 6: Verify installed adventures with combat_coverage.status != "none"
+    let adv_root = iso_root.join("Adventures");
+    if adv_root.is_dir() {
+        let mut adv_dirs: Vec<PathBuf> = fs::read_dir(&adv_root)
+            .map_err(|e| format!("read {}: {e}", adv_root.display()))?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        adv_dirs.sort();
+        let mut adv_idx = 0u32;
+        for adv_dir in adv_dirs {
+            let manifest_path = adv_dir.join("book.manifest.json");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            let manifest_text = fs::read_to_string(&manifest_path)
+                .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
+            let Some((status, editions)) = parse_adventure_combat_coverage(&manifest_text) else {
+                continue;
+            };
+            if status.is_empty() || status == "none" {
+                continue;
+            }
+            let slug = adv_dir
+                .file_name()
+                .and_then(|n| n.to_str())
+                .ok_or_else(|| format!("invalid adventure dir name: {}", adv_dir.display()))?;
+            let editions = if editions.is_empty() {
+                vec!["2014".to_string()]
+            } else {
+                editions
+            };
+            for ed in editions {
+                let ruleset = match ed.as_str() {
+                    "2014" => {
+                        if has_2014_pack {
+                            "5e-full"
+                        } else {
+                            "5e-srd"
+                        }
+                    }
+                    "2024" => {
+                        if has_2024_pack {
+                            "5.5e-full"
+                        } else {
+                            "5.5e-srd"
+                        }
+                    }
+                    other => {
+                        return Err(format!(
+                            "unsupported combat_coverage edition `{other}` in adventure `{slug}`"
+                        ));
+                    }
+                };
+                adv_idx += 1;
+                let date = format!("2099-07-{:02}", (adv_idx % 28) + 1);
+                let new_out = run_checked(
+                    &talk,
+                    &[
+                        "--root",
+                        iso_root.to_str().unwrap_or_default(),
+                        "new",
+                        "--ruleset",
+                        ruleset,
+                        "--scope",
+                        "0",
+                        "--date",
+                        &date,
+                        "--adventure",
+                        slug,
+                    ],
+                    &format!("talkdnd new --ruleset {ruleset} --adventure {slug}"),
+                )?;
+                let slot = new_out
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix("created Saves/"))
+                    .map(str::trim)
+                    .ok_or_else(|| {
+                        format!("talkdnd new ({slug}) did not report save slot:\n{new_out}")
+                    })?;
+
+                let start_out = run_checked(
+                    &talk,
+                    &[
+                        "--root",
+                        iso_root.to_str().unwrap_or_default(),
+                        "--save",
+                        slot,
+                        "start",
+                        "--no-pdf2md",
+                    ],
+                    &format!("talkdnd start ({slug}, {ruleset})"),
+                )?;
+                if start_out.contains("integrity:") {
+                    return Err(format!(
+                        "talkdnd start ({slug}, {ruleset}) reported unexpected integrity warning:\n{start_out}"
+                    ));
+                }
+
+                let campaign = iso_root
+                    .join("Saves")
+                    .join(slot)
+                    .join("combat")
+                    .join("campaign.yaml");
+                let camp_str = campaign.to_str().unwrap_or_default();
+                let cc_out = run_checked(
+                    &combat,
+                    &["--campaign", camp_str, "content", "check"],
+                    &format!("combat-sim content check ({slug}, {ruleset})"),
+                )?;
+                if !cc_out.contains("content check: 0 error(s)") {
+                    return Err(format!(
+                        "combat-sim content check ({slug}, {ruleset}) did not report 0 error(s):\n{cc_out}"
+                    ));
+                }
+                println!(
+                    "combat-sim adventure {slug} ({ruleset}, coverage={status}) content check OK"
+                );
+            }
+        }
+    }
+
     println!(
         "verify-bundle PASSED ({} archive(s), {total_entries} entries, lock={})",
         zips.len(),
@@ -651,6 +774,98 @@ fn is_allowed_bundle_path(rel: &str) -> bool {
         || lower.contains("/pages/"))
 }
 
+/// Minimal pure-std extraction of `combat_coverage.{status, editions}` from `book.manifest.json`.
+fn parse_adventure_combat_coverage(manifest: &str) -> Option<(String, Vec<String>)> {
+    let key_pos = manifest.find("\"combat_coverage\"")?;
+    let rest = &manifest[key_pos + "\"combat_coverage\"".len()..];
+    let open_rel = rest.find('{')?;
+    let obj_slice = extract_balanced_block(&rest[open_rel..], b'{', b'}')?;
+
+    let status = extract_json_string_field(obj_slice, "status")?;
+    let editions = extract_json_string_array_field(obj_slice, "editions").unwrap_or_default();
+    Some((status, editions))
+}
+
+fn extract_balanced_block(s: &str, open: u8, close: u8) -> Option<&str> {
+    let bytes = s.as_bytes();
+    if bytes.first().copied() != Some(open) {
+        return None;
+    }
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut escape = false;
+    for (i, &b) in bytes.iter().enumerate() {
+        if in_str {
+            if escape {
+                escape = false;
+            } else if b == b'\\' {
+                escape = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if b == b'"' {
+            in_str = true;
+        } else if b == open {
+            depth += 1;
+        } else if b == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&s[..=i]);
+            }
+        }
+    }
+    None
+}
+
+fn extract_json_string_field(obj: &str, field: &str) -> Option<String> {
+    let needle = format!("\"{field}\"");
+    let pos = obj.find(&needle)?;
+    let after_key = &obj[pos + needle.len()..];
+    let colon = after_key.find(':')?;
+    let val = after_key[colon + 1..].trim_start();
+    parse_json_string_literal(val).map(|(s, _)| s)
+}
+
+fn extract_json_string_array_field(obj: &str, field: &str) -> Option<Vec<String>> {
+    let needle = format!("\"{field}\"");
+    let pos = obj.find(&needle)?;
+    let after_key = &obj[pos + needle.len()..];
+    let colon = after_key.find(':')?;
+    let val = after_key[colon + 1..].trim_start();
+    let arr = extract_balanced_block(val, b'[', b']')?;
+    let mut out = Vec::new();
+    let mut cur = &arr[1..arr.len().saturating_sub(1)];
+    while let Some(q) = cur.find('"') {
+        let (s, consumed) = parse_json_string_literal(&cur[q..])?;
+        out.push(s);
+        cur = &cur[q + consumed..];
+    }
+    Some(out)
+}
+
+fn parse_json_string_literal(s: &str) -> Option<(String, usize)> {
+    if !s.starts_with('"') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut escape = false;
+    for (idx, ch) in s[1..].char_indices() {
+        if escape {
+            out.push(ch);
+            escape = false;
+        } else if ch == '\\' {
+            escape = true;
+        } else if ch == '"' {
+            return Some((out, idx + 2));
+        } else {
+            out.push(ch);
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -677,5 +892,21 @@ mod tests {
         assert!(!is_allowed_bundle_path(
             "Adventures/demo/index/fixes/p0001.md"
         ));
+    }
+
+    #[test]
+    fn parse_adventure_combat_coverage_handles_partial_none_and_missing() {
+        let partial = r#"{"id":"adv","combat_coverage":{"status":"partial","editions":["2014"]}}"#;
+        assert_eq!(
+            parse_adventure_combat_coverage(partial),
+            Some(("partial".to_string(), vec!["2014".to_string()]))
+        );
+        let none = r#"{"id":"adv","combat_coverage":{"status":"none","editions":[]}}"#;
+        assert_eq!(
+            parse_adventure_combat_coverage(none),
+            Some(("none".to_string(), vec![]))
+        );
+        let missing = r#"{"id":"core"}"#;
+        assert_eq!(parse_adventure_combat_coverage(missing), None);
     }
 }

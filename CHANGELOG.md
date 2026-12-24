@@ -4,6 +4,37 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.27.0 — 2026-12-24
+
+### 新功能
+
+- **授权数字资产内置与离线管理（Phase -1 ～ Phase 4）**：
+  - 新增 `talkdnd asset list|install|verify|uninstall` 命令组：支持离线读取随包 `LetsPlay/assets-lock.json`、通过 `--from-dir` 离线导入或经系统 `curl`（仅允许 `https://`）在线下载锁定版本资产包、逐文件 SHA-256 与清单校验、并发写锁（`.talkdnd/assets/asset.lock`）、冲突保护（不覆盖未受管文件或自导入 PDF）、`--repair` 修复损坏受管文件、引用保护卸载与 `--force` 强卸（保留 `Saves/` 与 `.talkdnd/overrides/`）。
+  - 正式独立资产源 `assets-2026.12.24-v1` 分发 **8 个 ZIP 包、13 本书、6 个 FULL pack**（`core` 含双版 PHB/DMG/MM 及 6 个 FULL pack；7 个独立冒险包按需安装），安装核心包后双版 `5e-full` / `5.5e-full` 无需本地 PDF、Python 或 `uv` 即可离线开团。
+  - 新增开发工具子命令 `talkdnd-dev verify-bundle <dir>`，校验资产包白名单、清单/摘要、双版 `combat-sim content pack verify` / `content check` 以及声明 `combat_coverage.status != "none"` 的冒险包 `combat-sim content check`。
+  - 增强 `handout` 覆盖层与防剧透边界：内置书覆盖层独立存于 `.talkdnd/overrides/<book-id>/`，禁止导出 DM-only 图，玩家图缺失时失败关闭且绝不回退至 DM 图。
+
+### 变更
+
+- 主 Release（`.github/workflows/release.yml`）仅打包程序、基础 SRD 层、游玩骨架与 `LetsPlay/assets-lock.json`，继续严格禁止包含商业正文、图片、FULL pack 或用户数据。
+- `pdf2md` 解析加固：修复数据卡属性对中粗体标记剥离与扫描窗口（commit `e9174ba`），`pytest` 增至 **121 passed**。
+- 四 crate 版本同步从 `1.26.2` 升至 `1.27.0`；`LetsPlay/AGENTS.md` 保持 150 行上限，`tools/combat-sim/src` 保持只读。
+
+### 修复
+
+- **`talkdnd start` 同步完整书内容包后的完整性校验同步**：`sync_campaign_packs` 改写 `combat/campaign.yaml` 后同步刷新既有 `integrity.yaml` 指纹（保留手改文件的脏标记，不洗白手改），消除绑定 FULL 规则集新档首次 `talkdnd start` 误报 `integrity: combat/campaign.yaml: changed outside the tools` 的问题。
+- **`keys-from-the-golden-vault` 冒险战斗数据自包含补齐**：为 `animatronic-allosaurus` 与 `marigold` 补齐自包含属性（移除对非 SRD 生物 `allosaurus` / `scarecrow` 的 `base:` 继承依赖），确保干净根下 `combat-sim content check` 达到 `0 error(s)`。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.27.0` 发布包覆盖到现有游玩目录，既有 `Saves/`、自导入 PDF 书目录与 `Rules/rulings*.md` 原样保留。`STATE_SCHEMA_VERSION` 保持 `1`，主存档 schema 保持 `10`（Linux ext4 成长协议存档保持 `11`）。
+- 如需免 PDF 使用双版 FULL 或官方冒险书，升级后运行 `talkdnd asset install core` 与 `talkdnd asset install adventure-<slug>`（或 `--from-dir <目录>` 离线导入）。
+
+### 已知限制
+
+- 6 本冒险包当前 `combat_coverage` 为 `none`（仅提供完整正文、索引、地图与发牌清单用于阅读与手工主持，自动战斗 YAML 另行排期）；`keys-from-the-golden-vault` 为 `partial`（2014 规则）。
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.26.2 — 2026-12-20
 
 ### 修复
