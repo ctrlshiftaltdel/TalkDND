@@ -8,10 +8,10 @@
 
 ### 1.1 授权与发行
 
-项目所有者已确认取得 D&D 全套规则书及战役的提取、改编和分发授权。本方案据此覆盖完整正文、结构化数据、图片提取与编辑、免 PDF 解锁、独立资产发行及 WebDND 复用。后续阶段直接按此范围实施。
+项目所有者已确认取得 D&D 全套规则书及战役的提取、改编和分发授权。本方案据此覆盖完整正文、结构化数据、图片提取与编辑、免 PDF 解锁、版本化不可变资产发行及 WebDND 复用。后续阶段直接按此范围实施。
 
-- 主 Git 仓库保留程序、文档、SRD 基础层、格式定义和 `LetsPlay/assets-lock.json`。授权正文、图片、FULL pack、非 SRD 战斗数据均由独立资产源分发。源 PDF、校对材料、个人存档、`dm-secrets.md` 和本地覆盖文件不进入任何发行包。
-- 独立资产源可使用独立 Release 或对象存储。公开或受控下载由发行配置决定。若需鉴权，凭据只在下载时提供，禁止写入锁文件、日志、命令行示例及发行物。
+- 主 Git 仓库的 `LetsPlay/` 保留程序骨架、文档、SRD 基础层、格式定义和 `LetsPlay/assets-lock.json`；授权正文、图片、FULL pack 与非 SRD 战斗数据统一打包为不可变版本归档（`talkdnd-assets-*-v1.zip`，不启用 Git LFS）存放于同仓根目录 `assets/`，经 `https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/<zip_filename>` 分发。`.github/workflows/release.yml` 仅打包 `LetsPlay/`，主程序压缩包绝不包含 `assets/`。源 PDF、校对材料、个人存档、`dm-secrets.md` 和本地覆盖文件不进入任何发行包。
+- 资产升级采用新增版本文件名（如 `-v2.zip`）而不覆写旧版归档，且 `assets/` 受 `talkdnd-dev check-leaks` 白名单守卫约束。若未来扩展至受控下载源，凭据只在下载时提供，禁止写入锁文件、日志、命令行示例及发行物。
 - 实施首个 PR 同步 [项目章程](PROJECT-CHARTER.md)、[稳态维护计划](EXECUTION-PLAN.md)、[开发指南](../AGENTS.md) 与 [发布流水线](../.github/workflows/release.yml)。明确本项目新增命令的维护例外，移除主 Release 自动附带本地 FULL pack 的路径，保留现有防泄漏检查。按 [版本规则](versioning.md) 以次版本交付 CLI 功能，四 crate 同步版本并更新变更日志。书籍资产单独编号。
 
 ### 1.2 质量优先级
@@ -58,9 +58,9 @@
 
 | 交付物 | 发行位置 | 内容 |
 | --- | --- | --- |
-| 程序与基础层 | 主 Release | `talkdnd`、`combat-sim`、SRD、游玩骨架、锁文件 |
-| `core` | 独立资产源，1 个归档 | 双版 PHB、DMG、MM 共 6 本，每本有正文、索引、精选图片及对应 FULL pack |
-| `adventure-<slug>` | 独立资产源，7 个归档 | 每包 1 本冒险，含正文、索引、图片、适用的发牌清单及已验证的可选战斗数据 |
+| 程序与基础层 | 主 Release（仅打包 `LetsPlay/`，不含 `assets/`） | `talkdnd`、`combat-sim`、SRD、游玩骨架、锁文件 |
+| `core` | 同仓 `assets/`（`raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/...`），1 个归档 | 双版 PHB、DMG、MM 共 6 本，每本有正文、索引、精选图片及对应 FULL pack |
+| `adventure-<slug>` | 同仓 `assets/`（`raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/...`），7 个归档 | 每包 1 本冒险，含正文、索引、图片、适用的发牌清单及已验证的可选战斗数据 |
 
 正式交付共 **8 个下载包、13 份书籍清单、6 个 FULL pack**。`all` 选择当前锁文件中的全部下载包。SRD 沿用现有基础层，不重复打入核心包。WebDND 可直接读取相同的锁文件、清单和内容格式，无需依赖本机安装记录。
 
@@ -259,6 +259,6 @@ A9-04 使用 `start --no-pdf2md`，无法检验默认启动行为。以下用例
 | BA-07 | 本地归档导入、同版重装、升级、卸载、回退 | 重复操作结果一致，旧标注和本地文件保留，引用中的包受保护 |
 | BA-08 | 尝试导出 DM 图、缺失玩家图、更新同名图片、正常发牌 | 禁止泄露及错误回退，变更后重新复核，正常玩家图可导出并记录揭示 |
 | BA-09 | 使用越界、链接、重复目标、超限和清单外文件等合成归档 | 全部拒绝，暂存区外文件不变，诊断不含正文或凭据 |
-| BA-10 | 检查程序归档与独立资产源，按锁文件重新下载全部包 | 程序归档无商业内容，资产归档无源 PDF、制作缓存和个人数据，摘要与版本逐项一致 |
+| BA-10 | 检查程序归档与同仓 `assets/` 资产源，按锁文件重新下载全部包 | 程序归档不含 `assets/` 及商业内容，资产归档无源 PDF、制作缓存和个人数据，摘要与版本逐项一致 |
 
 每次验收留存程序版本、平台、锁文件摘要、包版本、用例结果、校对覆盖率、体积和已知限制。缺少平台或输入时标记未运行，不计为通过。真实数据和逐页证据留在隔离制作环境。

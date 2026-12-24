@@ -10,13 +10,13 @@
 
 - **授权数字资产内置与离线管理（Phase -1 ～ Phase 4）**：
   - 新增 `talkdnd asset list|install|verify|uninstall` 命令组：支持离线读取随包 `LetsPlay/assets-lock.json`、通过 `--from-dir` 离线导入或经系统 `curl`（仅允许 `https://`）在线下载锁定版本资产包、逐文件 SHA-256 与清单校验、并发写锁（`.talkdnd/assets/asset.lock`）、冲突保护（不覆盖未受管文件或自导入 PDF）、`--repair` 修复损坏受管文件、引用保护卸载与 `--force` 强卸（保留 `Saves/` 与 `.talkdnd/overrides/`）。
-  - 正式独立资产源 `assets-2026.12.24-v1` 分发 **8 个 ZIP 包、13 本书、6 个 FULL pack**（`core` 含双版 PHB/DMG/MM 及 6 个 FULL pack；7 个独立冒险包按需安装），安装核心包后双版 `5e-full` / `5.5e-full` 无需本地 PDF、Python 或 `uv` 即可离线开团。
+  - 同仓 `assets/` 目录以不可变版本归档（目录版本 `2026.12.24-v1`，不启用 Git LFS，经 `raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/...` 下载）分发 **8 个 ZIP 包、13 本书、6 个 FULL pack**（`core` 含双版 PHB/DMG/MM 及 6 个 FULL pack；7 个独立冒险包按需安装），安装核心包后双版 `5e-full` / `5.5e-full` 无需本地 PDF、Python 或 `uv` 即可离线开团。
   - 新增开发工具子命令 `talkdnd-dev verify-bundle <dir>`，校验资产包白名单、清单/摘要、双版 `combat-sim content pack verify` / `content check` 以及声明 `combat_coverage.status != "none"` 的冒险包 `combat-sim content check`。
   - 增强 `handout` 覆盖层与防剧透边界：内置书覆盖层独立存于 `.talkdnd/overrides/<book-id>/`，禁止导出 DM-only 图，玩家图缺失时失败关闭且绝不回退至 DM 图。
 
 ### 变更
 
-- 主 Release（`.github/workflows/release.yml`）仅打包程序、基础 SRD 层、游玩骨架与 `LetsPlay/assets-lock.json`，继续严格禁止包含商业正文、图片、FULL pack 或用户数据。
+- 主 Release（`.github/workflows/release.yml`）仅打包 `LetsPlay/`（程序、基础 SRD 层、游玩骨架与 `LetsPlay/assets-lock.json`），主程序压缩包不包含 `assets/`，继续严格禁止包含商业正文、图片、FULL pack 或用户数据。
 - `pdf2md` 解析加固：修复数据卡属性对中粗体标记剥离与扫描窗口（commit `e9174ba`），`pytest` 增至 **121 passed**。
 - 四 crate 版本同步从 `1.26.2` 升至 `1.27.0`；`LetsPlay/AGENTS.md` 保持 150 行上限，`tools/combat-sim/src` 保持只读。
 

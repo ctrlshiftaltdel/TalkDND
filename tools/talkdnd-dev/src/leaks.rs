@@ -61,6 +61,7 @@ pub fn is_leak(root: &Path, rel: &str) -> bool {
         || private_tree(rel)
         || full_pack(rel)
         || disallowed_packs_entry(rel)
+        || disallowed_assets_entry(rel)
         || non_srd_monster(rel)
         || secret_basename(rel)
         || disallowed_rules_markdown(rel)
@@ -160,6 +161,20 @@ fn disallowed_packs_entry(path: &str) -> bool {
         .or_else(|| path.strip_prefix("Rules/packs/"))
         .is_some_and(|rest| !rest.contains('/'));
     !(direct_child && base.starts_with("srd-") && base.ends_with(".pack.json"))
+}
+
+fn disallowed_assets_entry(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("assets/") else {
+        return false;
+    };
+    if rest == "README.md" {
+        return false;
+    }
+    let direct_child = !rest.contains('/');
+    !(direct_child
+        && rest.starts_with("talkdnd-assets-")
+        && rest.ends_with(".zip")
+        && rest.len() > "talkdnd-assets-.zip".len())
 }
 
 fn non_srd_monster(path: &str) -> bool {
@@ -266,5 +281,17 @@ mod tests {
             root,
             "LetsPlay/Rules/2014/players-handbook-2014/index/phb.pages.md"
         ));
+    }
+
+    #[test]
+    fn assets_directory_whitelist_guard() {
+        let root = Path::new(".");
+        assert!(!is_leak(root, "assets/talkdnd-assets-core-v1.zip"));
+        assert!(!is_leak(root, "assets/README.md"));
+        assert!(is_leak(root, "assets/book.pdf"));
+        assert!(is_leak(root, "assets/sub/talkdnd-assets-core-v1.zip"));
+        assert!(is_leak(root, "assets/other.zip"));
+        assert!(is_leak(root, "assets/notes.md"));
+        assert!(is_leak(root, "assets/map.png"));
     }
 }
