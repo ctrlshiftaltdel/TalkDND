@@ -1,0 +1,135 @@
+{
+  "schema": "../../bundled-assets-v2.schema.json",
+  "valid": [
+    {
+      "file": "valid/manifest-rules-valid.json",
+      "branch": "manifest",
+      "expect": "pass"
+    },
+    {
+      "file": "valid/manifest-adventure-valid.json",
+      "branch": "manifest",
+      "expect": "pass"
+    },
+    {
+      "file": "valid/visual-prompts-valid.json",
+      "branch": "visual",
+      "expect": "pass"
+    },
+    {
+      "file": "valid/map-25d-valid.json",
+      "branch": "map",
+      "expect": "pass"
+    },
+    {
+      "file": "valid/map-topology-valid.json",
+      "branch": "topology",
+      "expect": "pass"
+    },
+    {
+      "file": "valid/handout-text-valid.json",
+      "branch": "text",
+      "expect": "pass"
+    }
+  ],
+  "invalid": [
+    {
+      "file": "invalid/dup-key-manifest.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "parser",
+      "reason": "Duplicate JSON key 'schema_version'"
+    },
+    {
+      "file": "invalid/unknown-field-visual.json",
+      "branch": "visual",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "additionalProperties: false violated"
+    },
+    {
+      "file": "invalid/missing-secret-map-room.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "Missing required 'secret' on room"
+    },
+    {
+      "file": "invalid/secret-door-false.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "secret_door must have secret: true"
+    },
+    {
+      "file": "invalid/trap-secret-false.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "trap must have secret: true"
+    },
+    {
+      "file": "invalid/alarm-secret-false.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "alarm must have secret: true"
+    },
+    {
+      "file": "invalid/dangling-topology-endpoint.json",
+      "branch": "topology",
+      "expect": "reject",
+      "reject_layer": "semantic",
+      "reason": "Edge 'to' references non-existent node 'n-nonexistent'"
+    },
+    {
+      "file": "invalid/invalid-legacy-pair-id-only.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "legacy_id non-null requires non-null legacy_sha256"
+    },
+    {
+      "file": "invalid/invalid-legacy-pair-sha-only.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "legacy_id null requires legacy_sha256 null"
+    },
+    {
+      "file": "invalid/invalid-v01-version.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "schema_version must be integer const 1"
+    },
+    {
+      "file": "invalid/invalid-permit-svg-with-image-id.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "format='svg' requires image_id: null"
+    },
+    {
+      "file": "invalid/invalid-rules-with-combat-coverage.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "category='rules' forbids combat_coverage"
+    },
+    {
+      "file": "invalid/invalid-handout-line-count-mismatch.json",
+      "branch": "text",
+      "expect": "reject",
+      "reject_layer": "semantic",
+      "reason": "line_count (2) != len(verbatim_text) (3)"
+    },
+    {
+      "file": "invalid/invalid-map-portal-off-wall.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "semantic",
+      "reason": "Portal segment [16,16]-[24,16] does not lie on wall w-c-mid ([40,0]-[40,48])"
+    }
+  ]
+}

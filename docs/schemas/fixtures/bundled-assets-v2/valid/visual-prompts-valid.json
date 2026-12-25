@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "kind": "visual-prompts",
+  "book_id": "synth-rules-2024",
+  "entries": [
+    {
+      "asset_id": "p0010-a1",
+      "page": 10,
+      "entity_id": "stone-automaton",
+      "subject_type": "creature",
+      "anatomy_and_scale": "Tall quadruped construct of fitted basalt blocks, shoulder height roughly twice a human.",
+      "materials_and_colors": "Matte charcoal stone with weathered bronze rivets and faint amber seams.",
+      "gear_and_pose": "Braced forward on front limbs, right foreleg raised mid-stride.",
+      "lighting_and_mood": "Cool overcast skylight from above with warm torch glow along the lower joints.",
+      "composition": "Full-body three-quarter view centered against a plain misty archway.",
+      "dm_narration_cn": "一尊由深灰玄武岩块拼接而成的四足构装体立在拱门前，青铜铆钉斑驳，石缝间透出微弱的琥珀光。",
+      "reconstruction_prompt_en": "Full-body three-quarter illustration of a single tall basalt quadruped construct with bronze rivets, faint amber seams, braced mid-stride under cool overhead light against a misty stone archway, no text.",
+      "cannot_replace_reason": null
+    },
+    {
+      "asset_id": "p0012-a2",
+      "page": 12,
+      "entity_id": "brass-astrolabe",
+      "subject_type": "item",
+      "anatomy_and_scale": "Handheld circular astrolabe with three nested rings.",
+      "materials_and_colors": "Tarnished brass rings with engraved geometric ticks.",
+      "gear_and_pose": "Resting flat on a wooden table.",
+      "lighting_and_mood": "Warm directional candlelight from the left.",
+      "composition": "Close-up top-down still life.",
+      "dm_narration_cn": "桌面上静放着一只三环嵌套的旧黄铜星盘，环面刻满细密刻度，在烛光下泛着柔和暗金。",
+      "reconstruction_prompt_en": "Close-up top-down illustration of a single tarnished brass three-ring astrolabe resting on a dark wooden table, warm candlelight from left, no text.",
+      "cannot_replace_reason": "Engraved dial markings are referenced as a visual puzzle prop."
+    }
+  ]
+}

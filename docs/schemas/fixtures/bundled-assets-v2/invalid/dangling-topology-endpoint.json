@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "kind": "map-topology",
+  "book_id": "synth-rules-2024",
+  "asset_id": "p0055-m1",
+  "page": 55,
+  "projection": "isometric",
+  "nodes": [
+    {
+      "id": "n-upper-hall",
+      "secret": false,
+      "name": "Upper Hall",
+      "level": "lvl-2",
+      "elevation_ft": 20,
+      "external": null,
+      "dm_notes": ""
+    },
+    {
+      "id": "n-lower-vault",
+      "secret": false,
+      "name": "Lower Vault",
+      "level": "lvl-1",
+      "elevation_ft": 0,
+      "external": null,
+      "dm_notes": "Locked iron gate."
+    },
+    {
+      "id": "n-exit-courtyard",
+      "secret": false,
+      "name": "Courtyard Exit",
+      "level": null,
+      "elevation_ft": null,
+      "external": {
+        "asset_id": "p0042-m1",
+        "node_id": "r-g1"
+      },
+      "dm_notes": "Leads to ground floor."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-1",
+      "secret": false,
+      "from": "n-lower-vault",
+      "to": "n-upper-hall",
+      "kind": "stairs",
+      "direction": "both",
+      "delta_ft": 20,
+      "dm_notes": "Spiral stair."
+    },
+    {
+      "id": "e-2",
+      "secret": false,
+      "from": "n-lower-vault",
+      "to": "n-exit-courtyard",
+      "kind": "passage",
+      "direction": "both",
+      "delta_ft": null,
+      "dm_notes": "Sloped tunnel."
+    },
+    {
+      "id": "e-dangling",
+      "secret": false,
+      "from": "n-lower-vault",
+      "to": "n-nonexistent",
+      "kind": "passage",
+      "direction": "forward",
+      "delta_ft": null,
+      "dm_notes": ""
+    }
+  ],
+  "dm_notes": "Synthetic isometric topology."
+}
