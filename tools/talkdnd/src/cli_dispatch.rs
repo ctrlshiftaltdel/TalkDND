@@ -1,8 +1,8 @@
 //! Top-level CLI command dispatch.
 
 use crate::cli_defs::{
-    AdvancementCmd, AdventureCmd, CheckSubCmd, Cli, Cmd, HandoutCmd, IntegrityCmd, LibraryCmd,
-    LootCmd, OriginalCmd, OriginalPremiseCmd, RevealCmd, SecretCmd, SettingsCmd, XpCmd,
+    AdvancementCmd, AdventureCmd, AssetCmd, CheckSubCmd, Cli, Cmd, HandoutCmd, IntegrityCmd,
+    LibraryCmd, LootCmd, OriginalCmd, OriginalPremiseCmd, RevealCmd, SecretCmd, SettingsCmd, XpCmd,
 };
 use crate::cli_gate::knowledge_request;
 use crate::cli_helpers::{
@@ -803,6 +803,32 @@ pub(crate) fn dispatch(
         }
         Cmd::Options { ruleset } => print_options(&ruleset)?,
         Cmd::Data { cmd } => data_cmd(&root, cmd)?,
+        Cmd::Asset {
+            cmd: AssetCmd::List { json },
+        } => {
+            crate::asset::cmd_list(&root, json)?;
+        }
+        Cmd::Asset {
+            cmd:
+                AssetCmd::Install {
+                    id,
+                    from_dir,
+                    lock,
+                    repair,
+                },
+        } => {
+            crate::asset::cmd_install(&root, &id, from_dir.as_deref(), lock.as_deref(), repair)?;
+        }
+        Cmd::Asset {
+            cmd: AssetCmd::Verify { id, json },
+        } => {
+            crate::asset::cmd_verify(&root, id.as_deref(), json)?;
+        }
+        Cmd::Asset {
+            cmd: AssetCmd::Uninstall { id, force },
+        } => {
+            crate::asset::cmd_uninstall(&root, &id, force)?;
+        }
         Cmd::Library {
             cmd: LibraryCmd::Tidy { dry_run },
         } => {

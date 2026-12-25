@@ -1093,6 +1093,16 @@ pub static WRITERS: &[Writer] = &[
     ),
     writer!(
         Talkdnd,
+        "talkdnd:asset",
+        "talkdnd asset list|install|verify|uninstall",
+        "lib.rs::dispatch Cmd::Asset; asset.rs",
+        "bundled assets outside the save (.talkdnd/assets/, Rules/, Adventures/)",
+        ReadOnly,
+        "manages bundled assets outside the save, never modifies Saves/",
+        &["asset", "list"]
+    ),
+    writer!(
+        Talkdnd,
         "talkdnd:library",
         "talkdnd library tidy|merge|scan|packs|choose",
         "lib.rs::dispatch Cmd::Library; library.rs",

@@ -23,12 +23,17 @@
 ## 二、稳态维护准则
 
 1. **只响应真实维护需求**：仅处理真实跑团缺陷修复、隐私/防剧透回归、安全与依赖维护、以及文档漂移修正；不主动开启新 Feature Phase，不新增 CLI 子命令或第三方 crate 依赖（除非经所有者显式批准）。
-2. **核心红线不得违背**：
+2. **所有者批准的维护例外（授权数字资产内置计划 · 方案 A）**：依据 [BUNDLED-ASSETS-PLAN.md](BUNDLED-ASSETS-PLAN.md) 与 [PROJECT-CHARTER.md](PROJECT-CHARTER.md)（2026-12-23 决策），允许在稳态维护期按分阶段交付推进授权数字资产内置与精简计划：
+   - 制作端（`LetsPlay/tools/pdf2md/`）补齐解析/提图修复、发行模式严格门禁与离线白名单出包；
+   - 客户端新增 `talkdnd asset`（`list` / `install` / `verify` / `uninstall`）与标准库实现 `talkdnd-dev verify-bundle`，待 Phase 2 验收通过后按 [versioning.md](versioning.md) 以次版本同步四 crate 发版；
+   - 主 Release 仅保留程序、SRD、游玩骨架与 `LetsPlay/assets-lock.json`（已移除本地 FULL pack 附带步骤）；新增下载/解压 crate 须先经所有者审批。
+   - **不变式不放宽**：资产安装状态独立存放于 `LetsPlay/.talkdnd/assets/`，不改写 `Saves/`；下节全部冻结边界继续严格保持不动。
+3. **核心红线不得违背**：
    - 严守 [LetsPlay/](../LetsPlay/README.md) 自包含（不引用仓外路径）与 [LetsPlay/AGENTS.md](../LetsPlay/AGENTS.md) `<= 150` 行上限。
    - 严守隐私与版权边界：绝不提交本地规则书、FULL pack、个人存档或 `dm-secrets.md`。
    - `tools/combat-sim/src` 维持只读属性（编辑前 `chmod u+w`，验证后恢复 `chmod a-w`）。
    - 绝不弱化、跳过或删除测试断言；写入文档的 SHA、测试数与验收分值必须来自真实命令输出。
-3. **补丁发版流程**：每次缺陷修复通过 PR 合入 `main` 且三平台 CI 全绿；需发布补丁版本（`v1.26.x`）时同步根 `Cargo.toml` / `Cargo.lock`、`CHANGELOG.md` 与治理文档，完成隔离 53-EU 复跑后在 `main` 打标签推送触发 `.github/workflows/release.yml`。
+4. **补丁发版流程**：每次缺陷修复通过 PR 合入 `main` 且三平台 CI 全绿；需发布补丁版本（`v1.26.x`）时同步根 `Cargo.toml` / `Cargo.lock`、`CHANGELOG.md` 与治理文档，完成隔离 53-EU 复跑后在 `main` 打标签推送触发 `.github/workflows/release.yml`。
 
 ---
 

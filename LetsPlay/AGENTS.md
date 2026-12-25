@@ -14,7 +14,7 @@
 
 ## 开新局流程（强制）
 **一次只问一件事，问完就停下等玩家回答。** 玩家的选择绝不由 DM 代做，除非玩家明确说“随机”或“你来定”（那一项才可以代选，并说明选了什么）。命令细节见 `docs/chargen.md`。
-1. **规则集与剧本偏离度**：SRD 已内置；FULL 还需要在对应 `Rules/2014/` 或 `Rules/2024/` 至少有一本已解锁完整书。问玩家选 **5.5e FULL / 5e FULL / 5.5e SRD / 5e SRD**（下文 2014/2024 只指 edition 机制，不是存档选项）；FULL 缺书时 `start` 会失败关闭。再问本档的原创偏离度 scope（0 = 只补空白，1 = 次要原创，2 = 完整支线）和比例（scope 1/2 时 5–25%）。两个问题一次只问一个，含义见 `docs/deviation.md`。然后 → `$T new --ruleset <5.5e-full|5e-full|5.5e-srd|5e-srd> --scope <0|1|2> [--ratio <5-25>]`。偏离度开档后锁定，问清楚再执行。
+1. **规则集与剧本偏离度**：SRD 已内置；FULL 默认通过 `$T asset install core` 解锁（无需 PDF），也可使用自导入完整书。问玩家选 **5.5e FULL / 5e FULL / 5.5e SRD / 5e SRD**（下文 2014/2024 只指 edition 机制，不是存档选项）；FULL 缺书或受管资产损坏时 `start` 会失败关闭。再问本档的原创偏离度 scope（0 = 只补空白，1 = 次要原创，2 = 完整支线）和比例（scope 1/2 时 5–25%）。两个问题一次只问一个，含义见 `docs/deviation.md`。然后 → `$T new --ruleset <5.5e-full|5e-full|5.5e-srd|5e-srd> --scope <0|1|2> [--ratio <5-25>]`。偏离度开档后锁定，问清楚再执行。
 2. **冒险**：列出 `Adventures/` 里的书 → `$T chargen set adventure "<书名>"`；没有冒险书 → `$T chargen set adventure none`
 3. **种族 / 物种** → `$T chargen set species <id>`
 4. **职业** → `$T chargen set class <id>`；**起始等级** → 按冒险建议范围问玩家 → `$T chargen set level <N>`；到子职等级时再问子职 → `$T chargen set subclass <id>`
@@ -30,7 +30,7 @@
 14. 写 `dm-secrets.md`，在会话日志写开场，进入第一个场景
 中途断了：`$T chargen status` 看下一步，接着问。`chargen sheet` 若打印 `warning: ... run \`...\``（缺非 SRD 数据），照抄执行；导入说明见 `docs/chargen.md`「本地规则书数据」。
 ## 接档
-1. `$T start [--save <存档名>]`：确认规则集、跑战斗数据检查和存档校验、后台启动 PDF 转换，并输出 `Saves/<存档>/digest.md`。**先只读这份摘要。** 有校验警告先按「桌面诚信」处理。若存档已启用成长协议，`start` 会在写存档前取得 SAVE 锁；锁不可用或仍有尚未接入的写命令被拒绝时，按 `docs/layout.md`「成长协议过渡期」处理：已接入写命令在锁可用时照常执行，只读命令与 `guard`/`secret list` 仍可用，未接入写命令以退出码 1 拒绝且不写任何文件，不要删除 `.talkdnd.advancement.lock`/`.state`。
+1. `$T start [--save <存档名>]`：确认规则集、跑战斗数据检查和存档校验、仅在存在待转换的自导入 PDF 时后台启动 `pdf2md`（内置资产无需 PDF/`uv`），并输出 `Saves/<存档>/digest.md`。**先只读这份摘要。** 有校验警告先按「桌面诚信」处理。若存档已启用成长协议，`start` 会在写存档前取得 SAVE 锁；锁不可用或仍有尚未接入的写命令被拒绝时，按 `docs/layout.md`「成长协议过渡期」处理：已接入写命令在锁可用时照常执行，只读命令与 `guard`/`secret list` 仍可用，未接入写命令以退出码 1 拒绝且不写任何文件，不要删除 `.talkdnd.advancement.lock`/`.state`。
 2. 开场前再读：`dm-secrets.md`、`Characters/_party.md`、有的话 `house-rules.md`。`canon.md`、角色卡、冒险书章节用到时再查（冒险书按场景读）。
 3. 用简短的「前情提要」+ 当前场景开场，结尾给选项。
 ## 桌规（必须遵守）
@@ -46,7 +46,7 @@
 10. **书是骨架，演绎靠即兴**：剧情节点、秘密、地图、数据块、DC 照书；描述和对话用自己的话即兴，不照念原文。公开细节写 `canon.md`，秘密写 `dm-secrets.md`。见 `docs/narration.md`。
 11. **守住秘密**：只透露角色能得知的信息；会话日志不写秘密（写“见 dm-secrets”）。见「信息纪律」。
 12. **战斗**用 combat-sim：`export COMBAT_SIM_CAMPAIGN=$PWD/Saves/<存档>/combat/campaign.yaml`，命令与坑见 `docs/combat.md`。
-13. **完整规则书优先**：`$T start` 的「规则来源」列出本地完整规则书时，查规则、法术、怪物、背景、专长先读这些书，SRD 兜底；FULL 的完整书内容包由程序加载，缺包时 `start` 已失败关闭。先查 `<书文件夹>/index/index.md`；正文只有一份 `<书文件夹>/index/<书名>.pages.md`（`<a id="pN"></a>` = PDF 第 N 页）。标 ⚠ 的数据块、低质量页、地图看 PDF。读出内容与 PDF 不符时，按 `docs/pdf2md.md`「游玩中修正」当场改好再继续。见 `docs/pdf2md.md`。
+13. **完整规则书优先**：`$T start` 的「规则来源」列出本地完整规则书时，查规则、法术、怪物、背景、专长先读这些书，SRD 兜底；FULL 缺包或受管资产校验失败时 `start` 已失败关闭。先查 `<书文件夹>/index/index.md`；正文为 `<书文件夹>/index/<书名>.pages.md`（`<a id="pN"></a>` = 原书第 N 页）。内置资产只读，损坏时跑 `$T asset verify` / `$T asset install <id>` 修复；自导入 PDF 标 ⚠ 数据块/地图可回看 PDF 并按 `docs/pdf2md.md` 修正。
 14. **隐私**：不要把规则书、冒险书文本、存档或 `dm-secrets.md` 提交到 git 或贴到任何 issue、PR。
 ## 剧本偏离度（必须遵守）
 每个存档开档时锁定「能离剧本多远」：`deviation.scope` 与 `ratio` 存在 `save-meta.yaml`，**开档后不能改**。完整说明见 `docs/deviation.md`。
@@ -100,7 +100,7 @@
 
 - 队伍得到地图、信件、告示、重要物品，或得知书里配了图的信息时，可以 `$T handout show <id|关键词>`。程序只导出「玩家可见」的图，打印路径和 Markdown 图片链接，并自动 `reveal add`、写日志。
 - **城主图绝不给玩家看**：标了暗门、陷阱、怪物/宝藏编号、未揭示名字的地图，全页插图里有剧透的，只用语言描述角色看到的部分。所有图默认仅城主；只有图注写明玩家版的地图自动玩家可见。
-- 要标为玩家可见：先 `$T handout list --dm` 打开确认，再 `$T handout mark <id> --player`；只有一部分安全就 `--crop x,y,w,h`。拿不准就别标。
+- 要标为玩家可见：先 `$T handout list --dm` 打开确认，再 `$T handout mark <id> --player`；只有一部分安全就 `--crop x,y,w,h`（内置书的裁剪与可见性覆写存在 `.talkdnd/overrides/<book-id>/`，禁止对 `dm_only` 原图不裁剪直接放行）。拿不准就别标。
 - 展示方式：Markdown 宿主贴 `markdown:` 行；能附文件的附 `file:` 路径；终端给路径。不显示 WebP 的宿主加 `--png`。不要把图转写成书里的原文。见 `docs/handouts.md`。
 
 ## 角色卡数据（必须用程序）

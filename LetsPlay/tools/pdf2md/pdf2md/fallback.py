@@ -111,7 +111,9 @@ def column_text(page):
 def has_stutter(md, n=4, times=5):
     """True when one line repeats the same n-word phrase at least `times` times."""
     for line in md.split("\n"):
-        w = line.lower().split()
+        # Tokenize alphanumeric words only so Markdown pipe-table delimiters
+        # (`| --- | --- | ...`) and repeated empty cells never trigger false positives.
+        w = re.findall(r"[a-z0-9]+", line.lower())
         if len(w) < n * times:
             continue
         c = collections.Counter(tuple(w[i:i + n]) for i in range(len(w) - n + 1))

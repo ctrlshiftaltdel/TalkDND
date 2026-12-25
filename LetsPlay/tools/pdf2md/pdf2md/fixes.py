@@ -32,23 +32,27 @@ def backup(book_dir, reason):
     return dst
 
 
-def header(sha256, tool, engine):
-    return f"<!-- pdf2md-fix sha256={sha256} tool={tool} engine={engine} -->\n"
+def header(sha256, tool, engine, extra=None):
+    parts = [f"sha256={sha256}", f"tool={tool}", f"engine={engine}"]
+    for k, v in (extra or {}).items():
+        if v is not None and v != "":
+            parts.append(f"{k}={v}")
+    return f"<!-- pdf2md-fix {' '.join(parts)} -->\n"
 
 
 def read_fix(path):
     with open(path, encoding="utf-8") as f:
         text = f.read()
     m = HEADER_RE.match(text)
-    meta = dict(kv.split("=", 1) for kv in m.group(1).split()) if m else {}
+    meta = dict(kv.split("=", 1) for kv in m.group(1).split() if "=" in kv) if m else {}
     return meta, text[m.end():] if m else text
 
 
-def write_fix(path, sha256, tool, engine, md):
+def write_fix(path, sha256, tool, engine, md, extra=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        f.write(header(sha256, tool, engine) + md.rstrip() + "\n")
+        f.write(header(sha256, tool, engine, extra=extra) + md.rstrip() + "\n")
     os.replace(tmp, path)
 
 
@@ -65,6 +69,63 @@ def load_fixes(book_dir, sha256):
         if meta.get("sha256") == sha256:
             out[int(m.group(1))] = md
     return out
+
+
+def validate_release_fixes(book_dir, sha256):
+    """Validate every stored fix under `fixes/pNNNN.md` against §4.2 release rules.
+
+    Rejects:
+      - stale fixes (pdf sha256 mismatch)
+      - plain manual `fix` entries lacking `mode=release`
+      - missing or mismatched `output_sha256` (tampered/forged body)
+      - missing matching `accepted` record in `fixes/release-decisions.jsonl`
+
+    Returns `(valid_fixes_by_page, errors)`.
+    """
+    import hashlib
+    import json
+
+    d = os.path.join(book_dir, "fixes")
+    valid, errors = {}, []
+    if not os.path.isdir(d):
+        return valid, errors
+
+    decisions = {}
+    dec_path = os.path.join(d, "release-decisions.jsonl")
+    if os.path.isfile(dec_path):
+        with open(dec_path, encoding="utf-8") as f:
+            for ln in f:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                try:
+                    rec = json.loads(ln)
+                except ValueError:
+                    continue
+                if rec.get("status") == "accepted" and rec.get("mode") == "release":
+                    decisions[(rec.get("page"), rec.get("output_sha256"))] = rec
+
+    for name in sorted(os.listdir(d)):
+        m = re.fullmatch(r"p(\d{4})\.md", name)
+        if not m:
+            continue
+        p = int(m.group(1))
+        meta, md = read_fix(os.path.join(d, name))
+        if meta.get("sha256") != sha256:
+            errors.append(f"p.{p}: stale fix (pdf sha256 mismatch)")
+            continue
+        if meta.get("mode") != "release" or meta.get("verdict") != "accepted":
+            errors.append(f"p.{p}: fix was not approved by release gate (mode={meta.get('mode')!r})")
+            continue
+        actual_sha = hashlib.sha256((md.rstrip() + "\n").encode("utf-8")).hexdigest()
+        if meta.get("output_sha256") != actual_sha:
+            errors.append(f"p.{p}: output_sha256 mismatch (header vs body)")
+            continue
+        if (p, actual_sha) not in decisions:
+            errors.append(f"p.{p}: missing accepted decision record in release-decisions.jsonl")
+            continue
+        valid[p] = md
+    return valid, errors
 
 
 IMG_RE = re.compile(r"!\[[^\]]*\]\(img/[^)]+\)")

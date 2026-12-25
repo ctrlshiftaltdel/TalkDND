@@ -148,6 +148,7 @@ pub(crate) fn gate_entry(cli: &Cli) -> &'static str {
             travel::Cmd::Commit { .. } => "talkdnd:time-write",
         },
         Cmd::Oracle { .. } => "talkdnd:oracle",
+        Cmd::Asset { .. } => "talkdnd:asset",
         Cmd::Library { .. } => "talkdnd:library",
         Cmd::Data { cmd } => match cmd {
             DataCmd::Status { .. } => "talkdnd:data-status",

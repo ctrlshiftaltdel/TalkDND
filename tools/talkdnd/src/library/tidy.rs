@@ -331,6 +331,8 @@ struct Tidy<'a> {
     claimed: Vec<PathBuf>,
     /// Sources already moved in this run.
     gone: Vec<PathBuf>,
+    /// Managed bundled asset directories excluded from tidy.
+    managed: std::collections::BTreeSet<String>,
 }
 
 impl Tidy<'_> {
@@ -380,6 +382,9 @@ impl Tidy<'_> {
             if self.gone.iter().any(|g| book.starts_with(g)) {
                 continue;
             }
+            if self.is_managed(&book) {
+                continue;
+            }
             let key = name_of(&book);
             for d in sorted_entries(&book.join(LEGACY_INDEX_DIR)) {
                 if !is_index_dir(&d) {
@@ -424,11 +429,24 @@ impl Tidy<'_> {
         Ok(())
     }
 
+    fn is_managed(&self, dir: &Path) -> bool {
+        let key = rel(self.root, dir).trim_end_matches('/').to_string();
+        self.managed.contains(&key) || dir.join("book.manifest.json").is_file()
+    }
+
     fn pdf(&mut self, cat: &Path, pdf: &Path) -> Result<()> {
         let stem = stem_of(pdf);
         let key = slug(&stem);
         let dest_dir = cat.join(&key);
         let parent = pdf.parent().unwrap_or(cat).to_path_buf();
+        if self.is_managed(&parent) || self.is_managed(&dest_dir) {
+            self.warn(format!(
+                "`{}` 涉及受管内置资产目录 `{}`，书库整理已跳过，请勿把自备 PDF 放进受管目录",
+                rel(self.root, pdf),
+                rel_dir(self.root, &dest_dir)
+            ));
+            return Ok(());
+        }
         if parent == dest_dir {
             return Ok(());
         }
@@ -512,6 +530,11 @@ impl Tidy<'_> {
     /// Delete page-less reader editions where the paged edition exists.
     fn readers(&mut self, cat: &Path) -> Result<()> {
         for (_, d) in category_indexes(cat) {
+            if let Some(book_dir) = d.parent() {
+                if self.is_managed(book_dir) {
+                    continue;
+                }
+            }
             let stem = index_stem(&d);
             let reader = d.join(format!("{stem}.md"));
             let paged = d.join(format!("{stem}.pages.md"));
@@ -572,6 +595,7 @@ pub fn tidy(root: &Path, dry_run: bool) -> Result<TidyReport> {
         },
         claimed: Vec::new(),
         gone: Vec::new(),
+        managed: crate::asset::managed_book_dirs(root),
     };
     if pdf2md_busy(root) {
         t.report.skipped =

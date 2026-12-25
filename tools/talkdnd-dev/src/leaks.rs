@@ -53,11 +53,15 @@ pub fn scan(root: &Path) -> Result<Vec<String>, String> {
 }
 
 pub fn is_leak(root: &Path, rel: &str) -> bool {
+    if rel == "LetsPlay/assets-lock.json" {
+        return false;
+    }
     book_container(rel)
         || book_image(rel)
         || private_tree(rel)
         || full_pack(rel)
         || disallowed_packs_entry(rel)
+        || disallowed_assets_entry(rel)
         || non_srd_monster(rel)
         || secret_basename(rel)
         || disallowed_rules_markdown(rel)
@@ -159,6 +163,20 @@ fn disallowed_packs_entry(path: &str) -> bool {
     !(direct_child && base.starts_with("srd-") && base.ends_with(".pack.json"))
 }
 
+fn disallowed_assets_entry(path: &str) -> bool {
+    let Some(rest) = path.strip_prefix("assets/") else {
+        return false;
+    };
+    if rest == "README.md" {
+        return false;
+    }
+    let direct_child = !rest.contains('/');
+    !(direct_child
+        && rest.starts_with("talkdnd-assets-")
+        && rest.ends_with(".zip")
+        && rest.len() > "talkdnd-assets-.zip".len())
+}
+
 fn non_srd_monster(path: &str) -> bool {
     matches!(
         path,
@@ -245,4 +263,35 @@ fn ends_with_lower_or_upper(value: &str, ext: &str) -> bool {
     }
     tail.iter().all(|byte| byte.is_ascii_lowercase())
         || tail.iter().all(|byte| byte.is_ascii_uppercase())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allows_assets_lock_and_blocks_licensed_payloads() {
+        let root = Path::new(".");
+        assert!(!is_leak(root, "LetsPlay/assets-lock.json"));
+        assert!(is_leak(
+            root,
+            "LetsPlay/Rules/packs/full-2014-phb.pack.json"
+        ));
+        assert!(is_leak(
+            root,
+            "LetsPlay/Rules/2014/players-handbook-2014/index/phb.pages.md"
+        ));
+    }
+
+    #[test]
+    fn assets_directory_whitelist_guard() {
+        let root = Path::new(".");
+        assert!(!is_leak(root, "assets/talkdnd-assets-core-v1.zip"));
+        assert!(!is_leak(root, "assets/README.md"));
+        assert!(is_leak(root, "assets/book.pdf"));
+        assert!(is_leak(root, "assets/sub/talkdnd-assets-core-v1.zip"));
+        assert!(is_leak(root, "assets/other.zip"));
+        assert!(is_leak(root, "assets/notes.md"));
+        assert!(is_leak(root, "assets/map.png"));
+    }
 }

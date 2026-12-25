@@ -124,6 +124,29 @@ jobs:
       - name: Check LetsPlay stays self-contained
         run: cargo run --package talkdnd-dev -- check-letsplay
 
+  verify-bundle:
+    name: verify-bundle (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build talkdnd and combat-sim
+        run: cargo build --package talkdnd --package combat-sim
+
+      - name: Verify bundled assets
+        run: cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+
   pdf2md:
     name: pdf2md (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

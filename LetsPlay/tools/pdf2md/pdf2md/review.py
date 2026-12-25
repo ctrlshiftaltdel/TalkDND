@@ -262,19 +262,30 @@ def clean_output(text, p):
     return t
 
 
-def judge(before, after, new_text=""):
+def judge(before, after, new_text="", strict=False, old_text="", ocr_ref_override=None, removed_images=None):
     """Accept when scores do not regress, with a soft exception for structured pages.
 
-    Hard reject:
-      - unknown/1k rises
-      - words fall below WORD_FLOOR_HARD of before
-    Soft accept (recall may drop by up to RECALL_SOFT_DROP):
-      - unknown/1k improves (strictly decreases)
-      - words stay ≥ WORD_FLOOR_SOFT of before
-      - badness does not worsen
-      - page has a `statblock` flag or structure markers in the new text
-    Otherwise any recall drop rejects.
+    When ``strict=True`` (release mode, §4.2):
+      - Any recall regression is rejected unless ``ocr_ref_override`` documents an
+        OCR text-layer error with independent visual verification.
+      - Missing reference layer (recall is None) requires ``ocr_ref_override`` with
+        ``visual_verified=True`` (never treated as full score).
+      - Any unknown/1k increase is rejected.
+      - Abnormal shortening (< 0.92 of words when before >= 30, or < 0.50) is rejected.
+      - Unexplained structural regressions (lost page anchor, lost image links not
+        listed in ``removed_images``, increased table_issues / sus_heads / interleaved /
+        stutter, or residual ``<!-- check PDF -->`` / ``<!-- inferred: -->``) are rejected.
     """
+    if strict:
+        return judge_release(
+            before,
+            after,
+            old_text=old_text,
+            new_text=new_text,
+            ocr_ref_override=ocr_ref_override,
+            removed_images=removed_images,
+        )
+
     reasons = []
     if after["unknown_1k"] > before["unknown_1k"]:
         reasons.append(f"unknown/1k {before['unknown_1k']} -> {after['unknown_1k']}")
@@ -299,6 +310,142 @@ def judge(before, after, new_text=""):
         if not soft:
             reasons.append(f"recall {before['recall']} -> {after['recall']}")
     return not reasons, reasons
+
+
+RELEASE_WORD_FLOOR = 0.92
+_IMG_REF_RE = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
+
+
+def judge_release(before, after, old_text="", new_text="", ocr_ref_override=None, removed_images=None):
+    """Strict release-mode gate (§4.2). Returns (ok, reasons)."""
+    reasons = []
+    override = ocr_ref_override or {}
+    has_visual_override = bool(override.get("visual_verified") and override.get("reason"))
+
+    # 1. Unknown/1k must never rise
+    if after["unknown_1k"] > before["unknown_1k"]:
+        reasons.append(f"unknown/1k rose {before['unknown_1k']} -> {after['unknown_1k']}")
+
+    # 2. Abnormal shortening
+    if before["words"] >= 30:
+        if after["words"] < RELEASE_WORD_FLOOR * before["words"] and not has_visual_override:
+            reasons.append(f"abnormal shortening words {before['words']} -> {after['words']}")
+    elif before["words"] > 0 and after["words"] < WORD_FLOOR_HARD * before["words"] and not has_visual_override:
+        reasons.append(f"words {before['words']} -> {after['words']}")
+
+    # 3. Recall regression or missing reference layer
+    if before["recall"] is None or after["recall"] is None:
+        if not has_visual_override:
+            reasons.append("reference layer unavailable: requires independent visual verification")
+    elif after["recall"] < before["recall"]:
+        if not (has_visual_override and override.get("ref_ocr_error")):
+            reasons.append(f"recall dropped {before['recall']} -> {after['recall']}")
+
+    # 4. Residual unresolved markers
+    if after.get("check_pdf", 0) > 0:
+        reasons.append(f"residual check_pdf markers ({after['check_pdf']})")
+    if after.get("inferred", 0) > 0:
+        reasons.append(f"residual unverified inferred markers ({after['inferred']})")
+
+    # 5. Structural regressions
+    if after.get("table_issues", 0) > before.get("table_issues", 0):
+        reasons.append(f"table_issues {before.get('table_issues', 0)} -> {after.get('table_issues', 0)}")
+    if after.get("sus_heads", 0) > before.get("sus_heads", 0):
+        reasons.append(f"sus_heads {before.get('sus_heads', 0)} -> {after.get('sus_heads', 0)}")
+    if after.get("interleaved", 0) > before.get("interleaved", 0):
+        reasons.append(f"interleaved {before.get('interleaved', 0)} -> {after.get('interleaved', 0)}")
+    if after.get("stutter") and not before.get("stutter"):
+        reasons.append("introduced stutter")
+
+    # 6. Anchor & image link preservation
+    if old_text:
+        old_anchors = audit.ANCHOR_RE.findall(old_text)
+        new_anchors = audit.ANCHOR_RE.findall(new_text or "")
+        if old_anchors and old_anchors != new_anchors:
+            reasons.append(f"page anchors changed {old_anchors} -> {new_anchors}")
+        allowed_rm = set(removed_images or [])
+        old_imgs = set(_IMG_REF_RE.findall(old_text))
+        new_imgs = set(_IMG_REF_RE.findall(new_text or ""))
+        lost_imgs = sorted(old_imgs - new_imgs - allowed_rm)
+        if lost_imgs:
+            reasons.append(f"unexplained removed image links: {', '.join(lost_imgs)}")
+
+    return not reasons, reasons
+
+
+def apply_release_candidate(
+    book_dir,
+    page,
+    pdf_sha256,
+    before_score,
+    after_score,
+    old_text,
+    new_text,
+    evidence="",
+    engine="release-review",
+    ocr_ref_override=None,
+    removed_images=None,
+):
+    """Evaluate a release candidate with `judge_release`.
+
+    - Accepted: writes `fixes/pNNNN.md` with release header (input/output sha256)
+      and appends decision to `fixes/release-decisions.jsonl`.
+    - Rejected: quarantines candidate under `fixes/rejected/pNNNN.md`, never
+      overwriting an existing valid `fixes/pNNNN.md`.
+    """
+    import hashlib
+
+    ok, reasons = judge_release(
+        before_score,
+        after_score,
+        old_text=old_text,
+        new_text=new_text,
+        ocr_ref_override=ocr_ref_override,
+        removed_images=removed_images,
+    )
+    in_sha = hashlib.sha256((old_text or "").encode("utf-8")).hexdigest()
+    body_norm = (new_text or "").rstrip() + "\n"
+    out_sha = hashlib.sha256(body_norm.encode("utf-8")).hexdigest()
+    rec = {
+        "page": page,
+        "engine": engine,
+        "mode": "release",
+        "pdf_sha256": pdf_sha256,
+        "input_sha256": in_sha,
+        "output_sha256": out_sha,
+        "status": "accepted" if ok else "rejected",
+        "reasons": reasons,
+        "evidence": evidence,
+        "ocr_ref_override": ocr_ref_override,
+        "before": before_score,
+        "after": after_score,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    if ok:
+        dst = os.path.join(book_dir, "fixes", "p%04d.md" % page)
+        fixes.write_fix(
+            dst,
+            pdf_sha256,
+            VERSION,
+            engine,
+            new_text,
+            extra={"mode": "release", "input_sha256": in_sha, "output_sha256": out_sha, "verdict": "accepted"},
+        )
+    else:
+        rej = os.path.join(book_dir, "fixes", "rejected", "p%04d.md" % page)
+        fixes.write_fix(
+            rej,
+            pdf_sha256,
+            VERSION,
+            engine,
+            new_text,
+            extra={"mode": "release", "input_sha256": in_sha, "output_sha256": out_sha, "verdict": "rejected"},
+        )
+    dec_log = os.path.join(book_dir, "fixes", "release-decisions.jsonl")
+    os.makedirs(os.path.dirname(dec_log), exist_ok=True)
+    with open(dec_log, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return rec
 
 
 def _accept(book, p, engine, new, rec):

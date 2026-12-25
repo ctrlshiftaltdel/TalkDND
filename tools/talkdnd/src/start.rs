@@ -203,14 +203,81 @@ fn content_key(root: &Path, save: &Path, bin: &Path, manifest: &Path) -> String 
     format!("{:x}", hash.finalize())
 }
 
-/// Starts pdf2md in the background. Never waits: a missing `uv` shows up as a
-/// spawn error in the digest instead of a blocking `uv --version` probe.
+/// Collect self-imported (unmanaged) PDFs that do not yet have a converted
+/// `.pages.md` index. Managed bundled asset directories are excluded.
+fn pending_self_imported_pdfs(root: &Path) -> Vec<String> {
+    let managed = crate::asset::managed_book_dirs(root);
+    let mut pending = Vec::new();
+    let mut categories = vec![root.join("Adventures")];
+    for ed in crate::library::EDITIONS {
+        categories.push(root.join("Rules").join(ed));
+    }
+    for cat in categories {
+        if !cat.is_dir() {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&cat) else {
+            continue;
+        };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            let name = p
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            if p.is_file() && name.to_ascii_lowercase().ends_with(".pdf") {
+                pending.push(rel_root(root, &p));
+                continue;
+            }
+            if p.is_dir() {
+                let rel = rel_root(root, &p);
+                let key = rel.trim_end_matches('/');
+                if managed.contains(key) || p.join("book.manifest.json").is_file() {
+                    continue;
+                }
+                let has_pdf = fs::read_dir(&p).into_iter().flatten().flatten().any(|e| {
+                    e.path().is_file()
+                        && e.file_name()
+                            .to_string_lossy()
+                            .to_ascii_lowercase()
+                            .ends_with(".pdf")
+                });
+                if !has_pdf {
+                    continue;
+                }
+                let has_pages = crate::library::book_indexes(&p)
+                    .iter()
+                    .any(|d| crate::library::paged_markdown(d).is_some());
+                if !has_pages {
+                    pending.push(format!("{key}/"));
+                }
+            }
+        }
+    }
+    pending.sort();
+    pending
+}
+
+/// Starts pdf2md in the background only when unmanaged self-imported PDFs
+/// await conversion. Missing `uv` warns only for those self-imported books
+/// and never blocks bundled-asset play.
 pub fn kick_pdf2md(root: &Path) -> String {
     if std::env::var_os("TALKDND_NO_PDF2MD").is_some() {
         return "skipped (TALKDND_NO_PDF2MD)".into();
     }
+    let pending = pending_self_imported_pdfs(root);
+    if pending.is_empty() {
+        return "skipped (no self-imported PDFs pending conversion)".into();
+    }
     if !root.join("tools/pdf2md/pyproject.toml").is_file() {
-        return "skipped (tools/pdf2md missing)".into();
+        return format!(
+            "skipped (tools/pdf2md missing; affects self-imported PDFs only: {})",
+            pending.join(", ")
+        );
     }
     let log = root.join("tools/pdf2md/.run.log");
     let out = fs::OpenOptions::new()
@@ -241,7 +308,10 @@ pub fn kick_pdf2md(root: &Path) -> String {
     }
     match cmd.spawn() {
         Ok(_) => "started in background (single instance; log tools/pdf2md/.run.log)".into(),
-        Err(e) => format!("not started: {e}"),
+        Err(e) => format!(
+            "not started (missing uv; affects self-imported PDFs only: {}): {e}",
+            pending.join(", ")
+        ),
     }
 }
 
@@ -593,6 +663,13 @@ pub fn digest_with(
     // Identify the player's full books from converted front matter, then load
     // only the matching full packs. Missing/ambiguous books keep SRD-only.
     let mut early_warnings = Vec::new();
+    match crate::asset::recover_incomplete_tx(root) {
+        Ok(Some(msg)) => early_warnings.push(format!("资产事务已自动回滚恢复：{msg}")),
+        Ok(None) => {}
+        Err(e) => early_warnings.push(format!(
+            "资产事务恢复失败：{e:#}（运行 `talkdnd asset verify` 查看）"
+        )),
+    }
     let books_scanned = match crate::library::scan_and_register(root) {
         Ok(_) => true,
         Err(e) => {
@@ -1115,6 +1192,78 @@ mod tests {
         .unwrap();
         let _ = content_check(&root, &save);
         assert_eq!(fs::read_to_string(&counter).unwrap().lines().count(), 2);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn start_syncing_campaign_packs_updates_integrity_without_false_warning() {
+        let root = temp_root("sync-integrity");
+        let save = root.join("Saves/2030-03-04-01");
+        fs::write(
+            save.join("combat/campaign.yaml"),
+            "name: X\nruleset: \"5e-full\"\nlibrary: []\n",
+        )
+        .unwrap();
+        // Seed a minimal unlocked 2014 PHB full pack + registered book.
+        let pack_dir = root.join("Rules/packs");
+        fs::create_dir_all(&pack_dir).unwrap();
+        let pack = combat_sim::content::pack::ContentPack::new(
+            combat_sim::content::pack::PackMeta {
+                id: "full-2014-phb".into(),
+                name: Some("Full 2014 PHB".into()),
+                edition: "2014".into(),
+                source: Some("test".into()),
+                license: Some("licensed-bundled".into()),
+                distribution: combat_sim::content::Distribution::Full,
+                schema_version: combat_sim::content::pack::SCHEMA_VERSION,
+                content_hash: None,
+                created_at: None,
+                description: None,
+            },
+            combat_sim::content::schema::ContentFile::default(),
+        )
+        .unwrap();
+        fs::write(
+            pack_dir.join("full-2014-phb.pack.json"),
+            serde_json::to_string_pretty(&pack).unwrap(),
+        )
+        .unwrap();
+        let book_root = root.join("Rules/2014/2014-players-handbook");
+        let book_dir = book_root.join("index");
+        fs::create_dir_all(&book_dir).unwrap();
+        fs::write(book_root.join("phb.pdf"), "%PDF-1.4\n").unwrap();
+        fs::write(
+            book_dir.join("phb.pages.md"),
+            "<a id=\"p1\"></a>\nPlayer's Handbook\nFifth Edition\nDungeons & Dragons\nWizards of the Coast\n2014\n",
+        )
+        .unwrap();
+        // Establish clean integrity baseline just like `talkdnd new` does.
+        let r0 = crate::audit::audit(&save).unwrap();
+        assert!(r0.clean(), "{:?}", r0.lines());
+
+        // `start::digest` rewrites `combat/campaign.yaml` to add the unlocked
+        // full pack and must keep integrity clean (no false warning).
+        let d = digest(&root, &save, &Options { pdf2md: false }).unwrap();
+        let camp = fs::read_to_string(save.join("combat/campaign.yaml")).unwrap();
+        assert!(camp.contains("full-2014-phb.pack.json"), "{camp}");
+        assert!(
+            !d.contains("integrity:"),
+            "unexpected integrity warning after start:\n{d}"
+        );
+        assert!(crate::audit::audit(&save).unwrap().clean());
+
+        // A real hand edit to `combat/campaign.yaml` before `start` must still
+        // stay flagged (dirty files are never laundered).
+        fs::write(
+            save.join("combat/campaign.yaml"),
+            "name: HandEdited\nruleset: \"5e-full\"\nlibrary: []\n",
+        )
+        .unwrap();
+        let d2 = digest(&root, &save, &Options { pdf2md: false }).unwrap();
+        assert!(
+            d2.contains("integrity: combat/campaign.yaml: changed outside the tools"),
+            "hand edit was laundered:\n{d2}"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

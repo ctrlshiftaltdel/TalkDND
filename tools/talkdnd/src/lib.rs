@@ -21,6 +21,7 @@ pub mod advancement_sidecar;
 pub mod advancement_submit;
 pub mod advancement_validation;
 pub mod adventure;
+pub mod asset;
 pub mod audit;
 pub mod bastion;
 pub mod bookindex;
@@ -317,6 +318,7 @@ fn run_game(root: &Path, cli: &Cli, created: &mut Option<PathBuf>) -> Result<()>
             | Cmd::Options { .. }
             | Cmd::Data { .. }
             | Cmd::Knowledge { .. }
+            | Cmd::Asset { .. }
             | Cmd::Library { .. }
             // The D commit publishes integrity.yaml itself; an outer audit
             // pass would double-book the same operation.
