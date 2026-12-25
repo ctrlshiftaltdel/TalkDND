@@ -1060,7 +1060,7 @@ fn extract_zip_safely(
 
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).context("read zip entry")?;
-        let raw_name = entry.name().to_string();
+        let raw_name = entry.name().context("read zip entry name")?.into_owned();
 
         // Check unix mode for symlinks / special files
         if entry.is_symlink() {
