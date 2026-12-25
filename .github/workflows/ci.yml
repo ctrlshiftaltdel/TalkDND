@@ -158,13 +158,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
 
       - name: Validate bundled-assets-v2 schema and synthetic fixtures
-        run: python docs/schemas/validate_bundled_assets_v2.py
+        run: cargo test --package talkdnd-dev --test contract_fixtures -- --nocapture
 
   pdf2md:
     name: pdf2md (${{ matrix.os }})
