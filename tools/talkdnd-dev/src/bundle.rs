@@ -1,25 +1,37 @@
 //! Offline verification of bundled licensed asset archives and lockfiles.
 //!
 //! Standard-library only (0 third-party dependencies). Inspects every `.zip`
-//! archive's central directory against the path whitelist (zero forbidden
-//! files, symlinks, traversals, or case collisions), then runs an isolated
-//! end-to-end check using matching-version `talkdnd` and `combat-sim` binaries:
+//! archive referenced by the lockfile against the path whitelist and ZIP
+//! security constraints (zero forbidden files, symlinks, traversals, case
+//! collisions, multi-disk, encryption, ZIP64, or LFH/CD mismatches), then runs
+//! an isolated end-to-end check using matching-version `talkdnd` and
+//! `combat-sim` binaries:
 //!   1. `talkdnd asset install all --from-dir <dir>`
-//!   2. `talkdnd asset verify --json`
+//!   2. `talkdnd asset verify --visual-report --json`
 //!   3. `talkdnd library scan` & `library packs`
 //!   4. `combat-sim content pack verify` (verifying non-empty FULL pack set)
 //!   5. `combat-sim content check` for both `5e-full` and `5.5e-full`.
 
-use std::collections::BTreeSet;
+pub mod json;
+pub mod visual;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::repo_root;
+use json::{parse_strict_json_str, sha256_hex, Json};
 
 const EOCD_SIG: [u8; 4] = [0x50, 0x4b, 0x05, 0x06];
 const CD_SIG: [u8; 4] = [0x50, 0x4b, 0x01, 0x02];
+const LFH_SIG: [u8; 4] = [0x50, 0x4b, 0x03, 0x04];
+
+pub const MAX_ZIP_ENTRIES: usize = 10_000;
+pub const MAX_ZIP_UNCOMPRESSED_BYTES: u64 = 2 * 1024 * 1024 * 1024; // 2 GiB
+pub const MAX_V2_ARCHIVE_BYTES: u64 = 50 * 1024 * 1024; // 50 MiB
+pub const MAX_V1_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024; // 256 MiB
 
 struct TempDirGuard(PathBuf);
 
@@ -27,6 +39,133 @@ impl Drop for TempDirGuard {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+struct LockedBundleSpec {
+    id: String,
+    expected_filename: Option<String>,
+    bytes: u64,
+    sha256: String,
+    has_v2_book: bool,
+    has_2014_pack: bool,
+    has_2024_pack: bool,
+}
+
+fn parse_lock_bundles(lock_text: &str) -> Result<Vec<LockedBundleSpec>, String> {
+    let doc =
+        parse_strict_json_str(lock_text).map_err(|e| format!("invalid assets-lock.json: {e}"))?;
+    let obj = doc
+        .as_obj()
+        .ok_or_else(|| "assets-lock.json root must be object".to_string())?;
+    let bundles = obj
+        .get("bundles")
+        .and_then(Json::as_arr)
+        .ok_or_else(|| "assets-lock.json missing bundles array".to_string())?;
+
+    let mut specs = Vec::with_capacity(bundles.len());
+    for (idx, b) in bundles.iter().enumerate() {
+        let bo = b
+            .as_obj()
+            .ok_or_else(|| format!("assets-lock.json bundles[{idx}] must be object"))?;
+        let id = bo
+            .get("id")
+            .and_then(Json::as_str)
+            .ok_or_else(|| format!("assets-lock.json bundles[{idx}] missing id"))?
+            .to_string();
+        let bytes = bo
+            .get("bytes")
+            .and_then(Json::as_i64)
+            .filter(|&v| v > 0)
+            .ok_or_else(|| format!("assets-lock.json bundle `{id}` invalid bytes"))?
+            as u64;
+        let sha256 = bo
+            .get("sha256")
+            .and_then(Json::as_str)
+            .filter(|s| visual::is_valid_sha(s))
+            .ok_or_else(|| format!("assets-lock.json bundle `{id}` invalid sha256"))?
+            .to_string();
+        let expected_filename = bo
+            .get("url")
+            .and_then(Json::as_str)
+            .and_then(|u| u.rsplit('/').next())
+            .filter(|s| s.ends_with(".zip"))
+            .map(ToString::to_string);
+
+        let mut has_v2_book = false;
+        let mut has_2014_pack = false;
+        let mut has_2024_pack = false;
+        if let Some(books) = bo.get("books").and_then(Json::as_arr) {
+            for bk in books {
+                if let Some(bko) = bk.as_obj() {
+                    if bko.get("manifest_schema").and_then(Json::as_i64) == Some(2) {
+                        has_v2_book = true;
+                    }
+                    if let Some(pid) = bko.get("pack_id").and_then(Json::as_str) {
+                        if pid.starts_with("full-2014-") {
+                            has_2014_pack = true;
+                        } else if pid.starts_with("full-2024-") {
+                            has_2024_pack = true;
+                        }
+                    }
+                }
+            }
+        }
+        specs.push(LockedBundleSpec {
+            id,
+            expected_filename,
+            bytes,
+            sha256,
+            has_v2_book,
+            has_2014_pack,
+            has_2024_pack,
+        });
+    }
+    Ok(specs)
+}
+
+fn resolve_locked_zips(
+    zip_dir: &Path,
+    specs: &[LockedBundleSpec],
+) -> Result<Vec<(PathBuf, bool)>, String> {
+    let all_zips = collect_zips(zip_dir)?;
+    let mut by_name: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for p in &all_zips {
+        if let Some(n) = p.file_name().and_then(|x| x.to_str()) {
+            by_name.insert(n.to_string(), p.clone());
+        }
+    }
+
+    let mut matched = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let mut found: Option<PathBuf> = None;
+        if let Some(ref fname) = spec.expected_filename {
+            if let Some(p) = by_name.get(fname) {
+                found = Some(p.clone());
+            }
+        }
+        if found.is_none() {
+            // Exact byte-length + SHA-256 fallback (never substring matching)
+            for p in &all_zips {
+                let meta = fs::metadata(p).map_err(|e| format!("stat {}: {e}", p.display()))?;
+                if meta.len() == spec.bytes {
+                    let bytes = fs::read(p).map_err(|e| format!("read {}: {e}", p.display()))?;
+                    if sha256_hex(&bytes) == spec.sha256 {
+                        found = Some(p.clone());
+                        break;
+                    }
+                }
+            }
+        }
+        let zip_path = found.ok_or_else(|| {
+            format!(
+                "locked bundle `{}` archive not found in {}",
+                spec.id,
+                zip_dir.display()
+            )
+        })?;
+        matched.push((zip_path, spec.has_v2_book));
+    }
+    Ok(matched)
 }
 
 pub fn run(args: &[String]) -> Result<u8, String> {
@@ -91,8 +230,9 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     }
     let lock_text =
         fs::read_to_string(&lock_path).map_err(|e| format!("read {}: {e}", lock_path.display()))?;
+    let lock_specs = parse_lock_bundles(&lock_text)?;
 
-    // Step 1: Audit every .zip archive in <dir> (or <dir>/archives if present)
+    // Step 1: Audit ONLY the .zip archives referenced by the lockfile (multi-gen safe)
     let mut zip_dir = dir.clone();
     let mut zips = collect_zips(&zip_dir)?;
     if zips.is_empty() && dir.join("archives").is_dir() {
@@ -103,9 +243,15 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         return Err(format!("no .zip archives found in {}", dir.display()));
     }
 
+    let locked_zips = resolve_locked_zips(&zip_dir, &lock_specs)?;
     let mut total_entries = 0usize;
-    for zip_path in &zips {
-        let count = audit_zip_whitelist(zip_path)?;
+    for (zip_path, is_v2) in &locked_zips {
+        let cap = if *is_v2 {
+            MAX_V2_ARCHIVE_BYTES
+        } else {
+            MAX_V1_ARCHIVE_BYTES
+        };
+        let count = audit_zip_whitelist_with_cap(zip_path, cap)?;
         total_entries += count;
         println!(
             "whitelist OK: {} ({count} entries)",
@@ -126,7 +272,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
 
     seed_isolated_play_root(&root, &iso_root, &lock_path)?;
 
-    // Step 4: Offline install & verify via talkdnd
+    // Step 4: Offline install & verify via talkdnd (--visual-report --json)
     run_checked(
         &talk,
         &[
@@ -147,16 +293,25 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             iso_root.to_str().unwrap_or_default(),
             "asset",
             "verify",
+            "--visual-report",
             "--json",
         ],
-        "talkdnd asset verify --json",
+        "talkdnd asset verify --visual-report --json",
     )?;
-    if !verify_out.contains("\"ok\": true") {
-        return Err(format!(
-            "talkdnd asset verify --json did not report ok=true:\n{verify_out}"
-        ));
+    let verify_json = parse_strict_json_str(&verify_out)
+        .map_err(|e| format!("talkdnd asset verify --visual-report --json invalid JSON: {e}"))?;
+    let verify_obj = verify_json
+        .as_obj()
+        .ok_or_else(|| "asset verify output root must be object".to_string())?;
+    if verify_obj.get("ok").and_then(Json::as_bool) != Some(true) {
+        return Err("talkdnd asset verify --visual-report --json reported ok != true".to_string());
     }
-    println!("asset install + verify OK");
+    if verify_obj.get("visual_report").and_then(Json::as_bool) != Some(true) {
+        return Err(
+            "talkdnd asset verify --visual-report --json missing visual_report=true".to_string(),
+        );
+    }
+    println!("asset install + verify (--visual-report) OK");
 
     run_checked(
         &talk,
@@ -180,17 +335,13 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     )?;
 
     // Step 5: Verify dual-edition combat-sim pack verify (non-empty) & content check
-    let has_2014_pack = lock_text.contains("full-2014-");
-    let has_2024_pack = lock_text.contains("full-2024-");
+    let has_2014_pack = lock_specs.iter().any(|s| s.has_2014_pack);
+    let has_2024_pack = lock_specs.iter().any(|s| s.has_2024_pack);
     if has_2014_pack && !packs_out.contains("full-2014-") {
-        return Err(format!(
-            "library packs did not list unlocked 2014 pack:\n{packs_out}"
-        ));
+        return Err("library packs did not list unlocked 2014 pack".to_string());
     }
     if has_2024_pack && !packs_out.contains("full-2024-") {
-        return Err(format!(
-            "library packs did not list unlocked 2024 pack:\n{packs_out}"
-        ));
+        return Err("library packs did not list unlocked 2024 pack".to_string());
     }
 
     for (enabled, ruleset, date, expected_prefix) in [
@@ -219,7 +370,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             .lines()
             .find_map(|l| l.trim().strip_prefix("created Saves/"))
             .map(str::trim)
-            .ok_or_else(|| format!("talkdnd new did not report save slot:\n{new_out}"))?;
+            .ok_or_else(|| format!("talkdnd new ({ruleset}) did not report save slot"))?;
 
         run_checked(
             &talk,
@@ -248,7 +399,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         )?;
         if !pv_out.contains(expected_prefix) {
             return Err(format!(
-                "combat-sim content pack verify ({ruleset}) did not load any `{expected_prefix}*` pack:\n{pv_out}"
+                "combat-sim content pack verify ({ruleset}) did not load any `{expected_prefix}*` pack"
             ));
         }
         let cc_out = run_checked(
@@ -258,7 +409,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         )?;
         if !cc_out.contains("content check: 0 error(s)") {
             return Err(format!(
-                "combat-sim content check ({ruleset}) did not report 0 error(s):\n{cc_out}"
+                "combat-sim content check ({ruleset}) did not report 0 error(s)"
             ));
         }
         println!("combat-sim {ruleset} pack verify + content check OK");
@@ -282,6 +433,22 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             }
             let manifest_text = fs::read_to_string(&manifest_path)
                 .map_err(|e| format!("read {}: {e}", manifest_path.display()))?;
+            let manifest_doc = parse_strict_json_str(&manifest_text)
+                .map_err(|e| format!("parse {}: {e}", manifest_path.display()))?;
+            if manifest_doc
+                .as_obj()
+                .and_then(|o| o.get("schema_version"))
+                .and_then(Json::as_i64)
+                == Some(2)
+            {
+                visual::validate_any_v2_json(&manifest_doc).map_err(|f| {
+                    format!(
+                        "v2 manifest semantic validation failed for {}: {:?}",
+                        manifest_path.display(),
+                        f.errors
+                    )
+                })?;
+            }
             let Some((status, editions)) = parse_adventure_combat_coverage(&manifest_text) else {
                 continue;
             };
@@ -342,9 +509,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     .lines()
                     .find_map(|l| l.trim().strip_prefix("created Saves/"))
                     .map(str::trim)
-                    .ok_or_else(|| {
-                        format!("talkdnd new ({slug}) did not report save slot:\n{new_out}")
-                    })?;
+                    .ok_or_else(|| format!("talkdnd new ({slug}) did not report save slot"))?;
 
                 let start_out = run_checked(
                     &talk,
@@ -360,7 +525,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 )?;
                 if start_out.contains("integrity:") {
                     return Err(format!(
-                        "talkdnd start ({slug}, {ruleset}) reported unexpected integrity warning:\n{start_out}"
+                        "talkdnd start ({slug}, {ruleset}) reported unexpected integrity warning"
                     ));
                 }
 
@@ -377,7 +542,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 )?;
                 if !cc_out.contains("content check: 0 error(s)") {
                     return Err(format!(
-                        "combat-sim content check ({slug}, {ruleset}) did not report 0 error(s):\n{cc_out}"
+                        "combat-sim content check ({slug}, {ruleset}) did not report 0 error(s)"
                     ));
                 }
                 println!(
@@ -389,7 +554,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
 
     println!(
         "verify-bundle PASSED ({} archive(s), {total_entries} entries, lock={})",
-        zips.len(),
+        locked_zips.len(),
         lock_path.file_name().unwrap_or_default().to_string_lossy()
     );
     Ok(0)
@@ -568,24 +733,77 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Redacts sensitive paths and caps error output so licensed prose or local
+/// home paths are never echoed in CI logs.
+pub fn redact_command_error(raw: &str) -> String {
+    let first_line = raw
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("(no stderr)");
+    let mut sanitized = String::with_capacity(first_line.len().min(200));
+    for token in first_line.split_whitespace() {
+        if !sanitized.is_empty() {
+            sanitized.push(' ');
+        }
+        if token.contains("/Users/")
+            || token.contains("/home/")
+            || token.contains("C:\\Users\\")
+            || token.contains("\\Users\\")
+        {
+            sanitized.push_str("<redacted-path>");
+        } else {
+            sanitized.push_str(token);
+        }
+        if sanitized.len() >= 200 {
+            sanitized.truncate(200);
+            sanitized.push_str("...");
+            break;
+        }
+    }
+    sanitized
+}
+
 fn run_checked(bin: &Path, args: &[&str], label: &str) -> Result<String, String> {
     let out = Command::new(bin)
         .args(args)
         .output()
-        .map_err(|e| format!("{label}: failed to spawn {}: {e}", bin.display()))?;
+        .map_err(|e| format!("{label}: failed to spawn binary: {e}"))?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     if !out.status.success() {
+        let hint = if !stderr.trim().is_empty() {
+            redact_command_error(&stderr)
+        } else {
+            redact_command_error(&stdout)
+        };
         return Err(format!(
-            "{label} failed (exit {:?}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            "{label} failed (exit {:?}): {hint}",
             out.status.code()
         ));
     }
     Ok(stdout)
 }
 
-/// Pure-std ZIP Central Directory whitelist audit.
+/// Pure-std ZIP Central Directory whitelist audit (default v1 archive cap).
 pub fn audit_zip_whitelist(zip_path: &Path) -> Result<usize, String> {
+    audit_zip_whitelist_with_cap(zip_path, MAX_V1_ARCHIVE_BYTES)
+}
+
+/// Pure-std ZIP Central Directory whitelist + security audit with explicit archive size cap.
+pub fn audit_zip_whitelist_with_cap(
+    zip_path: &Path,
+    max_archive_bytes: u64,
+) -> Result<usize, String> {
+    let meta = fs::metadata(zip_path).map_err(|e| format!("stat {}: {e}", zip_path.display()))?;
+    if meta.len() > max_archive_bytes {
+        return Err(format!(
+            "{}: archive size {} exceeds cap {}",
+            zip_path.display(),
+            meta.len(),
+            max_archive_bytes
+        ));
+    }
     let data = fs::read(zip_path).map_err(|e| format!("read {}: {e}", zip_path.display()))?;
     let entries =
         parse_zip_central_directory(&data).map_err(|e| format!("{}: {e}", zip_path.display()))?;
@@ -654,13 +872,15 @@ pub fn audit_zip_whitelist(zip_path: &Path) -> Result<usize, String> {
     Ok(file_count)
 }
 
-struct CdEntry {
-    name: String,
-    created_by_unix: bool,
-    external_attrs: u32,
+#[derive(Debug)]
+pub struct CdEntry {
+    pub name: String,
+    pub created_by_unix: bool,
+    pub external_attrs: u32,
+    pub uncompressed_size: u64,
 }
 
-fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> {
+pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> {
     if data.len() < 22 {
         return Err("file too small to be a zip archive".to_string());
     }
@@ -681,55 +901,159 @@ fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> {
         i -= 1;
     }
     let pos = eocd_pos.ok_or_else(|| "ZIP End of Central Directory not found".to_string())?;
-    let total_entries = u16::from_le_bytes([data[pos + 10], data[pos + 11]]) as usize;
-    let cd_size = u32::from_le_bytes([
+    let disk_num = u16::from_le_bytes([data[pos + 4], data[pos + 5]]);
+    let cd_start_disk = u16::from_le_bytes([data[pos + 6], data[pos + 7]]);
+    let entries_on_disk = u16::from_le_bytes([data[pos + 8], data[pos + 9]]);
+    let total_entries_u16 = u16::from_le_bytes([data[pos + 10], data[pos + 11]]);
+    let cd_size_u32 = u32::from_le_bytes([
         data[pos + 12],
         data[pos + 13],
         data[pos + 14],
         data[pos + 15],
-    ]) as usize;
-    let cd_offset = u32::from_le_bytes([
+    ]);
+    let cd_offset_u32 = u32::from_le_bytes([
         data[pos + 16],
         data[pos + 17],
         data[pos + 18],
         data[pos + 19],
-    ]) as usize;
+    ]);
 
-    if cd_offset.saturating_add(cd_size) > data.len() {
+    if disk_num != 0 || cd_start_disk != 0 || entries_on_disk != total_entries_u16 {
+        return Err("multi-disk ZIP archives are not permitted".to_string());
+    }
+    if total_entries_u16 == 0xFFFF || cd_size_u32 == 0xFFFF_FFFF || cd_offset_u32 == 0xFFFF_FFFF {
+        return Err("ZIP64 archives are not permitted".to_string());
+    }
+    let total_entries = total_entries_u16 as usize;
+    if total_entries > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "ZIP entry count {total_entries} exceeds limit {MAX_ZIP_ENTRIES}"
+        ));
+    }
+    let cd_size = cd_size_u32 as usize;
+    let cd_offset = cd_offset_u32 as usize;
+
+    if cd_offset.saturating_add(cd_size) > pos {
         return Err("ZIP central directory out of bounds".to_string());
     }
 
     let mut out = Vec::with_capacity(total_entries);
     let mut cursor = cd_offset;
     let cd_end = cd_offset + cd_size;
+    let mut total_uncompressed = 0u64;
+
     while cursor < cd_end {
         if cursor + 46 > cd_end || data[cursor..cursor + 4] != CD_SIG {
             return Err("invalid ZIP central directory header".to_string());
         }
         let version_made_by = u16::from_le_bytes([data[cursor + 4], data[cursor + 5]]);
         let created_by_unix = (version_made_by >> 8) == 3;
+        let flags = u16::from_le_bytes([data[cursor + 8], data[cursor + 9]]);
+        if (flags & 0x0001) != 0 || (flags & 0x0040) != 0 || (flags & 0x2000) != 0 {
+            return Err("encrypted ZIP entries are not permitted".to_string());
+        }
+        let comp_size = u32::from_le_bytes([
+            data[cursor + 20],
+            data[cursor + 21],
+            data[cursor + 22],
+            data[cursor + 23],
+        ]);
+        let uncomp_size = u32::from_le_bytes([
+            data[cursor + 24],
+            data[cursor + 25],
+            data[cursor + 26],
+            data[cursor + 27],
+        ]);
+        if comp_size == 0xFFFF_FFFF || uncomp_size == 0xFFFF_FFFF {
+            return Err("ZIP64 entry sizes are not permitted".to_string());
+        }
         let name_len = u16::from_le_bytes([data[cursor + 28], data[cursor + 29]]) as usize;
         let extra_len = u16::from_le_bytes([data[cursor + 30], data[cursor + 31]]) as usize;
         let comment_len = u16::from_le_bytes([data[cursor + 32], data[cursor + 33]]) as usize;
+        let disk_start = u16::from_le_bytes([data[cursor + 34], data[cursor + 35]]);
+        if disk_start != 0 {
+            return Err("multi-disk ZIP entry is not permitted".to_string());
+        }
         let external_attrs = u32::from_le_bytes([
             data[cursor + 38],
             data[cursor + 39],
             data[cursor + 40],
             data[cursor + 41],
         ]);
+        let lfh_offset_u32 = u32::from_le_bytes([
+            data[cursor + 42],
+            data[cursor + 43],
+            data[cursor + 44],
+            data[cursor + 45],
+        ]);
+        if lfh_offset_u32 == 0xFFFF_FFFF {
+            return Err("ZIP64 local header offset is not permitted".to_string());
+        }
+        let lfh_offset = lfh_offset_u32 as usize;
+
         let name_start = cursor + 46;
         let name_end = name_start + name_len;
-        if name_end + extra_len + comment_len > cd_end {
+        let extra_end = name_end + extra_len;
+        if extra_end + comment_len > cd_end {
             return Err("truncated ZIP central directory entry".to_string());
         }
-        let name = String::from_utf8(data[name_start..name_end].to_vec())
+        // Reject ZIP64 extra field (header ID 0x0001)
+        let extra = &data[name_end..extra_end];
+        let mut ex_pos = 0;
+        while ex_pos + 4 <= extra.len() {
+            let hdr_id = u16::from_le_bytes([extra[ex_pos], extra[ex_pos + 1]]);
+            let hdr_len = u16::from_le_bytes([extra[ex_pos + 2], extra[ex_pos + 3]]) as usize;
+            if hdr_id == 0x0001 {
+                return Err("ZIP64 extra field is not permitted".to_string());
+            }
+            ex_pos = ex_pos.saturating_add(4 + hdr_len);
+        }
+
+        let name_bytes = &data[name_start..name_end];
+        let name = String::from_utf8(name_bytes.to_vec())
             .map_err(|_| "non-UTF-8 entry name in ZIP".to_string())?;
+
+        // Verify matching Local File Header (LFH)
+        if lfh_offset + 30 > cd_offset || data[lfh_offset..lfh_offset + 4] != LFH_SIG {
+            return Err(format!("invalid Local File Header for ZIP entry `{name}`"));
+        }
+        let lfh_flags = u16::from_le_bytes([data[lfh_offset + 6], data[lfh_offset + 7]]);
+        if (lfh_flags & 0x0001) != 0 || (lfh_flags & 0x0040) != 0 || (lfh_flags & 0x2000) != 0 {
+            return Err(format!("encrypted Local File Header for `{name}`"));
+        }
+        let lfh_name_len =
+            u16::from_le_bytes([data[lfh_offset + 26], data[lfh_offset + 27]]) as usize;
+        let lfh_name_start = lfh_offset + 30;
+        let lfh_name_end = lfh_name_start + lfh_name_len;
+        if lfh_name_end > cd_offset || &data[lfh_name_start..lfh_name_end] != name_bytes {
+            return Err(format!(
+                "Local File Header filename mismatch for ZIP entry `{name}`"
+            ));
+        }
+
+        total_uncompressed = total_uncompressed
+            .checked_add(uncomp_size as u64)
+            .ok_or_else(|| "ZIP uncompressed size overflow".to_string())?;
+        if total_uncompressed > MAX_ZIP_UNCOMPRESSED_BYTES {
+            return Err(format!(
+                "ZIP total uncompressed size {total_uncompressed} exceeds 2 GiB limit"
+            ));
+        }
+
         out.push(CdEntry {
             name,
             created_by_unix,
             external_attrs,
+            uncompressed_size: uncomp_size as u64,
         });
-        cursor = name_end + extra_len + comment_len;
+        cursor = extra_end + comment_len;
+    }
+
+    if out.len() != total_entries {
+        return Err(format!(
+            "ZIP EOCD entry count ({total_entries}) != central directory entries ({})",
+            out.len()
+        ));
     }
     Ok(out)
 }
@@ -774,101 +1098,77 @@ fn is_allowed_bundle_path(rel: &str) -> bool {
         || lower.contains("/pages/"))
 }
 
-/// Minimal pure-std extraction of `combat_coverage.{status, editions}` from `book.manifest.json`.
+/// Pure-std extraction of `combat_coverage.{status, editions}` from `book.manifest.json`.
 fn parse_adventure_combat_coverage(manifest: &str) -> Option<(String, Vec<String>)> {
-    let key_pos = manifest.find("\"combat_coverage\"")?;
-    let rest = &manifest[key_pos + "\"combat_coverage\"".len()..];
-    let open_rel = rest.find('{')?;
-    let obj_slice = extract_balanced_block(&rest[open_rel..], b'{', b'}')?;
-
-    let status = extract_json_string_field(obj_slice, "status")?;
-    let editions = extract_json_string_array_field(obj_slice, "editions").unwrap_or_default();
+    let doc = parse_strict_json_str(manifest).ok()?;
+    let cc = doc.as_obj()?.get("combat_coverage")?.as_obj()?;
+    let status = cc.get("status")?.as_str()?.to_string();
+    let editions = cc
+        .get("editions")
+        .and_then(Json::as_arr)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Json::as_str)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
     Some((status, editions))
-}
-
-fn extract_balanced_block(s: &str, open: u8, close: u8) -> Option<&str> {
-    let bytes = s.as_bytes();
-    if bytes.first().copied() != Some(open) {
-        return None;
-    }
-    let mut depth = 0usize;
-    let mut in_str = false;
-    let mut escape = false;
-    for (i, &b) in bytes.iter().enumerate() {
-        if in_str {
-            if escape {
-                escape = false;
-            } else if b == b'\\' {
-                escape = true;
-            } else if b == b'"' {
-                in_str = false;
-            }
-            continue;
-        }
-        if b == b'"' {
-            in_str = true;
-        } else if b == open {
-            depth += 1;
-        } else if b == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(&s[..=i]);
-            }
-        }
-    }
-    None
-}
-
-fn extract_json_string_field(obj: &str, field: &str) -> Option<String> {
-    let needle = format!("\"{field}\"");
-    let pos = obj.find(&needle)?;
-    let after_key = &obj[pos + needle.len()..];
-    let colon = after_key.find(':')?;
-    let val = after_key[colon + 1..].trim_start();
-    parse_json_string_literal(val).map(|(s, _)| s)
-}
-
-fn extract_json_string_array_field(obj: &str, field: &str) -> Option<Vec<String>> {
-    let needle = format!("\"{field}\"");
-    let pos = obj.find(&needle)?;
-    let after_key = &obj[pos + needle.len()..];
-    let colon = after_key.find(':')?;
-    let val = after_key[colon + 1..].trim_start();
-    let arr = extract_balanced_block(val, b'[', b']')?;
-    let mut out = Vec::new();
-    let mut cur = &arr[1..arr.len().saturating_sub(1)];
-    while let Some(q) = cur.find('"') {
-        let (s, consumed) = parse_json_string_literal(&cur[q..])?;
-        out.push(s);
-        cur = &cur[q + consumed..];
-    }
-    Some(out)
-}
-
-fn parse_json_string_literal(s: &str) -> Option<(String, usize)> {
-    if !s.starts_with('"') {
-        return None;
-    }
-    let mut out = String::new();
-    let mut escape = false;
-    for (idx, ch) in s[1..].char_indices() {
-        if escape {
-            out.push(ch);
-            escape = false;
-        } else if ch == '\\' {
-            escape = true;
-        } else if ch == '"' {
-            return Some((out, idx + 2));
-        } else {
-            out.push(ch);
-        }
-    }
-    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn build_minimal_zip(name: &[u8], lfh_name: &[u8], flags: u16, disk_num: u16) -> Vec<u8> {
+        let mut buf = Vec::new();
+        // LFH
+        buf.extend_from_slice(&LFH_SIG);
+        buf.extend_from_slice(&20u16.to_le_bytes()); // version needed
+        buf.extend_from_slice(&flags.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes()); // method=store
+        buf.extend_from_slice(&0u16.to_le_bytes()); // time
+        buf.extend_from_slice(&0u16.to_le_bytes()); // date
+        buf.extend_from_slice(&0u32.to_le_bytes()); // crc
+        buf.extend_from_slice(&0u32.to_le_bytes()); // comp
+        buf.extend_from_slice(&0u32.to_le_bytes()); // uncomp
+        buf.extend_from_slice(&(lfh_name.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes()); // extra len
+        buf.extend_from_slice(lfh_name);
+
+        let cd_offset = buf.len() as u32;
+        // CD
+        buf.extend_from_slice(&CD_SIG);
+        buf.extend_from_slice(&((3u16 << 8) | 20).to_le_bytes()); // unix
+        buf.extend_from_slice(&20u16.to_le_bytes());
+        buf.extend_from_slice(&flags.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&0u32.to_le_bytes());
+        buf.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes()); // disk start
+        buf.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
+        buf.extend_from_slice(&(0o100644u32 << 16).to_le_bytes()); // external attrs
+        buf.extend_from_slice(&0u32.to_le_bytes()); // lfh offset
+        buf.extend_from_slice(name);
+        let cd_size = (buf.len() as u32) - cd_offset;
+
+        // EOCD
+        buf.extend_from_slice(&EOCD_SIG);
+        buf.extend_from_slice(&disk_num.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&1u16.to_le_bytes());
+        buf.extend_from_slice(&cd_size.to_le_bytes());
+        buf.extend_from_slice(&cd_offset.to_le_bytes());
+        buf.extend_from_slice(&0u16.to_le_bytes());
+        buf
+    }
 
     #[test]
     fn whitelist_blocks_forbidden_paths_and_allows_valid_ones() {
@@ -908,5 +1208,53 @@ mod tests {
         );
         let missing = r#"{"id":"core"}"#;
         assert_eq!(parse_adventure_combat_coverage(missing), None);
+    }
+
+    #[test]
+    fn zip_security_rejects_encrypted_multidisk_and_lfh_mismatch() {
+        let ok = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0,
+            0,
+        );
+        assert!(parse_zip_central_directory(&ok).is_ok());
+
+        let enc = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0x0001,
+            0,
+        );
+        assert!(parse_zip_central_directory(&enc)
+            .unwrap_err()
+            .contains("encrypted"));
+
+        let multi = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0,
+            1,
+        );
+        assert!(parse_zip_central_directory(&multi)
+            .unwrap_err()
+            .contains("multi-disk"));
+
+        let mismatch = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/evil.manifest.json",
+            0,
+            0,
+        );
+        assert!(parse_zip_central_directory(&mismatch)
+            .unwrap_err()
+            .contains("filename mismatch"));
+    }
+
+    #[test]
+    fn redact_command_error_strips_personal_paths() {
+        let out = redact_command_error("error reading /Users/alice/secret/book.md failed");
+        assert!(!out.contains("/Users/alice"));
+        assert!(out.contains("<redacted-path>"));
     }
 }

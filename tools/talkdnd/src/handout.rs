@@ -1,11 +1,13 @@
-//! Handouts: book images (maps, letters, items) shown to the players.
+//! Handouts: book images, maps, and verbatim texts shown to the players.
 //!
-//! The registry lives next to the locally converted book
-//! (`Adventures/<slug>/index/handouts.yaml`, gitignored like the book) and is
-//! built from pdf2md's `index.json` (maps, figures, art) and `img/`. Every
-//! entry is DM-only until the DM marks it player-safe; DM-only images are
-//! never exported. Shown handouts are copied to `Saves/<slot>/handouts/`,
-//! recorded in `Saves/<slot>/handouts.yaml` and in the reveal ledger.
+//! For managed/bundled books (v1 + v2), public exports are strictly gated by
+//! `handout::public` and `handout::map_svg` before any legacy file copy path:
+//! - Only exact public IDs are accepted; unknown/DM-only IDs return a neutral error.
+//! - `--crop` and `--caption` cannot promote DM-only originals on managed books.
+//! - Unmanaged self-imported books preserve the local `index/handouts.yaml` flow.
+
+pub mod map_svg;
+pub mod public;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -44,8 +46,7 @@ pub struct Entry {
     /// `dm` (default, never shown) or `player`.
     #[serde(default = "dm")]
     pub visibility: String,
-    /// Player-safe region `x,y,w,h` (fractions 0-1 or pixels). When set, only
-    /// this region is ever exported.
+    /// Player-safe region `x,y,w,h` (fractions 0-1 or pixels). Unmanaged books only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<String>,
     /// DM's reason or checklist note for the marking.
@@ -92,6 +93,30 @@ struct ShownItem {
 
 // ---------- locating the adventure's converted books ----------
 
+fn reject_symlink_components(path: &Path) -> Result<()> {
+    let mut cur = PathBuf::new();
+    for comp in path.components() {
+        cur.push(comp);
+        if let Ok(meta) = fs::symlink_metadata(&cur) {
+            if meta.file_type().is_symlink() {
+                bail!("symlink component not allowed in book path");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Canonicalize a book index directory and check whether its parent book dir is managed.
+fn canonical_book_dir_for_index(root: &Path, index_dir: &Path) -> Result<(PathBuf, bool)> {
+    reject_symlink_components(index_dir)?;
+    let canon_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let canon_idx = fs::canonicalize(index_dir).unwrap_or_else(|_| index_dir.to_path_buf());
+    let book_dir = canon_idx.parent().unwrap_or(&canon_idx).to_path_buf();
+    let is_managed = crate::asset::is_bundled_book_dir(&canon_root, &book_dir)
+        || crate::asset::is_bundled_book_dir(root, index_dir.parent().unwrap_or(index_dir));
+    Ok((book_dir, is_managed))
+}
+
 /// Converted book folders of the save's adventure, or of `--book`
 /// (a path, or a book / adventure name).
 pub fn book_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<PathBuf>> {
@@ -99,6 +124,9 @@ pub fn book_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<Pat
         Some(b) => {
             let p = PathBuf::from(b);
             for c in [p.clone(), root.join(&p)] {
+                if c.exists() {
+                    reject_symlink_components(&c)?;
+                }
                 if c.join("index.json").is_file() {
                     return Ok(vec![c]);
                 }
@@ -126,7 +154,7 @@ pub fn book_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<Pat
     Ok(out)
 }
 
-// ---------- building the registry ----------
+// ---------- building the registry (unmanaged self-imported books only) ----------
 
 fn s(v: &serde_json::Value) -> String {
     match v {
@@ -148,15 +176,22 @@ fn id_of(img: &str) -> String {
         .to_string()
 }
 
-/// Captions that say the map is the players' version.
+/// Captions that say the map is the players' version (unmanaged self-imported books only).
 fn player_caption(c: &str) -> bool {
     let l = c.to_lowercase();
     (l.contains("player") || c.contains("玩家")) && !l.contains("dm") && !c.contains("城主")
 }
 
-/// Build or refresh a book's registry from its index; DM edits (visibility,
+/// Build or refresh an unmanaged book's registry from its index; DM edits (visibility,
 /// captions, crops, notes) are kept.
 pub fn build(dir: &Path) -> Result<(Registry, usize)> {
+    // Refuse running build on any directory containing book.manifest.json
+    if dir
+        .parent()
+        .is_some_and(|p| p.join("book.manifest.json").is_file())
+    {
+        bail!("cannot run unmanaged `handout build` on a managed bundled book");
+    }
     let idx: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(dir.join("index.json")).context("index.json")?)?;
     let mut heads: Vec<(u32, String)> = idx["headings"]
@@ -205,7 +240,6 @@ pub fn build(dir: &Path) -> Result<(Registry, usize)> {
     for f in idx["figures"].as_array().into_iter().flatten() {
         add(s(&f["img"]), page_of(f), "figure", String::new());
     }
-    // Images in img/ the index does not list (older conversions).
     let mut extra: Vec<String> = fs::read_dir(dir.join("img"))
         .into_iter()
         .flatten()
@@ -248,8 +282,6 @@ pub fn build(dir: &Path) -> Result<(Registry, usize)> {
         }
         reg.entries.push(e);
     }
-    // Keep old entries whose image vanished (a reconversion renamed or
-    // dropped it) so the DM's visibility, crop, caption and note survive.
     for o in old.entries {
         if !present.contains(&o.img) {
             let mut e = o;
@@ -298,9 +330,6 @@ fn overrides_version() -> u32 {
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 struct HandoutOverride {
     id: String,
-    /// SHA-256 of the image file at the time this override was saved.
-    /// If the bundled image changes on upgrade, prior player authorization
-    /// is automatically revoked until re-reviewed.
     file_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     visibility: Option<String>,
@@ -332,27 +361,75 @@ fn load_overrides(root: &Path, book_id: &str) -> Result<OverridesFile> {
 fn save_overrides(root: &Path, book_id: &str, ov: &OverridesFile) -> Result<()> {
     let p = overrides_path(root, book_id);
     let text = format!(
-        "# TalkDND bundled-book handout overrides (local, keyed by id + sha256; never commit).\n{}",
+        "# TalkDND bundled-book handout overrides (local, revoke/re-enable player permits only).\n{}",
         serde_norway::to_string(ov)?
     );
     atomic_write(&p, text.as_bytes())?;
     Ok(())
 }
 
-/// Build an effective in-memory registry for a bundled book from its verified
-/// `book.manifest.json` + `.talkdnd/overrides/<book-id>/handouts.yaml`.
-/// Never writes into the managed book directory and never auto-promotes by caption.
+/// Build an effective in-memory DM-view registry for a managed bundled book (v1 or v2).
+/// Never writes into the managed book directory and never promotes DM-only items via crop/caption.
 fn bundled_registry(
     root: &Path,
     index_dir: &Path,
-) -> Result<Option<(Registry, crate::asset::BookManifest)>> {
-    let book_dir = index_dir.parent().unwrap_or(index_dir);
-    if !crate::asset::is_bundled_book_dir(root, book_dir) {
+) -> Result<Option<(Registry, crate::asset::BookManifest, PathBuf)>> {
+    let (book_dir, is_managed) = canonical_book_dir_for_index(root, index_dir)?;
+    if !is_managed {
         return Ok(None);
     }
-    let Some(manifest) = crate::asset::load_verified_book_manifest(root, book_dir)? else {
+    let canon_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let Some(manifest) = crate::asset::load_verified_book_manifest(&canon_root, &book_dir)? else {
         return Ok(None);
     };
+
+    if manifest.schema_version == 2 {
+        public::verify_v2_handouts_yaml(&book_dir, &manifest)?;
+        let ov = public::load_v2_overrides(root, &manifest.id)?;
+        let mut entries = Vec::new();
+        for a in &manifest.assets {
+            let (id, base_vis, kind_label) = match &a.player {
+                Some(perm) => {
+                    let demoted = ov.entries.iter().any(|o| {
+                        o.id == perm.id
+                            && o.renderer == perm.renderer
+                            && o.input_sha256 == perm.input_sha256
+                            && o.output_sha256 == perm.output_sha256
+                            && o.visibility == "dm"
+                    });
+                    (
+                        perm.id.clone(),
+                        if demoted { "dm" } else { "player" },
+                        format!("{}/{}", a.kind, perm.format),
+                    )
+                }
+                None => (a.id.clone(), "dm", a.kind.clone()),
+            };
+            entries.push(Entry {
+                id,
+                img: a.path.clone(),
+                page: a.page,
+                kind: kind_label,
+                caption: String::new(),
+                area: String::new(),
+                visibility: base_vis.to_string(),
+                crop: None,
+                note: String::new(),
+                missing: false,
+            });
+        }
+        entries.sort_by(|a, b| (a.page, &a.id).cmp(&(b.page, &b.id)));
+        return Ok(Some((
+            Registry {
+                book: manifest.slug.clone(),
+                entries,
+            },
+            manifest,
+            book_dir,
+        )));
+    }
+
+    // v1 managed book: strictly revoke-only override; DM-only cannot be promoted via crop/caption.
     let ov = load_overrides(root, &manifest.id)?;
     let mut entries = Vec::with_capacity(manifest.images.len());
     for img in &manifest.images {
@@ -371,49 +448,27 @@ fn bundled_registry(
         } else {
             "dm"
         };
-        let mut entry = Entry {
+        let mut visibility = base_vis.to_string();
+        if let Some(o) = ov.entries.iter().find(|o| o.id == img.id) {
+            if !file_sha.is_empty()
+                && o.file_sha256.eq_ignore_ascii_case(file_sha)
+                && o.visibility.as_deref() == Some("dm")
+            {
+                visibility = "dm".to_string();
+            }
+        }
+        entries.push(Entry {
             id: img.id.clone(),
             img: rel_from_index,
             page: img.page,
             kind: img.kind.clone().unwrap_or_else(|| "figure".to_string()),
             caption: img.title.clone().unwrap_or_default(),
             area: String::new(),
-            visibility: base_vis.to_string(),
+            visibility,
             crop: None,
             note: String::new(),
             missing: false,
-        };
-        if let Some(o) = ov.entries.iter().find(|o| o.id == img.id) {
-            if !file_sha.is_empty() && o.file_sha256.eq_ignore_ascii_case(file_sha) {
-                if let Some(c) = &o.crop {
-                    entry.crop = Some(c.clone());
-                }
-                if let Some(cap) = &o.caption {
-                    entry.caption = cap.clone();
-                }
-                if !o.note.is_empty() {
-                    entry.note = o.note.clone();
-                }
-                if let Some(vis) = &o.visibility {
-                    if vis == "player" {
-                        // Anti-spoiler invariant: a DM-only original image can
-                        // only become player-visible with an explicit crop.
-                        if base_vis == "player" || entry.crop.is_some() {
-                            entry.visibility = "player".to_string();
-                        }
-                    } else if vis == "dm" {
-                        entry.visibility = "dm".to_string();
-                    }
-                }
-            } else {
-                // Image hash changed on upgrade: auto-revoke player override.
-                entry.visibility = base_vis.to_string();
-                if o.visibility.as_deref() == Some("player") {
-                    entry.note = "[原图已更新，旧玩家授权已自动撤销，需重新复核]".to_string();
-                }
-            }
-        }
-        entries.push(entry);
+        });
     }
     entries.sort_by(|a, b| (a.page, &a.id).cmp(&(b.page, &b.id)));
     Ok(Some((
@@ -422,15 +477,14 @@ fn bundled_registry(
             entries,
         },
         manifest,
+        book_dir,
     )))
 }
 
-/// All registries of the adventure, built on first use (or loaded from verified
-/// `book.manifest.json` + local overrides for bundled books).
 fn registries(root: &Path, dirs: &[PathBuf]) -> Result<Vec<(PathBuf, Registry)>> {
     let mut out = Vec::new();
     for d in dirs {
-        if let Some((r, _)) = bundled_registry(root, d)? {
+        if let Some((r, _, _)) = bundled_registry(root, d)? {
             out.push((d.clone(), r));
             continue;
         }
@@ -487,14 +541,15 @@ fn find<'a>(regs: &'a [(PathBuf, Registry)], q: &str) -> Result<(&'a PathBuf, &'
 // ---------- crop ----------
 
 /// Parse `x,y,w,h`: all <= 1 means fractions of the image, else pixels.
+/// Explicitly rejects NaN, Infinity, and negative values.
 pub fn crop_rect(spec: &str, w: u32, h: u32) -> Result<(u32, u32, u32, u32)> {
     let v: Vec<f64> = spec
         .split(',')
         .map(|x| x.trim().parse::<f64>())
         .collect::<Result<_, _>>()
         .context("--crop x,y,w,h (fractions 0-1 or pixels)")?;
-    if v.len() != 4 || v.iter().any(|x| *x < 0.0) {
-        bail!("--crop needs four non-negative numbers x,y,w,h");
+    if v.len() != 4 || v.iter().any(|x| !x.is_finite() || *x < 0.0) {
+        bail!("--crop needs four finite non-negative numbers x,y,w,h");
     }
     let frac = v.iter().all(|x| *x <= 1.0);
     let (x, y, cw, ch) = if frac {
@@ -507,6 +562,9 @@ pub fn crop_rect(spec: &str, w: u32, h: u32) -> Result<(u32, u32, u32, u32)> {
     } else {
         (v[0], v[1], v[2], v[3])
     };
+    if !x.is_finite() || !y.is_finite() || !cw.is_finite() || !ch.is_finite() {
+        bail!("--crop computed non-finite bounds");
+    }
     let (x, y) = (x.round() as u32, y.round() as u32);
     let cw = (cw.round() as u32).min(w.saturating_sub(x));
     let ch = (ch.round() as u32).min(h.saturating_sub(y));
@@ -523,7 +581,6 @@ pub struct ShowOpts<'a> {
     pub png: bool,
 }
 
-/// Path to an entry's image, refusing entries whose image is gone.
 fn image_of(dir: &Path, e: &Entry) -> Result<PathBuf> {
     let src = dir.join(&e.img);
     if e.missing || !src.is_file() {
@@ -536,6 +593,125 @@ fn image_of(dir: &Path, e: &Entry) -> Result<PathBuf> {
     Ok(src)
 }
 
+fn load_shown_strict(save: &Path) -> Result<Shown> {
+    let sp = save.join(SHOWN);
+    if !sp.is_file() {
+        return Ok(Shown::default());
+    }
+    let raw = fs::read_to_string(&sp).with_context(|| format!("read {}", sp.display()))?;
+    serde_norway::from_str(&raw).with_context(|| format!("corrupted {}", sp.display()))
+}
+
+/// Transactional write of exported handout bytes + `Saves/<slot>/handouts.yaml` + reveal ledger
+/// + session log. Rolls back file & shown list on any failure; never swallows reveal I/O errors.
+fn commit_show_transaction(
+    root: &Path,
+    save: &Path,
+    id: &str,
+    title: &str,
+    dest: &Path,
+    bytes: &[u8],
+) -> Result<Vec<String>> {
+    // 1. Pre-check existing Saves/<slot>/handouts.yaml (fail-closed if corrupt!)
+    let sp = save.join(SHOWN);
+    let prev_shown_bytes = if sp.is_file() {
+        Some(fs::read(&sp).with_context(|| format!("read {}", sp.display()))?)
+    } else {
+        None
+    };
+    let mut shown = load_shown_strict(save)?;
+
+    // Snapshot previous destination file if overwriting
+    let prev_dest_bytes = if dest.is_file() {
+        Some(fs::read(dest).with_context(|| format!("read existing {}", dest.display()))?)
+    } else {
+        None
+    };
+
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    atomic_write(dest, bytes).with_context(|| format!("write {}", dest.display()))?;
+
+    let rel = dest
+        .strip_prefix(root)
+        .unwrap_or(dest)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    shown.shown.retain(|x| x.id != id);
+    shown.shown.push(ShownItem {
+        id: id.to_string(),
+        caption: title.to_string(),
+        file: rel.clone(),
+        date: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+    });
+    let shown_text = format!(
+        "# TalkDND handouts shown to the players (`talkdnd handout show`).\n{}",
+        serde_norway::to_string(&shown)?
+    );
+
+    let rollback = || {
+        match &prev_dest_bytes {
+            Some(old) => {
+                let _ = atomic_write(dest, old);
+            }
+            None => {
+                let _ = fs::remove_file(dest);
+            }
+        }
+        match &prev_shown_bytes {
+            Some(old) => {
+                let _ = atomic_write(&sp, old);
+            }
+            None => {
+                let _ = fs::remove_file(&sp);
+            }
+        }
+    };
+
+    if let Err(err) = atomic_write(&sp, shown_text.as_bytes()) {
+        rollback();
+        return Err(err).context("write Saves/<slot>/handouts.yaml");
+    }
+
+    let mut lines = Vec::new();
+    match reveal::add(
+        save,
+        &format!("资料：{title}"),
+        &format!("handout {id}"),
+        &[format!("handout:{id}")],
+    ) {
+        Ok(l) => lines.push(l),
+        Err(err) => {
+            let msg = err.to_string();
+            // Only treat explicit duplicate/already-revealed as re-show; real write/parse errors roll back!
+            if msg.contains("already") || msg.contains("重复") || msg.contains("exists") {
+                if let Some(log) = save::latest_log(save) {
+                    if let Err(log_err) = save::append(
+                        &log,
+                        &format!(
+                            "- [{}] 再次展示资料 {id}：{title}",
+                            chrono::Local::now().format("%H:%M"),
+                        ),
+                    ) {
+                        rollback();
+                        return Err(log_err).context("append session log");
+                    }
+                }
+            } else {
+                rollback();
+                return Err(err).context("record reveal for handout");
+            }
+        }
+    }
+
+    lines.push(format!("handout {id}: {title}"));
+    lines.push(format!("file: {}", dest.display()));
+    lines.push(format!("markdown: ![{title}](<{rel}>)"));
+    Ok(lines)
+}
+
 /// Export a player-safe handout to the save and record it. Returns output lines.
 pub fn show(
     root: &Path,
@@ -545,7 +721,58 @@ pub fn show(
     o: &ShowOpts,
 ) -> Result<Vec<String>> {
     let dirs = book_dirs(root, save, book)?;
-    let regs = registries(root, &dirs)?;
+
+    // Check if any matched book is a managed bundled book; if ALL are managed, strictly
+    // route through `public::resolve_public_decision` BEFORE any legacy `image_of`/`fs::copy`.
+    let mut managed_books: Vec<(PathBuf, crate::asset::BookManifest)> = Vec::new();
+    let mut unmanaged_dirs: Vec<PathBuf> = Vec::new();
+    for d in &dirs {
+        if let Some((_, manifest, book_dir)) = bundled_registry(root, d)? {
+            managed_books.push((book_dir, manifest));
+        } else {
+            unmanaged_dirs.push(d.clone());
+        }
+    }
+
+    if !managed_books.is_empty() && unmanaged_dirs.is_empty() {
+        if o.crop.is_some() {
+            bail!("--crop is forbidden on managed books");
+        }
+        if !chargen::valid_id(q) {
+            bail!("{}", public::NEUTRAL_PUBLIC_ERROR);
+        }
+        let mut approved: Option<public::PublicDecision> = None;
+        for (book_dir, manifest) in &managed_books {
+            let dec = public::resolve_public_decision(root, book_dir, manifest, q)?;
+            if dec != public::PublicDecision::DmOnly {
+                if approved.is_some() {
+                    bail!("{}", public::NEUTRAL_PUBLIC_ERROR);
+                }
+                approved = Some(dec);
+            }
+        }
+        let Some(decision) = approved else {
+            bail!("{}", public::NEUTRAL_PUBLIC_ERROR);
+        };
+        let (bytes, ext) = public::materialize_public_bytes(&decision)?;
+        let out_dir = save.join("handouts");
+        let dest = if o.png && ext == "webp" {
+            let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
+                .context("decode approved webp")?;
+            let mut png_bytes = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut png_bytes, image::ImageFormat::Png)
+                .context("encode png")?;
+            let d = out_dir.join(format!("{q}.png"));
+            return commit_show_transaction(root, save, q, q, &d, &png_bytes.into_inner());
+        } else {
+            out_dir.join(format!("{q}.{ext}"))
+        };
+        // Public output uses neutral ID only — zero DM titles, captions, or notes.
+        return commit_show_transaction(root, save, q, q, &dest, &bytes);
+    }
+
+    // Legacy flow strictly for unmanaged self-imported books
+    let regs = registries(root, &unmanaged_dirs)?;
     let (dir, e) = find(&regs, q)?;
     if !chargen::valid_id(&e.id) {
         bail!(
@@ -573,14 +800,13 @@ pub fn show(
         (None, c) => c,
     };
     let out_dir = save.join("handouts");
-    fs::create_dir_all(&out_dir)?;
     let ext = src
         .extension()
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
     let suffix = if crop.is_some() { "-crop" } else { "" };
-    let dest = if crop.is_some() || o.png {
+    let (dest, bytes) = if crop.is_some() || o.png {
         let img = image::open(&src).with_context(|| format!("decode {}", src.display()))?;
         let img = match crop {
             Some(c) => {
@@ -589,65 +815,21 @@ pub fn show(
             }
             None => img,
         };
-        let d = out_dir.join(format!("{}{suffix}.png", e.id));
-        img.save(&d)
-            .with_context(|| format!("write {}", d.display()))?;
-        d
+        let mut png_buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png_buf, image::ImageFormat::Png)
+            .context("encode png")?;
+        (
+            out_dir.join(format!("{}{suffix}.png", e.id)),
+            png_buf.into_inner(),
+        )
     } else {
-        let d = out_dir.join(format!("{}.{ext}", e.id));
-        fs::copy(&src, &d)?;
-        d
+        (
+            out_dir.join(format!("{}.{ext}", e.id)),
+            fs::read(&src).with_context(|| format!("read {}", src.display()))?,
+        )
     };
-    let rel = dest
-        .strip_prefix(root)
-        .unwrap_or(&dest)
-        .to_string_lossy()
-        .replace('\\', "/");
     let title = e.title();
-    // Record: save list, reveal ledger, session log.
-    let sp = save.join(SHOWN);
-    let mut shown: Shown = if sp.is_file() {
-        serde_norway::from_str(&fs::read_to_string(&sp)?).unwrap_or_default()
-    } else {
-        Shown::default()
-    };
-    shown.shown.retain(|x| x.id != e.id);
-    shown.shown.push(ShownItem {
-        id: e.id.clone(),
-        caption: title.clone(),
-        file: rel.clone(),
-        date: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
-    });
-    let text = format!(
-        "# TalkDND handouts shown to the players (`talkdnd handout show`).\n{}",
-        serde_norway::to_string(&shown)?
-    );
-    atomic_write(&sp, text.as_bytes())?;
-    let mut lines = Vec::new();
-    match reveal::add(
-        save,
-        &format!("资料：{title}"),
-        &format!("handout {}", e.id),
-        &[format!("handout:{}", e.id)],
-    ) {
-        Ok(l) => lines.push(l),
-        Err(_) => {
-            if let Some(log) = save::latest_log(save) {
-                save::append(
-                    &log,
-                    &format!(
-                        "- [{}] 再次展示资料 {}：{title}",
-                        chrono::Local::now().format("%H:%M"),
-                        e.id
-                    ),
-                )?;
-            }
-        }
-    }
-    lines.push(format!("handout {}: {title}", e.id));
-    lines.push(format!("file: {}", dest.display()));
-    lines.push(format!("markdown: ![{title}](<{rel}>)"));
-    Ok(lines)
+    commit_show_transaction(root, save, &e.id, &title, &dest, &bytes)
 }
 
 /// Handouts already shown to the players (id, caption, date, file).
@@ -667,12 +849,7 @@ pub fn shown_lines(save: &Path) -> Vec<String> {
 
 pub fn list(root: &Path, save: &Path, book: Option<&str>, dm: bool) -> Result<Vec<String>> {
     if !dm {
-        let sp = save.join(SHOWN);
-        let shown: Shown = if sp.is_file() {
-            serde_norway::from_str(&fs::read_to_string(&sp)?).unwrap_or_default()
-        } else {
-            Shown::default()
-        };
+        let shown = load_shown_strict(save)?;
         if shown.shown.is_empty() {
             return Ok(vec!["no handouts shown yet".into()]);
         }
@@ -719,15 +896,21 @@ pub fn list(root: &Path, save: &Path, book: Option<&str>, dm: bool) -> Result<Ve
 pub fn rebuild(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for d in book_dirs(root, save, book)? {
-        if let Some((r, manifest)) = bundled_registry(root, &d)? {
+        if let Some((r, manifest, _)) = bundled_registry(root, &d)? {
             let p = r.entries.iter().filter(|e| e.player()).count();
+            let ov_p = if manifest.schema_version == 2 {
+                public::v2_overrides_path(root, &manifest.id)
+            } else {
+                overrides_path(root, &manifest.id)
+            };
             out.push(format!(
-                "{}: {} images (bundled manifest verified), {} player-safe, {} DM-only (overrides: {})",
+                "{}: {} entries (bundled manifest v{} verified), {} player-safe, {} DM-only (overrides: {})",
                 r.book,
                 r.entries.len(),
+                manifest.schema_version,
                 p,
                 r.entries.len() - p,
-                overrides_path(root, &manifest.id).display()
+                ov_p.display()
             ));
             continue;
         }
@@ -769,7 +952,57 @@ pub fn mark(root: &Path, save: &Path, book: Option<&str>, id: &str, m: &Mark) ->
     let regs = registries(root, &dirs)?;
     let (dir, _) = find(&regs, id)?;
     let dir = dir.clone();
-    if let Some((_, manifest)) = bundled_registry(root, &dir)? {
+    if let Some((_, manifest, _)) = bundled_registry(root, &dir)? {
+        // Managed books (v1 + v2): forbid --crop, --caption, and --note from altering public output
+        // or promoting DM-only images.
+        if m.crop.is_some() {
+            bail!(
+                "managed book `{}` forbids `--crop` promotion; DM-only images cannot be promoted via crop",
+                manifest.id
+            );
+        }
+        if m.caption.is_some() || m.note.is_some() {
+            bail!(
+                "managed book `{}` forbids custom `--caption`/`--note` on managed handouts",
+                manifest.id
+            );
+        }
+
+        if manifest.schema_version == 2 {
+            let asset = manifest
+                .assets
+                .iter()
+                .find(|a| a.player.as_ref().is_some_and(|p| p.id == id))
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "handout `{id}` has no player permit in v2 manifest `{}`; DM-only assets cannot be promoted",
+                        manifest.id
+                    )
+                })?;
+            let Some(perm) = asset.player.as_ref() else {
+                bail!("handout `{id}` missing player permit");
+            };
+            let vis = if m.player { "player" } else { "dm" }.to_string();
+            let mut ov = public::load_v2_overrides(root, &manifest.id)?;
+            ov.entries.retain(|o| o.id != perm.id);
+            ov.entries.push(public::V2HandoutOverride {
+                id: perm.id.clone(),
+                renderer: perm.renderer.clone(),
+                input_sha256: perm.input_sha256.clone(),
+                output_sha256: perm.output_sha256.clone(),
+                visibility: vis.clone(),
+            });
+            public::save_v2_overrides(root, &manifest.id, &ov)?;
+            let ov_path = public::v2_overrides_path(root, &manifest.id);
+            let ov_rel = ov_path
+                .strip_prefix(root)
+                .unwrap_or(&ov_path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            return Ok(format!("handout {id} → {vis}（v2 本地覆盖：{ov_rel}）"));
+        }
+
+        // v1 managed book: only manifest-declared `visibility == "player"` images may be toggled
         let img = manifest
             .images
             .iter()
@@ -777,68 +1010,39 @@ pub fn mark(root: &Path, save: &Path, book: Option<&str>, id: &str, m: &Mark) ->
             .with_context(|| {
                 format!("use the exact id (`talkdnd handout list --dm`), not `{id}`")
             })?;
+        if img.visibility != "player" {
+            bail!(
+                "handout `{id}` is DM-only in managed book `{}`; managed DM-only images cannot be promoted to player",
+                manifest.id
+            );
+        }
         let file_sha = manifest
             .files
             .get(&img.path)
             .map(|f| f.sha256.clone())
             .ok_or_else(|| anyhow::anyhow!("image `{id}` missing sha256 in book.manifest.json"))?;
         let mut ov = load_overrides(root, &manifest.id)?;
-        let existing = ov.entries.iter().find(|o| o.id == id).cloned();
-        let mut next_crop = existing.as_ref().and_then(|o| o.crop.clone());
-        if let Some(c) = m.crop {
-            if c.is_empty() {
-                next_crop = None;
-            } else {
-                crop_rect(c, 10_000, 10_000)?;
-                next_crop = Some(c.to_string());
-            }
-        }
-        // §6.2 #6: DM-only original image in a bundled book cannot be marked
-        // player-visible without an explicit crop.
-        if m.player && img.visibility != "player" && next_crop.is_none() {
-            bail!(
-                "handout {id} is a DM-only original image in bundled book `{}`; supply `--crop x,y,w,h` to authorize a player-safe crop only (DM original cannot be marked --player directly)",
-                manifest.id
-            );
-        }
         let vis = if m.player { "player" } else { "dm" }.to_string();
-        let next_caption = m
-            .caption
-            .map(str::to_string)
-            .or_else(|| existing.as_ref().and_then(|o| o.caption.clone()));
-        let next_note = m.note.map(str::to_string).unwrap_or_else(|| {
-            existing
-                .as_ref()
-                .map(|o| o.note.clone())
-                .unwrap_or_default()
-        });
         ov.entries.retain(|o| o.id != id);
         ov.entries.push(HandoutOverride {
             id: id.to_string(),
             file_sha256: file_sha,
             visibility: Some(vis.clone()),
-            crop: next_crop.clone(),
-            caption: next_caption.clone(),
-            note: next_note,
+            crop: None,
+            caption: None,
+            note: String::new(),
         });
         save_overrides(root, &manifest.id, &ov)?;
-        let title = next_caption
-            .or_else(|| img.title.clone())
-            .unwrap_or_else(|| format!("p.{}", img.page));
         let ov_path = overrides_path(root, &manifest.id);
         let ov_rel = ov_path
             .strip_prefix(root)
             .unwrap_or(&ov_path)
             .to_string_lossy()
             .replace('\\', "/");
-        return Ok(format!(
-            "handout {id} → {vis}{}：{title}（本地覆盖：{ov_rel}）",
-            next_crop
-                .as_deref()
-                .map(|c| format!(" crop={c}"))
-                .unwrap_or_default(),
-        ));
+        return Ok(format!("handout {id} → {vis}（本地覆盖：{ov_rel}）"));
     }
+
+    // Unmanaged self-imported book flow
     let mut r = load(&dir)?;
     let e =
         r.entries.iter_mut().find(|e| e.id == id).with_context(|| {
@@ -886,6 +1090,9 @@ mod tests {
         );
         assert!(crop_rect("300,0,10,10", 200, 100).is_err());
         assert!(crop_rect("1,2,3", 200, 100).is_err());
+        assert!(crop_rect("NaN,0,0.5,0.5", 200, 100).is_err());
+        assert!(crop_rect("0,inf,0.5,0.5", 200, 100).is_err());
+        assert!(crop_rect("-0.1,0,0.5,0.5", 200, 100).is_err());
     }
 
     #[test]
@@ -919,7 +1126,6 @@ mod tests {
         reg.entries[0].note = "players need this".into();
         store(&d, &reg).unwrap();
 
-        // A reconversion renames/drops the image and no longer lists it.
         fs::remove_file(d.join("img/p0010-00.webp")).unwrap();
         fs::write(
             d.join("index.json"),

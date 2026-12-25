@@ -10,7 +10,9 @@ use crate::{git, git_failure};
 pub const PROSE_BYTE_LIMIT: u64 = 307200;
 
 const BOOK_EXTS: &[&str] = &["pdf", "epub", "docx"];
-const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp"];
+const IMAGE_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "tif", "tiff", "bmp", "svg", "svgz",
+];
 const IMAGE_DIRS: &[&str] = &[
     "LetsPlay/Rules",
     "LetsPlay/Adventures",
@@ -42,6 +44,18 @@ const PRIVATE_DIRS: &[&str] = &[
     ".local",
 ];
 
+/// The 8 registered asset bundle IDs permitted under `assets/talkdnd-assets-<id>-v<N>.zip`.
+const REGISTERED_BUNDLE_IDS: &[&str] = &[
+    "core",
+    "adventure-candlekeep-mysteries",
+    "adventure-curse-of-strahd",
+    "adventure-journeys-through-the-radiant-citadel",
+    "adventure-keys-from-the-golden-vault",
+    "adventure-storm-kings-thunder",
+    "adventure-the-wild-beyond-the-witchlight",
+    "adventure-waterdeep-dragon-heist",
+];
+
 pub fn scan(root: &Path) -> Result<Vec<String>, String> {
     let mut hits = Vec::new();
     for rel in git_ls_files(root)? {
@@ -69,8 +83,10 @@ pub fn is_leak(root: &Path, rel: &str) -> bool {
         || generated_tree(rel)
 }
 
-/// pdf2md output (`<book>/index/`, legacy `.md/`), its state (`.pdf2md/`) and
-/// Python environments (`.venv/`).
+/// pdf2md and v2 digitization output (`<book>/index/`, legacy `.md/`), its state
+/// (`.pdf2md/`) and Python environments (`.venv/`).
+/// Synthetic fixtures under `docs/schemas/fixtures/` do not contain an `index/`
+/// directory segment and are unaffected.
 pub fn generated_tree(path: &str) -> bool {
     let segments: Vec<&str> = path.split('/').collect();
     segments
@@ -81,7 +97,7 @@ pub fn generated_tree(path: &str) -> bool {
             .any(|w| w[0] == "index" && pdf2md_output(w[1]))
 }
 
-/// A file or folder pdf2md writes inside a book's `index/`.
+/// A file or folder pdf2md or v2 digitization writes inside a book's `index/`.
 fn pdf2md_output(name: &str) -> bool {
     name.ends_with(".pages.md")
         || matches!(
@@ -92,8 +108,12 @@ fn pdf2md_output(name: &str) -> bool {
                 | "audit.json"
                 | "handouts.yaml"
                 | "proofread-report.md"
+                | "visual-prompts.json"
+                | "structured.json"
                 | "pages"
                 | "img"
+                | "maps"
+                | "handouts"
                 | "fixes"
                 | "review"
                 | "backups"
@@ -170,11 +190,22 @@ fn disallowed_assets_entry(path: &str) -> bool {
     if rest == "README.md" {
         return false;
     }
-    let direct_child = !rest.contains('/');
-    !(direct_child
-        && rest.starts_with("talkdnd-assets-")
-        && rest.ends_with(".zip")
-        && rest.len() > "talkdnd-assets-.zip".len())
+    if rest.contains('/') {
+        return true;
+    }
+    let Some(stem) = rest
+        .strip_prefix("talkdnd-assets-")
+        .and_then(|s| s.strip_suffix(".zip"))
+    else {
+        return true;
+    };
+    let Some((bundle_id, ver_str)) = stem.rsplit_once("-v") else {
+        return true;
+    };
+    let valid_ver = !ver_str.is_empty()
+        && !ver_str.starts_with('0')
+        && ver_str.bytes().all(|b| b.is_ascii_digit());
+    !(valid_ver && REGISTERED_BUNDLE_IDS.contains(&bundle_id))
 }
 
 fn non_srd_monster(path: &str) -> bool {
@@ -197,10 +228,6 @@ fn secret_basename(path: &str) -> bool {
 }
 
 fn disallowed_rules_markdown(path: &str) -> bool {
-    // Bash `LetsPlay/Rules/*.md` and `Rules/*.md`: `*` matches slashes, and the
-    // pattern is anchored to the whole path. `rulings*.md` is the basename:
-    // shipped defaults live in `LetsPlay/Rules/defaults/`, older checkouts had
-    // them at `LetsPlay/Rules/`, and user copies at `Rules/` are gitignored.
     let under_rules =
         (is_under(path, "LetsPlay/Rules") || is_under(path, "Rules")) && path.ends_with(".md");
     if !under_rules {
@@ -221,7 +248,6 @@ fn oversized_prose(root: &Path, rel: &str) -> bool {
     if !is_prose_suffix(rel) {
         return false;
     }
-    // `metadata` follows symlinks, matching `[ -f ]` plus `wc -c`.
     match std::fs::metadata(root.join(rel)) {
         Ok(meta) if meta.is_file() => meta.len() > PROSE_BYTE_LIMIT,
         _ => false,
@@ -239,14 +265,11 @@ fn basename(path: &str) -> &str {
     path.rsplit_once('/').map(|(_, base)| base).unwrap_or(path)
 }
 
-/// Bash `dir/*`, where `*` also matches slashes and may be empty.
 fn is_under(path: &str, dir: &str) -> bool {
     path.strip_prefix(dir)
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-/// Shell `*.pdf|*.PDF` (and the same for the other extensions): all-lower or
-/// all-upper only. Mixed case such as `.Pdf` is not a match.
 fn ends_with_lower_or_upper(value: &str, ext: &str) -> bool {
     let value = value.as_bytes();
     let ext = ext.as_bytes();
@@ -287,11 +310,44 @@ mod tests {
     fn assets_directory_whitelist_guard() {
         let root = Path::new(".");
         assert!(!is_leak(root, "assets/talkdnd-assets-core-v1.zip"));
+        assert!(!is_leak(root, "assets/talkdnd-assets-core-v2.zip"));
+        assert!(!is_leak(
+            root,
+            "assets/talkdnd-assets-adventure-curse-of-strahd-v2.zip"
+        ));
         assert!(!is_leak(root, "assets/README.md"));
+        // Reject unregistered IDs, v0, v01, non-digit versions, subdirectories, etc.
+        assert!(is_leak(root, "assets/talkdnd-assets-unregistered-v1.zip"));
+        assert!(is_leak(root, "assets/talkdnd-assets-core-v0.zip"));
+        assert!(is_leak(root, "assets/talkdnd-assets-core-v01.zip"));
+        assert!(is_leak(root, "assets/talkdnd-assets-core-v1a.zip"));
         assert!(is_leak(root, "assets/book.pdf"));
         assert!(is_leak(root, "assets/sub/talkdnd-assets-core-v1.zip"));
         assert!(is_leak(root, "assets/other.zip"));
         assert!(is_leak(root, "assets/notes.md"));
         assert!(is_leak(root, "assets/map.png"));
+    }
+
+    #[test]
+    fn v2_visual_outputs_and_svg_are_blocked_without_flagging_public_fixtures() {
+        let root = Path::new(".");
+        assert!(is_leak(root, "LetsPlay/Adventures/demo/index/map.svg"));
+        assert!(is_leak(root, "LetsPlay/Saves/slot/handouts/map.svgz"));
+        assert!(is_leak(root, "book/index/visual-prompts.json"));
+        assert!(is_leak(root, "book/index/structured.json"));
+        assert!(is_leak(root, "book/index/maps/p0042-m1/map-25d.json"));
+        assert!(is_leak(
+            root,
+            "book/index/handouts/p0088-h1/handout-text.json"
+        ));
+        // Public synthetic fixtures must NOT be flagged
+        assert!(!is_leak(
+            root,
+            "docs/schemas/fixtures/bundled-assets-v2/valid/map-25d-valid.json"
+        ));
+        assert!(!is_leak(
+            root,
+            "docs/schemas/fixtures/bundled-assets-v2/valid/visual-prompts-valid.json"
+        ));
     }
 }

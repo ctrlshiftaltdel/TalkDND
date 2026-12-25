@@ -422,7 +422,7 @@ fn missing_state_or_lock_refuses_every_adopted_writer_and_writes_nothing() {
     let rows = adopted_rows();
     assert_eq!(
         rows.len(),
-        51,
+        52,
         "group A + group C + group D adopted talkdnd registry size"
     );
 

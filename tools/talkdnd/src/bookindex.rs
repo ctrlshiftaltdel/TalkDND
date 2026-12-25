@@ -8,11 +8,13 @@
 //! output (`index.json` plus the paged Markdown) and is rebuilt only when
 //! that source changes.
 
-use crate::{adventure, library, start, update};
+use crate::asset::BookManifest;
+use crate::{adventure, library, progress, save, start, update};
 use anyhow::{anyhow, bail, Context, Result};
 use clap::Subcommand;
 use combat_sim::fsutil::atomic_write;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -45,10 +47,36 @@ pub enum Cmd {
         /// Words or phrase to find
         query: Vec<String>,
     },
+    /// List visual assets on a given PDF page of a verified book (metadata only)
+    Assets {
+        /// Book slug or title
+        book: String,
+        /// 1-based PDF page number
+        #[arg(long)]
+        page: u32,
+    },
+    /// Inspect one visual asset's structured description (DM only; adventure books fail-closed on ahead/unknown/ambiguous progress)
+    ///
+    /// 存档启用成长协议后，带 `--reason` 的冒险书超前查图审计会在写会话日志前取得 SAVE 锁；SAVE state 缺失、不可写、active 或 in_doubt 时以退出码 1 拒绝且不写任何目标文件。规则书或无须写日志的只读查询不受阻断。
+    Describe {
+        /// Book slug or title
+        book: String,
+        /// Exact visual asset or image ID (e.g. p0042-m1)
+        id: String,
+        /// Required explicit DM acknowledgement
+        #[arg(long)]
+        dm: bool,
+        /// Print the compact visual prompt entry from index/visual-prompts.json instead of the full structured JSON
+        #[arg(long)]
+        prompt: bool,
+        /// Required auditable reason when inspecting an adventure asset ahead of progress or when progress/page mapping is unknown or ambiguous
+        #[arg(long)]
+        reason: Option<String>,
+    },
 }
 
-/// `adventure index build|show|search` (P07, TASK-0060).
-pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
+/// `adventure index build|show|search|assets|describe` (P07, TASK-0060, Phase 6B).
+pub fn run(root: &Path, save: Option<&Path>, cmd: Cmd) -> Result<()> {
     match cmd {
         Cmd::Build { book } => {
             for d in index_dirs(root, save, book.as_deref())? {
@@ -57,6 +85,14 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
         }
         Cmd::Show { book } => show(root, save, &book)?,
         Cmd::Search { book, query } => search(root, save, &book, &query.join(" "))?,
+        Cmd::Assets { book, page } => assets(root, save, &book, page)?,
+        Cmd::Describe {
+            book,
+            id,
+            dm,
+            prompt,
+            reason,
+        } => describe(root, save, &book, &id, dm, prompt, reason.as_deref())?,
     }
     Ok(())
 }
@@ -66,65 +102,65 @@ pub fn run(root: &Path, save: &Path, cmd: Cmd) -> Result<()> {
 /// `index/structured.json`, version 1. Titles, pages and anchors only: no
 /// body text, page images or extracted prose is ever stored here.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Index {
+pub struct Index {
     #[serde(default)]
-    version: u32,
+    pub version: u32,
     /// Book folder slug (`Adventures/<slug>` or `Rules/<edition>/<slug>`).
     #[serde(default)]
-    book: String,
+    pub book: String,
     #[serde(default)]
-    source: Source,
+    pub source: Source,
     /// Every Markdown heading, in document order.
     #[serde(default)]
-    headings: Vec<Heading>,
+    pub headings: Vec<Heading>,
     #[serde(default)]
-    chapters: Vec<Entry>,
+    pub chapters: Vec<Entry>,
     #[serde(default)]
-    maps: Vec<Entry>,
+    pub maps: Vec<Entry>,
     #[serde(default)]
-    figures: Vec<Entry>,
+    pub figures: Vec<Entry>,
     #[serde(default)]
-    statblocks: Vec<Entry>,
+    pub statblocks: Vec<Entry>,
     #[serde(default)]
-    low_quality_pages: Vec<u32>,
+    pub low_quality_pages: Vec<u32>,
 }
 
 /// Where the index came from: the book's PDF relative to its folder, with
 /// its sha256 — or, when the PDF cannot be read, its mtime in seconds.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Source {
+pub struct Source {
     #[serde(default)]
-    path: String,
+    pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    sha256: Option<String>,
+    pub sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    mtime: Option<u64>,
+    pub mtime: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    content_digest: Option<String>,
+    pub content_digest: Option<String>,
 }
 
 /// A Markdown heading with its PDF page.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Heading {
+pub struct Heading {
     #[serde(default)]
-    level: u32,
+    pub level: u32,
     #[serde(default)]
-    title: String,
+    pub title: String,
     #[serde(default)]
-    page: u32,
+    pub page: u32,
     #[serde(default)]
-    anchor: String,
+    pub anchor: String,
 }
 
 /// One labelled position in the book: a chapter, map, figure or statblock.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Entry {
+pub struct Entry {
     #[serde(default)]
-    title: String,
+    pub title: String,
     #[serde(default)]
-    page: u32,
+    pub page: u32,
     #[serde(default)]
-    anchor: String,
+    pub anchor: String,
 }
 
 fn entry(title: String, page: u32) -> Entry {
@@ -140,23 +176,30 @@ fn entry(title: String, page: u32) -> Entry {
 /// Index folders of `--book` (a path or a book name), else of the save's
 /// adventure. A book split into several PDFs yields every part, best match
 /// first; an explicit name may also name a rulebook.
-fn index_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<PathBuf>> {
+fn index_dirs(root: &Path, save: Option<&Path>, book: Option<&str>) -> Result<Vec<PathBuf>> {
     let want = match book {
         Some(b) => b.to_string(),
-        None => start::adventure_slug(save).ok_or_else(|| {
-            anyhow!(
-                "本存档没有设置冒险；先用 `talkdnd chargen set adventure …`，或加 --book <书名>"
-            )
-        })?,
+        None => {
+            let s = save
+                .ok_or_else(|| anyhow!("当前目录没有存档；请指定 --book <书名>，或先创建存档"))?;
+            start::adventure_slug(s).ok_or_else(|| {
+                anyhow!(
+                    "本存档没有设置冒险；先用 `talkdnd chargen set adventure …`，或加 --book <书名>"
+                )
+            })?
+        }
     };
     // A path to an index folder or to a book folder.
     for c in [PathBuf::from(&want), root.join(&want)] {
-        if c.join("index.json").is_file() {
+        if c.join("index.json").is_file() || c.join(STRUCTURED).is_file() {
             return Ok(vec![c]);
         }
         let dirs = library::book_indexes(&c);
         if !dirs.is_empty() {
             return Ok(dirs);
+        }
+        if c.join("book.manifest.json").is_file() && c.join("index").is_dir() {
+            return Ok(vec![c.join("index")]);
         }
     }
     // A book name: this save's Adventures first, then both rulesets.
@@ -173,6 +216,27 @@ fn index_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<PathBu
         rules.sort();
         out.extend(rules.into_iter().map(|(_, _, d)| d));
     }
+    // Also check managed bundled books by manifest id or folder slug (even if index.json is absent).
+    if out.is_empty() {
+        let managed = crate::asset::managed_book_dirs(root);
+        let want_slug = library::slug(&want);
+        for rel_dir in managed {
+            let dir = root.join(&rel_dir);
+            let dir_name = name_of(&dir);
+            let idx_dir = dir.join("index");
+            if idx_dir.is_dir()
+                && (dir_name.eq_ignore_ascii_case(&want) || library::slug(&dir_name) == want_slug)
+            {
+                out.push(idx_dir);
+            } else if idx_dir.is_dir() {
+                if let Ok(Some(m)) = crate::asset::load_verified_book_manifest(root, &dir) {
+                    if m.id.eq_ignore_ascii_case(&want) || library::slug(&m.id) == want_slug {
+                        out.push(idx_dir);
+                    }
+                }
+            }
+        }
+    }
     if out.is_empty() {
         bail!(
             "没有找到「{want}」的已转换书籍；把 PDF 放进 Adventures/ 或 Rules/<版本>/，再按 LetsPlay/docs/pdf2md.md 用 pdf2md 转换"
@@ -181,17 +245,124 @@ fn index_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<PathBu
     Ok(out)
 }
 
+// ------------------------------------------------------------ managed checks
+
+/// Strict validation of a managed book's `structured.json`:
+/// - `version == 1` (rejects 0 or > 1)
+/// - `source.content_digest` matches verified `manifest.content_digest`
+/// - `book` matches the book folder slug or `manifest.id`
+/// - every heading / chapter / map / figure / statblock has `page >= 1` (and `<= max_page` if known)
+///   and exact anchor `p<page>`
+/// - every `low_quality_pages` entry is `>= 1` (and `<= max_page` if known)
+fn validate_managed_structured_index(
+    idx: &Index,
+    manifest: &BookManifest,
+    dir: &Path,
+) -> Result<()> {
+    if idx.version != VERSION {
+        bail!(
+            "受管书 structured.json 版本必须为 {}（当前 {}）",
+            VERSION,
+            idx.version
+        );
+    }
+    if idx.source.content_digest.as_deref() != Some(manifest.content_digest.as_str()) {
+        bail!(
+            "受管书 structured.json source.content_digest（{:?}）与已验证 book.manifest.json（{}）不一致",
+            idx.source.content_digest,
+            manifest.content_digest
+        );
+    }
+    let expected_slug = book_key(dir);
+    if idx.book != expected_slug && idx.book != manifest.id {
+        bail!(
+            "受管书 structured.json book（`{}`）与书目录（`{}` / `{}`）不一致",
+            idx.book,
+            expected_slug,
+            manifest.id
+        );
+    }
+    let max_page = max_page_from_dir(dir);
+    let check_page_anchor = |kind: &str, page: u32, anchor: &str| -> Result<()> {
+        if page == 0 {
+            bail!("受管书 structured.json {kind} 页码必须 >= 1");
+        }
+        if let Some(mp) = max_page {
+            if page > mp {
+                bail!("受管书 structured.json {kind} 页码 {page} 超出本书最大页界 {mp}");
+            }
+        }
+        let expected = format!("p{page}");
+        if anchor != expected {
+            bail!("受管书 structured.json {kind} 锚点 `{anchor}` 与页码 `{expected}` 不一致");
+        }
+        Ok(())
+    };
+    for h in &idx.headings {
+        check_page_anchor("heading", h.page, &h.anchor)?;
+    }
+    for c in &idx.chapters {
+        check_page_anchor("chapter", c.page, &c.anchor)?;
+    }
+    for m in &idx.maps {
+        check_page_anchor("map", m.page, &m.anchor)?;
+    }
+    for f in &idx.figures {
+        check_page_anchor("figure", f.page, &f.anchor)?;
+    }
+    for s in &idx.statblocks {
+        check_page_anchor("statblock", s.page, &s.anchor)?;
+    }
+    for &p in &idx.low_quality_pages {
+        if p == 0 {
+            bail!("受管书 structured.json low_quality_pages 含非法页码 0");
+        }
+        if let Some(mp) = max_page {
+            if p > mp {
+                bail!("受管书 structured.json low_quality_pages 页码 {p} 超出最大页界 {mp}");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Determine the highest `<a id="pN">` page number in the book's paged Markdown, if present.
+fn max_page_from_dir(dir: &Path) -> Option<u32> {
+    let pages_path = pages_markdown(dir)?;
+    let md = fs::read_to_string(&pages_path).ok()?;
+    let mut max_p: u32 = 0;
+    for line in md.lines() {
+        if let Some(p) = parse_anchor_page(line) {
+            if p > max_p {
+                max_p = p;
+            }
+        }
+    }
+    (max_p > 0).then_some(max_p)
+}
+
+fn parse_anchor_page(line: &str) -> Option<u32> {
+    let start = line.find("<a id=\"p")? + "<a id=\"p".len();
+    let digits: String = line[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
 // ------------------------------------------------------------------- building
 
 /// Build one book's `structured.json`, or report that it is up to date.
 fn build_one(root: &Path, dir: &Path) -> Result<String> {
     let book_dir = dir.parent().unwrap_or(dir);
     if crate::asset::is_bundled_book_dir(root, book_dir) {
-        crate::asset::load_verified_book_manifest(root, book_dir).map_err(|e| {
-            anyhow!(
-                "内置书索引为只读且校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
-            )
-        })?;
+        let manifest = crate::asset::load_verified_book_manifest(root, book_dir)
+            .and_then(|opt| opt.ok_or_else(|| anyhow!("缺少 book.manifest.json")))
+            .map_err(|e| {
+                anyhow!(
+                    "内置书索引为只读且校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
+                )
+            })?;
         let out = dir.join(STRUCTURED);
         if !out.is_file() {
             bail!(
@@ -206,14 +377,7 @@ fn build_one(root: &Path, dir: &Path) -> Result<String> {
                 rel(root, &out)
             )
         })?;
-        if old.version > VERSION {
-            bail!(
-                "{} 的版本是 {}，本程序只支持版本 {}；请升级 talkdnd",
-                out.display(),
-                old.version,
-                VERSION
-            );
-        }
+        validate_managed_structured_index(&old, &manifest, dir)?;
         return Ok(format!(
             "内置书索引只读且已校验：{}（标题 {}、章节 {}、地图 {}、图 {}、数据卡 {}）",
             rel(root, &out),
@@ -261,34 +425,17 @@ fn build_one(root: &Path, dir: &Path) -> Result<String> {
     ))
 }
 
-/// The structured index of one book folder, derived from its pdf2md output.
-/// Deterministic: identical inputs give an identical value.
-fn derive(dir: &Path) -> Result<Index> {
-    let idx_path = dir.join("index.json");
-    if !idx_path.is_file() {
-        bail!(
-            "缺少 {}；这本书还没有 pdf2md 索引，先按 LetsPlay/docs/pdf2md.md 转换",
-            idx_path.display()
-        );
-    }
-    let text =
-        fs::read_to_string(&idx_path).with_context(|| format!("read {}", idx_path.display()))?;
-    let idx: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
-        anyhow!(
-            "{} 损坏（{e}）；请重新运行 pdf2md 转换，或删掉该书的 index/ 后重试",
-            idx_path.display()
-        )
-    })?;
+/// Pure deterministic derivation of `Index` from parsed `index.json` metadata.
+/// Zero filesystem, PDF, `mtime`, or `index/manifest.json` dependencies.
+pub fn derive_pure(
+    book: String,
+    idx: &serde_json::Value,
+    fallback_chapters: Option<&[serde_json::Value]>,
+    source: Source,
+) -> Result<Index> {
     if !idx.is_object() {
-        bail!("{} 不是预期的 index.json 结构", idx_path.display());
+        bail!("index.json 不是预期的 JSON 对象结构");
     }
-    let stem = library::index_stem(dir);
-    let pages = pages_markdown(dir).ok_or_else(|| {
-        anyhow!(
-            "缺少 {}；这本书还没有 pdf2md 页码版，先按 LetsPlay/docs/pdf2md.md 转换",
-            dir.join(format!("{stem}.pages.md")).display()
-        )
-    })?;
 
     let mut headings: Vec<Heading> = Vec::new();
     for h in idx["headings"].as_array().into_iter().flatten() {
@@ -307,13 +454,10 @@ fn derive(dir: &Path) -> Result<Index> {
     }
     if headings.is_empty() {
         bail!(
-            "{} 里还没有标题；pdf2md 可能没转完，或整本需要 OCR（见 LetsPlay/docs/pdf2md.md）",
-            idx_path.display()
+            "index.json 里还没有标题；pdf2md 可能没转完，或整本需要 OCR（见 LetsPlay/docs/pdf2md.md）"
         );
     }
 
-    // Chapters: pdf2md's own list, else the manifest's intake audit, else
-    // the headings that read like chapter openers.
     let chapter_of = |v: &serde_json::Value| {
         let title = str_field(&v["title"]);
         let page = page_field(&v["page"]);
@@ -326,8 +470,8 @@ fn derive(dir: &Path) -> Result<Index> {
         }
     }
     if chapters.is_empty() {
-        if let Some(m) = manifest_json(dir) {
-            for c in m["intake"]["chapters"].as_array().into_iter().flatten() {
+        if let Some(fb) = fallback_chapters {
+            for c in fb {
                 if let Some(e) = chapter_of(c) {
                     chapters.push(e);
                 }
@@ -411,6 +555,51 @@ fn derive(dir: &Path) -> Result<Index> {
     figures.sort_by_key(|e| e.page);
     statblocks.sort_by_key(|e| e.page);
 
+    Ok(Index {
+        version: VERSION,
+        book,
+        source,
+        headings,
+        chapters,
+        maps,
+        figures,
+        statblocks,
+        low_quality_pages: low,
+    })
+}
+
+/// The structured index of one book folder, derived from its pdf2md output.
+/// Deterministic: identical inputs give an identical value.
+fn derive(dir: &Path) -> Result<Index> {
+    let idx_path = dir.join("index.json");
+    if !idx_path.is_file() {
+        bail!(
+            "缺少 {}；这本书还没有 pdf2md 索引，先按 LetsPlay/docs/pdf2md.md 转换",
+            idx_path.display()
+        );
+    }
+    let text =
+        fs::read_to_string(&idx_path).with_context(|| format!("read {}", idx_path.display()))?;
+    let idx: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        anyhow!(
+            "{} 损坏（{e}）；请重新运行 pdf2md 转换，或删掉该书的 index/ 后重试",
+            idx_path.display()
+        )
+    })?;
+    let stem = library::index_stem(dir);
+    let pages = pages_markdown(dir).ok_or_else(|| {
+        anyhow!(
+            "缺少 {}；这本书还没有 pdf2md 页码版，先按 LetsPlay/docs/pdf2md.md 转换",
+            dir.join(format!("{stem}.pages.md")).display()
+        )
+    })?;
+
+    let manifest_val = manifest_json(dir);
+    let fallback_chapters = manifest_val
+        .as_ref()
+        .and_then(|m| m["intake"]["chapters"].as_array())
+        .map(|v| v.as_slice());
+
     let name = pdf_name(dir, &idx);
     let source = match find_pdf(dir, &name) {
         Some(pdf) => match fs::read(&pdf) {
@@ -437,35 +626,31 @@ fn derive(dir: &Path) -> Result<Index> {
         },
     };
 
-    Ok(Index {
-        version: VERSION,
-        book: book_key(dir),
-        source,
-        headings,
-        chapters,
-        maps,
-        figures,
-        statblocks,
-        low_quality_pages: low,
-    })
+    derive_pure(book_key(dir), &idx, fallback_chapters, source)
 }
 
 // --------------------------------------------------------------- show / search
 
 /// Every resolved book's stored index, best match first.
-fn load_all(root: &Path, save: &Path, book: &str) -> Result<Vec<(PathBuf, Index)>> {
+fn load_all(root: &Path, save: Option<&Path>, book: &str) -> Result<Vec<(PathBuf, Index)>> {
     let dirs = index_dirs(root, save, Some(book))?;
     let mut out = Vec::new();
     for d in dirs {
         let book_dir = d.parent().unwrap_or(&d);
         let bundled = crate::asset::is_bundled_book_dir(root, book_dir);
-        if bundled {
-            crate::asset::load_verified_book_manifest(root, book_dir).map_err(|e| {
-                anyhow!(
-                    "内置书资产校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
-                )
-            })?;
-        }
+        let verified_manifest = if bundled {
+            Some(
+                crate::asset::load_verified_book_manifest(root, book_dir)
+                    .and_then(|opt| opt.ok_or_else(|| anyhow!("缺少 book.manifest.json")))
+                    .map_err(|e| {
+                        anyhow!(
+                            "内置书资产校验失败（{e}）；请运行 `talkdnd asset verify` 或 `talkdnd asset install <id>` 修复"
+                        )
+                    })?,
+            )
+        } else {
+            None
+        };
         let p = d.join(STRUCTURED);
         if !p.is_file() {
             if bundled {
@@ -493,7 +678,9 @@ fn load_all(root: &Path, save: &Path, book: &str) -> Result<Vec<(PathBuf, Index)
                 )
             }
         })?;
-        if idx.version > VERSION {
+        if let Some(manifest) = verified_manifest.as_ref() {
+            validate_managed_structured_index(&idx, manifest, &d)?;
+        } else if idx.version > VERSION {
             bail!(
                 "{} 的版本是 {}，本程序只支持版本 {}；请升级 talkdnd",
                 p.display(),
@@ -507,7 +694,7 @@ fn load_all(root: &Path, save: &Path, book: &str) -> Result<Vec<(PathBuf, Index)
 }
 
 /// `adventure index show <book>`: titles, pages and anchors — never body.
-fn show(root: &Path, save: &Path, book: &str) -> Result<()> {
+fn show(root: &Path, save: Option<&Path>, book: &str) -> Result<()> {
     for (dir, idx) in load_all(root, save, book)? {
         println!(
             "索引：{}（只含标题、页码与锚点，不含正文）",
@@ -562,7 +749,7 @@ fn print_entries(entries: &[Entry]) {
 
 /// `adventure index search <book> <query>`: titles, chapter, figure and
 /// statblock labels only — never body text.
-fn search(root: &Path, save: &Path, book: &str, query: &str) -> Result<()> {
+fn search(root: &Path, save: Option<&Path>, book: &str, query: &str) -> Result<()> {
     let q = adventure::normalize_for_search(query);
     if q.is_empty() {
         bail!("搜索词去掉标点后为空");
@@ -608,6 +795,275 @@ fn search(root: &Path, save: &Path, book: &str, query: &str) -> Result<()> {
         );
     }
     Ok(())
+}
+
+// ------------------------------------------------------------ assets/describe
+
+/// `adventure index assets <book> --page <N>`: list verified visual assets on PDF page `N`.
+fn assets(root: &Path, save: Option<&Path>, book: &str, page: u32) -> Result<()> {
+    if page == 0 {
+        bail!("--page 必须为 >= 1 的 PDF 页码");
+    }
+    let dirs = index_dirs(root, save, Some(book))?;
+    let mut found_any = false;
+    for dir in dirs {
+        let book_dir = dir.parent().unwrap_or(&dir);
+        if !crate::asset::is_bundled_book_dir(root, book_dir) {
+            bail!(
+                "「{}」不是受管内置书，暂不支持 `adventure index assets`",
+                rel(root, book_dir)
+            );
+        }
+        let Some(manifest) = crate::asset::load_verified_book_manifest(root, book_dir)? else {
+            bail!("「{}」缺少 book.manifest.json", rel(root, book_dir));
+        };
+        if manifest.schema_version == 2 {
+            for a in &manifest.assets {
+                let pages: BTreeSet<u32> = a.sources.iter().map(|s| s.page).collect();
+                if pages.contains(&page) {
+                    let player_tag = match &a.player {
+                        Some(p) => format!("player:{} ({})", p.id, p.format),
+                        None => "dm-only".to_string(),
+                    };
+                    let page_list: Vec<String> = pages.iter().map(|p| format!("p.{p}")).collect();
+                    println!(
+                        "{} [{}] {} ({})",
+                        a.id,
+                        a.kind,
+                        player_tag,
+                        page_list.join(",")
+                    );
+                    found_any = true;
+                }
+            }
+        } else {
+            for img in &manifest.images {
+                if img.page == page {
+                    println!("{} [v1-image] {} (p.{})", img.id, img.visibility, page);
+                    found_any = true;
+                }
+            }
+        }
+    }
+    if !found_any {
+        println!("p.{page} 上没有登记的视觉资产");
+    }
+    Ok(())
+}
+
+/// Fail-closed progress check for adventure-book DM visual inspection.
+///
+/// Unlike `adventure::ahead_of_progress` (which is Fail-Open for unknown chapters),
+/// visual asset lookup on adventure books is strictly **Fail-Closed**:
+/// - Missing save -> Fail-Closed
+/// - Unknown current track index -> Fail-Closed
+/// - Page has 0 matching sections, or any matching section is DM-only / ahead / unknown chapter -> Fail-Closed
+/// - Multiple sections on the same page with ambiguous chapter mapping -> Fail-Closed
+fn check_adventure_pages_fail_closed(
+    dir: &Path,
+    save_opt: Option<&Path>,
+    pages: &[u32],
+) -> Result<(), String> {
+    let Some(save_dir) = save_opt else {
+        return Err("无存档上下文，无法确认冒险进度".to_string());
+    };
+    let p = progress::Progress::load(save_dir).map_err(|_| "无法读取存档进度 track".to_string())?;
+    let track = progress::track(save_dir, &p);
+    let Some(cur_idx) = adventure::current_track_index(save_dir) else {
+        return Err("当前冒险进度未知（未匹配到进度轨道）".to_string());
+    };
+    let Some(md_path) = pages_markdown(dir) else {
+        return Err("缺少页码版 Markdown，无法映射页锚到章节".to_string());
+    };
+    let md = fs::read_to_string(&md_path).map_err(|_| "无法读取页码版 Markdown".to_string())?;
+    let secs = adventure::sections(&md);
+    if secs.is_empty() {
+        return Err("冒险书缺少标题结构，无法确认章节进度".to_string());
+    }
+
+    for &page in pages {
+        let needle = format!("<a id=\"p{page}\">");
+        let matching: Vec<&adventure::Section> = secs
+            .iter()
+            .filter(|s| s.text(&md).contains(&needle))
+            .collect();
+        if matching.is_empty() {
+            return Err(format!("p.{page} 未映射到任何已识别章节（进度未知）"));
+        }
+        // Check every matching section; if multiple leaf sections share a page, every one must
+        // resolve unambiguously to a known chapter <= cur_idx and must not be DM-only.
+        let mut resolved_chapters: BTreeSet<usize> = BTreeSet::new();
+        for s in &matching {
+            if adventure::dm_only(s) {
+                return Err(format!("p.{page} 位于 DM-only 小节「{}」", s.heading));
+            }
+            if let Some(ahead) = adventure::ahead_of_progress(save_dir, s) {
+                return Err(format!("p.{page} 属于超前章节「{ahead}」"));
+            }
+            // Explicit chapter resolution (Fail-Closed if unknown!)
+            let hay = format!("{} {}", s.path.join(" / "), s.heading).to_lowercase();
+            let mut matched_idx = None;
+            for (i, step) in track.iter().enumerate() {
+                if hay.contains(&step.name.to_lowercase()) {
+                    matched_idx = Some(i);
+                }
+            }
+            let Some(ch_idx) = matched_idx else {
+                return Err(format!(
+                    "p.{page} 所在小节「{}」无法明确归属到已知进度章节",
+                    s.heading
+                ));
+            };
+            if ch_idx > cur_idx {
+                return Err(format!("p.{page} 属于超前章节「{}」", track[ch_idx].name));
+            }
+            resolved_chapters.insert(ch_idx);
+        }
+        if resolved_chapters.len() > 1 {
+            return Err(format!("p.{page} 跨多个章节页锚，存在歧义"));
+        }
+    }
+    Ok(())
+}
+
+/// `adventure index describe <book> <id> --dm [--prompt] [--reason <R>]`
+fn describe(
+    root: &Path,
+    save_opt: Option<&Path>,
+    book: &str,
+    id: &str,
+    dm: bool,
+    prompt: bool,
+    reason: Option<&str>,
+) -> Result<()> {
+    if !dm {
+        bail!("`adventure index describe` 仅限 DM 使用，请显式传入 `--dm`");
+    }
+    let dirs = index_dirs(root, save_opt, Some(book))?;
+    let reason = reason.map(str::trim).filter(|r| !r.is_empty());
+
+    for dir in dirs {
+        let book_dir = dir.parent().unwrap_or(&dir);
+        if !crate::asset::is_bundled_book_dir(root, book_dir) {
+            continue;
+        }
+        let Some(manifest) = crate::asset::load_verified_book_manifest(root, book_dir)? else {
+            continue;
+        };
+        let is_rulebook = manifest.category == "rules"
+            || manifest.category == "rulebook"
+            || book_dir
+                .strip_prefix(root)
+                .ok()
+                .is_some_and(|p| p.starts_with("Rules"));
+
+        if manifest.schema_version == 2 {
+            let Some(asset) = manifest.assets.iter().find(|a| a.id == id) else {
+                continue;
+            };
+            let pages: Vec<u32> = asset
+                .sources
+                .iter()
+                .map(|s| s.page)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+
+            if !is_rulebook {
+                if let Err(why) = check_adventure_pages_fail_closed(&dir, save_opt, &pages) {
+                    let Some(r) = reason else {
+                        bail!(
+                            "冒险书视觉资产 `{id}` 查图被拦截（{why}）。确需查看时请显式传入 `--reason \"<原因>\"` 并记录 DM 审计"
+                        );
+                    };
+                    if let Some(save_dir) = save_opt {
+                        if let Some(log) = save::latest_log(save_dir) {
+                            save::append(
+                                &log,
+                                &format!(
+                                    "- [{}] DM 视觉查图：{} / {}（{}）；原因：{r}",
+                                    chrono::Local::now().format("%H:%M"),
+                                    manifest.id,
+                                    id,
+                                    why
+                                ),
+                            )?;
+                        }
+                    }
+                }
+            }
+
+            if prompt {
+                let prompts_path = book_dir.join("index/visual-prompts.json");
+                if !prompts_path.is_file() {
+                    bail!("{} 缺少 index/visual-prompts.json", manifest.id);
+                }
+                let raw = fs::read_to_string(&prompts_path)?;
+                let val: serde_json::Value = serde_json::from_str(&raw)?;
+                if let Some(entries) = val.get("entries").and_then(|v| v.as_array()) {
+                    if let Some(entry) = entries
+                        .iter()
+                        .find(|e| e.get("asset_id").and_then(|v| v.as_str()) == Some(id))
+                    {
+                        println!("{}", serde_json::to_string_pretty(entry)?);
+                        return Ok(());
+                    }
+                }
+                bail!("index/visual-prompts.json 中未找到资产 `{id}`");
+            } else {
+                let asset_path = book_dir.join(&asset.path);
+                let raw = fs::read_to_string(&asset_path)
+                    .with_context(|| format!("read {}", asset_path.display()))?;
+                println!(
+                    "# {} / {} [{}] (pages: {})",
+                    manifest.id,
+                    asset.id,
+                    asset.kind,
+                    pages
+                        .iter()
+                        .map(|p| format!("p.{p}"))
+                        .collect::<Vec<_>>()
+                        .join(",")
+                );
+                println!("{}", raw.trim_end());
+                return Ok(());
+            }
+        } else {
+            let Some(img) = manifest.images.iter().find(|i| i.id == id) else {
+                continue;
+            };
+            let pages: Vec<u32> = vec![img.page];
+            if !is_rulebook {
+                if let Err(why) = check_adventure_pages_fail_closed(&dir, save_opt, &pages) {
+                    let Some(r) = reason else {
+                        bail!(
+                            "冒险书视觉资产 `{id}` 查图被拦截（{why}）。确需查看时请显式传入 `--reason \"<原因>\"` 并记录 DM 审计"
+                        );
+                    };
+                    if let Some(save_dir) = save_opt {
+                        if let Some(log) = save::latest_log(save_dir) {
+                            save::append(
+                                &log,
+                                &format!(
+                                    "- [{}] DM 视觉查图：{} / {}（{}）；原因：{r}",
+                                    chrono::Local::now().format("%H:%M"),
+                                    manifest.id,
+                                    id,
+                                    why
+                                ),
+                            )?;
+                        }
+                    }
+                }
+            }
+            println!(
+                "# {} / {} [v1-image] visibility={} page={:?} path={}",
+                manifest.id, img.id, img.visibility, img.page, img.path
+            );
+            return Ok(());
+        }
+    }
+    bail!("在「{book}」中未找到视觉资产 `{id}`")
 }
 
 // -------------------------------------------------------------------- helpers

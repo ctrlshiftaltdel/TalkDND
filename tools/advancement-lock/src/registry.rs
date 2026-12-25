@@ -1024,12 +1024,22 @@ pub static WRITERS: &[Writer] = &[
     writer!(
         Talkdnd,
         "talkdnd:adventure-index-read",
-        "talkdnd adventure index show|search",
-        "lib.rs::dispatch Cmd::Adventure; bookindex.rs::run Show/Search",
+        "talkdnd adventure index show|search|assets|describe (no --reason)",
+        "lib.rs::dispatch Cmd::Adventure; bookindex.rs::run Show/Search/Assets/Describe",
         "none",
         ReadOnly,
-        "reads structured.json only",
+        "reads structured.json or verified visual metadata only",
         &["adventure", "index", "show", "gate-probe"]
+    ),
+    writer!(
+        Talkdnd,
+        "talkdnd:adventure-index-describe-write",
+        "talkdnd adventure index describe ... --dm --reason",
+        "lib.rs::dispatch Cmd::Adventure; bookindex.rs::run Describe",
+        "Sessions/*.md",
+        AdoptedWrite,
+        "adopted (SAVE lock): takes the SAVE lock before appending DM visual audit line to session log; fails closed when the lock is unavailable",
+        &["adventure", "index", "describe", "gate-probe", "p0001-00", "--dm", "--reason", "gate-probe"]
     ),
     writer!(
         Talkdnd,

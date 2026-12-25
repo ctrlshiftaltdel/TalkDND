@@ -1,0 +1,536 @@
+//! Strongly-typed public handout gatekeeper for managed books (v1 + v2).
+//!
+//! Enforces §3.3 anti-spoiler invariants:
+//! - Managed books NEVER allow `--crop` or `--caption` to promote a DM-only original image.
+//! - Public lookup accepts exact public IDs only; failures return a neutral error with zero
+//!   candidates, paths, titles, or DM notes echoed.
+//! - Pure-Rust RIFF/WebP chunk validator rejects EXIF/XMP/ICCP/ANIM/ANMF chunks, VP8X metadata
+//!   flags, length mismatches, and trailing payloads before decoding dimensions.
+//! - Supports v2 `index/handouts.yaml` (`version: 2`) exact parity verification and
+//!   `.talkdnd/overrides/<book-id>/handouts-v2.yaml` keyed by
+//!   `(book_id, id, input_sha256, output_sha256, renderer)` (revoke/re-enable only; never promotes
+//!   DM-only assets).
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::asset::visual::{
+    compute_player_input_sha256, parse_and_validate_handout_text, parse_and_validate_map25d,
+    render_handout_text, sha256_hex,
+};
+use crate::asset::BookManifest;
+use crate::handout::map_svg::render_map25d_public_svg;
+use combat_sim::fsutil::atomic_write;
+
+pub const V2_OVERRIDES_FILE: &str = "handouts-v2.yaml";
+pub const NEUTRAL_PUBLIC_ERROR: &str = "handout is unavailable for players";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublicDecision {
+    DmOnly,
+    ApprovedRaster {
+        id: String,
+        image_path: PathBuf,
+        output_sha256: String,
+        width: Option<u32>,
+        height: Option<u32>,
+    },
+    ApprovedMap {
+        id: String,
+        map_path: PathBuf,
+        input_sha256: String,
+        output_sha256: String,
+    },
+    ApprovedText {
+        id: String,
+        text_path: PathBuf,
+        input_sha256: String,
+        output_sha256: String,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// Pure-Rust RIFF / WebP Container & Metadata Validator
+// ---------------------------------------------------------------------------
+
+/// Validate that `bytes` is a clean static WebP container with zero metadata/animation chunks
+/// (`EXIF`, `XMP `, `ICCP`, `ANIM`, `ANMF`), exact RIFF length, no trailing bytes, and decodes
+/// to `expected_dims` (if provided). Returns `(width, height)`.
+pub fn verify_clean_webp(bytes: &[u8], expected_dims: Option<(u32, u32)>) -> Result<(u32, u32)> {
+    if bytes.len() < 12 {
+        bail!("WebP too short ({} bytes)", bytes.len());
+    }
+    if &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        bail!("invalid WebP RIFF/WEBP header");
+    }
+    let riff_size = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    if riff_size + 8 != bytes.len() {
+        bail!(
+            "WebP RIFF size mismatch (header declares {}, actual {})",
+            riff_size + 8,
+            bytes.len()
+        );
+    }
+
+    let mut off = 12usize;
+    let mut saw_image_chunk = false;
+    while off < bytes.len() {
+        if off + 8 > bytes.len() {
+            bail!("WebP truncated chunk header at offset {off}");
+        }
+        let fourcc = &bytes[off..off + 4];
+        let chunk_size = u32::from_le_bytes([
+            bytes[off + 4],
+            bytes[off + 5],
+            bytes[off + 6],
+            bytes[off + 7],
+        ]) as usize;
+        let payload_start = off + 8;
+        let padded_size = chunk_size
+            .checked_add(chunk_size & 1)
+            .ok_or_else(|| anyhow!("WebP chunk size overflow"))?;
+        let next_off = payload_start
+            .checked_add(padded_size)
+            .ok_or_else(|| anyhow!("WebP chunk offset overflow"))?;
+        if next_off > bytes.len() {
+            bail!("WebP chunk exceeds file length at offset {off}");
+        }
+        let payload = &bytes[payload_start..payload_start + chunk_size];
+
+        match fourcc {
+            b"VP8 " | b"VP8L" => {
+                saw_image_chunk = true;
+            }
+            b"ALPH" => {}
+            b"VP8X" => {
+                if chunk_size != 10 {
+                    bail!("WebP VP8X chunk must be 10 bytes (got {chunk_size})");
+                }
+                let flags = payload[0];
+                // Bit 5 (0x20)=ICCP, Bit 3 (0x08)=EXIF, Bit 2 (0x04)=XMP, Bit 1 (0x02)=ANIM
+                if (flags & 0b0010_1110) != 0 {
+                    bail!(
+                        "WebP VP8X declares forbidden metadata or animation flag (0x{flags:02x})"
+                    );
+                }
+            }
+            b"EXIF" | b"XMP " | b"ICCP" | b"ANIM" | b"ANMF" => {
+                bail!(
+                    "WebP contains forbidden chunk `{}`",
+                    String::from_utf8_lossy(fourcc)
+                );
+            }
+            _ => {
+                bail!(
+                    "WebP contains disallowed/unknown chunk `{}`",
+                    String::from_utf8_lossy(fourcc)
+                );
+            }
+        }
+        off = next_off;
+    }
+    if !saw_image_chunk {
+        bail!("WebP missing VP8/VP8L image bitstream chunk");
+    }
+
+    let img = image::load_from_memory_with_format(bytes, image::ImageFormat::WebP)
+        .context("WebP pixel decode failed")?;
+    let dims = (img.width(), img.height());
+    if let Some(exp) = expected_dims {
+        if dims != exp {
+            bail!(
+                "WebP dimensions {}x{} do not match declared {}x{}",
+                dims.0,
+                dims.1,
+                exp.0,
+                exp.1
+            );
+        }
+    }
+    Ok(dims)
+}
+
+// ---------------------------------------------------------------------------
+// v2 `index/handouts.yaml` & `.talkdnd/overrides/<book-id>/handouts-v2.yaml`
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V2HandoutsRegistry {
+    pub version: u32,
+    pub book_id: String,
+    #[serde(default)]
+    pub entries: Vec<V2HandoutEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V2HandoutEntry {
+    pub id: String,
+    pub asset_id: String,
+    pub format: String,
+    pub renderer: String,
+    #[serde(default)]
+    pub image_id: Option<String>,
+    pub input_sha256: String,
+    pub output_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct V2OverridesFile {
+    pub version: u32,
+    pub book_id: String,
+    #[serde(default)]
+    pub entries: Vec<V2HandoutOverride>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct V2HandoutOverride {
+    pub id: String,
+    pub renderer: String,
+    pub input_sha256: String,
+    pub output_sha256: String,
+    pub visibility: String,
+}
+
+pub fn v2_overrides_path(root: &Path, book_id: &str) -> PathBuf {
+    crate::asset::overrides_dir_for_book(root, book_id).join(V2_OVERRIDES_FILE)
+}
+
+pub fn load_v2_overrides(root: &Path, book_id: &str) -> Result<V2OverridesFile> {
+    let p = v2_overrides_path(root, book_id);
+    if !p.is_file() {
+        return Ok(V2OverridesFile {
+            version: 2,
+            book_id: book_id.to_string(),
+            entries: Vec::new(),
+        });
+    }
+    let ov: V2OverridesFile = serde_norway::from_str(&fs::read_to_string(&p)?)
+        .with_context(|| format!("invalid {}", p.display()))?;
+    if ov.version != 2 {
+        bail!("{} must have version: 2", p.display());
+    }
+    if ov.book_id != book_id {
+        bail!(
+            "{} book_id `{}` != expected `{book_id}`",
+            p.display(),
+            ov.book_id
+        );
+    }
+    for e in &ov.entries {
+        if !matches!(e.visibility.as_str(), "dm" | "player") {
+            bail!("{} invalid visibility `{}`", p.display(), e.visibility);
+        }
+    }
+    Ok(ov)
+}
+
+pub fn save_v2_overrides(root: &Path, book_id: &str, ov: &V2OverridesFile) -> Result<()> {
+    let p = v2_overrides_path(root, book_id);
+    let text = format!(
+        "# TalkDND v2 bundled-book handout overrides (revoke/re-enable manifest permits only).\n{}",
+        serde_norway::to_string(ov)?
+    );
+    atomic_write(&p, text.as_bytes())?;
+    Ok(())
+}
+
+/// Verify that `index/handouts.yaml` (when present in a v2 book) has `version: 2` and
+/// matches `manifest.assets[].player` 1-to-1.
+pub fn verify_v2_handouts_yaml(book_dir: &Path, manifest: &BookManifest) -> Result<()> {
+    let p = book_dir.join("index/handouts.yaml");
+    if !p.is_file() {
+        return Ok(());
+    }
+    let reg: V2HandoutsRegistry = serde_norway::from_str(&fs::read_to_string(&p)?)
+        .with_context(|| format!("invalid v2 {}", p.display()))?;
+    if reg.version != 2 {
+        bail!("{} must have version: 2 (got {})", p.display(), reg.version);
+    }
+    if reg.book_id != manifest.id {
+        bail!(
+            "{} book_id `{}` != manifest.id `{}`",
+            p.display(),
+            reg.book_id,
+            manifest.id
+        );
+    }
+    let mut expected: BTreeMap<&str, (&str, &crate::asset::visual::PlayerPermit)> = BTreeMap::new();
+    for a in &manifest.assets {
+        if let Some(perm) = &a.player {
+            expected.insert(perm.id.as_str(), (a.id.as_str(), perm));
+        }
+    }
+    if reg.entries.len() != expected.len() {
+        bail!(
+            "{} entry count ({}) != manifest player permits ({})",
+            p.display(),
+            reg.entries.len(),
+            expected.len()
+        );
+    }
+    for e in &reg.entries {
+        let Some((aid, perm)) = expected.remove(e.id.as_str()) else {
+            bail!("{} unknown or duplicate permit id `{}`", p.display(), e.id);
+        };
+        if e.asset_id != aid
+            || e.format != perm.format
+            || e.renderer != perm.renderer
+            || e.image_id != perm.image_id
+            || e.input_sha256 != perm.input_sha256
+            || e.output_sha256 != perm.output_sha256
+        {
+            bail!(
+                "{} entry `{}` does not match manifest.assets[].player",
+                p.display(),
+                e.id
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Resolve an exact public ID for a verified managed book (v1 or v2) into a strongly-typed
+/// `PublicDecision`. Never fuzzy-matches, never echoes DM metadata.
+pub fn resolve_public_decision(
+    root: &Path,
+    book_dir: &Path,
+    manifest: &BookManifest,
+    public_id: &str,
+) -> Result<PublicDecision> {
+    if manifest.schema_version == 2 {
+        verify_v2_handouts_yaml(book_dir, manifest)?;
+        let ov = load_v2_overrides(root, &manifest.id)?;
+        let Some(asset) = manifest
+            .assets
+            .iter()
+            .find(|a| a.player.as_ref().is_some_and(|p| p.id == public_id))
+        else {
+            return Ok(PublicDecision::DmOnly);
+        };
+        let Some(perm) = asset.player.as_ref() else {
+            return Ok(PublicDecision::DmOnly);
+        };
+        // Check v2 override: if matching tuple is marked `dm`, block export.
+        if let Some(o) = ov.entries.iter().find(|o| {
+            o.id == perm.id
+                && o.renderer == perm.renderer
+                && o.input_sha256 == perm.input_sha256
+                && o.output_sha256 == perm.output_sha256
+        }) {
+            if o.visibility == "dm" {
+                return Ok(PublicDecision::DmOnly);
+            }
+        }
+        // Verify input_sha256 binding against manifest.files
+        let images_by_id: BTreeMap<&str, &str> = manifest
+            .images
+            .iter()
+            .map(|i| (i.id.as_str(), i.path.as_str()))
+            .collect();
+        let files_sha: BTreeMap<String, String> = manifest
+            .files
+            .iter()
+            .map(|(k, v)| (k.clone(), v.sha256.clone()))
+            .collect();
+        let computed_in = compute_player_input_sha256(
+            &manifest.id,
+            &manifest.asset_version,
+            asset,
+            perm,
+            &images_by_id,
+            &files_sha,
+        )?;
+        if computed_in != perm.input_sha256 {
+            bail!(
+                "player permit `{}` input_sha256 mismatch (tampered manifest or inputs)",
+                perm.id
+            );
+        }
+
+        match perm.format.as_str() {
+            "webp" => {
+                let img_id = perm
+                    .image_id
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("webp permit missing image_id"))?;
+                let img = manifest
+                    .images
+                    .iter()
+                    .find(|i| i.id == img_id && i.visibility == "player")
+                    .ok_or_else(|| anyhow!("webp permit image_id not player-visible"))?;
+                Ok(PublicDecision::ApprovedRaster {
+                    id: perm.id.clone(),
+                    image_path: book_dir.join(&img.path),
+                    output_sha256: perm.output_sha256.clone(),
+                    width: img.width,
+                    height: img.height,
+                })
+            }
+            "svg" => Ok(PublicDecision::ApprovedMap {
+                id: perm.id.clone(),
+                map_path: book_dir.join(&asset.path),
+                input_sha256: perm.input_sha256.clone(),
+                output_sha256: perm.output_sha256.clone(),
+            }),
+            "txt" => Ok(PublicDecision::ApprovedText {
+                id: perm.id.clone(),
+                text_path: book_dir.join(&asset.path),
+                input_sha256: perm.input_sha256.clone(),
+                output_sha256: perm.output_sha256.clone(),
+            }),
+            _ => Ok(PublicDecision::DmOnly),
+        }
+    } else {
+        // v1 managed book: ONLY images declared `visibility == "player"` in verified manifest
+        // are allowed. DM-only originals can NEVER be promoted via `--crop` or overrides.
+        let Some(img) = manifest
+            .images
+            .iter()
+            .find(|i| i.id == public_id && i.visibility == "player")
+        else {
+            return Ok(PublicDecision::DmOnly);
+        };
+        let file_sha = manifest
+            .files
+            .get(&img.path)
+            .map(|f| f.sha256.clone())
+            .ok_or_else(|| anyhow!("v1 image `{public_id}` missing from manifest.files"))?;
+        // Honor v1 override only if it demotes to `dm`.
+        let ov_path =
+            crate::asset::overrides_dir_for_book(root, &manifest.id).join("handouts.yaml");
+        if ov_path.is_file() {
+            if let Ok(raw) = fs::read_to_string(&ov_path) {
+                if let Ok(val) = serde_norway::from_str::<serde_norway::Value>(&raw) {
+                    if let Some(entries) = val.get("entries").and_then(|v| v.as_sequence()) {
+                        for e in entries {
+                            let eid = e.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                            let esha = e.get("file_sha256").and_then(|v| v.as_str()).unwrap_or("");
+                            let evis = e.get("visibility").and_then(|v| v.as_str()).unwrap_or("");
+                            if eid == public_id
+                                && esha.eq_ignore_ascii_case(&file_sha)
+                                && evis == "dm"
+                            {
+                                return Ok(PublicDecision::DmOnly);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(PublicDecision::ApprovedRaster {
+            id: img.id.clone(),
+            image_path: book_dir.join(&img.path),
+            output_sha256: file_sha,
+            width: img.width,
+            height: img.height,
+        })
+    }
+}
+
+/// Produce verified player-safe export bytes + file extension for an approved decision.
+/// Fails closed if computed SHA-256 or container/whitelist verification fails.
+pub fn materialize_public_bytes(decision: &PublicDecision) -> Result<(Vec<u8>, &'static str)> {
+    match decision {
+        PublicDecision::DmOnly => bail!("{NEUTRAL_PUBLIC_ERROR}"),
+        PublicDecision::ApprovedRaster {
+            image_path,
+            output_sha256,
+            width,
+            height,
+            ..
+        } => {
+            let bytes = fs::read(image_path).context("read approved raster")?;
+            let actual = sha256_hex(&bytes);
+            if !actual.eq_ignore_ascii_case(output_sha256) {
+                bail!("approved raster sha256 mismatch");
+            }
+            let expected = match (width, height) {
+                (Some(w), Some(h)) => Some((*w, *h)),
+                _ => None,
+            };
+            verify_clean_webp(&bytes, expected)?;
+            Ok((bytes, "webp"))
+        }
+        PublicDecision::ApprovedMap {
+            map_path,
+            output_sha256,
+            ..
+        } => {
+            let bytes = fs::read(map_path).context("read map-25d json")?;
+            let doc = parse_and_validate_map25d(&bytes)?;
+            let svg = render_map25d_public_svg(&doc)?;
+            let actual = sha256_hex(&svg);
+            if !actual.eq_ignore_ascii_case(output_sha256) {
+                bail!(
+                    "rendered map SVG sha256 ({actual}) does not match permit output_sha256 ({output_sha256})"
+                );
+            }
+            Ok((svg, "svg"))
+        }
+        PublicDecision::ApprovedText {
+            text_path,
+            output_sha256,
+            ..
+        } => {
+            let bytes = fs::read(text_path).context("read handout-text json")?;
+            let doc = parse_and_validate_handout_text(&bytes)?;
+            let txt = render_handout_text(&doc);
+            let actual = sha256_hex(&txt);
+            if !actual.eq_ignore_ascii_case(output_sha256) {
+                bail!(
+                    "rendered handout text sha256 ({actual}) does not match permit output_sha256 ({output_sha256})"
+                );
+            }
+            Ok((txt, "txt"))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_minimal_lossless_webp() -> Vec<u8> {
+        let img = image::RgbaImage::from_pixel(4, 4, image::Rgba([10, 20, 30, 255]));
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut cursor, image::ImageFormat::WebP).unwrap();
+        cursor.into_inner()
+    }
+
+    #[test]
+    fn clean_webp_validator_accepts_clean_and_rejects_metadata_or_trailing() {
+        let clean = make_minimal_lossless_webp();
+        assert_eq!(verify_clean_webp(&clean, Some((4, 4))).unwrap(), (4, 4));
+        assert!(verify_clean_webp(&clean, Some((8, 8))).is_err());
+
+        // Trailing bytes must fail
+        let mut trailing = clean.clone();
+        trailing.extend_from_slice(b"EXTRA");
+        assert!(verify_clean_webp(&trailing, None).is_err());
+
+        // Appending an EXIF chunk with updated RIFF length must fail
+        let mut with_exif = clean.clone();
+        with_exif.extend_from_slice(b"EXIF");
+        with_exif.extend_from_slice(&4u32.to_le_bytes());
+        with_exif.extend_from_slice(b"DATA");
+        let new_riff = (with_exif.len() - 8) as u32;
+        with_exif[4..8].copy_from_slice(&new_riff.to_le_bytes());
+        assert!(verify_clean_webp(&with_exif, None).is_err());
+
+        // Appending an XMP chunk must fail
+        let mut with_xmp = clean.clone();
+        with_xmp.extend_from_slice(b"XMP ");
+        with_xmp.extend_from_slice(&4u32.to_le_bytes());
+        with_xmp.extend_from_slice(b"<x/>");
+        let new_riff = (with_xmp.len() - 8) as u32;
+        with_xmp[4..8].copy_from_slice(&new_riff.to_le_bytes());
+        assert!(verify_clean_webp(&with_xmp, None).is_err());
+    }
+}

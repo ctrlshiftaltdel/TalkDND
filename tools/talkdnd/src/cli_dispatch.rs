@@ -188,12 +188,14 @@ pub(crate) fn dispatch(
             }
         }
         Cmd::Adventure { cmd } => {
+            if let AdventureCmd::Index { cmd } = cmd {
+                let s = save::resolve_slot(&root, cli.save.as_deref()).ok();
+                bookindex::run(&root, s.as_deref(), cmd)?;
+                return Ok(());
+            }
             let s = save::resolve_slot(&root, cli.save.as_deref())?;
             let lines = match cmd {
-                AdventureCmd::Index { cmd } => {
-                    bookindex::run(&root, &s, cmd)?;
-                    return Ok(());
-                }
+                AdventureCmd::Index { .. } => unreachable!(),
                 AdventureCmd::Section {
                     query,
                     list,
@@ -820,9 +822,14 @@ pub(crate) fn dispatch(
             crate::asset::cmd_install(&root, &id, from_dir.as_deref(), lock.as_deref(), repair)?;
         }
         Cmd::Asset {
-            cmd: AssetCmd::Verify { id, json },
+            cmd:
+                AssetCmd::Verify {
+                    id,
+                    json,
+                    visual_report,
+                },
         } => {
-            crate::asset::cmd_verify(&root, id.as_deref(), json)?;
+            crate::asset::cmd_verify(&root, id.as_deref(), json, visual_report)?;
         }
         Cmd::Asset {
             cmd: AssetCmd::Uninstall { id, force },

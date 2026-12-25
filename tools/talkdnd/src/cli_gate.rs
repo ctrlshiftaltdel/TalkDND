@@ -180,8 +180,15 @@ pub(crate) fn gate_entry(cli: &Cli) -> &'static str {
         Cmd::Adventure { cmd } => match cmd {
             AdventureCmd::Index { cmd } => match cmd {
                 bookindex::Cmd::Build { .. } => "talkdnd:adventure-index-build",
-                bookindex::Cmd::Show { .. } | bookindex::Cmd::Search { .. } => {
-                    "talkdnd:adventure-index-read"
+                bookindex::Cmd::Show { .. }
+                | bookindex::Cmd::Search { .. }
+                | bookindex::Cmd::Assets { .. } => "talkdnd:adventure-index-read",
+                bookindex::Cmd::Describe { reason, .. } => {
+                    if reason.is_some() {
+                        "talkdnd:adventure-index-describe-write"
+                    } else {
+                        "talkdnd:adventure-index-read"
+                    }
                 }
             },
             AdventureCmd::Search { .. } => "talkdnd:adventure-search",
