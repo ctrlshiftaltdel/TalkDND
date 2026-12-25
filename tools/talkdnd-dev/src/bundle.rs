@@ -345,9 +345,13 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                 "asset verify bundle `{bid}` ({bver}) not cleanly installed (installed={installed}, status_ok={status_ok}, ok={ok})"
             ));
         }
-        actual_pairs.insert((bid, bver));
+        if !actual_pairs.insert((bid, bver)) {
+            return Err(format!(
+                "asset verify returned duplicate bundle entry `{bid}` ({bver})"
+            ));
+        }
     }
-    if actual_pairs != expected_pairs {
+    if reported_bundles.len() != expected_pairs.len() || actual_pairs != expected_pairs {
         return Err(format!(
             "asset verify bundles set mismatch: expected {expected_pairs:?}, got {actual_pairs:?}"
         ));
@@ -777,9 +781,104 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
 
 /// Redacts sensitive paths and caps error output so licensed prose or local
 /// home paths are never echoed in CI logs.
+fn compute_v2_content_digest_std(book_dir: &Path) -> Result<String, String> {
+    let index_dir = book_dir.join("index");
+    let index_json = index_dir.join("index.json");
+    if !index_json.is_file() {
+        return Err(format!(
+            "missing index/index.json in {}",
+            book_dir.display()
+        ));
+    }
+    let ij_bytes = fs::read(&index_json).map_err(|e| format!("read index/index.json: {e}"))?;
+    let mut entries: Vec<(String, String)> =
+        vec![("index/index.json".to_string(), sha256_hex(&ij_bytes))];
+    let mut pages_files = Vec::new();
+    for entry in fs::read_dir(&index_dir)
+        .map_err(|e| format!("read index/: {e}"))?
+        .flatten()
+    {
+        let p = entry.path();
+        if p.is_file() {
+            if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                if name.ends_with(".pages.md") {
+                    pages_files.push((format!("index/{name}"), p));
+                }
+            }
+        }
+    }
+    if pages_files.len() != 1 {
+        return Err(format!(
+            "v2 book requires exactly 1 index/*.pages.md file (found {})",
+            pages_files.len()
+        ));
+    }
+    let (rel, path) = pages_files.remove(0);
+    let pbytes = fs::read(&path).map_err(|e| format!("read {rel}: {e}"))?;
+    entries.push((rel, sha256_hex(&pbytes)));
+    entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    let mut buf = Vec::new();
+    for (r, sha) in entries {
+        buf.extend_from_slice(r.as_bytes());
+        buf.push(0);
+        buf.extend_from_slice(sha.as_bytes());
+        buf.push(b'\n');
+    }
+    Ok(sha256_hex(&buf))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn compute_player_input_sha256_std(
+    book_id: &str,
+    asset_version: &str,
+    asset_id: &str,
+    asset_path: &str,
+    image_ids: &[String],
+    permit: &BTreeMap<String, Json>,
+    img_paths_by_id: &BTreeMap<String, String>,
+    files_sha: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let mut in_paths = BTreeSet::new();
+    in_paths.insert(asset_path.to_string());
+    for iid in image_ids {
+        let img_path = img_paths_by_id
+            .get(iid)
+            .ok_or_else(|| format!("asset `{asset_id}` references unknown image `{iid}`"))?;
+        in_paths.insert(img_path.clone());
+    }
+    let p_id = permit.get("id").and_then(Json::as_str).unwrap_or("");
+    let p_fmt = permit.get("format").and_then(Json::as_str).unwrap_or("");
+    let p_ren = permit.get("renderer").and_then(Json::as_str).unwrap_or("");
+    let p_img = permit.get("image_id").and_then(Json::as_str).unwrap_or("");
+    let mut buf = Vec::new();
+    for field in [
+        "talkdnd-player-1",
+        book_id,
+        asset_version,
+        asset_id,
+        p_id,
+        p_fmt,
+        p_ren,
+        p_img,
+    ] {
+        visual::frame_bytes(&mut buf, field.as_bytes());
+    }
+    for p in &in_paths {
+        let sha = files_sha
+            .get(p)
+            .ok_or_else(|| format!("input path `{p}` missing from manifest.files"))?;
+        visual::frame_bytes(&mut buf, p.as_bytes());
+        visual::frame_bytes(&mut buf, sha.as_bytes());
+    }
+    Ok(sha256_hex(&buf))
+}
+
 /// Walk installed Rules (2014 & 2024) and Adventures in `iso_root` and validate every
-/// v2 `book.manifest.json`, its referenced visual JSON files, `files` closure, and
-/// cross-asset `external.{asset_id, node_id}` references.
+/// v2 `book.manifest.json`, its `content_digest`, `files` closure, referenced visual JSON
+/// files, cross-file `(book_id, asset_id, page, kind)` bindings, `visual-prompts.json`
+/// reverse no-orphan check, `cannot_replace_reason`/`layout_required`, `player.input_sha256`,
+/// and cross-asset `external.{asset_id, node_id}` references (topology node OR map-25d room,
+/// rejecting self-references).
 fn verify_isolated_v2_trees(iso_root: &Path) -> Result<(), String> {
     let mut book_dirs = Vec::new();
     for base in [
@@ -819,7 +918,27 @@ fn verify_isolated_v2_trees(iso_root: &Path) -> Result<(), String> {
                 f.errors
             )
         })?;
-        // Verify files closure on disk
+        let manifest_id = mobj.get("id").and_then(Json::as_str).unwrap_or("");
+        let asset_version = mobj
+            .get("asset_version")
+            .and_then(Json::as_str)
+            .unwrap_or("");
+
+        // Verify pure-std content_digest
+        let exp_digest = mobj
+            .get("content_digest")
+            .and_then(Json::as_str)
+            .unwrap_or("");
+        let actual_digest = compute_v2_content_digest_std(&book_dir)?;
+        if actual_digest != exp_digest {
+            return Err(format!(
+                "v2 content_digest mismatch in {} (expected {exp_digest}, got {actual_digest})",
+                book_dir.display()
+            ));
+        }
+
+        // Verify files closure on disk and collect sha256 map
+        let mut files_sha: BTreeMap<String, String> = BTreeMap::new();
         if let Some(files) = mobj.get("files").and_then(Json::as_obj) {
             for (rel, entry) in files {
                 let fp = book_dir.join(rel);
@@ -831,83 +950,291 @@ fn verify_isolated_v2_trees(iso_root: &Path) -> Result<(), String> {
                     .ok_or_else(|| format!("files[{rel}] not object"))?;
                 let exp_bytes = eo.get("bytes").and_then(Json::as_i64).unwrap_or(-1);
                 let exp_sha = eo.get("sha256").and_then(Json::as_str).unwrap_or("");
-                if fbytes.len() as i64 != exp_bytes || sha256_hex(&fbytes) != exp_sha {
+                let actual_sha = sha256_hex(&fbytes);
+                if fbytes.len() as i64 != exp_bytes || actual_sha != exp_sha {
                     return Err(format!(
                         "v2 file `{rel}` in {} failed size/sha256 check",
                         book_dir.display()
                     ));
                 }
+                files_sha.insert(rel.clone(), actual_sha);
             }
         }
-        // Validate all referenced visual JSON files and collect topology nodes for external checks
-        let mut validated_paths = BTreeSet::new();
+
+        let mut img_paths_by_id: BTreeMap<String, String> = BTreeMap::new();
+        if let Some(imgs) = mobj.get("images").and_then(Json::as_arr) {
+            for im in imgs {
+                if let Some(io) = im.as_obj() {
+                    if let (Some(iid), Some(p)) = (
+                        io.get("id").and_then(Json::as_str),
+                        io.get("path").and_then(Json::as_str),
+                    ) {
+                        img_paths_by_id.insert(iid.to_string(), p.to_string());
+                    }
+                }
+            }
+        }
+
+        // Cache parsed visual JSON docs by relative path so shared files (visual-prompts.json)
+        // are still checked per asset!
+        let mut parsed_docs: BTreeMap<String, Json> = BTreeMap::new();
+        let mut prompt_asset_ids_by_path: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut map25d_rooms: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut topo_nodes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut topo_externals: Vec<(String, String, String)> = Vec::new();
+
         if let Some(assets) = mobj.get("assets").and_then(Json::as_arr) {
             for a in assets {
                 let Some(ao) = a.as_obj() else { continue };
+                let aid = ao.get("id").and_then(Json::as_str).unwrap_or("");
+                let apage = ao.get("page").and_then(Json::as_i64).unwrap_or(0);
+                let akind = ao.get("kind").and_then(Json::as_str).unwrap_or("");
                 let Some(rel) = ao.get("path").and_then(Json::as_str) else {
                     continue;
                 };
-                if !validated_paths.insert(rel.to_string()) {
-                    continue;
+                let image_ids: Vec<String> = ao
+                    .get("image_ids")
+                    .and_then(Json::as_arr)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Json::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+
+                if !parsed_docs.contains_key(rel) {
+                    let ap = book_dir.join(rel);
+                    let abytes = fs::read(&ap)
+                        .map_err(|e| format!("read v2 asset {}: {e}", ap.display()))?;
+                    let adoc = json::parse_strict_json_bytes(&abytes)
+                        .map_err(|e| format!("parse v2 asset `{rel}`: {e}"))?;
+                    visual::validate_any_v2_json(&adoc).map_err(|f| {
+                        format!("v2 asset `{rel}` validation failed: {:?}", f.errors)
+                    })?;
+                    parsed_docs.insert(rel.to_string(), adoc);
                 }
-                let ap = book_dir.join(rel);
-                let abytes =
-                    fs::read(&ap).map_err(|e| format!("read v2 asset {}: {e}", ap.display()))?;
-                visual::validate_any_v2_bytes(&abytes)
-                    .map_err(|f| format!("v2 asset `{rel}` validation failed: {:?}", f.errors))?;
-                if let Ok(adoc) = json::parse_strict_json_bytes(&abytes) {
-                    if let Some(aobj) = adoc.as_obj() {
-                        if aobj.get("kind").and_then(Json::as_str) == Some("map-topology") {
-                            let aid = aobj
-                                .get("asset_id")
-                                .and_then(Json::as_str)
-                                .unwrap_or("")
-                                .to_string();
-                            let mut nset = BTreeSet::new();
-                            if let Some(nodes) = aobj.get("nodes").and_then(Json::as_arr) {
-                                for n in nodes {
-                                    if let Some(no) = n.as_obj() {
-                                        if let Some(nid) = no.get("id").and_then(Json::as_str) {
-                                            nset.insert(nid.to_string());
-                                        }
-                                        if let Some(ext) = no.get("external").and_then(Json::as_obj)
+
+                let aobj = parsed_docs[rel]
+                    .as_obj()
+                    .ok_or_else(|| format!("v2 asset `{rel}` root must be object"))?;
+                let doc_kind = aobj.get("kind").and_then(Json::as_str).unwrap_or("");
+                let doc_book_id = aobj.get("book_id").and_then(Json::as_str).unwrap_or("");
+                if doc_book_id != manifest_id {
+                    return Err(format!(
+                        "v2 asset `{rel}` book_id `{doc_book_id}` != manifest.id `{manifest_id}`"
+                    ));
+                }
+
+                match akind {
+                    "visual_prompt" => {
+                        if doc_kind != "visual-prompts" {
+                            return Err(format!(
+                                "asset `{aid}` kind visual_prompt points to doc kind `{doc_kind}`"
+                            ));
+                        }
+                        prompt_asset_ids_by_path
+                            .entry(rel.to_string())
+                            .or_default()
+                            .insert(aid.to_string());
+                        let entry = aobj
+                            .get("entries")
+                            .and_then(Json::as_arr)
+                            .and_then(|arr| {
+                                arr.iter().find(|e| {
+                                    e.as_obj()
+                                        .and_then(|eo| eo.get("asset_id"))
+                                        .and_then(Json::as_str)
+                                        == Some(aid)
+                                })
+                            })
+                            .and_then(Json::as_obj)
+                            .ok_or_else(|| {
+                                format!("{rel}: missing visual-prompt entry for `{aid}`")
+                            })?;
+                        let epage = entry.get("page").and_then(Json::as_i64).unwrap_or(0);
+                        if epage != apage {
+                            return Err(format!(
+                                "{rel}: visual-prompt `{aid}` page {epage} != manifest page {apage}"
+                            ));
+                        }
+                        let cannot_replace = entry
+                            .get("cannot_replace_reason")
+                            .is_some_and(|v| !v.is_null());
+                        if cannot_replace && image_ids.is_empty() {
+                            return Err(format!(
+                                "{rel}: entry `{aid}` sets cannot_replace_reason so image_ids must be non-empty"
+                            ));
+                        }
+                    }
+                    "map-25d" => {
+                        if doc_kind != "map-25d" {
+                            return Err(format!(
+                                "asset `{aid}` kind map-25d points to doc kind `{doc_kind}`"
+                            ));
+                        }
+                        let daid = aobj.get("asset_id").and_then(Json::as_str).unwrap_or("");
+                        let dpage = aobj.get("page").and_then(Json::as_i64).unwrap_or(0);
+                        if daid != aid || dpage != apage {
+                            return Err(format!(
+                                "{rel}: map-25d ({daid}, p{dpage}) != manifest ({aid}, p{apage})"
+                            ));
+                        }
+                        let mut rset = BTreeSet::new();
+                        if let Some(lvls) = aobj.get("levels").and_then(Json::as_arr) {
+                            for l in lvls {
+                                if let Some(rms) = l
+                                    .as_obj()
+                                    .and_then(|lo| lo.get("rooms"))
+                                    .and_then(Json::as_arr)
+                                {
+                                    for r in rms {
+                                        if let Some(rid) = r
+                                            .as_obj()
+                                            .and_then(|ro| ro.get("id"))
+                                            .and_then(Json::as_str)
                                         {
-                                            let ea = ext
-                                                .get("asset_id")
-                                                .and_then(Json::as_str)
-                                                .unwrap_or("")
-                                                .to_string();
-                                            let en = ext
-                                                .get("node_id")
-                                                .and_then(Json::as_str)
-                                                .unwrap_or("")
-                                                .to_string();
-                                            topo_externals.push((aid.clone(), ea, en));
+                                            rset.insert(rid.to_string());
                                         }
                                     }
                                 }
                             }
-                            topo_nodes.insert(aid, nset);
+                        }
+                        map25d_rooms.insert(aid.to_string(), rset);
+                    }
+                    "topology" => {
+                        if doc_kind != "map-topology" {
+                            return Err(format!(
+                                "asset `{aid}` kind topology points to doc kind `{doc_kind}`"
+                            ));
+                        }
+                        let daid = aobj.get("asset_id").and_then(Json::as_str).unwrap_or("");
+                        let dpage = aobj.get("page").and_then(Json::as_i64).unwrap_or(0);
+                        if daid != aid || dpage != apage {
+                            return Err(format!(
+                                "{rel}: map-topology ({daid}, p{dpage}) != manifest ({aid}, p{apage})"
+                            ));
+                        }
+                        let mut nset = BTreeSet::new();
+                        if let Some(nodes) = aobj.get("nodes").and_then(Json::as_arr) {
+                            for n in nodes {
+                                if let Some(no) = n.as_obj() {
+                                    if let Some(nid) = no.get("id").and_then(Json::as_str) {
+                                        nset.insert(nid.to_string());
+                                    }
+                                    if let Some(ext) = no.get("external").and_then(Json::as_obj) {
+                                        let ea = ext
+                                            .get("asset_id")
+                                            .and_then(Json::as_str)
+                                            .unwrap_or("")
+                                            .to_string();
+                                        let en = ext
+                                            .get("node_id")
+                                            .and_then(Json::as_str)
+                                            .unwrap_or("")
+                                            .to_string();
+                                        topo_externals.push((aid.to_string(), ea, en));
+                                    }
+                                }
+                            }
+                        }
+                        topo_nodes.insert(aid.to_string(), nset);
+                    }
+                    "verbatim_handout" => {
+                        if doc_kind != "handout-text" {
+                            return Err(format!(
+                                "asset `{aid}` kind verbatim_handout points to doc kind `{doc_kind}`"
+                            ));
+                        }
+                        let daid = aobj.get("asset_id").and_then(Json::as_str).unwrap_or("");
+                        let dpage = aobj.get("page").and_then(Json::as_i64).unwrap_or(0);
+                        if daid != aid || dpage != apage {
+                            return Err(format!(
+                                "{rel}: handout-text ({daid}, p{dpage}) != manifest ({aid}, p{apage})"
+                            ));
+                        }
+                        if aobj.get("layout_required").and_then(Json::as_bool) == Some(true) {
+                            if image_ids.is_empty() {
+                                return Err(format!(
+                                    "{rel}: layout_required=true requires non-empty image_ids for `{aid}`"
+                                ));
+                            }
+                            if let Some(po) = ao.get("player").and_then(Json::as_obj) {
+                                if po.get("format").and_then(Json::as_str) == Some("txt") {
+                                    return Err(format!(
+                                        "{rel}: layout_required=true forbids txt player permit for `{aid}`"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    other => {
+                        return Err(format!("unknown v2 asset kind `{other}` for `{aid}`"));
+                    }
+                }
+
+                // Pure-std player.input_sha256 binding check
+                if let Some(po) = ao.get("player").and_then(Json::as_obj) {
+                    let exp_in = po.get("input_sha256").and_then(Json::as_str).unwrap_or("");
+                    let got_in = compute_player_input_sha256_std(
+                        manifest_id,
+                        asset_version,
+                        aid,
+                        rel,
+                        &image_ids,
+                        po,
+                        &img_paths_by_id,
+                        &files_sha,
+                    )?;
+                    if got_in != exp_in {
+                        return Err(format!(
+                            "asset `{aid}` player.input_sha256 mismatch (expected {exp_in}, got {got_in})"
+                        ));
+                    }
+                }
+            }
+        }
+
+        // Reverse no-orphan check on visual-prompts.json
+        for (rel, declared) in &prompt_asset_ids_by_path {
+            if let Some(entries) = parsed_docs[rel]
+                .as_obj()
+                .and_then(|o| o.get("entries"))
+                .and_then(Json::as_arr)
+            {
+                for e in entries {
+                    if let Some(eaid) = e
+                        .as_obj()
+                        .and_then(|eo| eo.get("asset_id"))
+                        .and_then(Json::as_str)
+                    {
+                        if !declared.contains(eaid) {
+                            return Err(format!(
+                                "{rel}: orphan visual-prompt entry `{eaid}` is not declared in manifest.assets"
+                            ));
                         }
                     }
                 }
             }
         }
+
+        // Cross-asset external reference check: topology node OR map-25d room, forbidding self-ref
         for (src_aid, ext_aid, ext_nid) in topo_externals {
-            match topo_nodes.get(&ext_aid) {
-                None => {
-                    return Err(format!(
-                        "topology `{src_aid}` external references unknown topology asset `{ext_aid}`"
-                    ));
-                }
-                Some(nset) if !nset.contains(&ext_nid) => {
-                    return Err(format!(
-                        "topology `{src_aid}` external references unknown node `{ext_nid}` in `{ext_aid}`"
-                    ));
-                }
-                _ => {}
+            if src_aid == ext_aid {
+                return Err(format!(
+                    "topology `{src_aid}` external self-reference forbidden"
+                ));
+            }
+            let in_topo = topo_nodes
+                .get(&ext_aid)
+                .is_some_and(|s| s.contains(&ext_nid));
+            let in_map25d = map25d_rooms
+                .get(&ext_aid)
+                .is_some_and(|s| s.contains(&ext_nid));
+            if !in_topo && !in_map25d {
+                return Err(format!(
+                    "topology `{src_aid}` external references unknown target `{ext_aid}:{ext_nid}`"
+                ));
             }
         }
     }
@@ -1466,5 +1793,94 @@ mod tests {
         let truncated = redact_command_error(&long_cn);
         assert!(truncated.ends_with("..."));
         assert!(truncated.len() <= 203);
+    }
+
+    #[test]
+    fn verify_isolated_v2_trees_supports_map25d_external_and_rejects_self_ref_and_orphans() {
+        let iso = env::temp_dir().join(format!("talkdnd-dev-r1-v2-tree-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&iso);
+        let book_dir = iso.join("Rules").join("2024").join("synth-v2");
+        let idx_dir = book_dir.join("index");
+        fs::create_dir_all(&idx_dir).unwrap();
+        let _guard = TempDirGuard(iso.clone());
+
+        let write_book = |topo_ext_asset: &str, topo_ext_node: &str, add_orphan: bool| {
+            let index_json = br#"{"headings":[],"maps":[],"art":[],"figures":[]}"#;
+            let pages_md = b"<a id=\"p1\"></a>\n# Synth\n";
+            let ij_sha = sha256_hex(index_json);
+            let pg_sha = sha256_hex(pages_md);
+            let mut cd_buf = Vec::new();
+            for (rel, sha) in [
+                ("index/index.json", ij_sha.as_str()),
+                ("index/synth.pages.md", pg_sha.as_str()),
+            ] {
+                cd_buf.extend_from_slice(rel.as_bytes());
+                cd_buf.push(0);
+                cd_buf.extend_from_slice(sha.as_bytes());
+                cd_buf.push(b'\n');
+            }
+            let cd = sha256_hex(&cd_buf);
+
+            let map_json = br#"{"schema_version":1,"kind":"map-25d","book_id":"synth-v2","asset_id":"p0001-m1","page":1,"title":"Synth Map","grid_unit_ft":5,"ticks_per_cell":8,"north_dir":"up","levels":[{"id":"l1","secret":false,"name":"L1","elevation_ft":0,"floor_height_ft":10,"cols":4,"rows":4,"rooms":[{"id":"r1","secret":false,"name":"Hall","polygon":[[0,0],[16,0],[16,16],[0,16]],"floor_type":"stone","light":"bright","dm_notes":""}],"walls":[{"id":"w1","secret":false,"from":[0,0],"to":[16,0],"kind":"exterior"}],"portals":[],"features":[]}],"links":[]}"#;
+            let topo_json = format!(
+                r#"{{"schema_version":1,"kind":"map-topology","book_id":"synth-v2","asset_id":"p0001-t1","page":1,"projection":"isometric","nodes":[{{"id":"n1","secret":false,"name":"Stair","level":"l1","elevation_ft":0,"external":{{"asset_id":"{topo_ext_asset}","node_id":"{topo_ext_node}"}},"dm_notes":""}}],"edges":[],"dm_notes":""}}"#
+            );
+            let orphan_entry = if add_orphan {
+                r#",{"asset_id":"p0099-orphan","page":1,"entity_id":"e2","subject_type":"creature","anatomy_and_scale":"s","materials_and_colors":"c","gear_and_pose":"p","lighting_and_mood":"l","composition":"comp","dm_narration_cn":"n","reconstruction_prompt_en":"r","cannot_replace_reason":null}"#
+            } else {
+                ""
+            };
+            let vp_json = format!(
+                r#"{{"schema_version":1,"kind":"visual-prompts","book_id":"synth-v2","entries":[{{"asset_id":"p0001-a1","page":1,"entity_id":"e1","subject_type":"creature","anatomy_and_scale":"s","materials_and_colors":"c","gear_and_pose":"p","lighting_and_mood":"l","composition":"comp","dm_narration_cn":"n","reconstruction_prompt_en":"r","cannot_replace_reason":null}}{orphan_entry}]}}"#
+            );
+
+            let map_sha = sha256_hex(map_json);
+            let topo_sha = sha256_hex(topo_json.as_bytes());
+            let vp_sha = sha256_hex(vp_json.as_bytes());
+            let dummy_img = b"synthetic-webp-placeholder";
+            let dummy_img_sha = sha256_hex(dummy_img);
+            fs::create_dir_all(idx_dir.join("img")).unwrap();
+            fs::write(idx_dir.join("img/p0001-topo.webp"), dummy_img).unwrap();
+
+            let manifest = format!(
+                r#"{{"schema_version":2,"id":"synth-v2","slug":"synth-v2","category":"rules","edition":"2024","book_kind":"phb","title":"Synth","asset_version":"2026.12.25-v2","license":"synthetic","source_pages":1,"content_digest":"{cd}","files":{{"index/index.json":{{"sha256":"{ij_sha}","bytes":{}}},"index/synth.pages.md":{{"sha256":"{pg_sha}","bytes":{}}},"index/map.json":{{"sha256":"{map_sha}","bytes":{}}},"index/topo.json":{{"sha256":"{topo_sha}","bytes":{}}},"index/visual-prompts.json":{{"sha256":"{vp_sha}","bytes":{}}},"index/img/p0001-topo.webp":{{"sha256":"{dummy_img_sha}","bytes":{}}}}},"assets":[{{"id":"p0001-m1","page":1,"tier":2,"kind":"map-25d","path":"index/map.json","image_ids":[],"sources":[{{"page":1,"box":[0,0,10,10],"legacy_id":null,"legacy_sha256":null}}],"player":null}},{{"id":"p0001-t1","page":1,"tier":3,"kind":"topology","path":"index/topo.json","image_ids":["p0001-topo-img"],"sources":[{{"page":1,"box":[0,0,10,10],"legacy_id":null,"legacy_sha256":null}}],"player":null}},{{"id":"p0001-a1","page":1,"tier":1,"kind":"visual_prompt","path":"index/visual-prompts.json","image_ids":[],"sources":[{{"page":1,"box":[0,0,10,10],"legacy_id":null,"legacy_sha256":null}}],"player":null}}],"images":[{{"id":"p0001-topo-img","asset_id":"p0001-t1","page":1,"tier":"B","kind":"map","path":"index/img/p0001-topo.webp","visibility":"dm_only","width":16,"height":16,"bytes":{}}}]}}"#,
+                index_json.len(),
+                pages_md.len(),
+                map_json.len(),
+                topo_json.len(),
+                vp_json.len(),
+                dummy_img.len(),
+                dummy_img.len(),
+            );
+
+            fs::write(idx_dir.join("index.json"), index_json).unwrap();
+            fs::write(idx_dir.join("synth.pages.md"), pages_md).unwrap();
+            fs::write(idx_dir.join("map.json"), map_json).unwrap();
+            fs::write(idx_dir.join("topo.json"), topo_json).unwrap();
+            fs::write(idx_dir.join("visual-prompts.json"), vp_json).unwrap();
+            fs::write(book_dir.join("book.manifest.json"), manifest).unwrap();
+        };
+
+        // Valid topology -> map-25d room external reference passes
+        write_book("p0001-m1", "r1", false);
+        verify_isolated_v2_trees(&iso).expect("valid synthetic v2 book tree should pass");
+
+        // Self-reference forbidden
+        write_book("p0001-t1", "n1", false);
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("self-reference"));
+
+        // Unknown external target rejected
+        write_book("p0001-m1", "r-missing", false);
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("unknown target"));
+
+        // Orphan visual-prompts.json entry rejected
+        write_book("p0001-m1", "r1", true);
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("orphan"));
     }
 }

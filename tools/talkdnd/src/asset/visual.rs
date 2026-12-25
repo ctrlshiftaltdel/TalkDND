@@ -1541,12 +1541,16 @@ pub fn validate_manifest_v2_semantic(
 
     type AssetImageEntry<'a> = (&'a str, &'a BTreeMap<String, StrictJson>);
     let mut img_by_asset_path: BTreeMap<(&str, &str), AssetImageEntry<'_>> = BTreeMap::new();
+    let mut seen_img_paths: BTreeSet<&str> = BTreeSet::new();
     for (iid, io) in &img_by_id {
         let aid = io
             .get("asset_id")
             .and_then(StrictJson::as_str)
             .unwrap_or("");
         let path = io.get("path").and_then(StrictJson::as_str).unwrap_or("");
+        if !path.is_empty() && !seen_img_paths.insert(path) {
+            errs.push(format!("duplicate image path `{path}` (image `{iid}`)"));
+        }
         img_by_asset_path.insert((aid, path), (*iid, *io));
     }
 
@@ -2515,11 +2519,17 @@ fn reduce_frac(num: i128, den: i128) -> (i128, i128) {
 fn point_in_or_on_poly_scaled(px: i128, py: i128, scale: i128, poly: &[[i32; 2]]) -> bool {
     let n = poly.len();
     for i in 0..n {
-        let ax = (poly[i][0] as i128) * scale;
-        let ay = (poly[i][1] as i128) * scale;
-        let bx = (poly[(i + 1) % n][0] as i128) * scale;
-        let by = (poly[(i + 1) % n][1] as i128) * scale;
-        let cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+        let ax0 = poly[i][0] as i128;
+        let ay0 = poly[i][1] as i128;
+        let bx0 = poly[(i + 1) % n][0] as i128;
+        let by0 = poly[(i + 1) % n][1] as i128;
+        let ex = bx0 - ax0;
+        let ey = by0 - ay0;
+        let ax = ax0 * scale;
+        let ay = ay0 * scale;
+        let bx = bx0 * scale;
+        let by = by0 * scale;
+        let cross = ex * (py - ay) - ey * (px - ax);
         if cross == 0
             && px >= ax.min(bx)
             && px <= ax.max(bx)
@@ -2531,15 +2541,19 @@ fn point_in_or_on_poly_scaled(px: i128, py: i128, scale: i128, poly: &[[i32; 2]]
     }
     let mut inside = false;
     for i in 0..n {
-        let ax = (poly[i][0] as i128) * scale;
-        let ay = (poly[i][1] as i128) * scale;
-        let bx = (poly[(i + 1) % n][0] as i128) * scale;
-        let by = (poly[(i + 1) % n][1] as i128) * scale;
+        let ax0 = poly[i][0] as i128;
+        let ay0 = poly[i][1] as i128;
+        let bx0 = poly[(i + 1) % n][0] as i128;
+        let by0 = poly[(i + 1) % n][1] as i128;
+        let ax = ax0 * scale;
+        let ay = ay0 * scale;
+        let by = by0 * scale;
         if (ay > py) != (by > py) {
-            let dy = by - ay;
-            let lhs = (px - ax) * dy;
-            let rhs = (py - ay) * (bx - ax);
-            let hit = if dy > 0 { lhs < rhs } else { lhs > rhs };
+            let ex = bx0 - ax0;
+            let ey = by0 - ay0;
+            let lhs = (px - ax) * ey;
+            let rhs = (py - ay) * ex;
+            let hit = if ey > 0 { lhs < rhs } else { lhs > rhs };
             if hit {
                 inside = !inside;
             }

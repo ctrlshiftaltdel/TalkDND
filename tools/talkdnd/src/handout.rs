@@ -432,20 +432,22 @@ fn bundled_registry(
     if manifest.schema_version == 2 {
         public::verify_v2_handouts_yaml(&book_dir, &manifest)?;
         let ov = public::load_v2_overrides(root, &manifest.id)?;
+        let ov_v1 = load_overrides(root, &manifest.id)?;
         let mut entries = Vec::new();
         for a in &manifest.assets {
             let (id, base_vis, kind_label) = match &a.player {
                 Some(perm) => {
-                    let demoted = ov
-                        .entries
-                        .iter()
-                        .find(|o| o.id == perm.id)
-                        .is_some_and(|o| {
-                            let exact_match = o.renderer == perm.renderer
-                                && o.input_sha256 == perm.input_sha256
-                                && o.output_sha256 == perm.output_sha256;
-                            o.visibility == "dm" || !exact_match
-                        });
+                    let demoted = if let Some(o) = ov.entries.iter().find(|o| o.id == perm.id) {
+                        let exact_match = o.renderer == perm.renderer
+                            && o.input_sha256 == perm.input_sha256
+                            && o.output_sha256 == perm.output_sha256;
+                        o.visibility == "dm" || !exact_match
+                    } else {
+                        ov_v1
+                            .entries
+                            .iter()
+                            .any(|o| o.id == perm.id && o.visibility.is_some())
+                    };
                     (
                         perm.id.clone(),
                         if demoted { "dm" } else { "player" },
@@ -1038,6 +1040,16 @@ pub fn mark(root: &Path, save: &Path, book: Option<&str>, id: &str, m: &Mark) ->
     {
         d.clone()
     } else {
+        let mut all_managed = !dirs.is_empty();
+        for d in &dirs {
+            if bundled_registry(root, d)?.is_none() {
+                all_managed = false;
+                break;
+            }
+        }
+        if all_managed {
+            bail!("use the exact id (`talkdnd handout list --dm`), not `{id}`");
+        }
         find(&regs, id)?.0.clone()
     };
     if let Some((_, manifest, _)) = bundled_registry(root, &dir)? {

@@ -332,6 +332,19 @@ pub fn resolve_public_decision(
             if o.visibility == "dm" || !exact_match {
                 return Ok(PublicDecision::DmOnly);
             }
+        } else {
+            // R1-B1 (v1 -> v2 upgrade fail-closed): if handouts-v2.yaml has no entry for
+            // this permit, inspect the preserved v1 handouts.yaml. Any v1 override with
+            // explicit visibility (demotion or legacy approval) blocks export until the DM
+            // explicitly re-approves in v2 via `handout mark --player`.
+            let ov_v1 = crate::handout::load_overrides(root, &manifest.id)?;
+            if ov_v1
+                .entries
+                .iter()
+                .any(|o| o.id == perm.id && o.visibility.is_some())
+            {
+                return Ok(PublicDecision::DmOnly);
+            }
         }
         // Verify input_sha256 binding against manifest.files
         let images_by_id: BTreeMap<&str, &str> = manifest

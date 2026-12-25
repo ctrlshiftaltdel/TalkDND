@@ -1628,3 +1628,102 @@ fn major2_map25d_and_topology_hardened_validators() {
         "null-bridged elevation mismatch must be rejected"
     );
 }
+
+#[test]
+fn r1_b1_v1_demote_upgrade_to_v2_stays_blocked_and_corrupt_v1_override_errors() {
+    let _env_guard = ENV_LOCK.lock().unwrap();
+    let root = temp_dir("r1-b1-v1-demote");
+    seed_play_root(&root);
+    let (arch_dir, lock_path, lock_v1, lock_v2, _) = build_synthetic_v1_and_v2_archives(&root);
+
+    // 1. Install v1, record a v1 DM-demotion override for the future v2 player ID
+    fs::write(&lock_path, &lock_v1).unwrap();
+    talkdnd::asset::cmd_install(&root, "synth", Some(&arch_dir), None, false).unwrap();
+
+    let ov_dir = root.join(".talkdnd/overrides/synth-rules-2024");
+    fs::create_dir_all(&ov_dir).unwrap();
+    let ov_v1_path = ov_dir.join("handouts.yaml");
+    fs::write(
+        &ov_v1_path,
+        concat!(
+            "version: 1\n",
+            "book_id: synth-rules-2024\n",
+            "entries:\n",
+            "  - id: p0002-h1-player\n",
+            "    file_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n",
+            "    visibility: dm\n",
+        ),
+    )
+    .unwrap();
+
+    // 2. Upgrade to v2 without creating handouts-v2.yaml -> v1 demotion MUST keep it blocked!
+    fs::write(&lock_path, &lock_v2).unwrap();
+    talkdnd::asset::cmd_install(&root, "synth", Some(&arch_dir), None, false).unwrap();
+
+    let save_dir = root.join("Saves/2026-12-25-01");
+    fs::create_dir_all(&save_dir).unwrap();
+    let book_arg = "Rules/2024/synth-rules-2024/index";
+
+    let err_blocked = talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert_eq!(err_blocked, NEUTRAL_PUBLIC_ERROR);
+
+    // 3. Explicit v2 `mark --player` creates handouts-v2.yaml and re-enables public export
+    talkdnd::handout::mark(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::Mark {
+            player: true,
+            crop: None,
+            caption: None,
+            note: None,
+        },
+    )
+    .unwrap();
+    talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    )
+    .unwrap();
+    assert!(save_dir.join("handouts/p0002-h1-player.txt").is_file());
+
+    // 4. Corrupt v1 handouts.yaml with no v2 override MUST fail closed (error, never silently ignore)
+    let _ = fs::remove_file(ov_dir.join("handouts-v2.yaml"));
+    let _ = fs::remove_file(save_dir.join("handouts/p0002-h1-player.txt"));
+    fs::write(&ov_v1_path, ":::corrupt_v1: [\n").unwrap();
+    let err_corrupt = talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    );
+    assert!(
+        err_corrupt.is_err(),
+        "corrupt v1 handouts.yaml must fail closed during v2 handout lookup"
+    );
+    assert!(!save_dir.join("handouts/p0002-h1-player.txt").exists());
+
+    let _ = fs::remove_dir_all(&root);
+}

@@ -1813,7 +1813,7 @@ pub fn recover_incomplete_tx(root: &Path) -> Result<Option<String>> {
                     tx.bundle_id
                 );
             }
-            if let Ok(Some(lock)) = load_lock(root) {
+            if let Some(lock) = load_lock(root)? {
                 if let Some(bundle) = lock
                     .bundles
                     .iter()
