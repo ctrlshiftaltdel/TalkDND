@@ -93,13 +93,47 @@ struct ShownItem {
 
 // ---------- locating the adventure's converted books ----------
 
-fn reject_symlink_components(path: &Path) -> Result<()> {
-    let mut cur = PathBuf::new();
-    for comp in path.components() {
-        cur.push(comp);
-        if let Ok(meta) = fs::symlink_metadata(&cur) {
-            if meta.file_type().is_symlink() {
-                bail!("symlink component not allowed in book path");
+/// Reject symlink components strictly under `base` (avoids tripping on OS system symlinks
+/// like macOS `/var -> /private/var` above `root`). For paths outside `base`, still rejects
+/// if `target` itself (or its parent book dir when `target` is `index`) is a symlink.
+fn reject_symlink_components_under(base: &Path, target: &Path) -> Result<()> {
+    if let Ok(rel) = target.strip_prefix(base) {
+        let mut cur = base.to_path_buf();
+        for comp in rel.components() {
+            cur.push(comp);
+            if let Ok(meta) = fs::symlink_metadata(&cur) {
+                if meta.file_type().is_symlink() {
+                    bail!("symlink component not allowed in book path");
+                }
+            }
+        }
+        return Ok(());
+    }
+    if let Ok(canon_base) = fs::canonicalize(base) {
+        if let Ok(rel) = target.strip_prefix(&canon_base) {
+            let mut cur = canon_base;
+            for comp in rel.components() {
+                cur.push(comp);
+                if let Ok(meta) = fs::symlink_metadata(&cur) {
+                    if meta.file_type().is_symlink() {
+                        bail!("symlink component not allowed in book path");
+                    }
+                }
+            }
+            return Ok(());
+        }
+    }
+    if let Ok(meta) = fs::symlink_metadata(target) {
+        if meta.file_type().is_symlink() {
+            bail!("symlink component not allowed in book path");
+        }
+    }
+    if target.file_name().and_then(|s| s.to_str()) == Some("index") {
+        if let Some(parent) = target.parent() {
+            if let Ok(meta) = fs::symlink_metadata(parent) {
+                if meta.file_type().is_symlink() {
+                    bail!("symlink component not allowed in book path");
+                }
             }
         }
     }
@@ -108,7 +142,7 @@ fn reject_symlink_components(path: &Path) -> Result<()> {
 
 /// Canonicalize a book index directory and check whether its parent book dir is managed.
 fn canonical_book_dir_for_index(root: &Path, index_dir: &Path) -> Result<(PathBuf, bool)> {
-    reject_symlink_components(index_dir)?;
+    reject_symlink_components_under(root, index_dir)?;
     let canon_root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let canon_idx = fs::canonicalize(index_dir).unwrap_or_else(|_| index_dir.to_path_buf());
     let book_dir = canon_idx.parent().unwrap_or(&canon_idx).to_path_buf();
@@ -125,7 +159,7 @@ pub fn book_dirs(root: &Path, save: &Path, book: Option<&str>) -> Result<Vec<Pat
             let p = PathBuf::from(b);
             for c in [p.clone(), root.join(&p)] {
                 if c.exists() {
-                    reject_symlink_components(&c)?;
+                    reject_symlink_components_under(root, &c)?;
                 }
                 if c.join("index.json").is_file() {
                     return Ok(vec![c]);
@@ -314,13 +348,13 @@ fn store(dir: &Path, r: &Registry) -> Result<()> {
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
-struct OverridesFile {
+pub(crate) struct OverridesFile {
     #[serde(default = "overrides_version")]
-    version: u32,
+    pub(crate) version: u32,
     #[serde(default)]
-    book_id: String,
+    pub(crate) book_id: String,
     #[serde(default)]
-    entries: Vec<HandoutOverride>,
+    pub(crate) entries: Vec<HandoutOverride>,
 }
 
 fn overrides_version() -> u32 {
@@ -328,24 +362,24 @@ fn overrides_version() -> u32 {
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
-struct HandoutOverride {
-    id: String,
-    file_sha256: String,
+pub(crate) struct HandoutOverride {
+    pub(crate) id: String,
+    pub(crate) file_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    visibility: Option<String>,
+    pub(crate) visibility: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    crop: Option<String>,
+    pub(crate) crop: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    caption: Option<String>,
+    pub(crate) caption: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    note: String,
+    pub(crate) note: String,
 }
 
 fn overrides_path(root: &Path, book_id: &str) -> PathBuf {
     crate::asset::overrides_dir_for_book(root, book_id).join(REGISTRY)
 }
 
-fn load_overrides(root: &Path, book_id: &str) -> Result<OverridesFile> {
+pub(crate) fn load_overrides(root: &Path, book_id: &str) -> Result<OverridesFile> {
     let p = overrides_path(root, book_id);
     if !p.is_file() {
         return Ok(OverridesFile {
@@ -354,8 +388,20 @@ fn load_overrides(root: &Path, book_id: &str) -> Result<OverridesFile> {
             entries: Vec::new(),
         });
     }
-    serde_norway::from_str(&fs::read_to_string(&p)?)
-        .with_context(|| format!("invalid {}", p.display()))
+    let ov: OverridesFile = serde_norway::from_str(&fs::read_to_string(&p)?)
+        .with_context(|| format!("invalid {}", p.display()))?;
+    let mut seen = std::collections::BTreeSet::new();
+    for e in &ov.entries {
+        if !seen.insert(e.id.as_str()) {
+            bail!("{} contains duplicate override id `{}`", p.display(), e.id);
+        }
+        if let Some(vis) = e.visibility.as_deref() {
+            if !matches!(vis, "dm" | "player") {
+                bail!("{} invalid visibility `{vis}`", p.display());
+            }
+        }
+    }
+    Ok(ov)
 }
 
 fn save_overrides(root: &Path, book_id: &str, ov: &OverridesFile) -> Result<()> {
@@ -390,13 +436,16 @@ fn bundled_registry(
         for a in &manifest.assets {
             let (id, base_vis, kind_label) = match &a.player {
                 Some(perm) => {
-                    let demoted = ov.entries.iter().any(|o| {
-                        o.id == perm.id
-                            && o.renderer == perm.renderer
-                            && o.input_sha256 == perm.input_sha256
-                            && o.output_sha256 == perm.output_sha256
-                            && o.visibility == "dm"
-                    });
+                    let demoted = ov
+                        .entries
+                        .iter()
+                        .find(|o| o.id == perm.id)
+                        .is_some_and(|o| {
+                            let exact_match = o.renderer == perm.renderer
+                                && o.input_sha256 == perm.input_sha256
+                                && o.output_sha256 == perm.output_sha256;
+                            o.visibility == "dm" || !exact_match
+                        });
                     (
                         perm.id.clone(),
                         if demoted { "dm" } else { "player" },
@@ -450,10 +499,8 @@ fn bundled_registry(
         };
         let mut visibility = base_vis.to_string();
         if let Some(o) = ov.entries.iter().find(|o| o.id == img.id) {
-            if !file_sha.is_empty()
-                && o.file_sha256.eq_ignore_ascii_case(file_sha)
-                && o.visibility.as_deref() == Some("dm")
-            {
+            let exact_match = !file_sha.is_empty() && o.file_sha256.eq_ignore_ascii_case(file_sha);
+            if o.visibility.as_deref() != Some("player") || !exact_match {
                 visibility = "dm".to_string();
             }
         }
@@ -603,7 +650,7 @@ fn load_shown_strict(save: &Path) -> Result<Shown> {
 }
 
 /// Transactional write of exported handout bytes + `Saves/<slot>/handouts.yaml` + reveal ledger
-/// + session log. Rolls back file & shown list on any failure; never swallows reveal I/O errors.
+/// + session log. Rolls back file, shown list, and reveals.yaml on any failure.
 fn commit_show_transaction(
     root: &Path,
     save: &Path,
@@ -621,9 +668,38 @@ fn commit_show_transaction(
     };
     let mut shown = load_shown_strict(save)?;
 
-    // Snapshot previous destination file if overwriting
+    let rel = dest
+        .strip_prefix(root)
+        .unwrap_or(dest)
+        .to_string_lossy()
+        .replace('\\', "/");
+
+    // Reject cross-book / cross-format silent overwrite of an already-shown handout id
+    if let Some(existing) = shown.shown.iter().find(|x| x.id == id) {
+        if existing.file != rel {
+            bail!(
+                "handout `{id}` was already shown from `{}`; refusing to overwrite with `{rel}`",
+                existing.file
+            );
+        }
+    }
+
+    // Snapshot previous destination file & reveals.yaml before mutation
     let prev_dest_bytes = if dest.is_file() {
         Some(fs::read(dest).with_context(|| format!("read existing {}", dest.display()))?)
+    } else {
+        None
+    };
+    if let Some(old) = &prev_dest_bytes {
+        if old.as_slice() != bytes {
+            bail!(
+                "handout `{id}` already exists at `{rel}` with different content; refusing to overwrite revealed handout"
+            );
+        }
+    }
+    let rev_p = save.join("reveals.yaml");
+    let prev_rev_bytes = if rev_p.is_file() {
+        Some(fs::read(&rev_p).with_context(|| format!("read {}", rev_p.display()))?)
     } else {
         None
     };
@@ -632,12 +708,6 @@ fn commit_show_transaction(
         fs::create_dir_all(parent)?;
     }
     atomic_write(dest, bytes).with_context(|| format!("write {}", dest.display()))?;
-
-    let rel = dest
-        .strip_prefix(root)
-        .unwrap_or(dest)
-        .to_string_lossy()
-        .replace('\\', "/");
 
     shown.shown.retain(|x| x.id != id);
     shown.shown.push(ShownItem {
@@ -668,6 +738,14 @@ fn commit_show_transaction(
                 let _ = fs::remove_file(&sp);
             }
         }
+        match &prev_rev_bytes {
+            Some(old) => {
+                let _ = atomic_write(&rev_p, old);
+            }
+            None => {
+                let _ = fs::remove_file(&rev_p);
+            }
+        }
     };
 
     if let Err(err) = atomic_write(&sp, shown_text.as_bytes()) {
@@ -685,8 +763,8 @@ fn commit_show_transaction(
         Ok(l) => lines.push(l),
         Err(err) => {
             let msg = err.to_string();
-            // Only treat explicit duplicate/already-revealed as re-show; real write/parse errors roll back!
-            if msg.contains("already") || msg.contains("重复") || msg.contains("exists") {
+            // Only treat exact duplicate reveal error as re-show; real write/parse errors roll back!
+            if msg.contains("already revealed as #") {
                 if let Some(log) = save::latest_log(save) {
                     if let Err(log_err) = save::append(
                         &log,
@@ -708,7 +786,11 @@ fn commit_show_transaction(
 
     lines.push(format!("handout {id}: {title}"));
     lines.push(format!("file: {}", dest.display()));
-    lines.push(format!("markdown: ![{title}](<{rel}>)"));
+    if dest.extension().and_then(|e| e.to_str()) == Some("txt") {
+        lines.push(format!("markdown: [{title}](<{rel}>)"));
+    } else {
+        lines.push(format!("markdown: ![{title}](<{rel}>)"));
+    }
     Ok(lines)
 }
 
@@ -755,6 +837,9 @@ pub fn show(
             bail!("{}", public::NEUTRAL_PUBLIC_ERROR);
         };
         let (bytes, ext) = public::materialize_public_bytes(&decision)?;
+        if o.png && ext != "webp" {
+            bail!("--png is only supported for webp handouts (this handout is .{ext})");
+        }
         let out_dir = save.join("handouts");
         let dest = if o.png && ext == "webp" {
             let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP)
@@ -834,17 +919,14 @@ pub fn show(
 
 /// Handouts already shown to the players (id, caption, date, file).
 pub fn shown_lines(save: &Path) -> Vec<String> {
-    let sp = save.join(SHOWN);
-    let shown: Shown = if sp.is_file() {
-        serde_norway::from_str(&fs::read_to_string(&sp).unwrap_or_default()).unwrap_or_default()
-    } else {
-        Shown::default()
-    };
-    shown
-        .shown
-        .iter()
-        .map(|x| format!("{} {}（{}）→ {}", x.id, x.caption, x.date, x.file))
-        .collect()
+    match load_shown_strict(save) {
+        Ok(shown) => shown
+            .shown
+            .iter()
+            .map(|x| format!("{} {}（{}）→ {}", x.id, x.caption, x.date, x.file))
+            .collect(),
+        Err(err) => vec![format!("警告：handouts.yaml 无法读取（{err}）")],
+    }
 }
 
 pub fn list(root: &Path, save: &Path, book: Option<&str>, dm: bool) -> Result<Vec<String>> {
@@ -950,8 +1032,14 @@ pub struct Mark<'a> {
 pub fn mark(root: &Path, save: &Path, book: Option<&str>, id: &str, m: &Mark) -> Result<String> {
     let dirs = book_dirs(root, save, book)?;
     let regs = registries(root, &dirs)?;
-    let (dir, _) = find(&regs, id)?;
-    let dir = dir.clone();
+    let dir = if let Some((d, _)) = regs
+        .iter()
+        .find(|(_, r)| r.entries.iter().any(|e| e.id == id))
+    {
+        d.clone()
+    } else {
+        find(&regs, id)?.0.clone()
+    };
     if let Some((_, manifest, _)) = bundled_registry(root, &dir)? {
         // Managed books (v1 + v2): forbid --crop, --caption, and --note from altering public output
         // or promoting DM-only images.

@@ -973,3 +973,658 @@ fn derive_pure_works_without_pdf_or_manifest_on_disk() {
     assert_eq!(derived.headings[1].anchor, "p5");
     assert_eq!(derived.chapters.len(), 1);
 }
+
+// =========================================================================
+// 7. Audit R0 Regression Suite (BLOCKER-1..4 & MAJOR-1..4)
+// =========================================================================
+
+#[test]
+fn blocker1_injected_installed_json_file_cannot_be_deleted_on_upgrade() {
+    let _env_guard = ENV_LOCK.lock().unwrap();
+    let root = temp_dir("blocker1-injected");
+    seed_play_root(&root);
+    let (arch_dir, lock_path, lock_v1, lock_v2, _) = build_synthetic_v1_and_v2_archives(&root);
+
+    // Install v1 cleanly
+    fs::write(&lock_path, &lock_v1).unwrap();
+    talkdnd::asset::cmd_install(&root, "synth", Some(&arch_dir), None, false).unwrap();
+
+    // Create a user-owned file not declared in old book.manifest.json and inject it into installed.json
+    let custom_rel = "Rules/2024/synth-rules-2024/custom-user-note.md";
+    let custom_path = root.join(custom_rel);
+    let custom_bytes = b"# My Personal DM Notes\nDo not delete!\n";
+    fs::write(&custom_path, custom_bytes).unwrap();
+    let custom_sha = sha256_hex(custom_bytes);
+
+    let inst_path = root.join(".talkdnd/assets/installed.json");
+    let mut inst: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&inst_path).unwrap()).unwrap();
+    inst["bundles"]["synth"]["files"]
+        .as_object_mut()
+        .unwrap()
+        .insert(custom_rel.to_string(), serde_json::json!(custom_sha));
+    fs::write(&inst_path, serde_json::to_string_pretty(&inst).unwrap()).unwrap();
+
+    // Attempt upgrade to v2 (both normal and --repair) -> MUST fail and keep custom file intact!
+    fs::write(&lock_path, &lock_v2).unwrap();
+    assert!(talkdnd::asset::cmd_install(&root, "synth", Some(&arch_dir), None, false).is_err());
+    assert!(talkdnd::asset::cmd_install(&root, "synth", Some(&arch_dir), None, true).is_err());
+    assert_eq!(fs::read(&custom_path).unwrap(), custom_bytes);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn blocker2_overrides_stale_digest_fails_closed_duplicate_and_corrupt_error() {
+    let _env_guard = ENV_LOCK.lock().unwrap();
+    let root = temp_dir("blocker2-overrides");
+    seed_play_root(&root);
+    let (arch_dir, lock_path, _lock_v1, lock_v2, _) = build_synthetic_v1_and_v2_archives(&root);
+
+    fs::write(&lock_path, &lock_v2).unwrap();
+    talkdnd::asset::cmd_install(&root, "synth", Some(&arch_dir), None, false).unwrap();
+
+    let save_dir = root.join("Saves/2026-12-25-01");
+    fs::create_dir_all(&save_dir).unwrap();
+    let book_arg = "Rules/2024/synth-rules-2024/index";
+
+    // 1. Stale v2 override (mismatched input_sha256, even with visibility: player) MUST fail closed
+    let ov_dir = root.join(".talkdnd/overrides/synth-rules-2024");
+    fs::create_dir_all(&ov_dir).unwrap();
+    let ov_v2_path = ov_dir.join("handouts-v2.yaml");
+    fs::write(
+        &ov_v2_path,
+        concat!(
+            "version: 2\n",
+            "book_id: synth-rules-2024\n",
+            "entries:\n",
+            "  - id: p0002-h1-player\n",
+            "    visibility: player\n",
+            "    renderer: text-lf-1\n",
+            "    input_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n",
+            "    output_sha256: 0000000000000000000000000000000000000000000000000000000000000000\n",
+        ),
+    )
+    .unwrap();
+    let err_stale = talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert_eq!(err_stale, NEUTRAL_PUBLIC_ERROR);
+
+    // 2. Duplicate override IDs MUST error (never silently pick first)
+    fs::write(
+        &ov_v2_path,
+        concat!(
+            "version: 2\n",
+            "book_id: synth-rules-2024\n",
+            "entries:\n",
+            "  - id: p0002-h1-player\n",
+            "    visibility: player\n",
+            "    renderer: text-lf-1\n",
+            "    input_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "    output_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "  - id: p0002-h1-player\n",
+            "    visibility: dm\n",
+            "    renderer: text-lf-1\n",
+            "    input_sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+            "    output_sha256: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+        ),
+    )
+    .unwrap();
+    let err_dup = talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    );
+    assert!(err_dup.is_err());
+
+    // 3. --png on .txt handout MUST be explicitly rejected (MAJOR-3)
+    fs::remove_file(&ov_v2_path).unwrap();
+    let err_png = talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: true,
+        },
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(err_png.contains("--png is only supported"));
+
+    // 4. Cross-format / different-content same-ID overwrite MUST be rejected (MAJOR-3)
+    talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    )
+    .unwrap();
+    let out_txt = save_dir.join("handouts/p0002-h1-player.txt");
+    fs::write(&out_txt, b"Previously revealed different content\n").unwrap();
+    let err_overwrite = talkdnd::handout::show(
+        &root,
+        &save_dir,
+        Some(book_arg),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    );
+    assert!(err_overwrite.is_err());
+    assert_eq!(
+        fs::read(&out_txt).unwrap(),
+        b"Previously revealed different content\n"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[cfg(unix)]
+#[test]
+fn blocker3_symlinked_parent_root_works_while_symlink_book_cannot_bypass_gate() {
+    use std::os::unix::fs::symlink;
+    let _env_guard = ENV_LOCK.lock().unwrap();
+    let outer = temp_dir("blocker3-symlink");
+    let real_parent = outer.join("real");
+    let link_parent = outer.join("link_parent");
+    fs::create_dir_all(&real_parent).unwrap();
+    symlink(&real_parent, &link_parent).unwrap();
+
+    let real_root = real_parent.join("play");
+    fs::create_dir_all(&real_root).unwrap();
+    seed_play_root(&real_root);
+    let (arch_dir, lock_path, _lock_v1, lock_v2, _) =
+        build_synthetic_v1_and_v2_archives(&real_root);
+    fs::write(&lock_path, &lock_v2).unwrap();
+    talkdnd::asset::cmd_install(&real_root, "synth", Some(&arch_dir), None, false).unwrap();
+
+    // Access root via symlinked parent (simulates macOS /var -> /private/var)
+    let linked_root = link_parent.join("play");
+    let save_dir = linked_root.join("Saves/2026-12-25-01");
+    fs::create_dir_all(&save_dir).unwrap();
+    talkdnd::handout::show(
+        &linked_root,
+        &save_dir,
+        Some("Rules/2024/synth-rules-2024/index"),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: None,
+            png: false,
+        },
+    )
+    .expect("handout::show must succeed when root has a symlinked ancestor like macOS /var");
+
+    // Symlink pointing to managed book index from outside MUST NOT bypass managed --crop gate
+    let alias_book = outer.join("external_alias");
+    symlink(
+        real_root.join("Rules/2024/synth-rules-2024/index"),
+        &alias_book,
+    )
+    .unwrap();
+    let err_bypass = talkdnd::handout::show(
+        &linked_root,
+        &save_dir,
+        Some(alias_book.to_str().unwrap()),
+        "p0002-h1-player",
+        &talkdnd::handout::ShowOpts {
+            crop: Some("0,0,0.5,0.5"),
+            png: false,
+        },
+    );
+    assert!(
+        err_bypass.is_err(),
+        "symlink --book pointing to managed book must not bypass managed gate"
+    );
+
+    let _ = fs::remove_dir_all(&outer);
+}
+
+#[test]
+fn blocker4_adventure_describe_h1_page_gate_and_single_asset_output() {
+    let _env_guard = ENV_LOCK.lock().unwrap();
+    let root = temp_dir("blocker4-adv");
+    seed_play_root(&root);
+    let arch_dir = root.join("archives");
+    fs::create_dir_all(&arch_dir).unwrap();
+
+    // Adventure markdown with top-level H1 book title, Chapter 1 (p1-p2 with DM-only subsection on p2), Chapter 2 (p3)
+    let pages_md = concat!(
+        "# Synthetic Adventure\n",
+        "<a id=\"p1\"></a>\n",
+        "## Chapter 1: Arrival\n",
+        "The party arrives at the gate.\n",
+        "<a id=\"p2\"></a>\n",
+        "Public tavern description.\n",
+        "### DM Notes\n",
+        "Secret villain identity.\n",
+        "<a id=\"p3\"></a>\n",
+        "## Chapter 2: Vault\n",
+        "Late-game vault climax.\n",
+    )
+    .as_bytes();
+    let index_json = serde_json::json!({
+        "headings": [
+            {"page": 1, "level": 1, "text": "Synthetic Adventure"},
+            {"page": 1, "level": 2, "text": "Chapter 1: Arrival"},
+            {"page": 2, "level": 3, "text": "DM Notes"},
+            {"page": 3, "level": 2, "text": "Chapter 2: Vault"}
+        ],
+        "maps": [],
+        "art": [],
+        "figures": []
+    })
+    .to_string()
+    .into_bytes();
+
+    let pages_sha = sha256_hex(pages_md);
+    let index_sha = sha256_hex(&index_json);
+    let mut cd_buf = Vec::new();
+    for (p, h) in [
+        ("index/index.json", index_sha.as_str()),
+        ("index/synth-adv.pages.md", pages_sha.as_str()),
+    ] {
+        cd_buf.extend_from_slice(p.as_bytes());
+        cd_buf.push(0);
+        cd_buf.extend_from_slice(h.as_bytes());
+        cd_buf.push(b'\n');
+    }
+    let content_digest = sha256_hex(&cd_buf);
+
+    let vp_bytes = serde_json::json!({
+        "schema_version": 1,
+        "kind": "visual-prompts",
+        "book_id": "adventure-synth-adv",
+        "entries": [
+            {
+                "asset_id": "p0001-a1",
+                "page": 1,
+                "entity_id": "gate-guard",
+                "subject_type": "npc",
+                "anatomy_and_scale": "Human guard",
+                "materials_and_colors": "Steel mail",
+                "gear_and_pose": "Halberd at rest",
+                "lighting_and_mood": "Morning mist",
+                "composition": "Portrait",
+                "dm_narration_cn": "城门守卫手握长戟。",
+                "reconstruction_prompt_en": "PROMPT_P1_SECRET_TOKEN",
+                "cannot_replace_reason": null
+            },
+            {
+                "asset_id": "p0002-a1",
+                "page": 2,
+                "entity_id": "tavern-spy",
+                "subject_type": "npc",
+                "anatomy_and_scale": "Elf spy",
+                "materials_and_colors": "Dark cloak",
+                "gear_and_pose": "Seated in corner",
+                "lighting_and_mood": "Candlelit",
+                "composition": "Medium shot",
+                "dm_narration_cn": "角落里的暗探。",
+                "reconstruction_prompt_en": "PROMPT_P2_SECRET_TOKEN",
+                "cannot_replace_reason": null
+            },
+            {
+                "asset_id": "p0003-a1",
+                "page": 3,
+                "entity_id": "vault-boss",
+                "subject_type": "creature",
+                "anatomy_and_scale": "Large dragon",
+                "materials_and_colors": "Obsidian scales",
+                "gear_and_pose": "Coiled on gold",
+                "lighting_and_mood": "Dramatic",
+                "composition": "Wide",
+                "dm_narration_cn": "宝库巨龙。",
+                "reconstruction_prompt_en": "PROMPT_P3_SECRET_TOKEN",
+                "cannot_replace_reason": null
+            }
+        ]
+    })
+    .to_string()
+    .into_bytes();
+    let vp_sha = sha256_hex(&vp_bytes);
+
+    let manifest = serde_json::json!({
+        "schema_version": 2,
+        "id": "adventure-synth-adv",
+        "slug": "synth-adv",
+        "category": "adventure",
+        "combat_coverage": {"status": "none", "editions": ["2024"], "encounters": [], "gaps": []},
+        "title": "Synthetic Adventure",
+        "asset_version": "2026.12.25-v2",
+        "license": "synthetic",
+        "source_pages": 3,
+        "content_digest": content_digest,
+        "files": {
+            "index/index.json": {"sha256": index_sha, "bytes": index_json.len()},
+            "index/synth-adv.pages.md": {"sha256": pages_sha, "bytes": pages_md.len()},
+            "index/visual-prompts.json": {"sha256": vp_sha, "bytes": vp_bytes.len()}
+        },
+        "assets": [
+            {"id": "p0001-a1", "page": 1, "tier": 1, "kind": "visual_prompt", "path": "index/visual-prompts.json", "image_ids": [], "sources": [{"page": 1, "box": [0,0,100,100], "legacy_id": null, "legacy_sha256": null}], "player": null},
+            {"id": "p0002-a1", "page": 2, "tier": 1, "kind": "visual_prompt", "path": "index/visual-prompts.json", "image_ids": [], "sources": [{"page": 2, "box": [0,0,100,100], "legacy_id": null, "legacy_sha256": null}], "player": null},
+            {"id": "p0003-a1", "page": 3, "tier": 1, "kind": "visual_prompt", "path": "index/visual-prompts.json", "image_ids": [], "sources": [{"page": 3, "box": [0,0,100,100], "legacy_id": null, "legacy_sha256": null}], "player": null}
+        ],
+        "images": []
+    })
+    .to_string()
+    .into_bytes();
+    let manifest_sha = sha256_hex(&manifest);
+    let zip_path = arch_dir.join("talkdnd-assets-synth-adv-v2.zip");
+    let (z_bytes, z_unpacked, z_sha) = write_zip(
+        &zip_path,
+        &[
+            ("Adventures/synth-adv/book.manifest.json", &manifest),
+            ("Adventures/synth-adv/index/index.json", &index_json),
+            ("Adventures/synth-adv/index/synth-adv.pages.md", pages_md),
+            ("Adventures/synth-adv/index/visual-prompts.json", &vp_bytes),
+        ],
+    );
+    let lock = serde_json::json!({
+        "schema_version": 1,
+        "catalog_version": "2026.12.25-v2",
+        "bundles": [{
+            "id": "synth-adv",
+            "version": "2026.12.25-v2",
+            "min_cli_version": "1.27.0",
+            "format": "zip",
+            "url": "https://example.invalid/talkdnd-assets-synth-adv-v2.zip",
+            "bytes": z_bytes,
+            "unpacked_bytes": z_unpacked,
+            "sha256": z_sha,
+            "books": [{
+                "id": "adventure-synth-adv",
+                "asset_version": "2026.12.25-v2",
+                "manifest_schema": 2,
+                "manifest_path": "Adventures/synth-adv/book.manifest.json",
+                "manifest_sha256": manifest_sha
+            }]
+        }]
+    })
+    .to_string();
+    fs::write(root.join("assets-lock.json"), lock).unwrap();
+    talkdnd::asset::cmd_install(&root, "synth-adv", Some(&arch_dir), None, false).unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_talkdnd");
+
+    // 1. Without save & without --reason -> MUST fail closed
+    let out_nosave = std::process::Command::new(bin)
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "adventure",
+            "index",
+            "describe",
+            "synth-adv",
+            "p0001-a1",
+            "--dm",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !out_nosave.status.success(),
+        "adventure describe without save or --reason must fail closed"
+    );
+
+    // 2. Seed save at Chapter 1 via progress.yaml
+    let save_dir = root.join("Saves/2026-12-25-01");
+    fs::create_dir_all(&save_dir).unwrap();
+    fs::write(
+        save_dir.join("progress.yaml"),
+        concat!(
+            "version: 1\n",
+            "scene: \"Chapter 1: Arrival\"\n",
+            "track:\n",
+            "  - name: \"Chapter 1: Arrival\"\n",
+            "    level: 1\n",
+            "  - name: \"Chapter 2: Vault\"\n",
+            "    level: 2\n",
+        ),
+    )
+    .unwrap();
+
+    // 3. Current chapter p1 (with H1 book title above it) MUST succeed without --reason
+    //    AND default output must print ONLY p0001-a1 without reconstruction_prompt_en or other entries!
+    let out_p1 = std::process::Command::new(bin)
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--save",
+            "2026-12-25-01",
+            "adventure",
+            "index",
+            "describe",
+            "synth-adv",
+            "p0001-a1",
+            "--dm",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_p1.status.success(),
+        "p1 in active Chapter 1 must pass even with H1 book title; stderr={}",
+        String::from_utf8_lossy(&out_p1.stderr)
+    );
+    let stdout_p1 = String::from_utf8_lossy(&out_p1.stdout);
+    assert!(stdout_p1.contains("gate-guard"));
+    assert!(stdout_p1.contains("城门守卫手握长戟"));
+    assert!(
+        !stdout_p1.contains("PROMPT_P1_SECRET_TOKEN"),
+        "default describe must NOT leak reconstruction_prompt_en"
+    );
+    assert!(
+        !stdout_p1.contains("vault-boss"),
+        "default describe must NOT dump other entries from visual-prompts.json"
+    );
+
+    // 3b. With --prompt -> prints reconstruction_prompt_en only
+    let out_p1_prompt = std::process::Command::new(bin)
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--save",
+            "2026-12-25-01",
+            "adventure",
+            "index",
+            "describe",
+            "synth-adv",
+            "p0001-a1",
+            "--dm",
+            "--prompt",
+        ])
+        .output()
+        .unwrap();
+    assert!(out_p1_prompt.status.success());
+    let stdout_p1_prompt = String::from_utf8_lossy(&out_p1_prompt.stdout);
+    assert_eq!(stdout_p1_prompt.trim(), "PROMPT_P1_SECRET_TOKEN");
+
+    // 4. Same-page DM Notes subsection (p2) MUST be blocked without --reason, allowed with --reason
+    let out_p2_block = std::process::Command::new(bin)
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--save",
+            "2026-12-25-01",
+            "adventure",
+            "index",
+            "describe",
+            "synth-adv",
+            "p0002-a1",
+            "--dm",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !out_p2_block.status.success(),
+        "p2 containing ### DM Notes subsection must require --reason"
+    );
+
+    let out_p2_ok = std::process::Command::new(bin)
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--save",
+            "2026-12-25-01",
+            "adventure",
+            "index",
+            "describe",
+            "synth-adv",
+            "p0002-a1",
+            "--dm",
+            "--reason",
+            "DM prepping tavern encounter",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out_p2_ok.status.success(),
+        "p2 with --reason must succeed; stderr={}",
+        String::from_utf8_lossy(&out_p2_ok.stderr)
+    );
+
+    // 5. Ahead-of-progress Chapter 2 (p3) MUST be blocked without --reason
+    let out_p3_block = std::process::Command::new(bin)
+        .args([
+            "--root",
+            root.to_str().unwrap(),
+            "--save",
+            "2026-12-25-01",
+            "adventure",
+            "index",
+            "describe",
+            "synth-adv",
+            "p0003-a1",
+            "--dm",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        !out_p3_block.status.success(),
+        "p3 in upcoming Chapter 2 must require --reason"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn major2_map25d_and_topology_hardened_validators() {
+    // 1. Sandwiched secret-room public wall must be rejected
+    let sandwiched = serde_json::json!({
+        "schema_version": 1,
+        "kind": "map-25d",
+        "book_id": "synth",
+        "asset_id": "p0001",
+        "page": 1,
+        "title": "Sandwiched",
+        "grid_unit_ft": 5,
+        "ticks_per_cell": 8,
+        "north_dir": "up",
+        "levels": [{
+            "id": "l1",
+            "secret": false,
+            "name": "L1",
+            "elevation_ft": 0,
+            "floor_height_ft": 10,
+            "cols": 8,
+            "rows": 4,
+            "rooms": [
+                {"id": "r1", "secret": false, "name": "R1", "polygon": [[0,0],[16,0],[16,16],[0,16]], "floor_type": "stone", "light": "bright", "dm_notes": ""},
+                {"id": "r-sec", "secret": true, "name": "Sec", "polygon": [[16,0],[24,0],[24,16],[16,16]], "floor_type": "stone", "light": "dark", "dm_notes": ""},
+                {"id": "r2", "secret": false, "name": "R2", "polygon": [[24,0],[64,0],[64,16],[24,16]], "floor_type": "stone", "light": "bright", "dm_notes": ""}
+            ],
+            "walls": [
+                {"id": "w-span", "secret": false, "from": [0,0], "to": [64,0], "kind": "exterior"}
+            ],
+            "portals": [],
+            "features": []
+        }],
+        "links": []
+    });
+    assert!(
+        parse_and_validate_map25d(sandwiched.to_string().as_bytes()).is_err(),
+        "public wall spanning across sandwiched secret room must be rejected"
+    );
+
+    // 2. Overlapping portals on same wall must be rejected
+    let overlap = serde_json::json!({
+        "schema_version": 1,
+        "kind": "map-25d",
+        "book_id": "synth",
+        "asset_id": "p0001",
+        "page": 1,
+        "title": "Overlap",
+        "grid_unit_ft": 5,
+        "ticks_per_cell": 8,
+        "north_dir": "up",
+        "levels": [{
+            "id": "l1",
+            "secret": false,
+            "name": "L1",
+            "elevation_ft": 0,
+            "floor_height_ft": 10,
+            "cols": 8,
+            "rows": 4,
+            "rooms": [
+                {"id": "r1", "secret": false, "name": "R1", "polygon": [[0,0],[64,0],[64,32],[0,32]], "floor_type": "stone", "light": "bright", "dm_notes": ""}
+            ],
+            "walls": [
+                {"id": "w1", "secret": false, "from": [0,0], "to": [64,0], "kind": "exterior"}
+            ],
+            "portals": [
+                {"id": "p1", "secret": false, "from": [8,0], "to": [24,0], "wall_id": "w1", "rooms": ["r1", "outside"], "kind": "door", "locked": false, "alarmed": false, "label": ""},
+                {"id": "p2", "secret": false, "from": [16,0], "to": [32,0], "wall_id": "w1", "rooms": ["r1", "outside"], "kind": "door", "locked": false, "alarmed": false, "label": ""}
+            ],
+            "features": []
+        }],
+        "links": []
+    });
+    assert!(
+        parse_and_validate_map25d(overlap.to_string().as_bytes()).is_err(),
+        "overlapping portals on same wall must be rejected"
+    );
+
+    // 3. Topology null-bridged elevation mismatch A(0) --(+10)--> B(null) --(+10)--> C(50) must be rejected
+    let bad_topo = serde_json::json!({
+        "schema_version": 1,
+        "kind": "map-topology",
+        "book_id": "synth",
+        "asset_id": "p0001",
+        "page": 1,
+        "projection": "isometric",
+        "nodes": [
+            {"id": "a", "secret": false, "name": "A", "level": "l1", "elevation_ft": 0, "external": null, "dm_notes": ""},
+            {"id": "b", "secret": false, "name": "B", "level": "l1", "elevation_ft": null, "external": null, "dm_notes": ""},
+            {"id": "c", "secret": false, "name": "C", "level": "l2", "elevation_ft": 50, "external": null, "dm_notes": ""}
+        ],
+        "edges": [
+            {"id": "e1", "secret": false, "from": "a", "to": "b", "kind": "stairs", "direction": "both", "delta_ft": 10, "dm_notes": ""},
+            {"id": "e2", "secret": false, "from": "b", "to": "c", "kind": "stairs", "direction": "both", "delta_ft": 10, "dm_notes": ""}
+        ],
+        "dm_notes": ""
+    });
+    assert!(
+        parse_and_validate_topology(bad_topo.to_string().as_bytes()).is_err(),
+        "null-bridged elevation mismatch must be rejected"
+    );
+}

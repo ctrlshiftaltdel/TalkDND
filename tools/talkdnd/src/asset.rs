@@ -363,6 +363,8 @@ struct TxJournal {
     backup_dir: String,
     stage_dir: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    prev_installed_existed: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     prev_installed_backup: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     prev_installed_sha256: Option<String>,
@@ -387,6 +389,14 @@ struct FrozenBundleMarker {
     frozen_at: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayerExportSummary {
+    pub id: String,
+    pub format: String,
+    pub input_sha256: String,
+    pub output_sha256: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct VisualBookReport {
     pub book_id: String,
@@ -404,6 +414,9 @@ pub struct VisualBookReport {
     pub player_webp: usize,
     pub webp_checked: usize,
     pub player_exports_verified: usize,
+    pub invalid_refs: usize,
+    #[serde(default)]
+    pub player_exports: Vec<PlayerExportSummary>,
 }
 
 #[derive(Debug, Clone)]
@@ -599,6 +612,8 @@ fn is_allowed_bundle_path(rel: &str) -> bool {
     }
     let lower = rel.to_ascii_lowercase();
     !(lower.ends_with(".pdf")
+        || lower.ends_with(".svg")
+        || lower.ends_with(".svgz")
         || lower.ends_with(".tmp")
         || lower.ends_with(".part")
         || lower.ends_with("/manifest.json")
@@ -1097,6 +1112,7 @@ fn verify_v2_visual_artifacts(
     // 2. Parse & validate visual JSONs per asset, collecting map-25d / topology node sets
     //    for cross-asset external reference verification.
     let mut parsed_prompts: BTreeMap<&str, visual::VisualPromptsDoc> = BTreeMap::new();
+    let mut prompt_asset_ids_by_path: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     let mut map25d_rooms_by_asset: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let mut topo_nodes_by_asset: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     let mut topo_docs: Vec<(&str, visual::MapTopologyDoc)> = Vec::new();
@@ -1109,6 +1125,10 @@ fn verify_v2_visual_artifacts(
         match asset.kind.as_str() {
             "visual_prompt" => {
                 report.visual_prompts += 1;
+                prompt_asset_ids_by_path
+                    .entry(asset.path.as_str())
+                    .or_default()
+                    .insert(asset.id.as_str());
                 if !parsed_prompts.contains_key(asset.path.as_str()) {
                     let doc = visual::parse_and_validate_visual_prompts(buf)
                         .with_context(|| format!("validate {}", asset.path))?;
@@ -1141,6 +1161,13 @@ fn verify_v2_visual_artifacts(
                         asset.id,
                         entry.page,
                         asset.page
+                    );
+                }
+                if entry.cannot_replace_reason.is_some() && asset.image_ids.is_empty() {
+                    bail!(
+                        "{}: entry `{}` sets cannot_replace_reason so manifest asset must retain at least one DM image in image_ids",
+                        asset.path,
+                        asset.id
                     );
                 }
             }
@@ -1199,6 +1226,12 @@ fn verify_v2_visual_artifacts(
                     report.player_permits += 1;
                     report.player_svg += 1;
                     report.player_exports_verified += 1;
+                    report.player_exports.push(PlayerExportSummary {
+                        id: perm.id.clone(),
+                        format: perm.format.clone(),
+                        input_sha256: perm.input_sha256.clone(),
+                        output_sha256: perm.output_sha256.clone(),
+                    });
                 }
             }
             "topology" => {
@@ -1230,6 +1263,12 @@ fn verify_v2_visual_artifacts(
                     report.player_permits += 1;
                     report.player_webp += 1;
                     report.player_exports_verified += 1;
+                    report.player_exports.push(PlayerExportSummary {
+                        id: perm.id.clone(),
+                        format: perm.format.clone(),
+                        input_sha256: perm.input_sha256.clone(),
+                        output_sha256: perm.output_sha256.clone(),
+                    });
                 }
             }
             "verbatim_handout" => {
@@ -1243,6 +1282,24 @@ fn verify_v2_visual_artifacts(
                         asset.path,
                         asset.id
                     );
+                }
+                if doc.layout_required {
+                    if asset.image_ids.is_empty() {
+                        bail!(
+                            "{}: layout_required=true requires non-empty image_ids for asset `{}`",
+                            asset.path,
+                            asset.id
+                        );
+                    }
+                    if let Some(perm) = &asset.player {
+                        if perm.format == "txt" {
+                            bail!(
+                                "{}: layout_required=true forbids txt player permit `{}` (must use independent player image)",
+                                asset.path,
+                                perm.id
+                            );
+                        }
+                    }
                 }
                 if let Some(perm) = &asset.player {
                     match perm.format.as_str() {
@@ -1274,6 +1331,12 @@ fn verify_v2_visual_artifacts(
                             report.player_permits += 1;
                             report.player_txt += 1;
                             report.player_exports_verified += 1;
+                            report.player_exports.push(PlayerExportSummary {
+                                id: perm.id.clone(),
+                                format: perm.format.clone(),
+                                input_sha256: perm.input_sha256.clone(),
+                                output_sha256: perm.output_sha256.clone(),
+                            });
                         }
                         "webp" => {
                             verify_webp_player_permit(
@@ -1288,12 +1351,31 @@ fn verify_v2_visual_artifacts(
                             report.player_permits += 1;
                             report.player_webp += 1;
                             report.player_exports_verified += 1;
+                            report.player_exports.push(PlayerExportSummary {
+                                id: perm.id.clone(),
+                                format: perm.format.clone(),
+                                input_sha256: perm.input_sha256.clone(),
+                                output_sha256: perm.output_sha256.clone(),
+                            });
                         }
                         other => bail!("unexpected verbatim_handout player format `{other}`"),
                     }
                 }
             }
             other => bail!("unknown v2 asset kind `{other}`"),
+        }
+    }
+
+    // 2b. Reverse closure on visual-prompts.json: reject orphan entries not declared in manifest.assets
+    for (doc_path, doc) in &parsed_prompts {
+        let declared = prompt_asset_ids_by_path.get(doc_path);
+        for entry in &doc.entries {
+            if !declared.is_some_and(|set| set.contains(entry.asset_id.as_str())) {
+                bail!(
+                    "{doc_path}: orphan visual-prompt entry `{}` is not declared in manifest.assets",
+                    entry.asset_id
+                );
+            }
         }
     }
 
@@ -1714,15 +1796,62 @@ pub fn recover_incomplete_tx(root: &Path) -> Result<Option<String>> {
         .with_context(|| format!("parse {ASSETS_STATE_DIR}/{TX_FILE}"))?;
 
     if tx.committed {
-        // Crash occurred after installed.json was saved; finalize cleanup only.
+        // Crash occurred after installed.json was saved; re-verify committed state before cleanup.
+        let verify_res: Result<()> = (|| {
+            let installed = load_installed(root)?;
+            let inst = installed.bundles.get(&tx.bundle_id).ok_or_else(|| {
+                anyhow!(
+                    "committed tx for `{}` missing from installed.json",
+                    tx.bundle_id
+                )
+            })?;
+            if inst.version != tx.version {
+                bail!(
+                    "committed tx version ({}) differs from installed.json ({}) for `{}`",
+                    tx.version,
+                    inst.version,
+                    tx.bundle_id
+                );
+            }
+            if let Ok(Some(lock)) = load_lock(root) {
+                if let Some(bundle) = lock
+                    .bundles
+                    .iter()
+                    .find(|b| b.id == tx.bundle_id && b.version == tx.version)
+                {
+                    verify_bundle_tree(root, bundle, false)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(err) = verify_res {
+            freeze_bundle(root, &tx.bundle_id, &err.to_string());
+            bail!(
+                "failed to verify committed transaction for `{}` (bundle frozen): {err}",
+                tx.bundle_id
+            );
+        }
         let backup_root = root.join(ASSETS_STATE_DIR).join(&tx.backup_dir);
         let stage_root = root.join(ASSETS_STATE_DIR).join(&tx.stage_dir);
-        let _ = fs::remove_file(&tx_path);
-        if backup_root.exists() {
-            let _ = fs::remove_dir_all(&backup_root);
-        }
-        if stage_root.exists() {
-            let _ = fs::remove_dir_all(&stage_root);
+        let cleanup_res: Result<()> = (|| {
+            fs::remove_file(&tx_path)
+                .with_context(|| format!("remove {ASSETS_STATE_DIR}/{TX_FILE}"))?;
+            if backup_root.exists() {
+                fs::remove_dir_all(&backup_root)
+                    .with_context(|| format!("remove backup dir `{}`", tx.backup_dir))?;
+            }
+            if stage_root.exists() {
+                fs::remove_dir_all(&stage_root)
+                    .with_context(|| format!("remove stage dir `{}`", tx.stage_dir))?;
+            }
+            Ok(())
+        })();
+        if let Err(err) = cleanup_res {
+            freeze_bundle(root, &tx.bundle_id, &err.to_string());
+            bail!(
+                "failed to finalize committed transaction cleanup for `{}` (bundle frozen): {err}",
+                tx.bundle_id
+            );
         }
         return Ok(Some(format!(
             "finalized committed asset transaction cleanup for bundle `{}` (version {})",
@@ -1737,7 +1866,7 @@ pub fn recover_incomplete_tx(root: &Path) -> Result<Option<String>> {
             tx.bundle_id
         );
     }
-    let _ = fs::remove_file(&tx_path);
+    fs::remove_file(&tx_path).with_context(|| format!("remove {ASSETS_STATE_DIR}/{TX_FILE}"))?;
     Ok(Some(format!(
         "recovered incomplete asset transaction for bundle `{}` (version {})",
         tx.bundle_id, tx.version
@@ -1777,8 +1906,17 @@ fn rollback_tx(root: &Path, tx: &TxJournal) -> Result<()> {
                 .with_context(|| format!("restore backup for `{rel}`"))?;
         }
     }
-    // 3. Restore previous installed.json backup if present
-    if let Some(prev_backup_rel) = &tx.prev_installed_backup {
+    // 3. Restore previous installed.json backup if present, or remove newly created installed.json
+    //    if it did not exist before this transaction (closes first-install split-brain window).
+    let inst_dst = root.join(ASSETS_STATE_DIR).join(INSTALLED_FILE);
+    let prev_existed = tx
+        .prev_installed_existed
+        .unwrap_or(tx.prev_installed_backup.is_some());
+    if !prev_existed {
+        if inst_dst.is_file() {
+            fs::remove_file(&inst_dst).context("rollback remove newly created installed.json")?;
+        }
+    } else if let Some(prev_backup_rel) = &tx.prev_installed_backup {
         let src = backup_root.join(prev_backup_rel);
         if src.is_file() {
             let bytes = fs::read(&src).context("read installed.json backup")?;
@@ -1788,8 +1926,7 @@ fn rollback_tx(root: &Path, tx: &TxJournal) -> Result<()> {
                     bail!("installed.json backup sha256 mismatch during rollback");
                 }
             }
-            let dst = root.join(ASSETS_STATE_DIR).join(INSTALLED_FILE);
-            atomic_write(&dst, &bytes).context("restore installed.json backup")?;
+            atomic_write(&inst_dst, &bytes).context("restore installed.json backup")?;
         }
     }
     // 4. Cleanup backup & staging dirs
@@ -2153,53 +2290,172 @@ fn check_install_conflicts(
     }
 
     // 3. Obsolete files (`prev.files - staged.files`) protection:
-    //    Verify ownership (within managed book_dirs or Rules/packs/), non-symlink,
-    //    and exact local hash match. `--repair` NEVER bypasses obsolete removal protection.
+    //    Never delete based solely on mutable installed.json! Build `trusted_old_files` from
+    //    verified on-disk old `book.manifest.json` (and V1_MIGRATION_TABLE per-book manifest/pack
+    //    hashes when upgrading from a v1 baseline), verify ownership, non-symlink, and exact
+    //    local hash match against BOTH old manifest and installed.json. `--repair` NEVER bypasses
+    //    obsolete removal protection.
     let mut verified_obsolete = Vec::new();
     if let Some(prev_bundle) = prev {
-        // If upgrading from a known v1 baseline version, verify archive_sha256 matches V1_MIGRATION_TABLE
-        if let Some(baseline) = v1_baseline_for_bundle(&bundle.id) {
-            if prev_bundle.version == baseline.version
-                && !prev_bundle
-                    .archive_sha256
-                    .eq_ignore_ascii_case(baseline.sha256)
-            {
-                bail!(
-                    "installed v1 bundle `{}` archive_sha256 does not match read-only v1 migration baseline; refusing obsolete file removal",
-                    bundle.id
-                );
+        let pending_obsolete: Vec<(&String, &String)> = prev_bundle
+            .files
+            .iter()
+            .filter(|(rel, _)| !staged_files.contains_key(*rel))
+            .collect();
+        if !pending_obsolete.is_empty() {
+            let baseline = v1_baseline_for_bundle(&bundle.id);
+            if let Some(base) = baseline {
+                if prev_bundle.version == base.version
+                    && !prev_bundle.archive_sha256.eq_ignore_ascii_case(base.sha256)
+                {
+                    bail!(
+                        "installed v1 bundle `{}` archive_sha256 does not match read-only v1 migration baseline; refusing obsolete file removal",
+                        bundle.id
+                    );
+                }
             }
-        }
-        for (rel, recorded_sha) in &prev_bundle.files {
-            if staged_files.contains_key(rel) {
-                continue;
+
+            // Build trusted_old_files from on-disk previous book.manifest.json(s)
+            let mut trusted_old_files: BTreeMap<String, String> = BTreeMap::new();
+            let mut checked_v1_book_ids: BTreeSet<String> = BTreeSet::new();
+            let mut candidate_book_dirs: BTreeSet<String> = BTreeSet::new();
+            for book in &bundle.books {
+                candidate_book_dirs.insert(book_dir_from_manifest_path(&book.manifest_path)?);
             }
-            let norm = normalize_rel_path(rel)?;
-            let owned_scope = allowed_book_prefixes.iter().any(|p| norm.starts_with(p))
-                || norm.starts_with("Rules/packs/full-");
-            if !owned_scope || !is_allowed_bundle_path(&norm) {
-                bail!(
-                    "refusing to remove obsolete file `{norm}` outside managed ownership for bundle `{}`",
-                    bundle.id
-                );
+            for dir in &prev_bundle.book_dirs {
+                let norm_dir = normalize_rel_path(dir)?;
+                candidate_book_dirs.insert(norm_dir);
             }
-            ensure_no_symlink_in_ancestors(root, &norm)?;
-            let abs = root.join(&norm);
-            if !abs.exists() {
-                continue;
+
+            for dir in &candidate_book_dirs {
+                let old_manifest_rel = format!("{dir}/book.manifest.json");
+                ensure_no_symlink_in_ancestors(root, &old_manifest_rel)?;
+                let old_manifest_abs = root.join(&old_manifest_rel);
+                if !old_manifest_abs.is_file() {
+                    bail!(
+                        "missing previous manifest `{old_manifest_rel}`; cannot verify obsolete file ownership for bundle `{}`",
+                        bundle.id
+                    );
+                }
+                let old_manifest_bytes = fs::read(&old_manifest_abs)
+                    .with_context(|| format!("read previous `{old_manifest_rel}`"))?;
+                let old_manifest_sha = sha256_bytes(&old_manifest_bytes);
+                let old_manifest: BookManifest = serde_json::from_slice(&old_manifest_bytes)
+                    .with_context(|| format!("parse previous `{old_manifest_rel}`"))?;
+
+                // If this bundle is in V1_MIGRATION_TABLE and previous install is v1 (by version
+                // or by on-disk manifest schema_version == 1), enforce read-only V1_MIGRATION_TABLE
+                // per-book manifest_sha256 (and pack_sha256/pack_bytes for rules books).
+                if let Some(base) = baseline {
+                    if prev_bundle.version == base.version || old_manifest.schema_version == 1 {
+                        let v1_ref = base
+                            .books
+                            .iter()
+                            .find(|b| b.id == old_manifest.id)
+                            .ok_or_else(|| {
+                                anyhow!(
+                                    "previous manifest `{old_manifest_rel}` book id `{}` not found in read-only v1 migration table for bundle `{}`",
+                                    old_manifest.id,
+                                    bundle.id
+                                )
+                            })?;
+                        if !old_manifest_sha.eq_ignore_ascii_case(v1_ref.manifest_sha256) {
+                            bail!(
+                                "previous manifest `{old_manifest_rel}` sha256 does not match read-only v1 migration table; refusing obsolete file removal"
+                            );
+                        }
+                        if let Some(exp_pack_sha) = v1_ref.pack_sha256 {
+                            let pack_rel = bundle
+                                .books
+                                .iter()
+                                .find(|b| b.id == v1_ref.id)
+                                .and_then(|b| b.pack_path.as_deref())
+                                .map(normalize_rel_path)
+                                .transpose()?;
+                            if let Some(pack_rel) = pack_rel {
+                                ensure_no_symlink_in_ancestors(root, &pack_rel)?;
+                                let pack_abs = root.join(&pack_rel);
+                                if !pack_abs.is_file() {
+                                    bail!("missing previous v1 pack `{pack_rel}` during migration check");
+                                }
+                                let (actual_pack_sha, actual_pack_bytes) = sha256_file(&pack_abs)?;
+                                if !actual_pack_sha.eq_ignore_ascii_case(exp_pack_sha)
+                                    || v1_ref
+                                        .pack_bytes
+                                        .is_some_and(|exp_b| actual_pack_bytes != exp_b)
+                                {
+                                    bail!(
+                                        "previous v1 pack `{pack_rel}` does not match read-only v1 migration table; refusing obsolete file removal"
+                                    );
+                                }
+                                trusted_old_files.insert(pack_rel, actual_pack_sha);
+                            }
+                        }
+                        checked_v1_book_ids.insert(v1_ref.id.to_string());
+                    }
+                }
+
+                trusted_old_files.insert(old_manifest_rel, old_manifest_sha);
+                for (rel, entry) in &old_manifest.files {
+                    let rel_norm = normalize_rel_path(rel)?;
+                    trusted_old_files.insert(format!("{dir}/{rel_norm}"), entry.sha256.clone());
+                }
             }
-            let meta = fs::symlink_metadata(&abs)?;
-            if meta.file_type().is_symlink() || !meta.is_file() {
-                bail!("refusing to remove non-regular or symlink obsolete path `{norm}`");
+
+            // Ensure every v1 baseline book was verified when upgrading from v1 baseline
+            if let Some(base) = baseline {
+                if prev_bundle.version == base.version {
+                    for v1_ref in base.books {
+                        if !checked_v1_book_ids.contains(v1_ref.id) {
+                            bail!(
+                                "missing v1 baseline book `{}` on disk for bundle `{}`; refusing obsolete file removal",
+                                v1_ref.id,
+                                bundle.id
+                            );
+                        }
+                    }
+                }
             }
-            let (cur_sha, _) = sha256_file(&abs)?;
-            if !cur_sha.eq_ignore_ascii_case(recorded_sha) {
-                bail!(
-                    "refusing to delete locally modified obsolete file `{norm}` during upgrade of `{}` (--repair does not bypass obsolete file protection); move or restore it first",
-                    bundle.id
-                );
+
+            for (rel, recorded_sha) in pending_obsolete {
+                let norm = normalize_rel_path(rel)?;
+                let owned_scope = allowed_book_prefixes.iter().any(|p| norm.starts_with(p))
+                    || norm.starts_with("Rules/packs/full-");
+                if !owned_scope || !is_allowed_bundle_path(&norm) {
+                    bail!(
+                        "refusing to remove obsolete file `{norm}` outside managed ownership for bundle `{}`",
+                        bundle.id
+                    );
+                }
+                let trusted_sha = trusted_old_files.get(&norm).ok_or_else(|| {
+                    anyhow!(
+                        "refusing to remove obsolete file `{norm}` not declared in verified previous book.manifest.json for bundle `{}`",
+                        bundle.id
+                    )
+                })?;
+                if !trusted_sha.eq_ignore_ascii_case(recorded_sha) {
+                    bail!(
+                        "refusing to remove obsolete file `{norm}`: installed.json sha256 disagrees with verified previous book.manifest.json"
+                    );
+                }
+                ensure_no_symlink_in_ancestors(root, &norm)?;
+                let abs = root.join(&norm);
+                if !abs.exists() {
+                    continue;
+                }
+                let meta = fs::symlink_metadata(&abs)?;
+                if meta.file_type().is_symlink() || !meta.is_file() {
+                    bail!("refusing to remove non-regular or symlink obsolete path `{norm}`");
+                }
+                let (cur_sha, _) = sha256_file(&abs)?;
+                if !cur_sha.eq_ignore_ascii_case(trusted_sha) {
+                    bail!(
+                        "refusing to delete locally modified obsolete file `{norm}` during upgrade of `{}` (--repair does not bypass obsolete file protection); move or restore it first",
+                        bundle.id
+                    );
+                }
+                verified_obsolete.push(norm);
             }
-            verified_obsolete.push(norm);
         }
     }
 
@@ -2512,7 +2768,8 @@ pub fn cmd_install(
 
         // Backup existing installed.json + digest
         let inst_path = root.join(ASSETS_STATE_DIR).join(INSTALLED_FILE);
-        let (prev_installed_backup, prev_installed_sha256) = if inst_path.is_file() {
+        let prev_installed_existed = inst_path.is_file();
+        let (prev_installed_backup, prev_installed_sha256) = if prev_installed_existed {
             let bytes = fs::read(&inst_path).context("read installed.json for backup")?;
             let sha = sha256_bytes(&bytes);
             let bname = "_installed.json.bak".to_string();
@@ -2528,6 +2785,7 @@ pub fn cmd_install(
             stage: "committing".to_string(),
             backup_dir: backup_dir_name.clone(),
             stage_dir: stage_dir_name.clone(),
+            prev_installed_existed: Some(prev_installed_existed),
             prev_installed_backup,
             prev_installed_sha256,
             replaced_files: replaced_files.clone(),

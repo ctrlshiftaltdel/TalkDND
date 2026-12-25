@@ -13,7 +13,7 @@
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -41,12 +41,14 @@ pub enum PublicDecision {
     ApprovedMap {
         id: String,
         map_path: PathBuf,
+        source_sha256: String,
         input_sha256: String,
         output_sha256: String,
     },
     ApprovedText {
         id: String,
         text_path: PathBuf,
+        source_sha256: String,
         input_sha256: String,
         output_sha256: String,
     },
@@ -223,7 +225,11 @@ pub fn load_v2_overrides(root: &Path, book_id: &str) -> Result<V2OverridesFile> 
             ov.book_id
         );
     }
+    let mut seen_ids = BTreeSet::new();
     for e in &ov.entries {
+        if !seen_ids.insert(e.id.as_str()) {
+            bail!("{} contains duplicate override id `{}`", p.display(), e.id);
+        }
         if !matches!(e.visibility.as_str(), "dm" | "player") {
             bail!("{} invalid visibility `{}`", p.display(), e.visibility);
         }
@@ -317,14 +323,13 @@ pub fn resolve_public_decision(
         let Some(perm) = asset.player.as_ref() else {
             return Ok(PublicDecision::DmOnly);
         };
-        // Check v2 override: if matching tuple is marked `dm`, block export.
-        if let Some(o) = ov.entries.iter().find(|o| {
-            o.id == perm.id
-                && o.renderer == perm.renderer
+        // Check v2 override (fail-closed): match by id first; if demoted to `dm` OR
+        // if renderer/input_sha256/output_sha256 is stale/mismatched, block export.
+        if let Some(o) = ov.entries.iter().find(|o| o.id == perm.id) {
+            let exact_match = o.renderer == perm.renderer
                 && o.input_sha256 == perm.input_sha256
-                && o.output_sha256 == perm.output_sha256
-        }) {
-            if o.visibility == "dm" {
+                && o.output_sha256 == perm.output_sha256;
+            if o.visibility == "dm" || !exact_match {
                 return Ok(PublicDecision::DmOnly);
             }
         }
@@ -353,6 +358,11 @@ pub fn resolve_public_decision(
                 perm.id
             );
         }
+        let source_sha256 = manifest
+            .files
+            .get(&asset.path)
+            .map(|f| f.sha256.clone())
+            .ok_or_else(|| anyhow!("asset `{}` path missing from manifest.files", asset.id))?;
 
         match perm.format.as_str() {
             "webp" => {
@@ -376,12 +386,14 @@ pub fn resolve_public_decision(
             "svg" => Ok(PublicDecision::ApprovedMap {
                 id: perm.id.clone(),
                 map_path: book_dir.join(&asset.path),
+                source_sha256,
                 input_sha256: perm.input_sha256.clone(),
                 output_sha256: perm.output_sha256.clone(),
             }),
             "txt" => Ok(PublicDecision::ApprovedText {
                 id: perm.id.clone(),
                 text_path: book_dir.join(&asset.path),
+                source_sha256,
                 input_sha256: perm.input_sha256.clone(),
                 output_sha256: perm.output_sha256.clone(),
             }),
@@ -402,26 +414,13 @@ pub fn resolve_public_decision(
             .get(&img.path)
             .map(|f| f.sha256.clone())
             .ok_or_else(|| anyhow!("v1 image `{public_id}` missing from manifest.files"))?;
-        // Honor v1 override only if it demotes to `dm`.
-        let ov_path =
-            crate::asset::overrides_dir_for_book(root, &manifest.id).join("handouts.yaml");
-        if ov_path.is_file() {
-            if let Ok(raw) = fs::read_to_string(&ov_path) {
-                if let Ok(val) = serde_norway::from_str::<serde_norway::Value>(&raw) {
-                    if let Some(entries) = val.get("entries").and_then(|v| v.as_sequence()) {
-                        for e in entries {
-                            let eid = e.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                            let esha = e.get("file_sha256").and_then(|v| v.as_str()).unwrap_or("");
-                            let evis = e.get("visibility").and_then(|v| v.as_str()).unwrap_or("");
-                            if eid == public_id
-                                && esha.eq_ignore_ascii_case(&file_sha)
-                                && evis == "dm"
-                            {
-                                return Ok(PublicDecision::DmOnly);
-                            }
-                        }
-                    }
-                }
+        // Fail-closed v1 override check: propagate corrupt override file errors, and block if
+        // an entry for this id is marked `dm` or has a stale/mismatched file_sha256.
+        let ov = crate::handout::load_overrides(root, &manifest.id)?;
+        if let Some(o) = ov.entries.iter().find(|o| o.id == public_id) {
+            let exact_match = o.file_sha256.eq_ignore_ascii_case(&file_sha);
+            if o.visibility.as_deref() != Some("player") || !exact_match {
+                return Ok(PublicDecision::DmOnly);
             }
         }
         Ok(PublicDecision::ApprovedRaster {
@@ -435,7 +434,7 @@ pub fn resolve_public_decision(
 }
 
 /// Produce verified player-safe export bytes + file extension for an approved decision.
-/// Fails closed if computed SHA-256 or container/whitelist verification fails.
+/// Fails closed if source/output SHA-256 or container/whitelist verification fails.
 pub fn materialize_public_bytes(decision: &PublicDecision) -> Result<(Vec<u8>, &'static str)> {
     match decision {
         PublicDecision::DmOnly => bail!("{NEUTRAL_PUBLIC_ERROR}"),
@@ -460,10 +459,15 @@ pub fn materialize_public_bytes(decision: &PublicDecision) -> Result<(Vec<u8>, &
         }
         PublicDecision::ApprovedMap {
             map_path,
+            source_sha256,
             output_sha256,
             ..
         } => {
             let bytes = fs::read(map_path).context("read map-25d json")?;
+            let actual_src = sha256_hex(&bytes);
+            if !actual_src.eq_ignore_ascii_case(source_sha256) {
+                bail!("map-25d source file sha256 mismatch");
+            }
             let doc = parse_and_validate_map25d(&bytes)?;
             let svg = render_map25d_public_svg(&doc)?;
             let actual = sha256_hex(&svg);
@@ -476,10 +480,15 @@ pub fn materialize_public_bytes(decision: &PublicDecision) -> Result<(Vec<u8>, &
         }
         PublicDecision::ApprovedText {
             text_path,
+            source_sha256,
             output_sha256,
             ..
         } => {
             let bytes = fs::read(text_path).context("read handout-text json")?;
+            let actual_src = sha256_hex(&bytes);
+            if !actual_src.eq_ignore_ascii_case(source_sha256) {
+                bail!("handout-text source file sha256 mismatch");
+            }
             let doc = parse_and_validate_handout_text(&bytes)?;
             let txt = render_handout_text(&doc);
             let actual = sha256_hex(&txt);

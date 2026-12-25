@@ -274,15 +274,24 @@ fn validate_managed_structured_index(
         );
     }
     let expected_slug = book_key(dir);
-    if idx.book != expected_slug && idx.book != manifest.id {
+    if idx.book != expected_slug && idx.book != manifest.id && idx.book != manifest.slug {
         bail!(
-            "受管书 structured.json book（`{}`）与书目录（`{}` / `{}`）不一致",
+            "受管书 structured.json book（`{}`）与书目录（`{}` / `{}` / `{}`）不一致",
             idx.book,
             expected_slug,
-            manifest.id
+            manifest.id,
+            manifest.slug
         );
     }
-    let max_page = max_page_from_dir(dir);
+    let max_page = match (
+        max_page_from_dir(dir),
+        (manifest.source_pages > 0).then_some(manifest.source_pages),
+    ) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    };
     let check_page_anchor = |kind: &str, page: u32, anchor: &str| -> Result<()> {
         if page == 0 {
             bail!("受管书 structured.json {kind} 页码必须 >= 1");
@@ -883,15 +892,37 @@ fn check_adventure_pages_fail_closed(
 
     for &page in pages {
         let needle = format!("<a id=\"p{page}\">");
-        let matching: Vec<&adventure::Section> = secs
+        let Some(page_start) = md.find(&needle) else {
+            return Err(format!(
+                "p.{page} 未在页码版 Markdown 中找到页锚（进度未知）"
+            ));
+        };
+        let search_from = page_start + needle.len();
+        let page_end = md[search_from..]
+            .find("<a id=\"p")
+            .map(|rel| search_from + rel)
+            .unwrap_or(md.len());
+        let overlapping: Vec<&adventure::Section> = secs
             .iter()
-            .filter(|s| s.text(&md).contains(&needle))
+            .filter(|s| s.start_byte < page_end && s.end_byte > page_start)
             .collect();
-        if matching.is_empty() {
+        if overlapping.is_empty() {
             return Err(format!("p.{page} 未映射到任何已识别章节（进度未知）"));
         }
-        // Check every matching section; if multiple leaf sections share a page, every one must
-        // resolve unambiguously to a known chapter <= cur_idx and must not be DM-only.
+        // Exclude container parent headings when a more specific overlapping child section exists.
+        let matching: Vec<&adventure::Section> = overlapping
+            .iter()
+            .copied()
+            .filter(|s| {
+                !overlapping.iter().any(|other| {
+                    other.level > s.level
+                        && other.start_byte >= s.start_byte
+                        && other.end_byte <= s.end_byte
+                })
+            })
+            .collect();
+        // Check every overlapping leaf section; every one must resolve unambiguously to a known
+        // chapter <= cur_idx and must not be DM-only.
         let mut resolved_chapters: BTreeSet<usize> = BTreeSet::new();
         for s in &matching {
             if adventure::dm_only(s) {
@@ -993,41 +1024,149 @@ fn describe(
                 }
             }
 
+            let asset_path = book_dir.join(&asset.path);
+            let raw_bytes =
+                fs::read(&asset_path).with_context(|| format!("read {}", asset_path.display()))?;
+
             if prompt {
-                let prompts_path = book_dir.join("index/visual-prompts.json");
-                if !prompts_path.is_file() {
-                    bail!("{} 缺少 index/visual-prompts.json", manifest.id);
+                if asset.kind != "visual_prompt" {
+                    bail!(
+                        "--prompt 仅适用于 visual_prompt 资产，当前 `{id}` 的类型为 `{}`",
+                        asset.kind
+                    );
                 }
-                let raw = fs::read_to_string(&prompts_path)?;
-                let val: serde_json::Value = serde_json::from_str(&raw)?;
-                if let Some(entries) = val.get("entries").and_then(|v| v.as_array()) {
-                    if let Some(entry) = entries
-                        .iter()
-                        .find(|e| e.get("asset_id").and_then(|v| v.as_str()) == Some(id))
-                    {
-                        println!("{}", serde_json::to_string_pretty(entry)?);
-                        return Ok(());
-                    }
-                }
-                bail!("index/visual-prompts.json 中未找到资产 `{id}`");
-            } else {
-                let asset_path = book_dir.join(&asset.path);
-                let raw = fs::read_to_string(&asset_path)
-                    .with_context(|| format!("read {}", asset_path.display()))?;
-                println!(
-                    "# {} / {} [{}] (pages: {})",
-                    manifest.id,
-                    asset.id,
-                    asset.kind,
-                    pages
-                        .iter()
-                        .map(|p| format!("p.{p}"))
-                        .collect::<Vec<_>>()
-                        .join(",")
-                );
-                println!("{}", raw.trim_end());
+                let doc = crate::asset::visual::parse_and_validate_visual_prompts(&raw_bytes)?;
+                let entry = doc
+                    .entries
+                    .iter()
+                    .find(|e| e.asset_id == id)
+                    .ok_or_else(|| anyhow!("visual-prompts.json 中未找到资产 `{id}`"))?;
+                println!("{}", entry.reconstruction_prompt_en);
                 return Ok(());
             }
+
+            println!(
+                "# {} / {} [{}] (pages: {})",
+                manifest.id,
+                asset.id,
+                asset.kind,
+                pages
+                    .iter()
+                    .map(|p| format!("p.{p}"))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            match asset.kind.as_str() {
+                "visual_prompt" => {
+                    let doc = crate::asset::visual::parse_and_validate_visual_prompts(&raw_bytes)?;
+                    let entry = doc
+                        .entries
+                        .iter()
+                        .find(|e| e.asset_id == id)
+                        .ok_or_else(|| anyhow!("visual-prompts.json 中未找到资产 `{id}`"))?;
+                    println!("entity_id: {}", entry.entity_id);
+                    println!("subject_type: {}", entry.subject_type);
+                    println!("anatomy_and_scale: {}", entry.anatomy_and_scale);
+                    println!("materials_and_colors: {}", entry.materials_and_colors);
+                    println!("gear_and_pose: {}", entry.gear_and_pose);
+                    println!("lighting_and_mood: {}", entry.lighting_and_mood);
+                    println!("composition: {}", entry.composition);
+                    println!("dm_narration_cn: {}", entry.dm_narration_cn);
+                    if let Some(ref reason_str) = entry.cannot_replace_reason {
+                        println!("cannot_replace_reason: {reason_str}");
+                    }
+                }
+                "map-25d" => {
+                    let doc = crate::asset::visual::parse_and_validate_map25d(&raw_bytes)?;
+                    println!("title: {}", doc.title);
+                    println!(
+                        "scale: {} ft/grid, {} ticks/cell, north={}",
+                        doc.grid_unit_ft, doc.ticks_per_cell, doc.north_dir
+                    );
+                    println!("levels ({}):", doc.levels.len());
+                    for lvl in &doc.levels {
+                        let sec = if lvl.secret { " [secret]" } else { "" };
+                        println!(
+                            "  - {} ({}, elev={}ft, {}x{} grid, rooms={}, portals={}){sec}",
+                            lvl.id,
+                            lvl.name,
+                            lvl.elevation_ft,
+                            lvl.cols,
+                            lvl.rows,
+                            lvl.rooms.len(),
+                            lvl.portals.len()
+                        );
+                        for r in &lvl.rooms {
+                            let rsec = if r.secret { " [secret]" } else { "" };
+                            let notes = if r.dm_notes.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" — {}", r.dm_notes)
+                            };
+                            println!("      * {} ({}){rsec}{notes}", r.id, r.name);
+                        }
+                    }
+                    if !doc.links.is_empty() {
+                        println!("links ({}):", doc.links.len());
+                        for lnk in &doc.links {
+                            let sec = if lnk.secret { " [secret]" } else { "" };
+                            println!(
+                                "  - {} [{} {}] {}/{} -> {}/{}{sec}",
+                                lnk.id,
+                                lnk.kind,
+                                lnk.direction,
+                                lnk.from.level,
+                                lnk.from.room,
+                                lnk.to.level,
+                                lnk.to.room
+                            );
+                        }
+                    }
+                }
+                "topology" => {
+                    let doc = crate::asset::visual::parse_and_validate_topology(&raw_bytes)?;
+                    println!("projection: {}", doc.projection);
+                    if !doc.dm_notes.is_empty() {
+                        println!("dm_notes: {}", doc.dm_notes);
+                    }
+                    println!("nodes ({}):", doc.nodes.len());
+                    for n in &doc.nodes {
+                        let sec = if n.secret { " [secret]" } else { "" };
+                        let ext = n
+                            .external
+                            .as_ref()
+                            .map(|e| format!(" -> {}:{}", e.asset_id, e.node_id))
+                            .unwrap_or_default();
+                        println!("  - {} ({}){sec}{ext}", n.id, n.name);
+                    }
+                    println!("edges ({}):", doc.edges.len());
+                    for e in &doc.edges {
+                        let sec = if e.secret { " [secret]" } else { "" };
+                        println!(
+                            "  - {} [{} {}] {} -> {}{sec}",
+                            e.id, e.kind, e.direction, e.from, e.to
+                        );
+                    }
+                }
+                "verbatim_handout" => {
+                    let doc = crate::asset::visual::parse_and_validate_handout_text(&raw_bytes)?;
+                    println!(
+                        "language: {} | lines: {} | layout_required: {}",
+                        doc.language, doc.line_count, doc.layout_required
+                    );
+                    for (idx, line) in doc.verbatim_text.iter().enumerate() {
+                        println!("  {:>3}: {line}", idx + 1);
+                    }
+                    if !doc.dm_clue_mapping.is_empty() {
+                        println!("dm_clue_mapping:");
+                        for c in &doc.dm_clue_mapping {
+                            println!("  - L{}-{}: {}", c.first, c.last, c.note);
+                        }
+                    }
+                }
+                other => bail!("未知的视觉资产类型 `{other}`"),
+            }
+            return Ok(());
         } else {
             let Some(img) = manifest.images.iter().find(|i| i.id == id) else {
                 continue;

@@ -1514,18 +1514,111 @@ pub fn validate_manifest_v2_semantic(
         }
     }
 
-    // Reverse closure: every image must belong to a declared asset whose image_ids contains it
+    // Cross-namespace ID collisions (player.id vs asset.id) and bidirectional dm_path/player_path pairing
+    if let Some(as_arr) = assets {
+        for a in as_arr {
+            let Some(ao) = a.as_obj() else { continue };
+            let aid = ao.get("id").and_then(StrictJson::as_str).unwrap_or("");
+            if let Some(po) = ao.get("player").and_then(StrictJson::as_obj) {
+                let pid = po.get("id").and_then(StrictJson::as_str).unwrap_or("");
+                if asset_ids.contains(pid) {
+                    let allowed_native = pid == aid
+                        && po.get("format").and_then(StrictJson::as_str) == Some("webp")
+                        && po
+                            .get("image_id")
+                            .and_then(StrictJson::as_str)
+                            .and_then(|iid| img_by_id.get(iid))
+                            .is_some_and(|io| io.contains_key("native_player_path"));
+                    if !allowed_native {
+                        errs.push(format!(
+                            "asset `{aid}` player.id `{pid}` collides with an asset.id"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    type AssetImageEntry<'a> = (&'a str, &'a BTreeMap<String, StrictJson>);
+    let mut img_by_asset_path: BTreeMap<(&str, &str), AssetImageEntry<'_>> = BTreeMap::new();
     for (iid, io) in &img_by_id {
         let aid = io
             .get("asset_id")
             .and_then(StrictJson::as_str)
             .unwrap_or("");
+        let path = io.get("path").and_then(StrictJson::as_str).unwrap_or("");
+        img_by_asset_path.insert((aid, path), (*iid, *io));
+    }
+
+    // Reverse closure: every image must belong to a declared asset whose image_ids contains it,
+    // must not collide with another asset's id, and must preserve bidirectional dm_path/player_path pairing.
+    for (iid, io) in &img_by_id {
+        let aid = io
+            .get("asset_id")
+            .and_then(StrictJson::as_str)
+            .unwrap_or("");
+        if asset_ids.contains(iid) && *iid != aid {
+            errs.push(format!("image `{iid}` collides with another asset's id"));
+        }
         match asset_to_imgs.get(aid) {
             None => errs.push(format!("image `{iid}` references unknown asset_id `{aid}`")),
             Some(set) if !set.contains(iid) => errs.push(format!(
                 "image `{iid}` is not listed in asset `{aid}`.image_ids"
             )),
             _ => {}
+        }
+        let vis = io
+            .get("visibility")
+            .and_then(StrictJson::as_str)
+            .unwrap_or("");
+        let path = io.get("path").and_then(StrictJson::as_str).unwrap_or("");
+        if let Some(pp) = io.get("player_path").and_then(StrictJson::as_str) {
+            if vis != "dm_only" {
+                errs.push(format!(
+                    "image `{iid}` has player_path but visibility is `{vis}` (expected dm_only)"
+                ));
+            }
+            match img_by_asset_path.get(&(aid, pp)) {
+                None => errs.push(format!(
+                    "image `{iid}` player_path `{pp}` has no paired image in asset `{aid}`"
+                )),
+                Some((peer_id, peer)) => {
+                    if peer.get("visibility").and_then(StrictJson::as_str) != Some("player") {
+                        errs.push(format!(
+                            "image `{iid}` player_path peer `{peer_id}` must have visibility='player'"
+                        ));
+                    }
+                    if peer.get("dm_path").and_then(StrictJson::as_str) != Some(path) {
+                        errs.push(format!(
+                            "image `{iid}` player_path peer `{peer_id}` missing reciprocal dm_path `{path}`"
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(dp) = io.get("dm_path").and_then(StrictJson::as_str) {
+            if vis != "player" {
+                errs.push(format!(
+                    "image `{iid}` has dm_path but visibility is `{vis}` (expected player)"
+                ));
+            }
+            match img_by_asset_path.get(&(aid, dp)) {
+                None => errs.push(format!(
+                    "image `{iid}` dm_path `{dp}` has no paired image in asset `{aid}`"
+                )),
+                Some((peer_id, peer)) => {
+                    if peer.get("visibility").and_then(StrictJson::as_str) != Some("dm_only") {
+                        errs.push(format!(
+                            "image `{iid}` dm_path peer `{peer_id}` must have visibility='dm_only'"
+                        ));
+                    }
+                    if peer.get("player_path").and_then(StrictJson::as_str) != Some(path) {
+                        errs.push(format!(
+                            "image `{iid}` dm_path peer `{peer_id}` missing reciprocal player_path `{path}`"
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -2398,30 +2491,143 @@ fn segment_on_poly_boundary(a: [i32; 2], b: [i32; 2], poly: &[[i32; 2]]) -> bool
     false
 }
 
-fn point_in_or_on_poly_2x(px2: i64, py2: i64, poly: &[[i32; 2]]) -> bool {
+fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
+    a = a.abs();
+    b = b.abs();
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    if a == 0 {
+        1
+    } else {
+        a
+    }
+}
+
+fn reduce_frac(num: i128, den: i128) -> (i128, i128) {
+    let (n, d) = if den < 0 { (-num, -den) } else { (num, den) };
+    let g = gcd_i128(n, d);
+    (n / g, d / g)
+}
+
+fn point_in_or_on_poly_scaled(px: i128, py: i128, scale: i128, poly: &[[i32; 2]]) -> bool {
     let n = poly.len();
     for i in 0..n {
-        let ax = (poly[i][0] as i64) * 2;
-        let ay = (poly[i][1] as i64) * 2;
-        let bx = (poly[(i + 1) % n][0] as i64) * 2;
-        let by = (poly[(i + 1) % n][1] as i64) * 2;
-        let cross = (bx - ax) * (py2 - ay) - (by - ay) * (px2 - ax);
+        let ax = (poly[i][0] as i128) * scale;
+        let ay = (poly[i][1] as i128) * scale;
+        let bx = (poly[(i + 1) % n][0] as i128) * scale;
+        let by = (poly[(i + 1) % n][1] as i128) * scale;
+        let cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
         if cross == 0
-            && px2 >= ax.min(bx)
-            && px2 <= ax.max(bx)
-            && py2 >= ay.min(by)
-            && py2 <= ay.max(by)
+            && px >= ax.min(bx)
+            && px <= ax.max(bx)
+            && py >= ay.min(by)
+            && py <= ay.max(by)
         {
             return true;
         }
     }
-    point_strictly_inside_poly_2x(px2, py2, poly)
+    let mut inside = false;
+    for i in 0..n {
+        let ax = (poly[i][0] as i128) * scale;
+        let ay = (poly[i][1] as i128) * scale;
+        let bx = (poly[(i + 1) % n][0] as i128) * scale;
+        let by = (poly[(i + 1) % n][1] as i128) * scale;
+        if (ay > py) != (by > py) {
+            let dy = by - ay;
+            let lhs = (px - ax) * dy;
+            let rhs = (py - ay) * (bx - ax);
+            let hit = if dy > 0 { lhs < rhs } else { lhs > rhs };
+            if hit {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn point_in_or_on_poly_2x(px2: i64, py2: i64, poly: &[[i32; 2]]) -> bool {
+    point_in_or_on_poly_scaled(px2 as i128, py2 as i128, 2, poly)
+}
+
+/// Exact rational-parameter check that every point along segment `a -> b` lies in/on
+/// the union of `pub_polys` (catches walls spanning across sandwiched secret rooms).
+fn segment_covered_by_public_rooms(a: [i32; 2], b: [i32; 2], pub_polys: &[&[[i32; 2]]]) -> bool {
+    let ax = a[0] as i128;
+    let ay = a[1] as i128;
+    let bx = b[0] as i128;
+    let by = b[1] as i128;
+    let dx = bx - ax;
+    let dy = by - ay;
+    if !pub_polys
+        .iter()
+        .any(|poly| point_in_or_on_poly_scaled(ax, ay, 1, poly))
+        || !pub_polys
+            .iter()
+            .any(|poly| point_in_or_on_poly_scaled(bx, by, 1, poly))
+    {
+        return false;
+    }
+    let mut splits: Vec<(i128, i128)> = vec![(0, 1), (1, 1)];
+    for poly in pub_polys {
+        let n = poly.len();
+        for i in 0..n {
+            let p = poly[i];
+            let q = poly[(i + 1) % n];
+            if point_on_segment_i32(p, a, b) {
+                let (num, den) = if dx != 0 {
+                    ((p[0] as i128) - ax, dx)
+                } else {
+                    ((p[1] as i128) - ay, dy)
+                };
+                let (rn, rd) = reduce_frac(num, den);
+                if rn >= 0 && rn <= rd {
+                    splits.push((rn, rd));
+                }
+            }
+            let px = p[0] as i128;
+            let py = p[1] as i128;
+            let ex = (q[0] as i128) - px;
+            let ey = (q[1] as i128) - py;
+            let denom = dx * ey - dy * ex;
+            if denom != 0 {
+                let t_num = (px - ax) * ey - (py - ay) * ex;
+                let u_num = (px - ax) * dy - (py - ay) * dx;
+                let (tn, un, dn) = if denom < 0 {
+                    (-t_num, -u_num, -denom)
+                } else {
+                    (t_num, u_num, denom)
+                };
+                if tn >= 0 && tn <= dn && un >= 0 && un <= dn {
+                    splits.push(reduce_frac(tn, dn));
+                }
+            }
+        }
+    }
+    splits.sort_by(|&(n1, d1), &(n2, d2)| (n1 * d2).cmp(&(n2 * d1)));
+    splits.dedup_by(|(n1, d1), (n2, d2)| *n1 * *d2 == *n2 * *d1);
+    for win in splits.windows(2) {
+        let (n1, d1) = win[0];
+        let (n2, d2) = win[1];
+        let (mn, md) = reduce_frac(n1 * d2 + n2 * d1, 2 * d1 * d2);
+        let mx = ax * md + dx * mn;
+        let my = ay * md + dy * mn;
+        if !pub_polys
+            .iter()
+            .any(|poly| point_in_or_on_poly_scaled(mx, my, md, poly))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn validate_map25d_semantic(doc: &Map25dDoc) -> std::result::Result<(), Vec<String>> {
     let mut errs = Vec::new();
     let mut level_ids = BTreeSet::new();
-    type LevelMeta<'a> = (bool, i32, i32, BTreeMap<&'a str, bool>);
+    type LevelMeta<'a> = (bool, i32, i32, BTreeMap<&'a str, (bool, &'a [[i32; 2]])>);
     let mut level_meta: BTreeMap<&str, LevelMeta<'_>> = BTreeMap::new();
 
     for lvl in &doc.levels {
@@ -2432,14 +2638,14 @@ fn validate_map25d_semantic(doc: &Map25dDoc) -> std::result::Result<(), Vec<Stri
         let max_y = (lvl.rows * doc.ticks_per_cell) as i32;
 
         let mut room_map: BTreeMap<&str, &Map25dRoom> = BTreeMap::new();
-        let mut room_sec: BTreeMap<&str, bool> = BTreeMap::new();
+        let mut room_sec: BTreeMap<&str, (bool, &[[i32; 2]])> = BTreeMap::new();
         let mut pub_polys: Vec<&[[i32; 2]]> = Vec::new();
 
         for r in &lvl.rooms {
             if room_map.insert(r.id.as_str(), r).is_some() {
                 errs.push(format!("level `{}` duplicate room id `{}`", lvl.id, r.id));
             }
-            room_sec.insert(r.id.as_str(), r.secret);
+            room_sec.insert(r.id.as_str(), (r.secret, r.polygon.as_slice()));
             for &[x, y] in &r.polygon {
                 if x < 0 || x > max_x || y < 0 || y > max_y {
                     errs.push(format!(
@@ -2496,34 +2702,25 @@ fn validate_map25d_semantic(doc: &Map25dDoc) -> std::result::Result<(), Vec<Stri
                     ));
                 }
             }
-            // Anti-spoiler wall check: on a public level with public rooms, a public wall
-            // must not extend into secret-only territory.
-            if !lvl.secret && !w.secret && !pub_polys.is_empty() {
-                let sample_pts = [
-                    ((w.from[0] as i64) * 2, (w.from[1] as i64) * 2),
-                    ((w.to[0] as i64) * 2, (w.to[1] as i64) * 2),
-                    (
-                        (w.from[0] as i64) + (w.to[0] as i64),
-                        (w.from[1] as i64) + (w.to[1] as i64),
-                    ),
-                ];
-                for (px2, py2) in sample_pts {
-                    if !pub_polys
-                        .iter()
-                        .any(|poly| point_in_or_on_poly_2x(px2, py2, poly))
-                    {
-                        errs.push(format!(
-                            "level `{}` public wall `{}` extends outside public rooms",
-                            lvl.id, w.id
-                        ));
-                        break;
-                    }
-                }
+            // Anti-spoiler wall check: on a public level with public rooms, every sub-segment of
+            // a public wall must remain covered by public rooms (catches sandwiched secret rooms).
+            if !lvl.secret
+                && !w.secret
+                && !pub_polys.is_empty()
+                && w.from != w.to
+                && !segment_covered_by_public_rooms(w.from, w.to, &pub_polys)
+            {
+                errs.push(format!(
+                    "level `{}` public wall `{}` extends outside public rooms",
+                    lvl.id, w.id
+                ));
             }
         }
 
         // Portals
         let mut portal_ids = BTreeSet::new();
+        type WallPortalSpan<'a> = (&'a str, [i32; 2], [i32; 2]);
+        let mut portals_by_wall: BTreeMap<&str, Vec<WallPortalSpan<'_>>> = BTreeMap::new();
         for p in &lvl.portals {
             if !portal_ids.insert(p.id.as_str()) {
                 errs.push(format!("level `{}` duplicate portal id `{}`", lvl.id, p.id));
@@ -2547,6 +2744,17 @@ fn validate_map25d_semantic(doc: &Map25dDoc) -> std::result::Result<(), Vec<Stri
                             "level `{}` portal `{}` is not collinear/contained on wall `{}`",
                             lvl.id, p.id, p.wall_id
                         ));
+                    } else if p.from != p.to {
+                        let list = portals_by_wall.entry(p.wall_id.as_str()).or_default();
+                        for &(prev_id, prev_a, prev_b) in list.iter() {
+                            if segments_overlap_collinear(p.from, p.to, prev_a, prev_b) {
+                                errs.push(format!(
+                                    "level `{}` portals `{prev_id}` and `{}` overlap on wall `{}`",
+                                    lvl.id, p.id, p.wall_id
+                                ));
+                            }
+                        }
+                        list.push((p.id.as_str(), p.from, p.to));
                     }
                 }
             }
@@ -2600,9 +2808,32 @@ fn validate_map25d_semantic(doc: &Map25dDoc) -> std::result::Result<(), Vec<Stri
 
     // Links
     let mut link_ids = BTreeSet::new();
+    type LinkEndKey<'a> = (&'a str, &'a str, [i32; 2]);
+    let mut seen_link_pairs: BTreeSet<(LinkEndKey<'_>, LinkEndKey<'_>)> = BTreeSet::new();
     for lnk in &doc.links {
         if !link_ids.insert(lnk.id.as_str()) {
             errs.push(format!("map-25d duplicate link id `{}`", lnk.id));
+        }
+        let end_a = (
+            lnk.from.level.as_str(),
+            lnk.from.room.as_str(),
+            lnk.from.pos,
+        );
+        let end_b = (lnk.to.level.as_str(), lnk.to.room.as_str(), lnk.to.pos);
+        if end_a == end_b {
+            errs.push(format!("map-25d link `{}` is a self-link", lnk.id));
+        } else {
+            let canon = if end_a <= end_b {
+                (end_a, end_b)
+            } else {
+                (end_b, end_a)
+            };
+            if !seen_link_pairs.insert(canon) {
+                errs.push(format!(
+                    "map-25d link `{}` duplicates or reverses an existing link",
+                    lnk.id
+                ));
+            }
         }
         for (side, ep) in [("from", &lnk.from), ("to", &lnk.to)] {
             match level_meta.get(ep.level.as_str()) {
@@ -2622,11 +2853,23 @@ fn validate_map25d_semantic(doc: &Map25dDoc) -> std::result::Result<(), Vec<Stri
                             "link `{}`.{side} references unknown room `{}` in level `{}`",
                             lnk.id, ep.room, ep.level
                         )),
-                        Some(&rsec) => {
+                        Some(&(rsec, rpoly)) => {
                             if !lnk.secret && (*lsec || rsec) {
                                 errs.push(format!(
                                     "public link `{}`.{side} points into secret level/room `{}/{}`",
                                     lnk.id, ep.level, ep.room
+                                ));
+                            }
+                            if !rpoly.is_empty()
+                                && !point_in_or_on_poly_2x(
+                                    (ep.pos[0] as i64) * 2,
+                                    (ep.pos[1] as i64) * 2,
+                                    rpoly,
+                                )
+                            {
+                                errs.push(format!(
+                                    "link `{}`.{side} pos [{},{}] is outside room `{}`",
+                                    lnk.id, ep.pos[0], ep.pos[1], ep.room
                                 ));
                             }
                         }
@@ -2928,15 +3171,15 @@ fn validate_topology_semantic(doc: &MapTopologyDoc) -> std::result::Result<(), V
         }
     }
 
-    // Cycle elevation closure check across connected components of known-delta edges
+    // Cycle & absolute elevation closure check across connected components of known-delta edges
     let mut potential: BTreeMap<&str, i64> = BTreeMap::new();
     for n in &doc.nodes {
         let start = n.id.as_str();
         if potential.contains_key(start) || !adj.contains_key(start) {
             continue;
         }
-        let init = n.elevation_ft.map(|e| e as i64).unwrap_or(0);
-        potential.insert(start, init);
+        potential.insert(start, 0);
+        let mut anchor: Option<i64> = n.elevation_ft.map(|e| e as i64);
         let mut q = VecDeque::new();
         q.push_back(start);
         while let Some(u) = q.pop_front() {
@@ -2953,6 +3196,18 @@ fn validate_topology_semantic(doc: &MapTopologyDoc) -> std::result::Result<(), V
                     } else {
                         potential.insert(v, expected);
                         q.push_back(v);
+                        if let Some(ve) = node_map.get(v).and_then(|vn| vn.elevation_ft) {
+                            let derived_anchor = (ve as i64) - expected;
+                            match anchor {
+                                Some(anc) if anc != derived_anchor => {
+                                    errs.push(format!(
+                                        "topology elevation mismatch at node `{v}` via edge `{eid}`"
+                                    ));
+                                }
+                                None => anchor = Some(derived_anchor),
+                                _ => {}
+                            }
+                        }
                     }
                 }
             }

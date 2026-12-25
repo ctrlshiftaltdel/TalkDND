@@ -1589,24 +1589,135 @@ fn point_strictly_inside_poly_2x(px2: i64, py2: i64, poly: &[[i64; 2]]) -> bool 
     inside
 }
 
-fn point_in_or_on_poly_2x(px2: i64, py2: i64, poly: &[[i64; 2]]) -> bool {
+fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
+    a = a.abs();
+    b = b.abs();
+    while b != 0 {
+        let t = a % b;
+        a = b;
+        b = t;
+    }
+    if a == 0 {
+        1
+    } else {
+        a
+    }
+}
+
+fn reduce_frac(num: i128, den: i128) -> (i128, i128) {
+    let (n, d) = if den < 0 { (-num, -den) } else { (num, den) };
+    let g = gcd_i128(n, d);
+    (n / g, d / g)
+}
+
+fn point_in_or_on_poly_scaled(px: i128, py: i128, scale: i128, poly: &[[i64; 2]]) -> bool {
     let n = poly.len();
     for i in 0..n {
-        let ax = poly[i][0] * 2;
-        let ay = poly[i][1] * 2;
-        let bx = poly[(i + 1) % n][0] * 2;
-        let by = poly[(i + 1) % n][1] * 2;
-        let cross = (bx - ax) * (py2 - ay) - (by - ay) * (px2 - ax);
+        let ax = (poly[i][0] as i128) * scale;
+        let ay = (poly[i][1] as i128) * scale;
+        let bx = (poly[(i + 1) % n][0] as i128) * scale;
+        let by = (poly[(i + 1) % n][1] as i128) * scale;
+        let cross = (bx - ax) * (py - ay) - (by - ay) * (px - ax);
         if cross == 0
-            && px2 >= ax.min(bx)
-            && px2 <= ax.max(bx)
-            && py2 >= ay.min(by)
-            && py2 <= ay.max(by)
+            && px >= ax.min(bx)
+            && px <= ax.max(bx)
+            && py >= ay.min(by)
+            && py <= ay.max(by)
         {
             return true;
         }
     }
-    point_strictly_inside_poly_2x(px2, py2, poly)
+    let mut inside = false;
+    for i in 0..n {
+        let ax = (poly[i][0] as i128) * scale;
+        let ay = (poly[i][1] as i128) * scale;
+        let bx = (poly[(i + 1) % n][0] as i128) * scale;
+        let by = (poly[(i + 1) % n][1] as i128) * scale;
+        if (ay > py) != (by > py) {
+            let dy = by - ay;
+            let lhs = (px - ax) * dy;
+            let rhs = (py - ay) * (bx - ax);
+            let hit = if dy > 0 { lhs < rhs } else { lhs > rhs };
+            if hit {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+fn point_in_or_on_poly_2x(px2: i64, py2: i64, poly: &[[i64; 2]]) -> bool {
+    point_in_or_on_poly_scaled(px2 as i128, py2 as i128, 2, poly)
+}
+
+fn segment_covered_by_public_rooms(a: [i64; 2], b: [i64; 2], pub_polys: &[&[[i64; 2]]]) -> bool {
+    let ax = a[0] as i128;
+    let ay = a[1] as i128;
+    let bx = b[0] as i128;
+    let by = b[1] as i128;
+    let dx = bx - ax;
+    let dy = by - ay;
+    if !pub_polys
+        .iter()
+        .any(|poly| point_in_or_on_poly_scaled(ax, ay, 1, poly))
+        || !pub_polys
+            .iter()
+            .any(|poly| point_in_or_on_poly_scaled(bx, by, 1, poly))
+    {
+        return false;
+    }
+    let mut splits: Vec<(i128, i128)> = vec![(0, 1), (1, 1)];
+    for poly in pub_polys {
+        let n = poly.len();
+        for i in 0..n {
+            let p = poly[i];
+            let q = poly[(i + 1) % n];
+            if point_on_segment(p, a, b) {
+                let (num, den) = if dx != 0 {
+                    ((p[0] as i128) - ax, dx)
+                } else {
+                    ((p[1] as i128) - ay, dy)
+                };
+                let (rn, rd) = reduce_frac(num, den);
+                if rn >= 0 && rn <= rd {
+                    splits.push((rn, rd));
+                }
+            }
+            let px = p[0] as i128;
+            let py = p[1] as i128;
+            let ex = (q[0] as i128) - px;
+            let ey = (q[1] as i128) - py;
+            let denom = dx * ey - dy * ex;
+            if denom != 0 {
+                let t_num = (px - ax) * ey - (py - ay) * ex;
+                let u_num = (px - ax) * dy - (py - ay) * dx;
+                let (tn, un, dn) = if denom < 0 {
+                    (-t_num, -u_num, -denom)
+                } else {
+                    (t_num, u_num, denom)
+                };
+                if tn >= 0 && tn <= dn && un >= 0 && un <= dn {
+                    splits.push(reduce_frac(tn, dn));
+                }
+            }
+        }
+    }
+    splits.sort_by(|&(n1, d1), &(n2, d2)| (n1 * d2).cmp(&(n2 * d1)));
+    splits.dedup_by(|(n1, d1), (n2, d2)| *n1 * *d2 == *n2 * *d1);
+    for win in splits.windows(2) {
+        let (n1, d1) = win[0];
+        let (n2, d2) = win[1];
+        let (mn, md) = reduce_frac(n1 * d2 + n2 * d1, 2 * d1 * d2);
+        let mx = ax * md + dx * mn;
+        let my = ay * md + dy * mn;
+        if !pub_polys
+            .iter()
+            .any(|poly| point_in_or_on_poly_scaled(mx, my, md, poly))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 fn polygons_overlap_interior(a: &[[i64; 2]], b: &[[i64; 2]]) -> bool {
@@ -1861,14 +1972,99 @@ fn validate_manifest_v2_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<St
         }
     }
 
+    if let Some(as_arr) = assets {
+        for a in as_arr {
+            let Some(ao) = a.as_obj() else { continue };
+            let aid = ao.get("id").and_then(Json::as_str).unwrap_or("");
+            if let Some(po) = ao.get("player").and_then(Json::as_obj) {
+                let pid = po.get("id").and_then(Json::as_str).unwrap_or("");
+                if asset_ids.contains(pid) {
+                    let allowed_native = pid == aid
+                        && po.get("format").and_then(Json::as_str) == Some("webp")
+                        && po
+                            .get("image_id")
+                            .and_then(Json::as_str)
+                            .and_then(|iid| img_by_id.get(iid))
+                            .is_some_and(|io| io.contains_key("native_player_path"));
+                    if !allowed_native {
+                        errs.push(format!(
+                            "asset `{aid}` player.id `{pid}` collides with an asset.id"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    type AssetImageEntry<'a> = (&'a str, &'a BTreeMap<String, Json>);
+    let mut img_by_asset_path: BTreeMap<(&str, &str), AssetImageEntry<'_>> = BTreeMap::new();
     for (iid, io) in &img_by_id {
         let aid = io.get("asset_id").and_then(Json::as_str).unwrap_or("");
+        let path = io.get("path").and_then(Json::as_str).unwrap_or("");
+        img_by_asset_path.insert((aid, path), (*iid, *io));
+    }
+
+    for (iid, io) in &img_by_id {
+        let aid = io.get("asset_id").and_then(Json::as_str).unwrap_or("");
+        if asset_ids.contains(iid) && *iid != aid {
+            errs.push(format!("image `{iid}` collides with another asset's id"));
+        }
         match asset_to_imgs.get(aid) {
             None => errs.push(format!("image `{iid}` references unknown asset_id `{aid}`")),
             Some(set) if !set.contains(iid) => errs.push(format!(
                 "image `{iid}` is not listed in asset `{aid}`.image_ids"
             )),
             _ => {}
+        }
+        let vis = io.get("visibility").and_then(Json::as_str).unwrap_or("");
+        let path = io.get("path").and_then(Json::as_str).unwrap_or("");
+        if let Some(pp) = io.get("player_path").and_then(Json::as_str) {
+            if vis != "dm_only" {
+                errs.push(format!(
+                    "image `{iid}` has player_path but visibility is `{vis}` (expected dm_only)"
+                ));
+            }
+            match img_by_asset_path.get(&(aid, pp)) {
+                None => errs.push(format!(
+                    "image `{iid}` player_path `{pp}` has no paired image in asset `{aid}`"
+                )),
+                Some((peer_id, peer)) => {
+                    if peer.get("visibility").and_then(Json::as_str) != Some("player") {
+                        errs.push(format!(
+                            "image `{iid}` player_path peer `{peer_id}` must have visibility='player'"
+                        ));
+                    }
+                    if peer.get("dm_path").and_then(Json::as_str) != Some(path) {
+                        errs.push(format!(
+                            "image `{iid}` player_path peer `{peer_id}` missing reciprocal dm_path `{path}`"
+                        ));
+                    }
+                }
+            }
+        }
+        if let Some(dp) = io.get("dm_path").and_then(Json::as_str) {
+            if vis != "player" {
+                errs.push(format!(
+                    "image `{iid}` has dm_path but visibility is `{vis}` (expected player)"
+                ));
+            }
+            match img_by_asset_path.get(&(aid, dp)) {
+                None => errs.push(format!(
+                    "image `{iid}` dm_path `{dp}` has no paired image in asset `{aid}`"
+                )),
+                Some((peer_id, peer)) => {
+                    if peer.get("visibility").and_then(Json::as_str) != Some("dm_only") {
+                        errs.push(format!(
+                            "image `{iid}` dm_path peer `{peer_id}` must have visibility='dm_only'"
+                        ));
+                    }
+                    if peer.get("player_path").and_then(Json::as_str) != Some(path) {
+                        errs.push(format!(
+                            "image `{iid}` dm_path peer `{peer_id}` missing reciprocal player_path `{path}`"
+                        ));
+                    }
+                }
+            }
         }
     }
 }
@@ -1879,7 +2075,7 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
         .and_then(Json::as_i64)
         .unwrap_or(8);
     let mut level_ids = BTreeSet::new();
-    type LevelMeta<'a> = (bool, i64, i64, BTreeMap<&'a str, bool>);
+    type LevelMeta<'a> = (bool, i64, i64, BTreeMap<&'a str, (bool, Vec<[i64; 2]>)>);
     let mut level_meta: BTreeMap<&str, LevelMeta<'_>> = BTreeMap::new();
 
     if let Some(lvls) = obj.get("levels").and_then(Json::as_arr) {
@@ -1894,7 +2090,7 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
             let max_y = lo.get("rows").and_then(Json::as_i64).unwrap_or(0) * tpc;
 
             let mut room_polys: Vec<(&str, bool, Vec<[i64; 2]>)> = Vec::new();
-            let mut room_sec: BTreeMap<&str, bool> = BTreeMap::new();
+            let mut room_sec: BTreeMap<&str, (bool, Vec<[i64; 2]>)> = BTreeMap::new();
             let mut room_idx: BTreeMap<&str, usize> = BTreeMap::new();
 
             if let Some(rms) = lo.get("rooms").and_then(Json::as_arr) {
@@ -1907,7 +2103,7 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
                         .and_then(Json::as_arr)
                         .map(|a| a.iter().filter_map(pt).collect())
                         .unwrap_or_default();
-                    if room_sec.insert(rid, rsec).is_some() {
+                    if room_sec.insert(rid, (rsec, poly.clone())).is_some() {
                         errs.push(format!("level `{lid}` duplicate room id `{rid}`"));
                     }
                     for &[x, y] in &poly {
@@ -1970,29 +2166,23 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
                                 ));
                             }
                         }
-                        if !lsec && !wsec && !pub_polys.is_empty() {
-                            let sample_pts = [
-                                (a[0] * 2, a[1] * 2),
-                                (b[0] * 2, b[1] * 2),
-                                (a[0] + b[0], a[1] + b[1]),
-                            ];
-                            for (px2, py2) in sample_pts {
-                                if !pub_polys
-                                    .iter()
-                                    .any(|poly| point_in_or_on_poly_2x(px2, py2, poly))
-                                {
-                                    errs.push(format!(
-                                        "level `{lid}` public wall `{wid}` extends outside public rooms"
-                                    ));
-                                    break;
-                                }
-                            }
+                        if !lsec
+                            && !wsec
+                            && !pub_polys.is_empty()
+                            && a != b
+                            && !segment_covered_by_public_rooms(a, b, &pub_polys)
+                        {
+                            errs.push(format!(
+                                "level `{lid}` public wall `{wid}` extends outside public rooms"
+                            ));
                         }
                     }
                 }
             }
 
             let mut portal_ids = BTreeSet::new();
+            type WallPortalSpan<'a> = (&'a str, [i64; 2], [i64; 2]);
+            let mut portals_by_wall: BTreeMap<&str, Vec<WallPortalSpan<'_>>> = BTreeMap::new();
             if let Some(ps) = lo.get("portals").and_then(Json::as_arr) {
                 for p in ps {
                     let Some(po) = p.as_obj() else { continue };
@@ -2017,6 +2207,16 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
                                     errs.push(format!(
                                         "level `{lid}` portal `{pid}` not collinear/contained on wall `{wid}`"
                                     ));
+                                } else if pa != pb {
+                                    let list = portals_by_wall.entry(wid).or_default();
+                                    for &(prev_id, prev_a, prev_b) in list.iter() {
+                                        if segments_overlap_collinear(pa, pb, prev_a, prev_b) {
+                                            errs.push(format!(
+                                                "level `{lid}` portals `{prev_id}` and `{pid}` overlap on wall `{wid}`"
+                                            ));
+                                        }
+                                    }
+                                    list.push((pid, pa, pb));
                                 }
                             }
                         }
@@ -2079,6 +2279,8 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
     }
 
     let mut link_ids = BTreeSet::new();
+    type LinkEndKey<'a> = (&'a str, &'a str, [i64; 2]);
+    let mut seen_link_pairs: BTreeSet<(LinkEndKey<'_>, LinkEndKey<'_>)> = BTreeSet::new();
     if let Some(lnks) = obj.get("links").and_then(Json::as_arr) {
         for lnk in lnks {
             let Some(lo) = lnk.as_obj() else { continue };
@@ -2087,16 +2289,21 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
                 errs.push(format!("map-25d duplicate link id `{lid}`"));
             }
             let lsec_flag = lo.get("secret").and_then(Json::as_bool).unwrap_or(false);
-            for side in ["from", "to"] {
-                let Some(ep) = lo.get(side).and_then(Json::as_obj) else {
+            let mut ends: [Option<(&str, &str, [i64; 2])>; 2] = [None, None];
+            for (idx, side) in ["from", "to"].iter().enumerate() {
+                let Some(ep) = lo.get(*side).and_then(Json::as_obj) else {
                     continue;
                 };
                 let el = ep.get("level").and_then(Json::as_str).unwrap_or("");
                 let er = ep.get("room").and_then(Json::as_str).unwrap_or("");
+                let pos_opt = ep.get("pos").and_then(pt);
+                if let Some(pos) = pos_opt {
+                    ends[idx] = Some((el, er, pos));
+                }
                 match level_meta.get(el) {
                     None => errs.push(format!("link `{lid}`.{side} unknown level `{el}`")),
                     Some((lsec, max_x, max_y, rmap)) => {
-                        if let Some([px, py]) = ep.get("pos").and_then(pt) {
+                        if let Some([px, py]) = pos_opt {
                             if px > *max_x || py > *max_y {
                                 errs.push(format!("link `{lid}`.{side} pos exceeds bounds"));
                             }
@@ -2104,14 +2311,35 @@ fn validate_map25d_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<String>
                         match rmap.get(er) {
                             None => errs
                                 .push(format!("link `{lid}`.{side} unknown room `{er}` in `{el}`")),
-                            Some(&rsec) => {
-                                if !lsec_flag && (*lsec || rsec) {
+                            Some((rsec, rpoly)) => {
+                                if !lsec_flag && (*lsec || *rsec) {
                                     errs.push(format!(
                                         "public link `{lid}`.{side} points into secret `{el}/{er}`"
                                     ));
                                 }
+                                if let Some([px, py]) = pos_opt {
+                                    if !rpoly.is_empty()
+                                        && !point_in_or_on_poly_2x(px * 2, py * 2, rpoly)
+                                    {
+                                        errs.push(format!(
+                                            "link `{lid}`.{side} pos [{px},{py}] is outside room `{er}`"
+                                        ));
+                                    }
+                                }
                             }
                         }
+                    }
+                }
+            }
+            if let (Some(a), Some(b)) = (ends[0], ends[1]) {
+                if a == b {
+                    errs.push(format!("map-25d link `{lid}` is a self-link"));
+                } else {
+                    let canon = if a <= b { (a, b) } else { (b, a) };
+                    if !seen_link_pairs.insert(canon) {
+                        errs.push(format!(
+                            "map-25d link `{lid}` duplicates or reverses an existing link"
+                        ));
                     }
                 }
             }
@@ -2171,7 +2399,8 @@ fn validate_topology_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<Strin
         if potential.contains_key(start) || !adj.contains_key(start) {
             continue;
         }
-        potential.insert(start, elev.unwrap_or(0));
+        potential.insert(start, 0);
+        let mut anchor: Option<i64> = elev;
         let mut q = VecDeque::new();
         q.push_back(start);
         while let Some(u) = q.pop_front() {
@@ -2188,6 +2417,18 @@ fn validate_topology_semantic(obj: &BTreeMap<String, Json>, errs: &mut Vec<Strin
                     } else {
                         potential.insert(v, expected);
                         q.push_back(v);
+                        if let Some(&Some(ve)) = node_elev.get(v) {
+                            let derived_anchor = ve - expected;
+                            match anchor {
+                                Some(anc) if anc != derived_anchor => {
+                                    errs.push(format!(
+                                        "topology elevation mismatch at node `{v}` via edge `{eid}`"
+                                    ));
+                                }
+                                None => anchor = Some(derived_anchor),
+                                _ => {}
+                            }
+                        }
                     }
                 }
             }

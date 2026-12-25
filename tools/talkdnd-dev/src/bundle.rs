@@ -43,6 +43,7 @@ impl Drop for TempDirGuard {
 
 struct LockedBundleSpec {
     id: String,
+    version: String,
     expected_filename: Option<String>,
     bytes: u64,
     sha256: String,
@@ -71,6 +72,12 @@ fn parse_lock_bundles(lock_text: &str) -> Result<Vec<LockedBundleSpec>, String> 
             .get("id")
             .and_then(Json::as_str)
             .ok_or_else(|| format!("assets-lock.json bundles[{idx}] missing id"))?
+            .to_string();
+        let version = bo
+            .get("version")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("assets-lock.json bundle `{id}` missing version"))?
             .to_string();
         let bytes = bo
             .get("bytes")
@@ -112,6 +119,7 @@ fn parse_lock_bundles(lock_text: &str) -> Result<Vec<LockedBundleSpec>, String> 
         }
         specs.push(LockedBundleSpec {
             id,
+            version,
             expected_filename,
             bytes,
             sha256,
@@ -306,11 +314,45 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     if verify_obj.get("ok").and_then(Json::as_bool) != Some(true) {
         return Err("talkdnd asset verify --visual-report --json reported ok != true".to_string());
     }
+    if verify_obj.get("incomplete_tx").and_then(Json::as_bool) != Some(false) {
+        return Err("talkdnd asset verify reported incomplete_tx != false".to_string());
+    }
     if verify_obj.get("visual_report").and_then(Json::as_bool) != Some(true) {
         return Err(
             "talkdnd asset verify --visual-report --json missing visual_report=true".to_string(),
         );
     }
+    let reported_bundles = verify_obj
+        .get("bundles")
+        .and_then(Json::as_arr)
+        .ok_or_else(|| "asset verify output missing bundles array".to_string())?;
+    let expected_pairs: BTreeSet<(&str, &str)> = lock_specs
+        .iter()
+        .map(|s| (s.id.as_str(), s.version.as_str()))
+        .collect();
+    let mut actual_pairs: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for b in reported_bundles {
+        let bo = b
+            .as_obj()
+            .ok_or_else(|| "asset verify bundle entry must be object".to_string())?;
+        let bid = bo.get("id").and_then(Json::as_str).unwrap_or("");
+        let bver = bo.get("version").and_then(Json::as_str).unwrap_or("");
+        let installed = bo.get("installed").and_then(Json::as_bool) == Some(true);
+        let status_ok = bo.get("status").and_then(Json::as_str) == Some("installed");
+        let ok = bo.get("ok").and_then(Json::as_bool) == Some(true);
+        if !installed || !status_ok || !ok {
+            return Err(format!(
+                "asset verify bundle `{bid}` ({bver}) not cleanly installed (installed={installed}, status_ok={status_ok}, ok={ok})"
+            ));
+        }
+        actual_pairs.insert((bid, bver));
+    }
+    if actual_pairs != expected_pairs {
+        return Err(format!(
+            "asset verify bundles set mismatch: expected {expected_pairs:?}, got {actual_pairs:?}"
+        ));
+    }
+    verify_isolated_v2_trees(&iso_root)?;
     println!("asset install + verify (--visual-report) OK");
 
     run_checked(
@@ -735,6 +777,143 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<(), String> {
 
 /// Redacts sensitive paths and caps error output so licensed prose or local
 /// home paths are never echoed in CI logs.
+/// Walk installed Rules (2014 & 2024) and Adventures in `iso_root` and validate every
+/// v2 `book.manifest.json`, its referenced visual JSON files, `files` closure, and
+/// cross-asset `external.{asset_id, node_id}` references.
+fn verify_isolated_v2_trees(iso_root: &Path) -> Result<(), String> {
+    let mut book_dirs = Vec::new();
+    for base in [
+        iso_root.join("Rules").join("2014"),
+        iso_root.join("Rules").join("2024"),
+        iso_root.join("Adventures"),
+    ] {
+        if !base.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&base)
+            .map_err(|e| format!("read {}: {e}", base.display()))?
+            .flatten()
+        {
+            let p = entry.path();
+            if p.is_dir() && p.join("book.manifest.json").is_file() {
+                book_dirs.push(p);
+            }
+        }
+    }
+    book_dirs.sort();
+    for book_dir in book_dirs {
+        let mpath = book_dir.join("book.manifest.json");
+        let mbytes = fs::read(&mpath).map_err(|e| format!("read {}: {e}", mpath.display()))?;
+        let mdoc = json::parse_strict_json_bytes(&mbytes)
+            .map_err(|e| format!("parse {}: {e}", mpath.display()))?;
+        let Some(mobj) = mdoc.as_obj() else {
+            continue;
+        };
+        if mobj.get("schema_version").and_then(Json::as_i64) != Some(2) {
+            continue;
+        }
+        visual::validate_any_v2_json(&mdoc).map_err(|f| {
+            format!(
+                "v2 manifest validation failed for {}: {:?}",
+                mpath.display(),
+                f.errors
+            )
+        })?;
+        // Verify files closure on disk
+        if let Some(files) = mobj.get("files").and_then(Json::as_obj) {
+            for (rel, entry) in files {
+                let fp = book_dir.join(rel);
+                let fbytes = fs::read(&fp).map_err(|e| {
+                    format!("v2 file missing `{rel}` in {}: {e}", book_dir.display())
+                })?;
+                let eo = entry
+                    .as_obj()
+                    .ok_or_else(|| format!("files[{rel}] not object"))?;
+                let exp_bytes = eo.get("bytes").and_then(Json::as_i64).unwrap_or(-1);
+                let exp_sha = eo.get("sha256").and_then(Json::as_str).unwrap_or("");
+                if fbytes.len() as i64 != exp_bytes || sha256_hex(&fbytes) != exp_sha {
+                    return Err(format!(
+                        "v2 file `{rel}` in {} failed size/sha256 check",
+                        book_dir.display()
+                    ));
+                }
+            }
+        }
+        // Validate all referenced visual JSON files and collect topology nodes for external checks
+        let mut validated_paths = BTreeSet::new();
+        let mut topo_nodes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut topo_externals: Vec<(String, String, String)> = Vec::new();
+        if let Some(assets) = mobj.get("assets").and_then(Json::as_arr) {
+            for a in assets {
+                let Some(ao) = a.as_obj() else { continue };
+                let Some(rel) = ao.get("path").and_then(Json::as_str) else {
+                    continue;
+                };
+                if !validated_paths.insert(rel.to_string()) {
+                    continue;
+                }
+                let ap = book_dir.join(rel);
+                let abytes =
+                    fs::read(&ap).map_err(|e| format!("read v2 asset {}: {e}", ap.display()))?;
+                visual::validate_any_v2_bytes(&abytes)
+                    .map_err(|f| format!("v2 asset `{rel}` validation failed: {:?}", f.errors))?;
+                if let Ok(adoc) = json::parse_strict_json_bytes(&abytes) {
+                    if let Some(aobj) = adoc.as_obj() {
+                        if aobj.get("kind").and_then(Json::as_str) == Some("map-topology") {
+                            let aid = aobj
+                                .get("asset_id")
+                                .and_then(Json::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            let mut nset = BTreeSet::new();
+                            if let Some(nodes) = aobj.get("nodes").and_then(Json::as_arr) {
+                                for n in nodes {
+                                    if let Some(no) = n.as_obj() {
+                                        if let Some(nid) = no.get("id").and_then(Json::as_str) {
+                                            nset.insert(nid.to_string());
+                                        }
+                                        if let Some(ext) = no.get("external").and_then(Json::as_obj)
+                                        {
+                                            let ea = ext
+                                                .get("asset_id")
+                                                .and_then(Json::as_str)
+                                                .unwrap_or("")
+                                                .to_string();
+                                            let en = ext
+                                                .get("node_id")
+                                                .and_then(Json::as_str)
+                                                .unwrap_or("")
+                                                .to_string();
+                                            topo_externals.push((aid.clone(), ea, en));
+                                        }
+                                    }
+                                }
+                            }
+                            topo_nodes.insert(aid, nset);
+                        }
+                    }
+                }
+            }
+        }
+        for (src_aid, ext_aid, ext_nid) in topo_externals {
+            match topo_nodes.get(&ext_aid) {
+                None => {
+                    return Err(format!(
+                        "topology `{src_aid}` external references unknown topology asset `{ext_aid}`"
+                    ));
+                }
+                Some(nset) if !nset.contains(&ext_nid) => {
+                    return Err(format!(
+                        "topology `{src_aid}` external references unknown node `{ext_nid}` in `{ext_aid}`"
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 pub fn redact_command_error(raw: &str) -> String {
     let first_line = raw
         .lines()
@@ -756,7 +935,11 @@ pub fn redact_command_error(raw: &str) -> String {
             sanitized.push_str(token);
         }
         if sanitized.len() >= 200 {
-            sanitized.truncate(200);
+            let mut end = 200.min(sanitized.len());
+            while end > 0 && !sanitized.is_char_boundary(end) {
+                end -= 1;
+            }
+            sanitized.truncate(end);
             sanitized.push_str("...");
             break;
         }
@@ -924,6 +1107,10 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> 
     if total_entries_u16 == 0xFFFF || cd_size_u32 == 0xFFFF_FFFF || cd_offset_u32 == 0xFFFF_FFFF {
         return Err("ZIP64 archives are not permitted".to_string());
     }
+    // Reject ZIP64 End of Central Directory Locator immediately preceding EOCD
+    if pos >= 20 && data[pos - 20..pos - 16] == [0x50, 0x4b, 0x06, 0x07] {
+        return Err("ZIP64 EOCD locator is not permitted".to_string());
+    }
     let total_entries = total_entries_u16 as usize;
     if total_entries > MAX_ZIP_ENTRIES {
         return Err(format!(
@@ -1023,12 +1210,28 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> 
         }
         let lfh_name_len =
             u16::from_le_bytes([data[lfh_offset + 26], data[lfh_offset + 27]]) as usize;
+        let lfh_extra_len =
+            u16::from_le_bytes([data[lfh_offset + 28], data[lfh_offset + 29]]) as usize;
         let lfh_name_start = lfh_offset + 30;
         let lfh_name_end = lfh_name_start + lfh_name_len;
-        if lfh_name_end > cd_offset || &data[lfh_name_start..lfh_name_end] != name_bytes {
+        let lfh_extra_end = lfh_name_end + lfh_extra_len;
+        if lfh_extra_end > cd_offset || &data[lfh_name_start..lfh_name_end] != name_bytes {
             return Err(format!(
                 "Local File Header filename mismatch for ZIP entry `{name}`"
             ));
+        }
+        let lfh_extra = &data[lfh_name_end..lfh_extra_end];
+        let mut lex_pos = 0;
+        while lex_pos + 4 <= lfh_extra.len() {
+            let hdr_id = u16::from_le_bytes([lfh_extra[lex_pos], lfh_extra[lex_pos + 1]]);
+            let hdr_len =
+                u16::from_le_bytes([lfh_extra[lex_pos + 2], lfh_extra[lex_pos + 3]]) as usize;
+            if hdr_id == 0x0001 {
+                return Err(format!(
+                    "ZIP64 extra field in Local File Header for `{name}` is not permitted"
+                ));
+            }
+            lex_pos = lex_pos.saturating_add(4 + hdr_len);
         }
 
         total_uncompressed = total_uncompressed
@@ -1085,6 +1288,8 @@ fn is_allowed_bundle_path(rel: &str) -> bool {
     }
     let lower = rel.to_ascii_lowercase();
     !(lower.ends_with(".pdf")
+        || lower.ends_with(".svg")
+        || lower.ends_with(".svgz")
         || lower.ends_with(".tmp")
         || lower.ends_with(".part")
         || lower.ends_with("/manifest.json")
@@ -1256,5 +1461,10 @@ mod tests {
         let out = redact_command_error("error reading /Users/alice/secret/book.md failed");
         assert!(!out.contains("/Users/alice"));
         assert!(out.contains("<redacted-path>"));
+        // Long multi-byte UTF-8 stderr must truncate safely without panicking
+        let long_cn = "错误详情：".repeat(80);
+        let truncated = redact_command_error(&long_cn);
+        assert!(truncated.ends_with("..."));
+        assert!(truncated.len() <= 203);
     }
 }
