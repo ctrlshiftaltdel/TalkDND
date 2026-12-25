@@ -4,32 +4,50 @@
     {
       "file": "valid/manifest-rules-valid.json",
       "branch": "manifest",
-      "expect": "pass"
+      "expect": "pass",
+      "scope": "bundle_synth_rules_2024"
     },
     {
       "file": "valid/manifest-adventure-valid.json",
       "branch": "manifest",
-      "expect": "pass"
+      "expect": "pass",
+      "scope": "standalone"
     },
     {
       "file": "valid/visual-prompts-valid.json",
       "branch": "visual",
-      "expect": "pass"
+      "expect": "pass",
+      "scope": "bundle_synth_rules_2024"
     },
     {
       "file": "valid/map-25d-valid.json",
       "branch": "map",
-      "expect": "pass"
+      "expect": "pass",
+      "scope": "bundle_synth_rules_2024"
     },
     {
       "file": "valid/map-topology-valid.json",
       "branch": "topology",
-      "expect": "pass"
+      "expect": "pass",
+      "scope": "bundle_synth_rules_2024"
     },
     {
       "file": "valid/handout-text-valid.json",
       "branch": "text",
-      "expect": "pass"
+      "expect": "pass",
+      "scope": "bundle_synth_rules_2024"
+    }
+  ],
+  "bundles": [
+    {
+      "book_id": "synth-rules-2024",
+      "manifest": "valid/manifest-rules-valid.json",
+      "files": {
+        "index/visual-prompts.json": "valid/visual-prompts-valid.json",
+        "index/maps/p0042-m1/map-25d.json": "valid/map-25d-valid.json",
+        "index/maps/p0055-m1/map-topology.json": "valid/map-topology-valid.json",
+        "index/handouts/p0088-h1/handout-text.json": "valid/handout-text-valid.json"
+      }
     }
   ],
   "invalid": [
@@ -38,7 +56,14 @@
       "branch": "manifest",
       "expect": "reject",
       "reject_layer": "parser",
-      "reason": "Duplicate JSON key 'schema_version'"
+      "reason": "Full valid manifest with duplicate top-level key 'schema_version'"
+    },
+    {
+      "file": "invalid/dup-key-nested-manifest.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "parser",
+      "reason": "Full valid manifest with duplicate nested key 'bytes' inside files['index/index.json']"
     },
     {
       "file": "invalid/unknown-field-visual.json",
@@ -129,7 +154,84 @@
       "branch": "map",
       "expect": "reject",
       "reject_layer": "semantic",
-      "reason": "Portal segment [16,16]-[24,16] does not lie on wall w-c-mid ([40,0]-[40,48])"
+      "reason": "Single-factor: portal segment [16,16]-[24,16] does not lie on wall w-c-mid ([40,0]-[40,48])"
+    },
+    {
+      "file": "invalid/invalid-map-public-portal-to-secret-room.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "semantic",
+      "reason": "Single-factor: public portal (secret=false) connects to secret room r-c2"
+    },
+    {
+      "file": "invalid/invalid-permit-webp-missing-image-id.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "format='webp' requires non-null image_id"
+    },
+    {
+      "file": "invalid/invalid-asset-map25d-webp-permit.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "kind='map-25d' forbids player.format='webp'"
+    },
+    {
+      "file": "invalid/invalid-permit-renderer-mismatch.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "format='svg' requires renderer='map-svg-1'"
+    },
+    {
+      "file": "invalid/invalid-adventure-missing-combat-coverage.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "category='adventure' requires combat_coverage"
+    },
+    {
+      "file": "invalid/invalid-visual-prompt-nonnull-player.json",
+      "branch": "manifest",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "kind='visual_prompt' requires player: null"
+    },
+    {
+      "file": "invalid/invalid-feature-rect-zero-width.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "feature.rect width must be >= 1"
+    },
+    {
+      "file": "invalid/invalid-portal-rooms-self-loop.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "portal.rooms forbids duplicate room IDs"
+    },
+    {
+      "file": "invalid/invalid-room-id-outside.json",
+      "branch": "map",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "room.id forbids reserved value 'outside'"
+    },
+    {
+      "file": "invalid/invalid-handout-verbatim-newline.json",
+      "branch": "text",
+      "expect": "reject",
+      "reject_layer": "schema",
+      "reason": "verbatim_text lines must not contain CR/LF"
+    },
+    {
+      "file": "invalid/invalid-handout-clue-first-gt-last.json",
+      "branch": "text",
+      "expect": "reject",
+      "reject_layer": "semantic",
+      "reason": "dm_clue_mapping requires first <= last"
     }
   ]
 }

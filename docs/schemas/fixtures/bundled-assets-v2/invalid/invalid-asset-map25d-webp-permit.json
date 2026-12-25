@@ -1,0 +1,229 @@
+{
+  "schema_version": 2,
+  "id": "synth-rules-2024",
+  "slug": "synth-rules-2024",
+  "category": "rules",
+  "title": "Synthetic Rules Compendium",
+  "asset_version": "2026.12.25-v2",
+  "license": "synthetic-test-only",
+  "source_pages": 120,
+  "content_digest": "cab0bdd8a4a948e110cd73dae52d4887b1e8c5bd2c2fa6288e4371c6df08791c",
+  "edition": "2024",
+  "book_kind": "dmg",
+  "files": {
+    "index/synth-rules.pages.md": {
+      "sha256": "db62ccf48170e40fe8b89d2f8caa36fc514f26da0b1c7272c4abba3d0d41e19a",
+      "bytes": 4096
+    },
+    "index/index.json": {
+      "sha256": "73c9b7be6fbc9b3fab3d77dc444a939ead1d9a7bc47983cc689f775c5159f7e8",
+      "bytes": 1024
+    },
+    "index/visual-prompts.json": {
+      "sha256": "9a9b6657a328ff9b5abc3de4743b58dcb9db9e63633162dc9c399b874839339b",
+      "bytes": 2106
+    },
+    "index/maps/p0042-m1/map-25d.json": {
+      "sha256": "a39e77e1a036265d398c6750e2861a3ce3bd73f130b17c3bb3aa33975efdaa64",
+      "bytes": 6543
+    },
+    "index/maps/p0055-m1/map-topology.json": {
+      "sha256": "a38134b6f0c363a93d9beef4b53cfc3d598f3b40e9468b9a68dc1f4b93f2a8e3",
+      "bytes": 1356
+    },
+    "index/img/p0055-m1.webp": {
+      "sha256": "795112c51c9e03ad8efa99f5fedc4b3d507ed9e144492be5b39417535b3d992c",
+      "bytes": 64000
+    },
+    "index/img/p0055-m1-player.webp": {
+      "sha256": "542bbdc4d05101c410ba14f2a3e5b2c33401d28007015fa66d0c2816c433d258",
+      "bytes": 58000
+    },
+    "index/handouts/p0088-h1/handout-text.json": {
+      "sha256": "bb99ffa62f08ee917d270fd78dc113f563a267607cc7904b1bca236332ccd04e",
+      "bytes": 580
+    },
+    "index/img/p0012-a2.webp": {
+      "sha256": "8c3e1a2f4b5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f",
+      "bytes": 32000
+    }
+  },
+  "assets": [
+    {
+      "id": "p0010-a1",
+      "page": 10,
+      "tier": 1,
+      "kind": "visual_prompt",
+      "path": "index/visual-prompts.json",
+      "image_ids": [],
+      "sources": [
+        {
+          "page": 10,
+          "box": [
+            100000,
+            120000,
+            880000,
+            760000
+          ],
+          "legacy_id": "p0010-a1",
+          "legacy_sha256": "49b8209436802dfd1d27d94111dde086f3dcfd27b9156819ca62626011a06cc2"
+        }
+      ],
+      "player": null
+    },
+    {
+      "id": "p0012-a2",
+      "page": 12,
+      "tier": 1,
+      "kind": "visual_prompt",
+      "path": "index/visual-prompts.json",
+      "image_ids": [
+        "p0012-a2"
+      ],
+      "sources": [
+        {
+          "page": 12,
+          "box": [
+            140000,
+            180000,
+            760000,
+            680000
+          ],
+          "legacy_id": "p0012-a2",
+          "legacy_sha256": "8c3e1a2f4b5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f"
+        }
+      ],
+      "player": null
+    },
+    {
+      "id": "p0042-m1",
+      "page": 42,
+      "tier": 2,
+      "kind": "map-25d",
+      "path": "index/maps/p0042-m1/map-25d.json",
+      "image_ids": [],
+      "sources": [
+        {
+          "page": 42,
+          "box": [
+            50000,
+            50000,
+            950000,
+            950000
+          ],
+          "legacy_id": "p0042-m1",
+          "legacy_sha256": "d2f28565b13642e88c1e6b02a6c12afcd9a6129f1bed8bdd414a2ac3b5aac082"
+        }
+      ],
+      "player": {
+        "id": "p0042-m1-player",
+        "format": "webp",
+        "image_id": "p0055-m1-player",
+        "renderer": "webp-clean-1",
+        "input_sha256": "b9ef8e37ee417ad08956d51747ce30fe015be9ac7ca40e3f3a649068eaed1c1d",
+        "output_sha256": "f4906c5770d506b1b87fb97e16cbb037dad41ba4079f6e6301639c2193b62963"
+      }
+    },
+    {
+      "id": "p0055-m1",
+      "page": 55,
+      "tier": 3,
+      "kind": "topology",
+      "path": "index/maps/p0055-m1/map-topology.json",
+      "image_ids": [
+        "p0055-m1",
+        "p0055-m1-player"
+      ],
+      "sources": [
+        {
+          "page": 55,
+          "box": [
+            60000,
+            80000,
+            940000,
+            920000
+          ],
+          "legacy_id": null,
+          "legacy_sha256": null
+        }
+      ],
+      "player": {
+        "id": "p0055-m1-player",
+        "format": "webp",
+        "image_id": "p0055-m1-player",
+        "renderer": "webp-clean-1",
+        "input_sha256": "adacf435d3cfbe03b6a97e8f83c1c8621bab4aeab1f7b36bd0657a5eec5d5bc0",
+        "output_sha256": "542bbdc4d05101c410ba14f2a3e5b2c33401d28007015fa66d0c2816c433d258"
+      }
+    },
+    {
+      "id": "p0088-h1",
+      "page": 88,
+      "tier": 3,
+      "kind": "verbatim_handout",
+      "path": "index/handouts/p0088-h1/handout-text.json",
+      "image_ids": [],
+      "sources": [
+        {
+          "page": 88,
+          "box": [
+            120000,
+            150000,
+            850000,
+            620000
+          ],
+          "legacy_id": "p0088-h1",
+          "legacy_sha256": "7b38975bb7339b1410d3b48bd407907d8a98733c42174a1a1821c4b39bbb2e61"
+        }
+      ],
+      "player": {
+        "id": "p0088-h1-player",
+        "format": "txt",
+        "image_id": null,
+        "renderer": "text-lf-1",
+        "input_sha256": "c465b4cf302aa7f50d2b54209ad1ba64f8f814eff1f96cbea679ce6b8e16f950",
+        "output_sha256": "32afef3528b3c1712207959c6831da49325bff60433aa3fd434581cbb0bc47bf"
+      }
+    }
+  ],
+  "images": [
+    {
+      "id": "p0012-a2",
+      "asset_id": "p0012-a2",
+      "page": 12,
+      "tier": "B",
+      "kind": "art",
+      "path": "index/img/p0012-a2.webp",
+      "visibility": "dm_only",
+      "width": 800,
+      "height": 800,
+      "bytes": 32000
+    },
+    {
+      "id": "p0055-m1",
+      "asset_id": "p0055-m1",
+      "page": 55,
+      "tier": "A",
+      "kind": "map_dm",
+      "path": "index/img/p0055-m1.webp",
+      "visibility": "dm_only",
+      "width": 1200,
+      "height": 900,
+      "bytes": 64000,
+      "player_path": "index/img/p0055-m1-player.webp"
+    },
+    {
+      "id": "p0055-m1-player",
+      "asset_id": "p0055-m1",
+      "page": 55,
+      "tier": "A",
+      "kind": "map",
+      "path": "index/img/p0055-m1-player.webp",
+      "visibility": "player",
+      "width": 1200,
+      "height": 900,
+      "bytes": 58000,
+      "dm_path": "index/img/p0055-m1.webp"
+    }
+  ]
+}

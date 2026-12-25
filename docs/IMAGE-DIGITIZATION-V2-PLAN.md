@@ -10,7 +10,7 @@
 
 以 `Cargo.toml` 的 1.27.0、`LetsPlay/assets-lock.json` 的 `2026.12.24-v1` 和实际代码为准。Plan A 的 1,601 张是早期快照。锁文件原始 SHA-256 为 `09442c0469d0c551131c6c19b782670eb823340b4b32d1df4b7251189fe9734d`。已对照锁中 8 个 ZIP、13 份 manifest 和 6 个 pack 的摘要，遍历中央目录、索引引用及 7 份 handouts。未逐页复读 PDF，未执行安装或 CI。
 
-- 本地 15 个 PDF 共 1,377,213,179 B（1.28 GiB）。Plan A 基线 4,623 页，13 本发行书清单与正文锚点总数均为 3,856，另 2 本 SRD 共 767 页只做对照。6A 重新按书计页。
+- 本地 15 个 PDF 共 1,377,213,159 B（1.28 GiB）。Plan A 基线 4,623 页，13 本发行书清单与正文锚点总数均为 3,856，另 2 本 SRD 共 767 页只做对照。6A 重新按书计页。
 - ZIP 实长 136,507,240 B（130.18 MiB），锁声明解包 162,508,640 B。按中央目录压缩后长度汇总，1,698 个 WebP 共 127,932,503 B（122.01 MiB，93.7%）。其他成员 8,232,527 B（7.85 MiB），归档开销 342,210 B。
 - **v1 标签** B 为 544 个 illustration + 543 个 art，合计 39.01 MiB。A 为 405 个 map_or_diagram、25 个 map_dm、181 个 map，合计 83.00 MiB。7 本冒险的 724 个 YAML 条目均能按 ID 和路径匹配，710 dm、14 player，后者全在 Keys。只有 `p0020 ↔ p0020-player` 显式互指，另外 13 个 player 没有 dm_path。合并这一对后暂得 1,697 个对象，禁止按页码或后缀继续推断配对。
 
@@ -56,7 +56,7 @@
 
 ## 2. 正式数据契约与校验顺序
 
-附录 A 提供可直接提取的 JSON Schema 2020-12，覆盖 v2 manifest 和四种新 JSON。**结构校验与以下语义断言同时成立才算有效。** 版本分别管理。旧书继续使用现有 manifest=1；新书 manifest=2，独立 JSON 各从整数 1 开始，用 kind 分派。拒绝 v0.1、未知字段/版本、重复键、错误类型和尾随数据。禁止使用宽松默认值补权限。读取前检查 UTF-8、文件长度（单个新增 JSON ≤16 MiB）、嵌套深度 ≤32、计数及整数溢出。禁止 NaN、浮点坐标、指数形式与未配对代理项。可空字段必须显式给 null。新 ID 采用现有 chargen::valid_id 约束，跨书以 (book_id,id) 定位。禁止路径来自自由文本。
+附录 A 提供可直接提取的 JSON Schema 2020-12，覆盖 v2 manifest 和四种新 JSON。**结构校验与以下语义断言同时成立才算有效。** 版本分别管理。旧书继续使用现有 manifest=1；新书 manifest=2，独立 JSON 各从整数 1 开始，用 kind 分派。拒绝 v0.1、未知字段/版本、重复键、错误类型和尾随数据。禁止使用宽松默认值补权限。读取前检查 UTF-8、文件长度（单个新增 JSON ≤16 MiB）、嵌套深度 ≤32、计数及整数溢出。禁止 NaN、浮点坐标、指数形式与未配对代理项。字段空值严格区分两类：**必现可空键**（`source.{legacy_id,legacy_sha256}`、`permit.image_id`、`asset.player`、`prompt.cannot_replace_reason`、`node.{level,elevation_ft,external}`、`edge.delta_ft`）必须显式给出 `null`，不得省略；**条件省略键**（`manifest.{edition,book_kind,combat_coverage}` 与 `image.{title,dm_path,player_path,native_player_path}`）无值时必须省略该键、严禁写出 `null`，Rust 对应字段必须标注 `#[serde(skip_serializing_if = "Option::is_none")]`。新 ID 采用现有 chargen::valid_id 约束，跨书以 (book_id,id) 定位。禁止路径来自自由文本。
 
 ### 2.1 book.manifest.json
 
@@ -78,11 +78,11 @@
 
 **map-25d**。一个 map 对象的 asset_id 即 map_id。各层独立局部坐标，左上 (0,0)，向右 x、向下 y。1 格固定 8 tick，水平距离单位为 grid_unit_ft/8 英尺，north_dir 指北，z 为相对基准的有符号英尺。层高为净高，不能代替楼层高差。未量得尺度或关键高度则回 Tier 3，禁止默认全是 5 ft。层内坐标落在 [0,8×cols] × [0,8×rows]。层、房间、墙、门、物件与连接均用稳定 ID。每个可绘对象强制 secret，笔记和自由标签始终私有。
 
-- rooms.polygon 省略首尾重复点，屏幕坐标顺时针，非零面积、无自交、同层内部不重叠，允许共边。复杂孔洞拆成相邻子区。墙为完整线段，先画连续墙。portal 在同层 wall_id 上，两个端点共线且投影区间包含于墙，非零长、开口不重叠。rooms 为门两边房间 ID，外部用保留值 outside，禁止两端相同。开口须与两侧边界吻合。secret_door 必须 secret=true，locked、alarmed 必填。
+- rooms.polygon 省略首尾重复点，屏幕坐标顺时针，非零面积、无自交、同层内部不重叠，允许共边；房间 `id` 禁止使用保留值 `outside`。复杂孔洞拆成相邻子区。墙为完整线段，先画连续墙；**公开墙体（`secret=false`）不得延伸覆盖隐藏房（`secret=true`）外轮廓，须在公开/私室交界处分段拆分（公开段 `secret=false`、密室段 `secret=true`）**，避免玩家投影暴露隐藏密室空腔轮廓。portal 在同层 wall_id 上，两个端点共线且投影区间包含于墙，非零长、开口不重叠。rooms 为门两边房间 ID，外部用保留值 outside，禁止两端相同。开口须与两侧边界吻合。secret_door 必须 secret=true，locked、alarmed 必填；公开门（`secret=false`）禁止连接隐藏房。
 - features.rect 为 [x,y,w,h]，宽高正且完全在界内。trap、alarm 强制私有，即使错标 false 也要拒绝输入。天窗用 feature，穿层通道用 link。links 归并到地图顶层，from/to 都含 level、room、pos，落点必须在对应房间内或边界。both 一条记录展开两向，forward 仅正向。禁止重复逆边和矛盾方向，跨层用实际高差，外部去向无法闭合就改拓扑。
 - Rust 用扩大整数做叉积、点在多边形内及相交测试。构造房间邻接图，按门、跨层边、锁与秘密分别验证可达集。将来由只读适配器提供层、阻挡线、格心占用、门户及有向边给 WebDND 或 combat-sim 调用方。v2 不写场景 YAML、不推断视线或战斗规则，不改引擎。
 
-**map-topology**。nodes 和 edges 的 ID 在图内唯一，端点只能引用本图节点。跨图用本地出口节点的 external 指向同书已登记的资产及节点，复合端点拆分。未知层/海拔/高差用 null，禁止用 0 伪装未知。delta_ft=目标海拔−起点海拔，已知则逐边校验，双向反转符号，闭环已知高差和为零。孤点和分量需有原图依据，空边只允许经复核的独立地标图。无依据不算距离。dm_notes、secret 节点、边与关联关系均只供 DM，玩家端不取整个图。
+**map-topology**。nodes 和 edges 的 ID 在图内唯一，端点只能引用本图节点。跨图用本地出口节点的 `external: {asset_id, node_id}` 指向同书已登记的另一资产（禁止自指）：目标为同书 `map-topology` 时 `node_id` 必须匹配目标 `nodes[].id`，目标为同书 `map-25d` 时 `node_id` 必须匹配目标任意 `levels[].rooms[].id`；复合端点拆分。未知层/海拔/高差用 null，禁止用 0 伪装未知。delta_ft=目标海拔−起点海拔，已知则逐边校验，双向反转符号，闭环已知高差和为零。孤点和分量需有原图依据，空边只允许经复核的独立地标图。无依据不算距离。dm_notes、secret 节点、边与关联关系均只供 DM，玩家端不取整个图。
 
 **handout-text**。language 为语言标签。verbatim_text 逐行保留大小写、标点、前后空格、空行与分节，行内禁 CR/LF，禁止 trim、自动纠错及 Unicode 归一化。line_count 等于数组长度。以 LF 连接，再按 final_lf 附加一个 LF，取无 BOM UTF-8 字节的 SHA-256 为 text_sha256。dm_clue_mapping 以 1 基闭区间引用行，校验 first≤last≤line_count，仅供 DM。玩家端仅显示复核通过的文本，Web 用 textContent + pre-wrap，禁止解释为 HTML/Markdown。符号或版式不可编码时须留原图并标明依赖版式。
 
@@ -141,7 +141,7 @@ verified book + exact permit + matching override
 ```
 
 1. 验证先于筛选。secret 必填，整层私有则子元素全部私有。过滤所有 secret、trap、alarm、secret_door、私有端点连接及未批准的区域。公开门若通往隐藏房，禁止开口。仅绘经复核的公开区域边界，内部私墙、空腔轮廓、秘密连接和未公开楼层不得影响画布、间距或排序。无法证明隐藏空间无轮廓泄露时撤销 SVG 许可，改用独立复核玩家图或只供 DM。
-2. 先生成连续外墙和普通隔墙，合并同一直线相接区间，消除暗门造成的切分。只在合法公开门段开口，锁与警报状态不改变公开门的颜色、宽度和形状。公开楼梯只留通用符号，不显示目标。只允许 cover、bar、display_case、light_source 的通用几何，其他图元默认拒绘。严禁复制任意 label、name、title、notes、编号、source、原始 ID、剩余属性、隐藏图层或透明节点。
+2. 先生成连续外墙和普通隔墙，合并同一直线相接区间，消除暗门造成的切分。只在合法公开门段（`door`/`double_door`/`archway`）开口，锁与警报状态不改变公开门的颜色、宽度和形状；`portal.kind == "vent"` 若 `secret=true` 或连接隐藏房则整项过滤，若 `secret=false` 且两侧均为公开房（或 `outside`）则**不在承载墙上切普通门洞**，保持承载墙连续并以 `PublicGeometry` 专用无文本通风口符号绘制（禁止透传 `label`）。公开楼梯只留通用符号，不显示目标。只允许 cover、bar、display_case、light_source 的通用几何，其他图元默认拒绘。严禁复制任意 label、name、title、notes、编号、source、原始 ID、剩余属性、隐藏图层或透明节点。
 3. PublicGeometry 类型仅含公开整数几何和封闭图元枚举，无自由字符串。每格 32 px，每 tick 4 px，公开层按高度再按公开几何字典序排列，以公开边界裁画布、固定边距 16 px、层间距 32 px。按层、图层、坐标、枚举稳定排序去重。固定 LF、属性顺序、数字和调色板，允许 svg/g/rect/line/polygon/circle/path 和限定数值属性，无 text、id、style、注释、脚本、事件、外链、字体及 metadata。DM 版另一路径，转义 XML，绝不参与玩家导出或回退。
 4. 缺图、未知类型、空投影、校验失败、权限不足、超限或摘要不符，返回非零与中性错误，**零新增文件、零揭示、零日志副作用**。从已核验的同一字节缓冲渲染/写出，避免校验后再按路径重读。WebP 禁 EXIF/XMP/ICC/动画/附带载荷，审核去元数据后的精确字节。TXT 只生成约定文本。任何失败都不能 fallback 到 DM、预览、旧缓存或原始 JSON。
 5. 成功才在现有 SAVE 门禁下向 Saves/<slot>/handouts/ 原子发布中性文件名。保留 ShownItem{id,caption,file,date} 和 reveal::add，caption 用固定公开词加中性公开 ID（reveal 按 fact 去重），Markdown 仅指公开产物（TXT 用链接）。同 ID 跨书冲突拒绝覆盖，已揭示旧文件保留。损坏 shown 列表不得 unwrap_or_default 后覆盖。写前预检、暂存、记录恢复点，文件/列表/reveal/日志任一步写失败则恢复本次写入，重启先恢复，不把任意写错误当成重复揭示。默认 list 只读已展示记录，list --dm、笔记和内部错误独立。历史存档内容不批量重写，也不自动同步给 Web 玩家。
@@ -257,7 +257,7 @@ cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-l
 
 **唯一放行点为 6D 发布后，以下条件全部成立并另获明确删除授权。** 本计划没有删除授权。原件是被忽略的本地文件，Git 无法恢复。v1/v2、提示、重编码图和文字均不能还原源 PDF。删除只限仓库内这 15 个副本。
 
-- [ ] 私有清单逐项冻结 15 条相对路径、书 ID、原始字节、SHA-256、页数与授权保管责任人，合计 1,377,213,179 B。包含不进资产包的两本 SRD。任何数量或摘要变化重新盘点。
+- [ ] 私有清单逐项冻结 15 条相对路径、书 ID、原始字节、SHA-256、页数与授权保管责任人，合计 1,377,213,159 B。包含不进资产包的两本 SRD。任何数量或摘要变化重新盘点。
 - [ ] 仓库外两份独立、受控、可恢复的原始 PDF 备份，至少一份离线，另存最终制作输入、页框、审核台账、冻结工具版本及锁。分别在空目录完整恢复，逐本 H、长度、页数和可打开性 15/15 一致。由恢复件重跑 A2、B1、C2 及两本 SRD 的抽页，并从冻结审定输入复建 8 包验证 H。没有可用备份或恢复密钥就永久保留工作副本。
 - [ ] 6A–6C 证据齐备，零未决裁切/缺字/断链、零未核销对象、零防剧透失败，13 本书和 6 pack 均可无源运行，SRD 不依赖 PDF，14 个旧玩家入口保全。
 - [ ] 6D 正式锁、URL 回读、双代安装、离线启动、WebDND 兼容验证、升级回退、全部三平台矩阵与 53-EU 通过。发布后连续 14 天没有未决数据丢失、授权泄露、查图或回退阻断问题。补发影响内容时重新计时。
@@ -273,134 +273,762 @@ cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-l
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "oneOf": [{"$ref":"#/$defs/manifest"},{"$ref":"#/$defs/visual"},{"$ref":"#/$defs/map"},{"$ref":"#/$defs/topology"},{"$ref":"#/$defs/text"}],
+  "oneOf": [
+    {
+      "$ref": "#/$defs/manifest"
+    },
+    {
+      "$ref": "#/$defs/visual"
+    },
+    {
+      "$ref": "#/$defs/map"
+    },
+    {
+      "$ref": "#/$defs/topology"
+    },
+    {
+      "$ref": "#/$defs/text"
+    }
+  ],
   "$defs": {
-    "id": {"type":"string","pattern":"^[a-z0-9][a-z0-9-]{0,79}$"},
-    "sha": {"type":"string","pattern":"^[0-9a-f]{64}$"},
-    "point": {"type":"array","items":{"type":"integer","minimum":0,"maximum":4096},"minItems":2,"maxItems":2},
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "point": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4096
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
     "file": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["sha256","bytes"],
-      "properties": {"sha256":{"$ref":"#/$defs/sha"},"bytes":{"type":"integer","minimum":1,"maximum":2147483648}}
+      "required": [
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "sha256": {
+          "$ref": "#/$defs/sha"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        }
+      }
     },
     "coverage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["status","editions","encounters","gaps"],
+      "required": [
+        "status",
+        "editions",
+        "encounters",
+        "gaps"
+      ],
       "properties": {
-        "status": {"enum":["none","partial","complete"]},
-        "editions": {"type":"array","items":{"enum":["2014","2024"]},"minItems":0,"maxItems":10000},
-        "encounters": {"type":"array","items":{"type":"string","maxLength":8192,"minLength":1},"minItems":0,"maxItems":10000},
-        "gaps": {"type":"array","items":{"type":"string","maxLength":8192,"minLength":1},"minItems":0,"maxItems":10000}
+        "status": {
+          "enum": [
+            "none",
+            "partial",
+            "complete"
+          ]
+        },
+        "editions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "2014",
+              "2024"
+            ]
+          },
+          "minItems": 0,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "encounters": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
       }
     },
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["page","box","legacy_id","legacy_sha256"],
+      "required": [
+        "page",
+        "box",
+        "legacy_id",
+        "legacy_sha256"
+      ],
       "properties": {
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "box": {"type":"array","items":{"type":"integer","minimum":0,"maximum":1000000},"minItems":4,"maxItems":4},
-        "legacy_id": {"oneOf":[{"$ref":"#/$defs/id"},{"type":"null"}]},
-        "legacy_sha256": {"oneOf":[{"$ref":"#/$defs/sha"},{"type":"null"}]}
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "box": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "legacy_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "legacy_sha256": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sha"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
       },
       "allOf": [
         {
-          "if": {"properties":{"legacy_id":{"const":null}},"required":["legacy_id"]},
-          "then": {"properties":{"legacy_sha256":{"type":"null"}}},
-          "else": {"properties":{"legacy_sha256":{"$ref":"#/$defs/sha"}}}
+          "if": {
+            "properties": {
+              "legacy_id": {
+                "const": null
+              }
+            },
+            "required": [
+              "legacy_id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "legacy_sha256": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "legacy_sha256": {
+                "$ref": "#/$defs/sha"
+              }
+            }
+          }
         }
       ]
     },
     "permit": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","format","image_id","renderer","input_sha256","output_sha256"],
+      "required": [
+        "id",
+        "format",
+        "image_id",
+        "renderer",
+        "input_sha256",
+        "output_sha256"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "format": {"enum":["svg","webp","txt"]},
-        "image_id": {"oneOf":[{"$ref":"#/$defs/id"},{"type":"null"}]},
-        "renderer": {"$ref":"#/$defs/id"},
-        "input_sha256": {"$ref":"#/$defs/sha"},
-        "output_sha256": {"$ref":"#/$defs/sha"}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "format": {
+          "enum": [
+            "svg",
+            "webp",
+            "txt"
+          ]
+        },
+        "image_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "renderer": {
+          "$ref": "#/$defs/id"
+        },
+        "input_sha256": {
+          "$ref": "#/$defs/sha"
+        },
+        "output_sha256": {
+          "$ref": "#/$defs/sha"
+        }
       },
       "allOf": [
         {
-          "if": {"properties":{"format":{"const":"webp"}},"required":["format"]},
-          "then": {"properties":{"image_id":{"$ref":"#/$defs/id"}}},
-          "else": {"properties":{"image_id":{"type":"null"}}}
+          "if": {
+            "properties": {
+              "format": {
+                "const": "webp"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "properties": {
+              "image_id": {
+                "$ref": "#/$defs/id"
+              },
+              "renderer": {
+                "const": "webp-clean-1"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "image_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "format": {
+                "const": "svg"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "properties": {
+              "renderer": {
+                "const": "map-svg-1"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "format": {
+                "const": "txt"
+              }
+            },
+            "required": [
+              "format"
+            ]
+          },
+          "then": {
+            "properties": {
+              "renderer": {
+                "const": "text-lf-1"
+              }
+            }
+          }
         }
       ]
     },
     "asset": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","page","tier","kind","path","image_ids","sources","player"],
+      "required": [
+        "id",
+        "page",
+        "tier",
+        "kind",
+        "path",
+        "image_ids",
+        "sources",
+        "player"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "tier": {"type":"integer","minimum":1,"maximum":3},
-        "kind": {"enum":["visual_prompt","map-25d","topology","verbatim_handout"]},
-        "path": {"type":"string","maxLength":8192,"minLength":1},
-        "image_ids": {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":0,"maxItems":10000,"uniqueItems":true},
-        "sources": {"type":"array","items":{"$ref":"#/$defs/source"},"minItems":1,"maxItems":10000,"uniqueItems":true},
-        "player": {"oneOf":[{"$ref":"#/$defs/permit"},{"type":"null"}]}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "tier": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "kind": {
+          "enum": [
+            "visual_prompt",
+            "map-25d",
+            "topology",
+            "verbatim_handout"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "image_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 0,
+          "maxItems": 10000,
+          "uniqueItems": true
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/source"
+          },
+          "minItems": 1,
+          "maxItems": 10000,
+          "uniqueItems": true
+        },
+        "player": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/permit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
       },
       "allOf": [
-        {"if":{"properties":{"kind":{"const":"visual_prompt"}},"required":["kind"]},"then":{"properties":{"tier":{"const":1},"player":{"type":"null"}}}},
-        {"if":{"properties":{"kind":{"const":"map-25d"}},"required":["kind"]},"then":{"properties":{"tier":{"const":2},"image_ids":{"maxItems":0}}}},
-        {"if":{"properties":{"kind":{"const":"topology"}},"required":["kind"]},"then":{"properties":{"tier":{"const":3},"image_ids":{"minItems":1}}}},
-        {"if":{"properties":{"kind":{"const":"verbatim_handout"}},"required":["kind"]},"then":{"properties":{"tier":{"const":3}}}}
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "visual_prompt"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 1
+              },
+              "player": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "map-25d"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 2
+              },
+              "image_ids": {
+                "maxItems": 0
+              },
+              "player": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "format": {
+                        "const": "svg"
+                      }
+                    },
+                    "required": [
+                      "format"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "topology"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 3
+              },
+              "image_ids": {
+                "minItems": 1
+              },
+              "player": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "format": {
+                        "const": "webp"
+                      }
+                    },
+                    "required": [
+                      "format"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "verbatim_handout"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tier": {
+                "const": 3
+              },
+              "player": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "format": {
+                        "enum": [
+                          "txt",
+                          "webp"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "format"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
       ]
     },
     "image": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","asset_id","page","tier","kind","path","visibility","width","height","bytes"],
+      "required": [
+        "id",
+        "asset_id",
+        "page",
+        "tier",
+        "kind",
+        "path",
+        "visibility",
+        "width",
+        "height",
+        "bytes"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "asset_id": {"$ref":"#/$defs/id"},
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "tier": {"enum":["A","B"]},
-        "kind": {"type":"string","maxLength":8192,"minLength":1},
-        "path": {"type":"string","maxLength":8192,"minLength":1},
-        "visibility": {"enum":["player","dm_only"]},
-        "width": {"type":"integer","minimum":1,"maximum":16384},
-        "height": {"type":"integer","minimum":1,"maximum":16384},
-        "bytes": {"type":"integer","minimum":1,"maximum":2147483648},
-        "title": {"type":"string","maxLength":8192,"minLength":1},
-        "dm_path": {"type":"string","maxLength":8192,"minLength":1},
-        "player_path": {"type":"string","maxLength":8192,"minLength":1},
-        "native_player_path": {"type":"string","maxLength":8192,"minLength":1}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "tier": {
+          "enum": [
+            "A",
+            "B"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "visibility": {
+          "enum": [
+            "player",
+            "dm_only"
+          ]
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483648
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "dm_path": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "player_path": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "native_player_path": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        }
       }
     },
     "manifest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version","id","slug","category","title","asset_version","license","source_pages","content_digest","files","assets","images"],
+      "required": [
+        "schema_version",
+        "id",
+        "slug",
+        "category",
+        "title",
+        "asset_version",
+        "license",
+        "source_pages",
+        "content_digest",
+        "files",
+        "assets",
+        "images"
+      ],
       "properties": {
-        "schema_version": {"const":2},
-        "id": {"$ref":"#/$defs/id"},
-        "slug": {"$ref":"#/$defs/id"},
-        "category": {"enum":["rules","adventure"]},
-        "title": {"type":"string","maxLength":8192,"minLength":1},
-        "asset_version": {"type":"string","maxLength":8192,"minLength":1},
-        "license": {"type":"string","maxLength":8192,"minLength":1},
-        "source_pages": {"type":"integer","minimum":1,"maximum":100000},
-        "content_digest": {"$ref":"#/$defs/sha"},
-        "edition": {"enum":["2014","2024"]},
-        "book_kind": {"enum":["phb","dmg","mm"]},
-        "combat_coverage": {"$ref":"#/$defs/coverage"},
-        "files": {"type":"object","minProperties":1,"maxProperties":10000,"additionalProperties":{"$ref":"#/$defs/file"}},
-        "assets": {"type":"array","items":{"$ref":"#/$defs/asset"},"minItems":1,"maxItems":10000},
-        "images": {"type":"array","items":{"$ref":"#/$defs/image"},"minItems":0,"maxItems":10000}
+        "schema_version": {
+          "const": 2
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "slug": {
+          "$ref": "#/$defs/id"
+        },
+        "category": {
+          "enum": [
+            "rules",
+            "adventure"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "asset_version": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "license": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "source_pages": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "content_digest": {
+          "$ref": "#/$defs/sha"
+        },
+        "edition": {
+          "enum": [
+            "2014",
+            "2024"
+          ]
+        },
+        "book_kind": {
+          "enum": [
+            "phb",
+            "dmg",
+            "mm"
+          ]
+        },
+        "combat_coverage": {
+          "$ref": "#/$defs/coverage"
+        },
+        "files": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 10000,
+          "additionalProperties": {
+            "$ref": "#/$defs/file"
+          },
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "pattern": "^[^\\\\:\\u0000-\\u001f]+$",
+            "not": {
+              "anyOf": [
+                {
+                  "const": "book.manifest.json"
+                },
+                {
+                  "pattern": "^/"
+                },
+                {
+                  "pattern": "/$"
+                },
+                {
+                  "pattern": "//"
+                },
+                {
+                  "pattern": "(^|/)\\.{1,2}(/|$)"
+                }
+              ]
+            }
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/asset"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/image"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
       },
       "allOf": [
         {
-          "if": {"properties":{"category":{"const":"rules"}},"required":["category"]},
-          "then": {"required":["edition","book_kind"],"not":{"required":["combat_coverage"]}},
-          "else": {"required":["combat_coverage"],"not":{"anyOf":[{"required":["edition"]},{"required":["book_kind"]}]}}
+          "if": {
+            "properties": {
+              "category": {
+                "const": "rules"
+              }
+            },
+            "required": [
+              "category"
+            ]
+          },
+          "then": {
+            "required": [
+              "edition",
+              "book_kind"
+            ],
+            "not": {
+              "required": [
+                "combat_coverage"
+              ]
+            }
+          },
+          "else": {
+            "required": [
+              "combat_coverage"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "edition"
+                  ]
+                },
+                {
+                  "required": [
+                    "book_kind"
+                  ]
+                }
+              ]
+            }
+          }
         }
       ]
     },
@@ -422,197 +1050,788 @@ cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-l
         "cannot_replace_reason"
       ],
       "properties": {
-        "asset_id": {"$ref":"#/$defs/id"},
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "entity_id": {"type":"string","maxLength":8192,"minLength":1},
-        "subject_type": {"enum":["creature","npc","item","scene"]},
-        "anatomy_and_scale": {"type":"string","maxLength":8192,"minLength":1},
-        "materials_and_colors": {"type":"string","maxLength":8192,"minLength":1},
-        "gear_and_pose": {"type":"string","maxLength":8192,"minLength":1},
-        "lighting_and_mood": {"type":"string","maxLength":8192,"minLength":1},
-        "composition": {"type":"string","maxLength":8192,"minLength":1},
-        "dm_narration_cn": {"type":"string","maxLength":8192,"minLength":1},
-        "reconstruction_prompt_en": {"type":"string","maxLength":8192,"minLength":1},
-        "cannot_replace_reason": {"oneOf":[{"type":"string","maxLength":8192,"minLength":1},{"type":"null"}]}
+        "asset_id": {
+          "$ref": "#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "entity_id": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "subject_type": {
+          "enum": [
+            "creature",
+            "npc",
+            "item",
+            "scene"
+          ]
+        },
+        "anatomy_and_scale": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "materials_and_colors": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "gear_and_pose": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "lighting_and_mood": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "composition": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "dm_narration_cn": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "reconstruction_prompt_en": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "cannot_replace_reason": {
+          "oneOf": [
+            {
+              "type": "string",
+              "maxLength": 8192,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
       }
     },
     "visual": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version","kind","book_id","entries"],
+      "required": [
+        "schema_version",
+        "kind",
+        "book_id",
+        "entries"
+      ],
       "properties": {
-        "schema_version": {"const":1},
-        "kind": {"const":"visual-prompts"},
-        "book_id": {"$ref":"#/$defs/id"},
-        "entries": {"type":"array","items":{"$ref":"#/$defs/prompt"},"minItems":1,"maxItems":10000}
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "visual-prompts"
+        },
+        "book_id": {
+          "$ref": "#/$defs/id"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/prompt"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        }
       }
     },
     "room": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","name","polygon","floor_type","light","dm_notes"],
+      "required": [
+        "id",
+        "secret",
+        "name",
+        "polygon",
+        "floor_type",
+        "light",
+        "dm_notes"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "name": {"type":"string","maxLength":8192,"minLength":1},
-        "polygon": {"type":"array","items":{"$ref":"#/$defs/point"},"minItems":3,"maxItems":1024},
-        "floor_type": {"enum":["stone","wood","marble","other"]},
-        "light": {"enum":["bright","dim","dark","unknown"]},
-        "dm_notes": {"type":"string","maxLength":8192}
+        "id": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "not": {
+                "const": "outside"
+              }
+            }
+          ]
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "polygon": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/point"
+          },
+          "minItems": 3,
+          "maxItems": 1024
+        },
+        "floor_type": {
+          "enum": [
+            "stone",
+            "wood",
+            "marble",
+            "other"
+          ]
+        },
+        "light": {
+          "enum": [
+            "bright",
+            "dim",
+            "dark",
+            "unknown"
+          ]
+        },
+        "dm_notes": {
+          "type": "string",
+          "maxLength": 8192
+        }
       }
     },
     "wall": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","from","to","kind"],
+      "required": [
+        "id",
+        "secret",
+        "from",
+        "to",
+        "kind"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "from": {"$ref":"#/$defs/point"},
-        "to": {"$ref":"#/$defs/point"},
-        "kind": {"enum":["exterior","interior","pillar","railing"]}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/point"
+        },
+        "to": {
+          "$ref": "#/$defs/point"
+        },
+        "kind": {
+          "enum": [
+            "exterior",
+            "interior",
+            "pillar",
+            "railing"
+          ]
+        }
       }
     },
     "portal": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","from","to","wall_id","rooms","kind","locked","alarmed","label"],
+      "required": [
+        "id",
+        "secret",
+        "from",
+        "to",
+        "wall_id",
+        "rooms",
+        "kind",
+        "locked",
+        "alarmed",
+        "label"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "from": {"$ref":"#/$defs/point"},
-        "to": {"$ref":"#/$defs/point"},
-        "wall_id": {"$ref":"#/$defs/id"},
-        "rooms": {"type":"array","items":{"$ref":"#/$defs/id"},"minItems":2,"maxItems":2},
-        "kind": {"enum":["door","double_door","archway","secret_door","vent"]},
-        "locked": {"type":"boolean"},
-        "alarmed": {"type":"boolean"},
-        "label": {"type":"string","maxLength":8192}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/point"
+        },
+        "to": {
+          "$ref": "#/$defs/point"
+        },
+        "wall_id": {
+          "$ref": "#/$defs/id"
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true
+        },
+        "kind": {
+          "enum": [
+            "door",
+            "double_door",
+            "archway",
+            "secret_door",
+            "vent"
+          ]
+        },
+        "locked": {
+          "type": "boolean"
+        },
+        "alarmed": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 8192
+        }
       },
-      "allOf": [{"if":{"properties":{"kind":{"const":"secret_door"}},"required":["kind"]},"then":{"properties":{"secret":{"const":true}}}}]
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "secret_door"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "secret": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
     },
     "feature": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","rect","kind","label"],
+      "required": [
+        "id",
+        "secret",
+        "rect",
+        "kind",
+        "label"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "rect": {"type":"array","items":{"type":"integer","minimum":0,"maximum":4096},"minItems":4,"maxItems":4},
-        "kind": {"enum":["cover","bar","display_case","light_source","trap","alarm","skylight","other"]},
-        "label": {"type":"string","maxLength":8192}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "rect": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            },
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            }
+          ],
+          "items": false,
+          "minItems": 4,
+          "maxItems": 4
+        },
+        "kind": {
+          "enum": [
+            "cover",
+            "bar",
+            "display_case",
+            "light_source",
+            "trap",
+            "alarm",
+            "skylight",
+            "other"
+          ]
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 8192
+        }
       },
-      "allOf": [{"if":{"properties":{"kind":{"enum":["trap","alarm"]}}},"then":{"properties":{"secret":{"const":true}}}}]
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "trap",
+                  "alarm"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "secret": {
+                "const": true
+              }
+            }
+          }
+        }
+      ]
     },
     "level": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","name","elevation_ft","floor_height_ft","cols","rows","rooms","walls","portals","features"],
+      "required": [
+        "id",
+        "secret",
+        "name",
+        "elevation_ft",
+        "floor_height_ft",
+        "cols",
+        "rows",
+        "rooms",
+        "walls",
+        "portals",
+        "features"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "name": {"type":"string","maxLength":8192,"minLength":1},
-        "elevation_ft": {"type":"integer","minimum":-100000,"maximum":100000},
-        "floor_height_ft": {"type":"integer","minimum":1,"maximum":100000},
-        "cols": {"type":"integer","minimum":1,"maximum":512},
-        "rows": {"type":"integer","minimum":1,"maximum":512},
-        "rooms": {"type":"array","items":{"$ref":"#/$defs/room"},"minItems":1,"maxItems":10000},
-        "walls": {"type":"array","items":{"$ref":"#/$defs/wall"},"minItems":1,"maxItems":10000},
-        "portals": {"type":"array","items":{"$ref":"#/$defs/portal"},"minItems":0,"maxItems":10000},
-        "features": {"type":"array","items":{"$ref":"#/$defs/feature"},"minItems":0,"maxItems":10000}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "elevation_ft": {
+          "type": "integer",
+          "minimum": -100000,
+          "maximum": 100000
+        },
+        "floor_height_ft": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 512
+        },
+        "rooms": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/room"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "walls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/wall"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "portals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/portal"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/feature"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
       }
     },
     "end": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["level","room","pos"],
-      "properties": {"level":{"$ref":"#/$defs/id"},"room":{"$ref":"#/$defs/id"},"pos":{"$ref":"#/$defs/point"}}
+      "required": [
+        "level",
+        "room",
+        "pos"
+      ],
+      "properties": {
+        "level": {
+          "$ref": "#/$defs/id"
+        },
+        "room": {
+          "$ref": "#/$defs/id"
+        },
+        "pos": {
+          "$ref": "#/$defs/point"
+        }
+      }
     },
     "link": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","from","to","kind","direction","dm_notes"],
+      "required": [
+        "id",
+        "secret",
+        "from",
+        "to",
+        "kind",
+        "direction",
+        "dm_notes"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "from": {"$ref":"#/$defs/end"},
-        "to": {"$ref":"#/$defs/end"},
-        "kind": {"enum":["stairs","hatch","chute","ladder","shaft","vent"]},
-        "direction": {"enum":["both","forward"]},
-        "dm_notes": {"type":"string","maxLength":8192}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/end"
+        },
+        "to": {
+          "$ref": "#/$defs/end"
+        },
+        "kind": {
+          "enum": [
+            "stairs",
+            "hatch",
+            "chute",
+            "ladder",
+            "shaft",
+            "vent"
+          ]
+        },
+        "direction": {
+          "enum": [
+            "both",
+            "forward"
+          ]
+        },
+        "dm_notes": {
+          "type": "string",
+          "maxLength": 8192
+        }
       }
     },
     "map": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version","kind","book_id","asset_id","page","title","grid_unit_ft","ticks_per_cell","north_dir","levels","links"],
+      "required": [
+        "schema_version",
+        "kind",
+        "book_id",
+        "asset_id",
+        "page",
+        "title",
+        "grid_unit_ft",
+        "ticks_per_cell",
+        "north_dir",
+        "levels",
+        "links"
+      ],
       "properties": {
-        "schema_version": {"const":1},
-        "kind": {"const":"map-25d"},
-        "book_id": {"$ref":"#/$defs/id"},
-        "asset_id": {"$ref":"#/$defs/id"},
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "title": {"type":"string","maxLength":8192,"minLength":1},
-        "grid_unit_ft": {"type":"integer","minimum":1,"maximum":1000},
-        "ticks_per_cell": {"const":8},
-        "north_dir": {"enum":["up","down","left","right"]},
-        "levels": {"type":"array","items":{"$ref":"#/$defs/level"},"minItems":1,"maxItems":64},
-        "links": {"type":"array","items":{"$ref":"#/$defs/link"},"minItems":0,"maxItems":10000}
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "map-25d"
+        },
+        "book_id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "grid_unit_ft": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "ticks_per_cell": {
+          "const": 8
+        },
+        "north_dir": {
+          "enum": [
+            "up",
+            "down",
+            "left",
+            "right"
+          ]
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/level"
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "links": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/link"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        }
       }
     },
     "node": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","name","level","elevation_ft","external","dm_notes"],
+      "required": [
+        "id",
+        "secret",
+        "name",
+        "level",
+        "elevation_ft",
+        "external",
+        "dm_notes"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "name": {"type":"string","maxLength":8192,"minLength":1},
-        "level": {"oneOf":[{"$ref":"#/$defs/id"},{"type":"null"}]},
-        "elevation_ft": {"oneOf":[{"type":"integer","minimum":-100000,"maximum":100000},{"type":"null"}]},
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "level": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "elevation_ft": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "external": {
           "oneOf": [
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["asset_id","node_id"],
-              "properties": {"asset_id":{"$ref":"#/$defs/id"},"node_id":{"$ref":"#/$defs/id"}}
+              "required": [
+                "asset_id",
+                "node_id"
+              ],
+              "properties": {
+                "asset_id": {
+                  "$ref": "#/$defs/id"
+                },
+                "node_id": {
+                  "$ref": "#/$defs/id"
+                }
+              }
             },
-            {"type":"null"}
+            {
+              "type": "null"
+            }
           ]
         },
-        "dm_notes": {"type":"string","maxLength":8192}
+        "dm_notes": {
+          "type": "string",
+          "maxLength": 8192
+        }
       }
     },
     "edge": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id","secret","from","to","kind","direction","delta_ft","dm_notes"],
+      "required": [
+        "id",
+        "secret",
+        "from",
+        "to",
+        "kind",
+        "direction",
+        "delta_ft",
+        "dm_notes"
+      ],
       "properties": {
-        "id": {"$ref":"#/$defs/id"},
-        "secret": {"type":"boolean"},
-        "from": {"$ref":"#/$defs/id"},
-        "to": {"$ref":"#/$defs/id"},
-        "kind": {"enum":["passage","stairs","route","portal","relation","other"]},
-        "direction": {"enum":["both","forward"]},
-        "delta_ft": {"oneOf":[{"type":"integer","minimum":-100000,"maximum":100000},{"type":"null"}]},
-        "dm_notes": {"type":"string","maxLength":8192}
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "from": {
+          "$ref": "#/$defs/id"
+        },
+        "to": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "passage",
+            "stairs",
+            "route",
+            "portal",
+            "relation",
+            "other"
+          ]
+        },
+        "direction": {
+          "enum": [
+            "both",
+            "forward"
+          ]
+        },
+        "delta_ft": {
+          "oneOf": [
+            {
+              "type": "integer",
+              "minimum": -100000,
+              "maximum": 100000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dm_notes": {
+          "type": "string",
+          "maxLength": 8192
+        }
       }
     },
     "topology": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version","kind","book_id","asset_id","page","projection","nodes","edges","dm_notes"],
+      "required": [
+        "schema_version",
+        "kind",
+        "book_id",
+        "asset_id",
+        "page",
+        "projection",
+        "nodes",
+        "edges",
+        "dm_notes"
+      ],
       "properties": {
-        "schema_version": {"const":1},
-        "kind": {"const":"map-topology"},
-        "book_id": {"$ref":"#/$defs/id"},
-        "asset_id": {"$ref":"#/$defs/id"},
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "projection": {"enum":["isometric","regional","grid","diagram","other"]},
-        "nodes": {"type":"array","items":{"$ref":"#/$defs/node"},"minItems":1,"maxItems":10000},
-        "edges": {"type":"array","items":{"$ref":"#/$defs/edge"},"minItems":0,"maxItems":10000},
-        "dm_notes": {"type":"string","maxLength":8192}
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "map-topology"
+        },
+        "book_id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "projection": {
+          "enum": [
+            "isometric",
+            "regional",
+            "grid",
+            "diagram",
+            "other"
+          ]
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/node"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edge"
+          },
+          "minItems": 0,
+          "maxItems": 10000
+        },
+        "dm_notes": {
+          "type": "string",
+          "maxLength": 8192
+        }
       }
     },
     "text": {
@@ -633,27 +1852,78 @@ cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-l
         "dm_clue_mapping"
       ],
       "properties": {
-        "schema_version": {"const":1},
-        "kind": {"const":"handout-text"},
-        "book_id": {"$ref":"#/$defs/id"},
-        "asset_id": {"$ref":"#/$defs/id"},
-        "page": {"type":"integer","minimum":1,"maximum":100000},
-        "language": {"type":"string","maxLength":8192,"minLength":1},
-        "verbatim_text": {"type":"array","items":{"type":"string","maxLength":8192,"pattern":"^[^\\r\\n]*$"},"minItems":1,"maxItems":10000},
-        "final_lf": {"type":"boolean"},
-        "line_count": {"type":"integer","minimum":1,"maximum":100000},
-        "text_sha256": {"$ref":"#/$defs/sha"},
-        "layout_required": {"type":"boolean"},
+        "schema_version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "handout-text"
+        },
+        "book_id": {
+          "$ref": "#/$defs/id"
+        },
+        "asset_id": {
+          "$ref": "#/$defs/id"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 8192,
+          "minLength": 1
+        },
+        "verbatim_text": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 8192,
+            "pattern": "^[^\\r\\n]*$"
+          },
+          "minItems": 1,
+          "maxItems": 10000
+        },
+        "final_lf": {
+          "type": "boolean"
+        },
+        "line_count": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000
+        },
+        "text_sha256": {
+          "$ref": "#/$defs/sha"
+        },
+        "layout_required": {
+          "type": "boolean"
+        },
         "dm_clue_mapping": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["first","last","note"],
+            "required": [
+              "first",
+              "last",
+              "note"
+            ],
             "properties": {
-              "first": {"type":"integer","minimum":1,"maximum":100000},
-              "last": {"type":"integer","minimum":1,"maximum":100000},
-              "note": {"type":"string","maxLength":8192,"minLength":1}
+              "first": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "last": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 8192,
+                "minLength": 1
+              }
             }
           },
           "minItems": 0,

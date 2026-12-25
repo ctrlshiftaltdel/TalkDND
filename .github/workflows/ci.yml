@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/image-digitization-v2]
   pull_request:
 
 concurrency:
@@ -146,6 +146,25 @@ jobs:
 
       - name: Verify bundled assets
         run: cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+
+  contract-fixtures:
+    name: contract-fixtures (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate bundled-assets-v2 schema and synthetic fixtures
+        run: python docs/schemas/validate_bundled_assets_v2.py
 
   pdf2md:
     name: pdf2md (${{ matrix.os }})
