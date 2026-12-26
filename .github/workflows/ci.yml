@@ -309,16 +309,12 @@ jobs:
           cp "target/debug/talkdnd${exe}" "$root/bin/talkdnd${exe}"
           cp "target/debug/combat-sim${exe}" "$root/bin/combat-sim${exe}"
 
-          # Strip directories containing python/python3/uv from PATH to prove zero Python dependency
-          clean_path=""
-          IFS=':' read -ra path_parts <<< "$PATH"
-          for p in "${path_parts[@]}"; do
-            if [ -n "$p" ] && [ ! -x "$p/python" ] && [ ! -x "$p/python3" ] && [ ! -x "$p/uv" ] \
-               && [ ! -f "$p/python.exe" ] && [ ! -f "$p/python3.exe" ] && [ ! -f "$p/uv.exe" ]; then
-              clean_path="${clean_path:+${clean_path}:}${p}"
-            fi
-          done
-          export PATH="${clean_path:-/usr/bin:/bin}"
+          # Clear PATH to an empty directory to prove zero Python/uv/external-tool dependency
+          GREP="$(command -v grep)"
+          RM="$(command -v rm)"
+          mkdir -p "$stage/empty-bin"
+          trap '"$RM" -rf "$stage"' EXIT
+          export PATH="$stage/empty-bin"
           ! command -v python >/dev/null 2>&1
           ! command -v python3 >/dev/null 2>&1
           ! command -v uv >/dev/null 2>&1
@@ -332,22 +328,22 @@ jobs:
             dt="${pair##*:}"
             "$talk" --root "$root" new --ruleset "$rs" --scope 0 --date "$dt" >/dev/null
             "$talk" --root "$root" --save "${dt}-01" start --no-pdf2md >/dev/null
-            "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | grep -F "content check: 0 error(s)" >/dev/null
+            "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | "$GREP" -F "content check: 0 error(s)" >/dev/null
           done
 
           # 2. Offline v1 bundled assets install + verify + dual-edition FULL bootstrap
           "$talk" --root "$root" asset install all --from-dir "$PWD/assets" >/dev/null
-          "$talk" --root "$root" asset verify --visual-report --json | grep -F '"ok": true' >/dev/null
+          "$talk" --root "$root" asset verify --visual-report --json | "$GREP" -F '"ok": true' >/dev/null
           "$talk" --root "$root" library scan >/dev/null
-          "$talk" --root "$root" library packs | grep -F "full-2014-" >/dev/null
-          "$talk" --root "$root" library packs | grep -F "full-2024-" >/dev/null
+          "$talk" --root "$root" library packs | "$GREP" -F "full-2014-" >/dev/null
+          "$talk" --root "$root" library packs | "$GREP" -F "full-2024-" >/dev/null
 
           for pair in "5e-full:2099-08-03:full-2014-" "5.5e-full:2099-08-04:full-2024-"; do
             IFS=':' read -r rs dt pref <<< "$pair"
             "$talk" --root "$root" new --ruleset "$rs" --scope 0 --date "$dt" >/dev/null
             "$talk" --root "$root" --save "${dt}-01" start --no-pdf2md >/dev/null
-            "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content pack verify | grep -F "$pref" >/dev/null
-            "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | grep -F "content check: 0 error(s)" >/dev/null
+            "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content pack verify | "$GREP" -F "$pref" >/dev/null
+            "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | "$GREP" -F "content check: 0 error(s)" >/dev/null
           done
           echo "release-root clean bootstrap OK (SRD + v1 FULL, no PDFs, no Python)"
 
