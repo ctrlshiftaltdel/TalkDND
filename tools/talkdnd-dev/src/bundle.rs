@@ -179,6 +179,7 @@ fn resolve_locked_zips(
 pub fn run(args: &[String]) -> Result<u8, String> {
     let mut bundle_dir: Option<PathBuf> = None;
     let mut lock_override: Option<PathBuf> = None;
+    let mut v1_lock_override: Option<PathBuf> = None;
     let mut talk_bin: Option<PathBuf> = None;
     let mut combat_bin: Option<PathBuf> = None;
 
@@ -191,6 +192,13 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     .get(i)
                     .ok_or_else(|| "missing value for --lock".to_string())?;
                 lock_override = Some(PathBuf::from(val));
+            }
+            "--v1-lock" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing value for --v1-lock".to_string())?;
+                v1_lock_override = Some(PathBuf::from(val));
             }
             "--talkdnd" => {
                 i += 1;
@@ -208,7 +216,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             }
             flag if flag.starts_with('-') => {
                 return Err(format!(
-                    "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--talkdnd <bin>] [--combat-sim <bin>] (unknown flag `{flag}`)"
+                    "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--v1-lock <file>] [--talkdnd <bin>] [--combat-sim <bin>] (unknown flag `{flag}`)"
                 ));
             }
             pos => {
@@ -222,7 +230,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     }
 
     let dir = bundle_dir.ok_or_else(|| {
-        "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--talkdnd <bin>] [--combat-sim <bin>]"
+        "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--v1-lock <file>] [--talkdnd <bin>] [--combat-sim <bin>]"
             .to_string()
     })?;
     if !dir.is_dir() {
@@ -240,7 +248,8 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         fs::read_to_string(&lock_path).map_err(|e| format!("read {}: {e}", lock_path.display()))?;
     let lock_specs = parse_lock_bundles(&lock_text)?;
 
-    // Step 1: Audit ONLY the .zip archives referenced by the lockfile (multi-gen safe)
+    // Step 1: Audit .zip archives referenced by the lockfile, plus basic ZIP security
+    // audit on any co-located non-locked .zip archives (R2-m2) without inflating report counts.
     let mut zip_dir = dir.clone();
     let mut zips = collect_zips(&zip_dir)?;
     if zips.is_empty() && dir.join("archives").is_dir() {
@@ -252,6 +261,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     }
 
     let locked_zips = resolve_locked_zips(&zip_dir, &lock_specs)?;
+    let locked_set: BTreeSet<PathBuf> = locked_zips.iter().map(|(p, _)| p.clone()).collect();
     let mut total_entries = 0usize;
     for (zip_path, is_v2) in &locked_zips {
         let cap = if *is_v2 {
@@ -265,6 +275,10 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             "whitelist OK: {} ({count} entries)",
             zip_path.file_name().unwrap_or_default().to_string_lossy()
         );
+    }
+    let non_locked_checked = audit_non_locked_zips(&zip_dir, &locked_set)?;
+    if non_locked_checked > 0 {
+        println!("co-located non-locked zip security audit OK ({non_locked_checked} archive(s))");
     }
 
     // Step 2: Locate matching-version binaries
@@ -357,6 +371,35 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         ));
     }
     verify_isolated_v2_trees(&iso_root)?;
+    if let Some(ref v1_lock_path) = v1_lock_override {
+        if !v1_lock_path.is_file() {
+            return Err(format!("v1 lockfile not found: {}", v1_lock_path.display()));
+        }
+        let v1_root =
+            env::temp_dir().join(format!("talkdnd-verify-v1-base-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&v1_root);
+        fs::create_dir_all(&v1_root).map_err(|e| format!("create {}: {e}", v1_root.display()))?;
+        let _v1_guard = TempDirGuard(v1_root.clone());
+        seed_isolated_play_root(&root, &v1_root, v1_lock_path)?;
+        run_checked(
+            &talk,
+            &[
+                "--root",
+                v1_root.to_str().unwrap_or_default(),
+                "asset",
+                "install",
+                "all",
+                "--from-dir",
+                zip_dir.to_str().unwrap_or_default(),
+            ],
+            "talkdnd asset install all (v1 baseline)",
+        )?;
+        let (reconciled_sources, preserved_public) =
+            reconcile_v1_baseline_trees(&v1_root, &iso_root)?;
+        println!(
+            "v1 baseline reconciliation OK ({reconciled_sources} v1 sources reconciled, {preserved_public} public player IDs preserved)"
+        );
+    }
     println!("asset install + verify (--visual-report) OK");
 
     run_checked(
@@ -1237,8 +1280,299 @@ fn verify_isolated_v2_trees(iso_root: &Path) -> Result<(), String> {
                 ));
             }
         }
+
+        // Pure-std independent validation of index/structured.json (R2-m1)
+        let structured_path = book_dir.join("index").join("structured.json");
+        if structured_path.is_file() || files_sha.contains_key("index/structured.json") {
+            verify_v2_structured_index(&book_dir, mobj, exp_digest)?;
+        }
     }
     Ok(())
+}
+
+/// Pure-std independent validation of `index/structured.json` (`R2-m1`):
+/// checks `version == 1`, `source.content_digest == manifest.content_digest`,
+/// book identity, page bounds (`1..=max_page`), and `pN` anchors.
+fn verify_v2_structured_index(
+    book_dir: &Path,
+    mobj: &BTreeMap<String, Json>,
+    expected_digest: &str,
+) -> Result<(), String> {
+    let spath = book_dir.join("index").join("structured.json");
+    let sbytes = fs::read(&spath).map_err(|e| format!("read {}: {e}", spath.display()))?;
+    let sdoc = json::parse_strict_json_bytes(&sbytes)
+        .map_err(|e| format!("parse {}: {e}", spath.display()))?;
+    let sobj = sdoc
+        .as_obj()
+        .ok_or_else(|| format!("{}: root must be object", spath.display()))?;
+
+    if sobj.get("version").and_then(Json::as_i64) != Some(1) {
+        return Err(format!("{}: version must be 1", spath.display()));
+    }
+    let src_digest = sobj
+        .get("source")
+        .and_then(Json::as_obj)
+        .and_then(|s| s.get("content_digest"))
+        .and_then(Json::as_str)
+        .unwrap_or("");
+    if src_digest != expected_digest {
+        return Err(format!(
+            "{}: source.content_digest `{src_digest}` != manifest.content_digest `{expected_digest}`",
+            spath.display()
+        ));
+    }
+
+    let folder_name = book_dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let manifest_id = mobj.get("id").and_then(Json::as_str).unwrap_or("");
+    let manifest_slug = mobj.get("slug").and_then(Json::as_str).unwrap_or("");
+    let book_field = sobj.get("book").and_then(Json::as_str).unwrap_or("");
+    if book_field.is_empty()
+        || (book_field != folder_name && book_field != manifest_id && book_field != manifest_slug)
+    {
+        return Err(format!(
+            "{}: book `{book_field}` does not match folder `{folder_name}` / id `{manifest_id}` / slug `{manifest_slug}`",
+            spath.display()
+        ));
+    }
+
+    // Compute max_page from index/*.pages.md `<a id="pN">` anchors and manifest.source_pages
+    let mut max_anchor = 0i64;
+    let index_dir = book_dir.join("index");
+    for entry in fs::read_dir(&index_dir)
+        .map_err(|e| format!("read {}: {e}", index_dir.display()))?
+        .flatten()
+    {
+        let p = entry.path();
+        if p.is_file()
+            && p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.ends_with(".pages.md"))
+        {
+            let text = fs::read_to_string(&p).map_err(|e| format!("read {}: {e}", p.display()))?;
+            for part in text.split("<a id=\"p").skip(1) {
+                if let Some(end) = part.find('"') {
+                    if let Ok(num) = part[..end].parse::<i64>() {
+                        if num > max_anchor {
+                            max_anchor = num;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let source_pages = mobj.get("source_pages").and_then(Json::as_i64).unwrap_or(0);
+    let max_page = match (max_anchor > 0, source_pages > 0) {
+        (true, true) => max_anchor.min(source_pages),
+        (true, false) => max_anchor,
+        (false, true) => source_pages,
+        (false, false) => 0,
+    };
+    if max_page <= 0 {
+        return Err(format!(
+            "{}: unable to determine positive max_page",
+            spath.display()
+        ));
+    }
+
+    for section in ["headings", "chapters", "maps", "figures", "statblocks"] {
+        if let Some(items) = sobj.get(section).and_then(Json::as_arr) {
+            for (idx, item) in items.iter().enumerate() {
+                let io = item.as_obj().ok_or_else(|| {
+                    format!("{}: {section}[{idx}] must be object", spath.display())
+                })?;
+                let page = io
+                    .get("page")
+                    .and_then(Json::as_i64)
+                    .ok_or_else(|| format!("{}: {section}[{idx}] missing page", spath.display()))?;
+                if page < 1 || page > max_page {
+                    return Err(format!(
+                        "{}: {section}[{idx}] page {page} out of bounds 1..={max_page}",
+                        spath.display()
+                    ));
+                }
+                let anchor = io.get("anchor").and_then(Json::as_str).unwrap_or("");
+                let expected_anchor = format!("p{page}");
+                if anchor != expected_anchor {
+                    return Err(format!(
+                        "{}: {section}[{idx}] anchor `{anchor}` != expected `{expected_anchor}`",
+                        spath.display()
+                    ));
+                }
+            }
+        }
+    }
+    if let Some(lqp) = sobj.get("low_quality_pages").and_then(Json::as_arr) {
+        for (idx, item) in lqp.iter().enumerate() {
+            let p = item.as_i64().ok_or_else(|| {
+                format!(
+                    "{}: low_quality_pages[{idx}] must be integer",
+                    spath.display()
+                )
+            })?;
+            if p < 1 || p > max_page {
+                return Err(format!(
+                    "{}: low_quality_pages[{idx}] page {p} out of bounds 1..={max_page}",
+                    spath.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Collect `(book_dir)` for all Rules (2014/2024) and Adventures books with `book.manifest.json`.
+fn collect_installed_book_dirs(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut dirs = Vec::new();
+    for base in [
+        root.join("Rules").join("2014"),
+        root.join("Rules").join("2024"),
+        root.join("Adventures"),
+    ] {
+        if !base.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&base)
+            .map_err(|e| format!("read {}: {e}", base.display()))?
+            .flatten()
+        {
+            let p = entry.path();
+            if p.is_dir() && p.join("book.manifest.json").is_file() {
+                dirs.push(p);
+            }
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+/// Official v1 -> v2 source-set and public-player-ID reconciliation (`R2-m1`).
+/// Deterministically extracts every v1 image `(book_id, image_id) -> sha256` and every v1
+/// `visibility == "player"` `(book_id, public_id)` from the locked v1 isolated tree, then
+/// asserts 100% reconciliation in the v2 isolated tree:
+/// - Every v1 image source appears in v2 `manifest.assets[*].sources[*]` with matching
+///   `legacy_id` and `legacy_sha256` (zero dropped sources).
+/// - Every v1 public player ID is preserved in v2 `manifest.assets[*].player.id` in the
+///   same book (100% public ID continuity).
+fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize, usize), String> {
+    let mut v1_sources: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut v1_public_ids: BTreeSet<(String, String)> = BTreeSet::new();
+
+    for book_dir in collect_installed_book_dirs(v1_root)? {
+        let mpath = book_dir.join("book.manifest.json");
+        let mbytes = fs::read(&mpath).map_err(|e| format!("read {}: {e}", mpath.display()))?;
+        let mdoc = json::parse_strict_json_bytes(&mbytes)
+            .map_err(|e| format!("parse {}: {e}", mpath.display()))?;
+        let Some(mobj) = mdoc.as_obj() else { continue };
+        let book_id = mobj
+            .get("id")
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_string();
+        let files = mobj.get("files").and_then(Json::as_obj);
+        if let Some(imgs) = mobj.get("images").and_then(Json::as_arr) {
+            for im in imgs {
+                let Some(io) = im.as_obj() else { continue };
+                let Some(iid) = io.get("id").and_then(Json::as_str) else {
+                    continue;
+                };
+                let Some(ipath) = io.get("path").and_then(Json::as_str) else {
+                    continue;
+                };
+                let sha = files
+                    .and_then(|f| f.get(ipath))
+                    .and_then(Json::as_obj)
+                    .and_then(|fo| fo.get("sha256"))
+                    .and_then(Json::as_str)
+                    .ok_or_else(|| {
+                        format!(
+                            "v1 baseline `{book_id}` image `{iid}` missing files[{ipath}].sha256"
+                        )
+                    })?
+                    .to_string();
+                v1_sources.insert((book_id.clone(), iid.to_string()), sha);
+                if io.get("visibility").and_then(Json::as_str) == Some("player") {
+                    v1_public_ids.insert((book_id.clone(), iid.to_string()));
+                }
+            }
+        }
+    }
+
+    let mut v2_legacy: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut v2_public_ids: BTreeSet<(String, String)> = BTreeSet::new();
+    for book_dir in collect_installed_book_dirs(v2_root)? {
+        let mpath = book_dir.join("book.manifest.json");
+        let mbytes = fs::read(&mpath).map_err(|e| format!("read {}: {e}", mpath.display()))?;
+        let mdoc = json::parse_strict_json_bytes(&mbytes)
+            .map_err(|e| format!("parse {}: {e}", mpath.display()))?;
+        let Some(mobj) = mdoc.as_obj() else { continue };
+        let book_id = mobj
+            .get("id")
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .to_string();
+        if let Some(assets) = mobj.get("assets").and_then(Json::as_arr) {
+            for a in assets {
+                let Some(ao) = a.as_obj() else { continue };
+                if let Some(sources) = ao.get("sources").and_then(Json::as_arr) {
+                    for s in sources {
+                        let Some(so) = s.as_obj() else { continue };
+                        if let Some(lid) = so.get("legacy_id").and_then(Json::as_str) {
+                            let lsha = so
+                                .get("legacy_sha256")
+                                .and_then(Json::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            v2_legacy.insert((book_id.clone(), lid.to_string()), lsha);
+                        }
+                    }
+                }
+                if let Some(pid) = ao
+                    .get("player")
+                    .and_then(Json::as_obj)
+                    .and_then(|po| po.get("id"))
+                    .and_then(Json::as_str)
+                {
+                    v2_public_ids.insert((book_id.clone(), pid.to_string()));
+                }
+            }
+        }
+    }
+
+    for ((book_id, iid), expected_sha) in &v1_sources {
+        let Some(got_sha) = v2_legacy.get(&(book_id.clone(), iid.clone())) else {
+            return Err(format!(
+                "v1 baseline reconciliation failed: missing v1 source `{book_id}:{iid}` in v2 manifests"
+            ));
+        };
+        if !got_sha.eq_ignore_ascii_case(expected_sha) {
+            return Err(format!(
+                "v1 baseline reconciliation failed: `{book_id}:{iid}` legacy_sha256 `{got_sha}` != v1 `{expected_sha}`"
+            ));
+        }
+    }
+    for (book_id, pid) in &v1_public_ids {
+        if !v2_public_ids.contains(&(book_id.clone(), pid.clone())) {
+            return Err(format!(
+                "v1 baseline reconciliation failed: public player ID `{book_id}:{pid}` missing in v2 manifests"
+            ));
+        }
+    }
+    Ok((v1_sources.len(), v1_public_ids.len()))
+}
+
+/// Basic ZIP security audit for non-locked `.zip` archives co-located in the same directory
+/// (e.g., v1 + v2 16-archive staging directory, `R2-m2`). Does not inflate locked bundle counts.
+fn audit_non_locked_zips(zip_dir: &Path, locked_set: &BTreeSet<PathBuf>) -> Result<usize, String> {
+    let all_zips = collect_zips(zip_dir)?;
+    let mut checked = 0usize;
+    for zp in all_zips {
+        if locked_set.contains(&zp) {
+            continue;
+        }
+        let _ = audit_zip_whitelist_with_cap(&zp, MAX_V1_ARCHIVE_BYTES)?;
+        checked += 1;
+    }
+    Ok(checked)
 }
 
 pub fn redact_command_error(raw: &str) -> String {
@@ -1882,5 +2216,237 @@ mod tests {
         assert!(verify_isolated_v2_trees(&iso)
             .unwrap_err()
             .contains("orphan"));
+    }
+
+    #[test]
+    fn r2_m1_structured_player_cannot_replace_layout_required_and_reconciliation() {
+        let iso = env::temp_dir().join(format!("talkdnd-dev-r2m1-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&iso);
+        let book_dir = iso.join("Adventures").join("synth-r2");
+        let idx_dir = book_dir.join("index");
+        fs::create_dir_all(idx_dir.join("img")).unwrap();
+        let _guard = TempDirGuard(iso.clone());
+
+        let index_json = br#"{"headings":[],"maps":[],"art":[],"figures":[]}"#;
+        let pages_md = b"<a id=\"p1\"></a>\n# Page 1\n<a id=\"p2\"></a>\n# Page 2\n";
+        let ij_sha = sha256_hex(index_json);
+        let pg_sha = sha256_hex(pages_md);
+        let mut cd_buf = Vec::new();
+        for (rel, sha) in [
+            ("index/index.json", ij_sha.as_str()),
+            ("index/synth-r2.pages.md", pg_sha.as_str()),
+        ] {
+            cd_buf.extend_from_slice(rel.as_bytes());
+            cd_buf.push(0);
+            cd_buf.extend_from_slice(sha.as_bytes());
+            cd_buf.push(b'\n');
+        }
+        let cd = sha256_hex(&cd_buf);
+
+        let dummy_dm = b"dm-webp-bytes";
+        let dummy_dm_sha = sha256_hex(dummy_dm);
+        let dummy_pl = b"player-webp-bytes";
+        let dummy_pl_sha = sha256_hex(dummy_pl);
+        fs::write(idx_dir.join("img/p0001-dm.webp"), dummy_dm).unwrap();
+        fs::write(idx_dir.join("img/p0002-pl.webp"), dummy_pl).unwrap();
+
+        let vp_json = br#"{"schema_version":1,"kind":"visual-prompts","book_id":"synth-r2","entries":[{"asset_id":"p0001-a1","page":1,"entity_id":"e1","subject_type":"item","anatomy_and_scale":"s","materials_and_colors":"c","gear_and_pose":"p","lighting_and_mood":"l","composition":"comp","dm_narration_cn":"n","reconstruction_prompt_en":"r","cannot_replace_reason":"visual_puzzle"}]}"#;
+        let ht_text_sha = sha256_hex(b"Line 1\n");
+        let ht_json_real = format!(
+            r#"{{"schema_version":1,"kind":"handout-text","book_id":"synth-r2","asset_id":"p0002-h1","page":2,"language":"en","verbatim_text":["Line 1"],"final_lf":true,"line_count":1,"text_sha256":"{ht_text_sha}","layout_required":true,"dm_clue_mapping":[]}}"#
+        );
+
+        let vp_sha = sha256_hex(vp_json);
+        let ht_sha = sha256_hex(ht_json_real.as_bytes());
+
+        let write_case = |vp_img_ids: &str,
+                          ht_img_ids: &str,
+                          ht_player_fmt: &str,
+                          structured_digest: &str,
+                          structured_page: i64,
+                          structured_anchor: &str| {
+            let structured = format!(
+                r#"{{"version":1,"book":"synth-r2","source":{{"content_digest":"{structured_digest}"}},"headings":[{{"page":{structured_page},"anchor":"{structured_anchor}","title":"Page 1"}}],"chapters":[],"maps":[],"figures":[],"statblocks":[],"low_quality_pages":[]}}"#
+            );
+            let st_sha = sha256_hex(structured.as_bytes());
+            fs::write(idx_dir.join("index.json"), index_json).unwrap();
+            fs::write(idx_dir.join("synth-r2.pages.md"), pages_md).unwrap();
+            fs::write(idx_dir.join("visual-prompts.json"), vp_json).unwrap();
+            fs::write(idx_dir.join("handout.json"), &ht_json_real).unwrap();
+            fs::write(idx_dir.join("structured.json"), &structured).unwrap();
+
+            let mut files_sha = BTreeMap::new();
+            files_sha.insert("index/index.json".to_string(), ij_sha.clone());
+            files_sha.insert("index/synth-r2.pages.md".to_string(), pg_sha.clone());
+            files_sha.insert("index/visual-prompts.json".to_string(), vp_sha.clone());
+            files_sha.insert("index/handout.json".to_string(), ht_sha.clone());
+            files_sha.insert("index/structured.json".to_string(), st_sha.clone());
+            files_sha.insert("index/img/p0001-dm.webp".to_string(), dummy_dm_sha.clone());
+            files_sha.insert("index/img/p0002-pl.webp".to_string(), dummy_pl_sha.clone());
+
+            let mut img_paths = BTreeMap::new();
+            img_paths.insert(
+                "p0001-dm".to_string(),
+                "index/img/p0001-dm.webp".to_string(),
+            );
+            img_paths.insert(
+                "p0002-pl".to_string(),
+                "index/img/p0002-pl.webp".to_string(),
+            );
+
+            let renderer = if ht_player_fmt == "webp" {
+                "webp-clean-1"
+            } else {
+                "text-lf-1"
+            };
+            let mut perm_map = BTreeMap::new();
+            perm_map.insert("id".to_string(), Json::Str("p0002-player".to_string()));
+            perm_map.insert("format".to_string(), Json::Str(ht_player_fmt.to_string()));
+            perm_map.insert("renderer".to_string(), Json::Str(renderer.to_string()));
+            if ht_player_fmt == "webp" {
+                perm_map.insert("image_id".to_string(), Json::Str("p0002-pl".to_string()));
+            }
+            let ht_iids: Vec<String> = if ht_img_ids.is_empty() {
+                vec![]
+            } else {
+                vec!["p0002-pl".to_string()]
+            };
+            let in_sha = compute_player_input_sha256_std(
+                "synth-r2",
+                "2026.12.25-v2",
+                "p0002-h1",
+                "index/handout.json",
+                &ht_iids,
+                &perm_map,
+                &img_paths,
+                &files_sha,
+            )
+            .unwrap();
+            let player_img_field = if ht_player_fmt == "webp" {
+                r#","image_id":"p0002-pl""#
+            } else {
+                r#","image_id":null"#
+            };
+            let out_sha = if ht_player_fmt == "webp" {
+                dummy_pl_sha.as_str()
+            } else {
+                ht_text_sha.as_str()
+            };
+            let images_json = if vp_img_ids.is_empty() {
+                format!(
+                    r#"{{"id":"p0002-pl","asset_id":"p0002-h1","page":2,"tier":"A","kind":"handout","path":"index/img/p0002-pl.webp","visibility":"player","width":16,"height":16,"bytes":{}}}"#,
+                    dummy_pl.len()
+                )
+            } else {
+                format!(
+                    r#"{{"id":"p0001-dm","asset_id":"p0001-a1","page":1,"tier":"B","kind":"art","path":"index/img/p0001-dm.webp","visibility":"dm_only","width":16,"height":16,"bytes":{}}},{{"id":"p0002-pl","asset_id":"p0002-h1","page":2,"tier":"A","kind":"handout","path":"index/img/p0002-pl.webp","visibility":"player","width":16,"height":16,"bytes":{}}}"#,
+                    dummy_dm.len(),
+                    dummy_pl.len()
+                )
+            };
+
+            let manifest = format!(
+                r#"{{"schema_version":2,"id":"synth-r2","slug":"synth-r2","category":"adventure","combat_coverage":{{"status":"none","editions":[],"encounters":[],"gaps":[]}},"title":"Synth R2","asset_version":"2026.12.25-v2","license":"synthetic","source_pages":2,"content_digest":"{cd}","files":{{"index/index.json":{{"sha256":"{ij_sha}","bytes":{}}},"index/synth-r2.pages.md":{{"sha256":"{pg_sha}","bytes":{}}},"index/visual-prompts.json":{{"sha256":"{vp_sha}","bytes":{}}},"index/handout.json":{{"sha256":"{ht_sha}","bytes":{}}},"index/structured.json":{{"sha256":"{st_sha}","bytes":{}}},"index/img/p0001-dm.webp":{{"sha256":"{dummy_dm_sha}","bytes":{}}},"index/img/p0002-pl.webp":{{"sha256":"{dummy_pl_sha}","bytes":{}}}}},"assets":[{{"id":"p0001-a1","page":1,"tier":1,"kind":"visual_prompt","path":"index/visual-prompts.json","image_ids":[{vp_img_ids}],"sources":[{{"page":1,"box":[0,0,10,10],"legacy_id":"p0001-a1","legacy_sha256":"{dummy_dm_sha}"}}],"player":null}},{{"id":"p0002-h1","page":2,"tier":3,"kind":"verbatim_handout","path":"index/handout.json","image_ids":[{ht_img_ids}],"sources":[{{"page":2,"box":[0,0,10,10],"legacy_id":"p0002-player","legacy_sha256":"{dummy_pl_sha}"}}],"player":{{"id":"p0002-player","format":"{ht_player_fmt}","renderer":"{renderer}"{player_img_field},"input_sha256":"{in_sha}","output_sha256":"{out_sha}"}}}}],"images":[{images_json}]}}"#,
+                index_json.len(),
+                pages_md.len(),
+                vp_json.len(),
+                ht_json_real.len(),
+                structured.len(),
+                dummy_dm.len(),
+                dummy_pl.len(),
+            );
+            fs::write(book_dir.join("book.manifest.json"), manifest).unwrap();
+        };
+
+        // 1. Valid case: cannot_replace_reason + image_ids, layout_required + webp permit + valid structured.json
+        write_case(r#""p0001-dm""#, r#""p0002-pl""#, "webp", &cd, 1, "p1");
+        verify_isolated_v2_trees(&iso).expect("valid R2-m1 case should pass");
+
+        // 2. cannot_replace_reason with empty image_ids rejected
+        write_case("", r#""p0002-pl""#, "webp", &cd, 1, "p1");
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("cannot_replace_reason"));
+
+        // 3. layout_required=true with txt player permit rejected
+        write_case(r#""p0001-dm""#, r#""p0002-pl""#, "txt", &cd, 1, "p1");
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("layout_required=true forbids txt"));
+
+        // 4. structured.json digest mismatch rejected
+        write_case(
+            r#""p0001-dm""#,
+            r#""p0002-pl""#,
+            "webp",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            1,
+            "p1",
+        );
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("source.content_digest"));
+
+        // 5. structured.json page out of bounds rejected
+        write_case(r#""p0001-dm""#, r#""p0002-pl""#, "webp", &cd, 99, "p99");
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("out of bounds"));
+
+        // 6. structured.json bad anchor rejected
+        write_case(r#""p0001-dm""#, r#""p0002-pl""#, "webp", &cd, 1, "p2");
+        assert!(verify_isolated_v2_trees(&iso)
+            .unwrap_err()
+            .contains("anchor"));
+
+        // 7. v1 baseline reconciliation (100% sources + public IDs)
+        write_case(r#""p0001-dm""#, r#""p0002-pl""#, "webp", &cd, 1, "p1");
+        let v1_iso = env::temp_dir().join(format!("talkdnd-dev-r2m1-v1-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&v1_iso);
+        let v1_book = v1_iso.join("Adventures").join("synth-r2");
+        fs::create_dir_all(&v1_book).unwrap();
+        let _v1_guard = TempDirGuard(v1_iso.clone());
+        let v1_manifest = format!(
+            r#"{{"schema_version":1,"id":"synth-r2","slug":"synth-r2","files":{{"index/img/p0001-a1.webp":{{"sha256":"{dummy_dm_sha}","bytes":{}}},"index/img/p0002-player.webp":{{"sha256":"{dummy_pl_sha}","bytes":{}}}}},"images":[{{"id":"p0001-a1","path":"index/img/p0001-a1.webp","visibility":"dm_only"}},{{"id":"p0002-player","path":"index/img/p0002-player.webp","visibility":"player"}}]}}"#,
+            dummy_dm.len(),
+            dummy_pl.len()
+        );
+        fs::write(v1_book.join("book.manifest.json"), v1_manifest).unwrap();
+        assert_eq!(reconcile_v1_baseline_trees(&v1_iso, &iso).unwrap(), (2, 1));
+    }
+
+    #[test]
+    fn r2_m2_non_locked_zips_are_security_audited_without_inflating_locked_count() {
+        let dir = env::temp_dir().join(format!("talkdnd-dev-r2m2-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let _guard = TempDirGuard(dir.clone());
+
+        let locked_zip = dir.join("bundle-v2.zip");
+        let ok_other_zip = dir.join("bundle-v1.zip");
+        let good = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0,
+            0,
+        );
+        fs::write(&locked_zip, &good).unwrap();
+        fs::write(&ok_other_zip, &good).unwrap();
+
+        let mut locked_set = BTreeSet::new();
+        locked_set.insert(locked_zip.clone());
+        assert_eq!(audit_non_locked_zips(&dir, &locked_set).unwrap(), 1);
+
+        // Tampered non-locked zip (encrypted) must fail audit
+        let bad = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0x0001,
+            0,
+        );
+        fs::write(&ok_other_zip, &bad).unwrap();
+        assert!(audit_non_locked_zips(&dir, &locked_set)
+            .unwrap_err()
+            .contains("encrypted"));
     }
 }

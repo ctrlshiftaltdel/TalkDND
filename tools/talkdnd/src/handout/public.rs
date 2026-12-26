@@ -159,26 +159,25 @@ pub fn verify_clean_webp(bytes: &[u8], expected_dims: Option<(u32, u32)>) -> Res
 // v2 `index/handouts.yaml` & `.talkdnd/overrides/<book-id>/handouts-v2.yaml`
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct V2HandoutsRegistry {
     pub version: u32,
-    pub book_id: String,
+    pub book: String,
     #[serde(default)]
     pub entries: Vec<V2HandoutEntry>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct V2HandoutEntry {
     pub id: String,
     pub asset_id: String,
-    pub format: String,
-    pub renderer: String,
-    #[serde(default)]
-    pub image_id: Option<String>,
-    pub input_sha256: String,
-    pub output_sha256: String,
+    pub page: u32,
+    pub kind: String,
+    pub visibility: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub img: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -247,8 +246,88 @@ pub fn save_v2_overrides(root: &Path, book_id: &str, ov: &V2OverridesFile) -> Re
     Ok(())
 }
 
-/// Verify that `index/handouts.yaml` (when present in a v2 book) has `version: 2` and
-/// matches `manifest.assets[].player` 1-to-1.
+/// Derive the exact expected `index/handouts.yaml` (`version: 2`) entries from a verified
+/// v2 `BookManifest` per §3.3:
+/// - Native standalone player assets (`player.id == asset.id`) produce a single public entry.
+/// - Other assets produce a `dm` entry for `asset.id` (with relative `img` only when a DM raster
+///   exists) plus, when `asset.player` is present, a separate `player` entry for `player.id`
+///   (with relative `img` only when `player.format == "webp"`).
+pub fn expected_v2_handouts_entries(manifest: &BookManifest) -> Result<Vec<V2HandoutEntry>> {
+    let images_by_id: BTreeMap<&str, &crate::asset::ManifestImage> =
+        manifest.images.iter().map(|i| (i.id.as_str(), i)).collect();
+    let rel_to_index =
+        |path: &str| -> String { path.strip_prefix("index/").unwrap_or(path).to_string() };
+
+    let mut out = Vec::new();
+    for a in &manifest.assets {
+        if let Some(perm) = a.player.as_ref().filter(|p| p.id == a.id) {
+            let img = if perm.format == "webp" {
+                let img_id = perm
+                    .image_id
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("webp permit `{}` missing image_id", perm.id))?;
+                let im = images_by_id.get(img_id).ok_or_else(|| {
+                    anyhow!("webp permit `{}` unknown image_id `{img_id}`", perm.id)
+                })?;
+                Some(rel_to_index(&im.path))
+            } else {
+                None
+            };
+            out.push(V2HandoutEntry {
+                id: perm.id.clone(),
+                asset_id: a.id.clone(),
+                page: a.page,
+                kind: a.kind.clone(),
+                visibility: "player".to_string(),
+                img,
+            });
+            continue;
+        }
+
+        let dm_img = a
+            .image_ids
+            .iter()
+            .filter_map(|iid| images_by_id.get(iid.as_str()))
+            .find(|im| im.visibility == "dm_only")
+            .map(|im| rel_to_index(&im.path));
+        out.push(V2HandoutEntry {
+            id: a.id.clone(),
+            asset_id: a.id.clone(),
+            page: a.page,
+            kind: a.kind.clone(),
+            visibility: "dm".to_string(),
+            img: dm_img,
+        });
+
+        if let Some(perm) = &a.player {
+            let player_img = if perm.format == "webp" {
+                let img_id = perm
+                    .image_id
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("webp permit `{}` missing image_id", perm.id))?;
+                let im = images_by_id.get(img_id).ok_or_else(|| {
+                    anyhow!("webp permit `{}` unknown image_id `{img_id}`", perm.id)
+                })?;
+                Some(rel_to_index(&im.path))
+            } else {
+                None
+            };
+            out.push(V2HandoutEntry {
+                id: perm.id.clone(),
+                asset_id: a.id.clone(),
+                page: a.page,
+                kind: a.kind.clone(),
+                visibility: "player".to_string(),
+                img: player_img,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Verify that `index/handouts.yaml` (when present in a v2 book) conforms to §3.3 (`version: 2`,
+/// `book: <slug>`, no free notes/captions) and matches `expected_v2_handouts_entries(manifest)`
+/// 1-to-1.
 pub fn verify_v2_handouts_yaml(book_dir: &Path, manifest: &BookManifest) -> Result<()> {
     let p = book_dir.join("index/handouts.yaml");
     if !p.is_file() {
@@ -259,41 +338,42 @@ pub fn verify_v2_handouts_yaml(book_dir: &Path, manifest: &BookManifest) -> Resu
     if reg.version != 2 {
         bail!("{} must have version: 2 (got {})", p.display(), reg.version);
     }
-    if reg.book_id != manifest.id {
+    if reg.book != manifest.slug {
         bail!(
-            "{} book_id `{}` != manifest.id `{}`",
+            "{} book `{}` != manifest.slug `{}`",
             p.display(),
-            reg.book_id,
-            manifest.id
+            reg.book,
+            manifest.slug
         );
     }
-    let mut expected: BTreeMap<&str, (&str, &crate::asset::visual::PlayerPermit)> = BTreeMap::new();
-    for a in &manifest.assets {
-        if let Some(perm) = &a.player {
-            expected.insert(perm.id.as_str(), (a.id.as_str(), perm));
-        }
+    let expected_list = expected_v2_handouts_entries(manifest)?;
+    let mut expected: BTreeMap<String, V2HandoutEntry> = BTreeMap::new();
+    for e in expected_list {
+        expected.insert(e.id.clone(), e);
     }
     if reg.entries.len() != expected.len() {
         bail!(
-            "{} entry count ({}) != manifest player permits ({})",
+            "{} entry count ({}) != manifest expected entries ({})",
             p.display(),
             reg.entries.len(),
             expected.len()
         );
     }
     for e in &reg.entries {
-        let Some((aid, perm)) = expected.remove(e.id.as_str()) else {
-            bail!("{} unknown or duplicate permit id `{}`", p.display(), e.id);
-        };
-        if e.asset_id != aid
-            || e.format != perm.format
-            || e.renderer != perm.renderer
-            || e.image_id != perm.image_id
-            || e.input_sha256 != perm.input_sha256
-            || e.output_sha256 != perm.output_sha256
-        {
+        if !matches!(e.visibility.as_str(), "dm" | "player") {
             bail!(
-                "{} entry `{}` does not match manifest.assets[].player",
+                "{} entry `{}` has invalid visibility `{}`",
+                p.display(),
+                e.id,
+                e.visibility
+            );
+        }
+        let Some(exp) = expected.remove(&e.id) else {
+            bail!("{} unknown or duplicate entry id `{}`", p.display(), e.id);
+        };
+        if *e != exp {
+            bail!(
+                "{} entry `{}` does not match manifest-derived entry",
                 p.display(),
                 e.id
             );
@@ -554,5 +634,151 @@ mod tests {
         let new_riff = (with_xmp.len() - 8) as u32;
         with_xmp[4..8].copy_from_slice(&new_riff.to_le_bytes());
         assert!(verify_clean_webp(&with_xmp, None).is_err());
+    }
+
+    #[test]
+    fn v2_handouts_registry_matches_plan_section_3_3_and_rejects_drift() {
+        let dir = std::env::temp_dir().join(format!(
+            "talkdnd-v2-handouts-reg-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("index")).unwrap();
+
+        let manifest: BookManifest = serde_json::from_str(
+            r#"{
+              "schema_version": 2,
+              "id": "demo-v2",
+              "slug": "demo-v2",
+              "category": "adventure",
+              "title": "Demo v2",
+              "asset_version": "2026.12.25-v2",
+              "license": "synthetic",
+              "source_pages": 10,
+              "content_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "files": {},
+              "assets": [
+                {
+                  "id": "p0001-a1",
+                  "page": 1,
+                  "tier": 1,
+                  "kind": "visual_prompt",
+                  "path": "index/visual-prompts.json",
+                  "image_ids": [],
+                  "sources": [{"page": 1, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
+                  "player": null
+                },
+                {
+                  "id": "p0002-m1",
+                  "page": 2,
+                  "tier": 2,
+                  "kind": "map-25d",
+                  "path": "index/maps/p0002-m1.map-25d.json",
+                  "image_ids": ["p0002-dm"],
+                  "sources": [{"page": 2, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
+                  "player": {
+                    "id": "p0002-m1-player",
+                    "format": "svg",
+                    "renderer": "map-svg-1",
+                    "input_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "output_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+                  }
+                },
+                {
+                  "id": "p0003-player",
+                  "page": 3,
+                  "tier": 3,
+                  "kind": "topology",
+                  "path": "index/maps/p0003-player.topology.json",
+                  "image_ids": ["p0003-player-img"],
+                  "sources": [{"page": 3, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
+                  "player": {
+                    "id": "p0003-player",
+                    "format": "webp",
+                    "renderer": "clean-webp-1",
+                    "image_id": "p0003-player-img",
+                    "input_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                    "output_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+                  }
+                }
+              ],
+              "images": [
+                {
+                  "id": "p0002-dm",
+                  "asset_id": "p0002-m1",
+                  "page": 2,
+                  "tier": "B",
+                  "kind": "map",
+                  "path": "index/img/p0002-dm.webp",
+                  "visibility": "dm_only",
+                  "width": 64,
+                  "height": 64,
+                  "bytes": 100
+                },
+                {
+                  "id": "p0003-player-img",
+                  "asset_id": "p0003-player",
+                  "page": 3,
+                  "tier": "A",
+                  "kind": "map",
+                  "path": "index/img/p0003-player.webp",
+                  "visibility": "player",
+                  "width": 64,
+                  "height": 64,
+                  "bytes": 100
+                }
+              ]
+            }"#,
+        )
+        .unwrap();
+
+        let expected = expected_v2_handouts_entries(&manifest).unwrap();
+        assert_eq!(expected.len(), 4);
+        assert_eq!(expected[0].id, "p0001-a1");
+        assert_eq!(expected[0].visibility, "dm");
+        assert_eq!(expected[0].img, None);
+        assert_eq!(expected[1].id, "p0002-m1");
+        assert_eq!(expected[1].img.as_deref(), Some("img/p0002-dm.webp"));
+        assert_eq!(expected[2].id, "p0002-m1-player");
+        assert_eq!(expected[2].visibility, "player");
+        assert_eq!(expected[2].img, None);
+        assert_eq!(expected[3].id, "p0003-player");
+        assert_eq!(expected[3].visibility, "player");
+        assert_eq!(expected[3].img.as_deref(), Some("img/p0003-player.webp"));
+
+        let reg = V2HandoutsRegistry {
+            version: 2,
+            book: "demo-v2".to_string(),
+            entries: expected.clone(),
+        };
+        fs::write(
+            dir.join("index/handouts.yaml"),
+            serde_norway::to_string(&reg).unwrap(),
+        )
+        .unwrap();
+        verify_v2_handouts_yaml(&dir, &manifest).unwrap();
+
+        // Unknown field (free-text notes) must be rejected by deny_unknown_fields
+        fs::write(
+            dir.join("index/handouts.yaml"),
+            "version: 2\nbook: demo-v2\nentries:\n  - id: p0001-a1\n    asset_id: p0001-a1\n    page: 1\n    kind: visual_prompt\n    visibility: dm\n    notes: secret\n",
+        )
+        .unwrap();
+        assert!(verify_v2_handouts_yaml(&dir, &manifest).is_err());
+
+        // Wrong book slug must be rejected
+        let bad_book = V2HandoutsRegistry {
+            version: 2,
+            book: "other-book".to_string(),
+            entries: expected,
+        };
+        fs::write(
+            dir.join("index/handouts.yaml"),
+            serde_norway::to_string(&bad_book).unwrap(),
+        )
+        .unwrap();
+        assert!(verify_v2_handouts_yaml(&dir, &manifest).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

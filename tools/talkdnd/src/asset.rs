@@ -2315,16 +2315,20 @@ fn check_install_conflicts(
                 }
             }
 
-            // Build trusted_old_files from on-disk previous book.manifest.json(s)
+            // Build trusted_old_files from on-disk previous book.manifest.json(s).
+            // Prioritize prev_bundle.book_dirs so adding a new book directory in a bundle
+            // upgrade never fails expecting an old manifest in the brand-new directory.
             let mut trusted_old_files: BTreeMap<String, String> = BTreeMap::new();
             let mut checked_v1_book_ids: BTreeSet<String> = BTreeSet::new();
             let mut candidate_book_dirs: BTreeSet<String> = BTreeSet::new();
-            for book in &bundle.books {
-                candidate_book_dirs.insert(book_dir_from_manifest_path(&book.manifest_path)?);
-            }
             for dir in &prev_bundle.book_dirs {
                 let norm_dir = normalize_rel_path(dir)?;
                 candidate_book_dirs.insert(norm_dir);
+            }
+            if candidate_book_dirs.is_empty() {
+                for book in &bundle.books {
+                    candidate_book_dirs.insert(book_dir_from_manifest_path(&book.manifest_path)?);
+                }
             }
 
             for dir in &candidate_book_dirs {

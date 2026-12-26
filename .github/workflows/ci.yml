@@ -247,6 +247,54 @@ jobs:
           cmp -s "$linux" "$mac" || { echo "MISMATCH: ubuntu-latest vs macos-15"; diff -u "$linux" "$mac"; exit 1; }
           echo "ALL 3 PLATFORMS BYTE-FOR-BYTE IDENTICAL"
 
+  upgrade:
+    name: upgrade (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Synthetic v1 -> v2 upgrade, fault-injection rollback, and override fail-closed checks
+        run: |
+          cargo test --locked --package talkdnd --test visual_v2_phase6b upgrade_v1_to_v2_obsolete_protection_visual_report_and_handout_gating -- --nocapture
+          cargo test --locked --package talkdnd --test visual_v2_phase6b fault_injection_v1_to_v2_upgrade_rolls_back_and_recovers_cleanly -- --nocapture
+          cargo test --locked --package talkdnd --test visual_v2_phase6b r1_b1_v1_demote_upgrade_to_v2_stays_blocked_and_corrupt_v1_override_errors -- --nocapture
+
+  release-root:
+    name: release-root (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build talkdnd and combat-sim
+        run: cargo build --locked --package talkdnd --package combat-sim
+
+      - name: Verify clean release-root bootstrap (SRD + v1 bundled assets, no PDFs, no Python)
+        run: |
+          cargo run --locked --package talkdnd-dev -- check-letsplay
+          cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+
   pdf2md:
     name: pdf2md (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
