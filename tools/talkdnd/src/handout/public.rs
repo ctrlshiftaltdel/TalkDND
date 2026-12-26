@@ -673,8 +673,8 @@ mod tests {
                   "page": 2,
                   "tier": 2,
                   "kind": "map-25d",
-                  "path": "index/maps/p0002-m1.map-25d.json",
-                  "image_ids": ["p0002-dm"],
+                  "path": "index/maps/p0002-m1/map-25d.json",
+                  "image_ids": [],
                   "sources": [{"page": 2, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
                   "player": {
                     "id": "p0002-m1-player",
@@ -685,17 +685,27 @@ mod tests {
                   }
                 },
                 {
+                  "id": "p0002-t1",
+                  "page": 2,
+                  "tier": 3,
+                  "kind": "topology",
+                  "path": "index/maps/p0002-t1/map-topology.json",
+                  "image_ids": ["p0002-dm"],
+                  "sources": [{"page": 2, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
+                  "player": null
+                },
+                {
                   "id": "p0003-player",
                   "page": 3,
                   "tier": 3,
                   "kind": "topology",
-                  "path": "index/maps/p0003-player.topology.json",
+                  "path": "index/maps/p0003-player/map-topology.json",
                   "image_ids": ["p0003-player-img"],
                   "sources": [{"page": 3, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
                   "player": {
                     "id": "p0003-player",
                     "format": "webp",
-                    "renderer": "clean-webp-1",
+                    "renderer": "webp-clean-1",
                     "image_id": "p0003-player-img",
                     "input_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
                     "output_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
@@ -705,7 +715,7 @@ mod tests {
               "images": [
                 {
                   "id": "p0002-dm",
-                  "asset_id": "p0002-m1",
+                  "asset_id": "p0002-t1",
                   "page": 2,
                   "tier": "B",
                   "kind": "map",
@@ -733,18 +743,22 @@ mod tests {
         .unwrap();
 
         let expected = expected_v2_handouts_entries(&manifest).unwrap();
-        assert_eq!(expected.len(), 4);
+        assert_eq!(expected.len(), 5);
         assert_eq!(expected[0].id, "p0001-a1");
         assert_eq!(expected[0].visibility, "dm");
         assert_eq!(expected[0].img, None);
         assert_eq!(expected[1].id, "p0002-m1");
-        assert_eq!(expected[1].img.as_deref(), Some("img/p0002-dm.webp"));
+        assert_eq!(expected[1].visibility, "dm");
+        assert_eq!(expected[1].img, None);
         assert_eq!(expected[2].id, "p0002-m1-player");
         assert_eq!(expected[2].visibility, "player");
         assert_eq!(expected[2].img, None);
-        assert_eq!(expected[3].id, "p0003-player");
-        assert_eq!(expected[3].visibility, "player");
-        assert_eq!(expected[3].img.as_deref(), Some("img/p0003-player.webp"));
+        assert_eq!(expected[3].id, "p0002-t1");
+        assert_eq!(expected[3].visibility, "dm");
+        assert_eq!(expected[3].img.as_deref(), Some("img/p0002-dm.webp"));
+        assert_eq!(expected[4].id, "p0003-player");
+        assert_eq!(expected[4].visibility, "player");
+        assert_eq!(expected[4].img.as_deref(), Some("img/p0003-player.webp"));
 
         let reg = V2HandoutsRegistry {
             version: 2,

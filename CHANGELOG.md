@@ -4,6 +4,22 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.28.0 — Unreleased
+
+### 新功能
+
+- **内置资产图片数字化 v2 契约与运行时基座（Phase 6B / 6C 代码加固）**：
+  - 支持 `book.manifest.json` `schema_version: 2` 视觉资产目录（`visual-prompts.json`、`map-25d.json`、`map-topology.json`、`handout-text.json`）与双代（v1 / v2）隔离兼容校验。
+  - 新增确定性玩家投影管线：`map-25d` 公开投影与零泄密 SVG 渲染器（`map-svg-1`，跨 Linux/Windows/macOS 逐字节一致）、`handout-text` 精确 LF/非 LF 渲染（`text-lf-1`）与纯 Rust RIFF/WebP 洁净容器校验（拒绝 `EXIF`/`XMP `/`ICCP`/`ANIM`/`ANMF` 与越界/尾部载荷）。
+  - 新增 `talkdnd adventure index assets` / `describe`（含冒险进度闸门与 `--prompt` 隔离）及 `talkdnd asset verify --visual-report --json`。
+  - 落地 v1 → v2 两阶段原子升级事务、旧文件篡改保护（`--repair` 不绕过）、故障注入回滚恢复与 `handouts-v2.yaml` 失败关闭覆盖层。
+
+### 变更
+
+- `talkdnd-dev verify-bundle` 补齐纯 `std` 隔离 v2 树全量语义校验、`index/structured.json` 独立核验、v1 基线来源/公开 ID 100% 核销（`--v1-lock`）、同目录混放非锁定 ZIP 安全审计（按 `-v2.zip` 50 MiB 上限）及 ZIP 压缩方法/目录白名单收紧。
+- `.github/workflows/ci.yml` 新增三平台 `contract-fixtures`、`visual-golden` + `visual-golden-compare`、`upgrade` 与干净发行根 `release-root` 离线引导验证作业。
+- 四 crate 版本升至 `1.28.0`；`LetsPlay/AGENTS.md` 保持 150 行上限，`tools/combat-sim/src` 保持只读，`tools/talkdnd-dev` 保持 0 外部依赖。
+
 ## v1.27.0 — 2026-12-24
 
 ### 新功能

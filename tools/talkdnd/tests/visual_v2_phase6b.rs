@@ -1727,3 +1727,337 @@ fn r1_b1_v1_demote_upgrade_to_v2_stays_blocked_and_corrupt_v1_override_errors() 
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn r2_m3_upgrade_adding_new_book_retires_old_book_webp_and_lists_both_dm_and_player_entries() {
+    let _env_guard = ENV_LOCK.lock().unwrap();
+    let root = temp_dir("r2-m3-multi-book");
+    seed_play_root(&root);
+    let arch_dir = root.join("archives");
+    fs::create_dir_all(&arch_dir).unwrap();
+
+    let pages_md = b"<a id=\"p1\"></a>\n# Chapter 1\nSynthetic book.\n";
+    let index_json = serde_json::json!({
+        "headings": [{"page": 1, "level": 1, "text": "Chapter 1"}],
+        "maps": [],
+        "art": [],
+        "figures": []
+    })
+    .to_string()
+    .into_bytes();
+    let old_webp = make_clean_webp(4, 4);
+    let old_webp_sha = sha256_hex(&old_webp);
+    let pages_sha = sha256_hex(pages_md);
+    let index_sha = sha256_hex(&index_json);
+
+    let mut cd_buf = Vec::new();
+    for (p, h) in [
+        ("index/book.pages.md", pages_sha.as_str()),
+        ("index/index.json", index_sha.as_str()),
+    ] {
+        cd_buf.extend_from_slice(p.as_bytes());
+        cd_buf.push(0);
+        cd_buf.extend_from_slice(h.as_bytes());
+        cd_buf.push(b'\n');
+    }
+    let cd = sha256_hex(&cd_buf);
+
+    // v1 bundle has book A (`Rules/2024/book-a`) with an obsolete WebP
+    let v1_manifest_a = serde_json::json!({
+        "schema_version": 1,
+        "id": "book-a",
+        "slug": "book-a",
+        "category": "rules",
+        "edition": "2024",
+        "book_kind": "phb",
+        "title": "Book A",
+        "asset_version": "2026.12.24-v1",
+        "license": "synthetic",
+        "source_pages": 1,
+        "content_digest": cd,
+        "files": {
+            "index/index.json": {"sha256": index_sha, "bytes": index_json.len()},
+            "index/book.pages.md": {"sha256": pages_sha, "bytes": pages_md.len()},
+            "index/img/p0001-old.webp": {"sha256": old_webp_sha, "bytes": old_webp.len()}
+        },
+        "images": [{
+            "id": "p0001-old",
+            "page": 1,
+            "tier": "B",
+            "kind": "art",
+            "path": "index/img/p0001-old.webp",
+            "visibility": "dm_only",
+            "width": 4,
+            "height": 4,
+            "bytes": old_webp.len()
+        }]
+    })
+    .to_string()
+    .into_bytes();
+    let v1_manifest_a_sha = sha256_hex(&v1_manifest_a);
+    let v1_zip = arch_dir.join("talkdnd-assets-multi-v1.zip");
+    let (v1_bytes, v1_unpacked, v1_sha) = write_zip(
+        &v1_zip,
+        &[
+            ("Rules/2024/book-a/book.manifest.json", &v1_manifest_a),
+            ("Rules/2024/book-a/index/index.json", &index_json),
+            ("Rules/2024/book-a/index/book.pages.md", pages_md),
+            ("Rules/2024/book-a/index/img/p0001-old.webp", &old_webp),
+        ],
+    );
+
+    // v2 bundle adds a NEW book `book-0-new` (alphabetically BEFORE `book-a` in lock.books)
+    // and upgrades `book-a` to v2 while retiring `p0001-old.webp` + adding a player text handout.
+    let handout_raw = b"Secret map key.\n";
+    let handout_txt_sha = sha256_hex(handout_raw);
+    let handout_json = serde_json::json!({
+        "schema_version": 1,
+        "kind": "handout-text",
+        "book_id": "book-a",
+        "asset_id": "p0001-h1",
+        "page": 1,
+        "language": "en",
+        "verbatim_text": ["Secret map key."],
+        "final_lf": true,
+        "line_count": 1,
+        "text_sha256": handout_txt_sha,
+        "layout_required": false,
+        "dm_clue_mapping": []
+    })
+    .to_string()
+    .into_bytes();
+    let handout_json_sha = sha256_hex(&handout_json);
+
+    let mut files_sha_a = BTreeMap::new();
+    files_sha_a.insert("index/index.json".to_string(), index_sha.clone());
+    files_sha_a.insert("index/book.pages.md".to_string(), pages_sha.clone());
+    files_sha_a.insert("index/handout.json".to_string(), handout_json_sha.clone());
+    let dummy_asset = ManifestAsset {
+        id: "p0001-h1".into(),
+        page: 1,
+        tier: 3,
+        kind: "verbatim_handout".into(),
+        path: "index/handout.json".into(),
+        image_ids: vec![],
+        sources: vec![],
+        player: None,
+    };
+    let dummy_perm = PlayerPermit {
+        id: "p0001-h1-player".into(),
+        format: "txt".into(),
+        image_id: None,
+        renderer: "text-lf-1".into(),
+        input_sha256: String::new(),
+        output_sha256: handout_txt_sha.clone(),
+    };
+    let in_sha = compute_player_input_sha256(
+        "book-a",
+        "2026.12.25-v2",
+        &dummy_asset,
+        &dummy_perm,
+        &BTreeMap::new(),
+        &files_sha_a,
+    )
+    .unwrap();
+
+    let v2_manifest_a = serde_json::json!({
+        "schema_version": 2,
+        "id": "book-a",
+        "slug": "book-a",
+        "category": "rules",
+        "edition": "2024",
+        "book_kind": "phb",
+        "title": "Book A",
+        "asset_version": "2026.12.25-v2",
+        "license": "synthetic",
+        "source_pages": 1,
+        "content_digest": cd,
+        "files": {
+            "index/index.json": {"sha256": index_sha, "bytes": index_json.len()},
+            "index/book.pages.md": {"sha256": pages_sha, "bytes": pages_md.len()},
+            "index/handout.json": {"sha256": handout_json_sha, "bytes": handout_json.len()}
+        },
+        "assets": [{
+            "id": "p0001-h1",
+            "page": 1,
+            "tier": 3,
+            "kind": "verbatim_handout",
+            "path": "index/handout.json",
+            "image_ids": [],
+            "sources": [{"page": 1, "box": [0, 0, 10, 10], "legacy_id": "p0001-old", "legacy_sha256": old_webp_sha}],
+            "player": {
+                "id": "p0001-h1-player",
+                "format": "txt",
+                "image_id": null,
+                "renderer": "text-lf-1",
+                "input_sha256": in_sha,
+                "output_sha256": handout_txt_sha
+            }
+        }],
+        "images": []
+    })
+    .to_string()
+    .into_bytes();
+    let v2_manifest_a_sha = sha256_hex(&v2_manifest_a);
+
+    let vp_b = serde_json::json!({
+        "schema_version": 1,
+        "kind": "visual-prompts",
+        "book_id": "book-0-new",
+        "entries": [{
+            "asset_id": "p0001-a1",
+            "page": 1,
+            "entity_id": "new-emblem",
+            "subject_type": "item",
+            "anatomy_and_scale": "Small crest",
+            "materials_and_colors": "Silver",
+            "gear_and_pose": "Mounted",
+            "lighting_and_mood": "Even",
+            "composition": "Centered",
+            "dm_narration_cn": "一枚银质徽记。",
+            "reconstruction_prompt_en": "Silver emblem centered",
+            "cannot_replace_reason": null
+        }]
+    })
+    .to_string()
+    .into_bytes();
+    let vp_b_sha = sha256_hex(&vp_b);
+
+    let v2_manifest_b = serde_json::json!({
+        "schema_version": 2,
+        "id": "book-0-new",
+        "slug": "book-0-new",
+        "category": "rules",
+        "edition": "2024",
+        "book_kind": "dmg",
+        "title": "Book New",
+        "asset_version": "2026.12.25-v2",
+        "license": "synthetic",
+        "source_pages": 1,
+        "content_digest": cd,
+        "files": {
+            "index/index.json": {"sha256": index_sha, "bytes": index_json.len()},
+            "index/book.pages.md": {"sha256": pages_sha, "bytes": pages_md.len()},
+            "index/visual-prompts.json": {"sha256": vp_b_sha, "bytes": vp_b.len()}
+        },
+        "assets": [{
+            "id": "p0001-a1",
+            "page": 1,
+            "tier": 1,
+            "kind": "visual_prompt",
+            "path": "index/visual-prompts.json",
+            "image_ids": [],
+            "sources": [{"page": 1, "box": [0, 0, 10, 10], "legacy_id": null, "legacy_sha256": null}],
+            "player": null
+        }],
+        "images": []
+    })
+    .to_string()
+    .into_bytes();
+    let v2_manifest_b_sha = sha256_hex(&v2_manifest_b);
+
+    let v2_zip = arch_dir.join("talkdnd-assets-multi-v2.zip");
+    let (v2_bytes, v2_unpacked, v2_sha) = write_zip(
+        &v2_zip,
+        &[
+            ("Rules/2024/book-0-new/book.manifest.json", &v2_manifest_b),
+            ("Rules/2024/book-0-new/index/index.json", &index_json),
+            ("Rules/2024/book-0-new/index/book.pages.md", pages_md),
+            ("Rules/2024/book-0-new/index/visual-prompts.json", &vp_b),
+            ("Rules/2024/book-a/book.manifest.json", &v2_manifest_a),
+            ("Rules/2024/book-a/index/index.json", &index_json),
+            ("Rules/2024/book-a/index/book.pages.md", pages_md),
+            ("Rules/2024/book-a/index/handout.json", &handout_json),
+        ],
+    );
+
+    let lock_v1 = serde_json::json!({
+        "schema_version": 1,
+        "catalog_version": "2026.12.24-v1",
+        "bundles": [{
+            "id": "multi",
+            "version": "2026.12.24-v1",
+            "min_cli_version": "1.27.0",
+            "format": "zip",
+            "url": "https://example.invalid/talkdnd-assets-multi-v1.zip",
+            "bytes": v1_bytes,
+            "unpacked_bytes": v1_unpacked,
+            "sha256": v1_sha,
+            "books": [{
+                "id": "book-a",
+                "asset_version": "2026.12.24-v1",
+                "manifest_path": "Rules/2024/book-a/book.manifest.json",
+                "manifest_sha256": v1_manifest_a_sha
+            }]
+        }]
+    })
+    .to_string();
+
+    let lock_v2 = serde_json::json!({
+        "schema_version": 1,
+        "catalog_version": "2026.12.25-v2",
+        "bundles": [{
+            "id": "multi",
+            "version": "2026.12.25-v2",
+            "min_cli_version": "1.28.0",
+            "format": "zip",
+            "url": "https://example.invalid/talkdnd-assets-multi-v2.zip",
+            "bytes": v2_bytes,
+            "unpacked_bytes": v2_unpacked,
+            "sha256": v2_sha,
+            "books": [
+                {
+                    "id": "book-0-new",
+                    "asset_version": "2026.12.25-v2",
+                    "manifest_schema": 2,
+                    "manifest_path": "Rules/2024/book-0-new/book.manifest.json",
+                    "manifest_sha256": v2_manifest_b_sha
+                },
+                {
+                    "id": "book-a",
+                    "asset_version": "2026.12.25-v2",
+                    "manifest_schema": 2,
+                    "manifest_path": "Rules/2024/book-a/book.manifest.json",
+                    "manifest_sha256": v2_manifest_a_sha
+                }
+            ]
+        }]
+    })
+    .to_string();
+
+    let lock_path = root.join("assets-lock.json");
+    fs::write(&lock_path, &lock_v1).unwrap();
+    talkdnd::asset::cmd_install(&root, "multi", Some(&arch_dir), None, false).unwrap();
+    let old_webp_path = root.join("Rules/2024/book-a/index/img/p0001-old.webp");
+    assert!(old_webp_path.is_file());
+
+    // Upgrade to v2 where book-0-new is newly added -> must find book-a's previous manifest
+    // via prev_bundle.book_dirs priority and retire p0001-old.webp cleanly!
+    fs::write(&lock_path, &lock_v2).unwrap();
+    talkdnd::asset::cmd_install(&root, "multi", Some(&arch_dir), None, false).expect(
+        "v1 -> v2 upgrade adding a new book must succeed without missing previous manifest",
+    );
+    assert!(!old_webp_path.exists());
+    assert!(root
+        .join("Rules/2024/book-0-new/book.manifest.json")
+        .is_file());
+    talkdnd::asset::cmd_verify(&root, Some("multi"), true, true).unwrap();
+
+    // Verify m-02: DM handout list emits BOTH DM asset `p0001-h1` and player permit `p0001-h1-player`
+    let save_dir = root.join("Saves/2026-12-25-01");
+    fs::create_dir_all(&save_dir).unwrap();
+    let dm_lines =
+        talkdnd::handout::list(&root, &save_dir, Some("Rules/2024/book-a/index"), true).unwrap();
+    assert!(
+        dm_lines.iter().any(|l| l.starts_with("p0001-h1 [dm]")),
+        "missing DM entry in handout list --dm: {dm_lines:?}"
+    );
+    assert!(
+        dm_lines
+            .iter()
+            .any(|l| l.starts_with("p0001-h1-player [player]")),
+        "missing player permit entry in handout list --dm: {dm_lines:?}"
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}

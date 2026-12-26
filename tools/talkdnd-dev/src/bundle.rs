@@ -1375,7 +1375,10 @@ fn verify_v2_structured_index(
     }
 
     for section in ["headings", "chapters", "maps", "figures", "statblocks"] {
-        if let Some(items) = sobj.get(section).and_then(Json::as_arr) {
+        if let Some(raw_section) = sobj.get(section) {
+            let items = raw_section
+                .as_arr()
+                .ok_or_else(|| format!("{}: {section} must be array", spath.display()))?;
             for (idx, item) in items.iter().enumerate() {
                 let io = item.as_obj().ok_or_else(|| {
                     format!("{}: {section}[{idx}] must be object", spath.display())
@@ -1401,7 +1404,10 @@ fn verify_v2_structured_index(
             }
         }
     }
-    if let Some(lqp) = sobj.get("low_quality_pages").and_then(Json::as_arr) {
+    if let Some(raw_lqp) = sobj.get("low_quality_pages") {
+        let lqp = raw_lqp
+            .as_arr()
+            .ok_or_else(|| format!("{}: low_quality_pages must be array", spath.display()))?;
         for (idx, item) in lqp.iter().enumerate() {
             let p = item.as_i64().ok_or_else(|| {
                 format!(
@@ -1454,7 +1460,7 @@ fn collect_installed_book_dirs(root: &Path) -> Result<Vec<PathBuf>, String> {
 /// - Every v1 public player ID is preserved in v2 `manifest.assets[*].player.id` in the
 ///   same book (100% public ID continuity).
 fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize, usize), String> {
-    let mut v1_sources: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut v1_sources: BTreeMap<(String, String), (String, Option<i64>)> = BTreeMap::new();
     let mut v1_public_ids: BTreeSet<(String, String)> = BTreeSet::new();
 
     for book_dir in collect_installed_book_dirs(v1_root)? {
@@ -1489,7 +1495,8 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
                         )
                     })?
                     .to_string();
-                v1_sources.insert((book_id.clone(), iid.to_string()), sha);
+                let page = io.get("page").and_then(Json::as_i64);
+                v1_sources.insert((book_id.clone(), iid.to_string()), (sha, page));
                 if io.get("visibility").and_then(Json::as_str) == Some("player") {
                     v1_public_ids.insert((book_id.clone(), iid.to_string()));
                 }
@@ -1497,7 +1504,7 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
         }
     }
 
-    let mut v2_legacy: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut v2_legacy: BTreeMap<(String, String), (String, Option<i64>)> = BTreeMap::new();
     let mut v2_public_ids: BTreeSet<(String, String)> = BTreeSet::new();
     for book_dir in collect_installed_book_dirs(v2_root)? {
         let mpath = book_dir.join("book.manifest.json");
@@ -1522,7 +1529,13 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
                                 .and_then(Json::as_str)
                                 .unwrap_or("")
                                 .to_string();
-                            v2_legacy.insert((book_id.clone(), lid.to_string()), lsha);
+                            let spage = so.get("page").and_then(Json::as_i64);
+                            let key = (book_id.clone(), lid.to_string());
+                            if v2_legacy.insert(key, (lsha, spage)).is_some() {
+                                return Err(format!(
+                                    "v1 baseline reconciliation failed: duplicate legacy_id `{book_id}:{lid}` in v2 manifests"
+                                ));
+                            }
                         }
                     }
                 }
@@ -1538,8 +1551,8 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
         }
     }
 
-    for ((book_id, iid), expected_sha) in &v1_sources {
-        let Some(got_sha) = v2_legacy.get(&(book_id.clone(), iid.clone())) else {
+    for ((book_id, iid), (expected_sha, expected_page)) in &v1_sources {
+        let Some((got_sha, got_page)) = v2_legacy.get(&(book_id.clone(), iid.clone())) else {
             return Err(format!(
                 "v1 baseline reconciliation failed: missing v1 source `{book_id}:{iid}` in v2 manifests"
             ));
@@ -1547,6 +1560,21 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
         if !got_sha.eq_ignore_ascii_case(expected_sha) {
             return Err(format!(
                 "v1 baseline reconciliation failed: `{book_id}:{iid}` legacy_sha256 `{got_sha}` != v1 `{expected_sha}`"
+            ));
+        }
+        if let Some(ep) = expected_page {
+            if *got_page != Some(*ep) {
+                return Err(format!(
+                    "v1 baseline reconciliation failed: `{book_id}:{iid}` source page {:?} != v1 page {ep}",
+                    got_page
+                ));
+            }
+        }
+    }
+    for (book_id, lid) in v2_legacy.keys() {
+        if !v1_sources.contains_key(&(book_id.clone(), lid.clone())) {
+            return Err(format!(
+                "v1 baseline reconciliation failed: orphan legacy_id `{book_id}:{lid}` not found in v1 baseline"
             ));
         }
     }
@@ -1560,6 +1588,18 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
     Ok((v1_sources.len(), v1_public_ids.len()))
 }
 
+fn non_locked_zip_cap(zip_path: &Path) -> u64 {
+    let is_v2 = zip_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().ends_with("-v2.zip"));
+    if is_v2 {
+        MAX_V2_ARCHIVE_BYTES
+    } else {
+        MAX_V1_ARCHIVE_BYTES
+    }
+}
+
 /// Basic ZIP security audit for non-locked `.zip` archives co-located in the same directory
 /// (e.g., v1 + v2 16-archive staging directory, `R2-m2`). Does not inflate locked bundle counts.
 fn audit_non_locked_zips(zip_dir: &Path, locked_set: &BTreeSet<PathBuf>) -> Result<usize, String> {
@@ -1569,7 +1609,7 @@ fn audit_non_locked_zips(zip_dir: &Path, locked_set: &BTreeSet<PathBuf>) -> Resu
         if locked_set.contains(&zp) {
             continue;
         }
-        let _ = audit_zip_whitelist_with_cap(&zp, MAX_V1_ARCHIVE_BYTES)?;
+        let _ = audit_zip_whitelist_with_cap(&zp, non_locked_zip_cap(&zp))?;
         checked += 1;
     }
     Ok(checked)
@@ -1681,6 +1721,13 @@ pub fn audit_zip_whitelist_with_cap(
             let trimmed = entry.name.trim_end_matches('/');
             if !trimmed.is_empty() {
                 validate_rel_path(trimmed)?;
+                if !is_allowed_bundle_dir(trimmed) {
+                    return Err(format!(
+                        "{}: disallowed archive directory `{}`",
+                        zip_path.display(),
+                        entry.name
+                    ));
+                }
             }
             continue;
         }
@@ -1800,6 +1847,12 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> 
         if (flags & 0x0001) != 0 || (flags & 0x0040) != 0 || (flags & 0x2000) != 0 {
             return Err("encrypted ZIP entries are not permitted".to_string());
         }
+        let cd_method = u16::from_le_bytes([data[cursor + 10], data[cursor + 11]]);
+        if cd_method != 0 && cd_method != 8 {
+            return Err(format!(
+                "unsupported ZIP compression method {cd_method} (only STORE/DEFLATE allowed)"
+            ));
+        }
         let comp_size = u32::from_le_bytes([
             data[cursor + 20],
             data[cursor + 21],
@@ -1868,6 +1921,17 @@ pub fn parse_zip_central_directory(data: &[u8]) -> Result<Vec<CdEntry>, String> 
         let lfh_flags = u16::from_le_bytes([data[lfh_offset + 6], data[lfh_offset + 7]]);
         if (lfh_flags & 0x0001) != 0 || (lfh_flags & 0x0040) != 0 || (lfh_flags & 0x2000) != 0 {
             return Err(format!("encrypted Local File Header for `{name}`"));
+        }
+        let lfh_method = u16::from_le_bytes([data[lfh_offset + 8], data[lfh_offset + 9]]);
+        if lfh_method != 0 && lfh_method != 8 {
+            return Err(format!(
+                "unsupported Local File Header compression method {lfh_method} for `{name}`"
+            ));
+        }
+        if lfh_method != cd_method {
+            return Err(format!(
+                "Local File Header compression method mismatch for ZIP entry `{name}` (cd={cd_method}, lfh={lfh_method})"
+            ));
         }
         let lfh_name_len =
             u16::from_le_bytes([data[lfh_offset + 26], data[lfh_offset + 27]]) as usize;
@@ -1958,6 +2022,28 @@ fn is_allowed_bundle_path(rel: &str) -> bool {
         || lower.ends_with("/proofread-report.md")
         || lower.ends_with("/worker.lock")
         || lower.ends_with("/dm-secrets.md")
+        || lower.contains("/fixes/")
+        || lower.contains("/backups/")
+        || lower.contains("/review/")
+        || lower.contains("/pages/"))
+}
+
+fn is_allowed_bundle_dir(rel: &str) -> bool {
+    let allowed_root = matches!(
+        rel,
+        "Rules" | "Rules/2014" | "Rules/2024" | "Rules/packs" | "Adventures"
+    ) || rel.starts_with("Rules/2014/")
+        || rel.starts_with("Rules/2024/")
+        || rel.starts_with("Rules/packs/")
+        || rel.starts_with("Adventures/");
+    if !allowed_root {
+        return false;
+    }
+    let lower = rel.to_ascii_lowercase();
+    !(lower.ends_with("/fixes")
+        || lower.ends_with("/backups")
+        || lower.ends_with("/review")
+        || lower.ends_with("/pages")
         || lower.contains("/fixes/")
         || lower.contains("/backups/")
         || lower.contains("/review/")
@@ -2433,6 +2519,9 @@ mod tests {
         fs::write(&locked_zip, &good).unwrap();
         fs::write(&ok_other_zip, &good).unwrap();
 
+        assert_eq!(non_locked_zip_cap(&locked_zip), MAX_V2_ARCHIVE_BYTES);
+        assert_eq!(non_locked_zip_cap(&ok_other_zip), MAX_V1_ARCHIVE_BYTES);
+
         let mut locked_set = BTreeSet::new();
         locked_set.insert(locked_zip.clone());
         assert_eq!(audit_non_locked_zips(&dir, &locked_set).unwrap(), 1);
@@ -2448,5 +2537,178 @@ mod tests {
         assert!(audit_non_locked_zips(&dir, &locked_set)
             .unwrap_err()
             .contains("encrypted"));
+    }
+
+    #[test]
+    fn zip_security_rejects_unsupported_compression_method_and_disallowed_dirs() {
+        let mut bad_cd_method = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0,
+            0,
+        );
+        // LFH method is at offset 8..10; CD starts at 30 + name.len(), CD method at +10..+12
+        let name_len = b"Rules/2014/phb/book.manifest.json".len();
+        let cd_off = 30 + name_len;
+        bad_cd_method[8..10].copy_from_slice(&14u16.to_le_bytes()); // LZMA
+        bad_cd_method[cd_off + 10..cd_off + 12].copy_from_slice(&14u16.to_le_bytes());
+        assert!(parse_zip_central_directory(&bad_cd_method)
+            .unwrap_err()
+            .contains("unsupported ZIP compression method 14"));
+
+        let mut method_mismatch = build_minimal_zip(
+            b"Rules/2014/phb/book.manifest.json",
+            b"Rules/2014/phb/book.manifest.json",
+            0,
+            0,
+        );
+        method_mismatch[8..10].copy_from_slice(&8u16.to_le_bytes()); // LFH=DEFLATE, CD=STORE
+        assert!(parse_zip_central_directory(&method_mismatch)
+            .unwrap_err()
+            .contains("compression method mismatch"));
+
+        // Disallowed directory entry must fail whitelist audit
+        assert!(is_allowed_bundle_dir("Rules/2014/phb/index"));
+        assert!(!is_allowed_bundle_dir("Saves/2026-01-01"));
+        assert!(!is_allowed_bundle_dir("Adventures/demo/index/fixes"));
+        let dir = env::temp_dir().join(format!("talkdnd-dev-dirwl-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let _guard = TempDirGuard(dir.clone());
+        let bad_dir_zip = dir.join("bad-dir.zip");
+        let bad_dir = build_minimal_zip(b"Saves/secret/", b"Saves/secret/", 0, 0);
+        fs::write(&bad_dir_zip, &bad_dir).unwrap();
+        assert!(audit_zip_whitelist(&bad_dir_zip)
+            .unwrap_err()
+            .contains("disallowed archive directory"));
+    }
+
+    #[test]
+    fn m02_structured_non_array_and_reconciliation_negative_cases_fail() {
+        let root = env::temp_dir().join(format!("talkdnd-dev-m02-neg-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let v1_book = root.join("v1").join("Adventures").join("b1");
+        let v2_book = root.join("v2").join("Adventures").join("b1");
+        fs::create_dir_all(&v1_book).unwrap();
+        fs::create_dir_all(v2_book.join("index")).unwrap();
+        let _guard = TempDirGuard(root.clone());
+
+        let s1 = sha256_hex(b"img1");
+        let s2 = sha256_hex(b"img2");
+        let v1_manifest = format!(
+            r#"{{"schema_version":1,"id":"b1","slug":"b1","files":{{"index/img/p1.webp":{{"sha256":"{s1}","bytes":4}},"index/img/p2.webp":{{"sha256":"{s2}","bytes":4}}}},"images":[{{"id":"p0001-a1","page":1,"path":"index/img/p1.webp","visibility":"dm_only"}},{{"id":"p0002-pl","page":2,"path":"index/img/p2.webp","visibility":"player"}}]}}"#
+        );
+        fs::write(v1_book.join("book.manifest.json"), &v1_manifest).unwrap();
+
+        // 1. Missing v1 source
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}}],"player":null}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            reconcile_v1_baseline_trees(&root.join("v1"), &root.join("v2"))
+                .unwrap_err()
+                .contains("missing v1 source")
+        );
+
+        // 2. Mismatched legacy_sha256
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s2}"}}],"player":null}},{{"id":"p0002-h1","sources":[{{"page":2,"legacy_id":"p0002-pl","legacy_sha256":"{s2}"}}],"player":{{"id":"p0002-pl"}}}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            reconcile_v1_baseline_trees(&root.join("v1"), &root.join("v2"))
+                .unwrap_err()
+                .contains("legacy_sha256")
+        );
+
+        // 3. Mismatched source.page
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":9,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}}],"player":null}},{{"id":"p0002-h1","sources":[{{"page":2,"legacy_id":"p0002-pl","legacy_sha256":"{s2}"}}],"player":{{"id":"p0002-pl"}}}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            reconcile_v1_baseline_trees(&root.join("v1"), &root.join("v2"))
+                .unwrap_err()
+                .contains("source page")
+        );
+
+        // 4. Duplicate legacy_id
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}},{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}}],"player":null}},{{"id":"p0002-h1","sources":[{{"page":2,"legacy_id":"p0002-pl","legacy_sha256":"{s2}"}}],"player":{{"id":"p0002-pl"}}}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            reconcile_v1_baseline_trees(&root.join("v1"), &root.join("v2"))
+                .unwrap_err()
+                .contains("duplicate legacy_id")
+        );
+
+        // 5. Orphan/forged legacy_id not in v1 baseline
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}},{{"page":1,"legacy_id":"p0099-forged","legacy_sha256":"{s1}"}}],"player":null}},{{"id":"p0002-h1","sources":[{{"page":2,"legacy_id":"p0002-pl","legacy_sha256":"{s2}"}}],"player":{{"id":"p0002-pl"}}}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            reconcile_v1_baseline_trees(&root.join("v1"), &root.join("v2"))
+                .unwrap_err()
+                .contains("orphan legacy_id")
+        );
+
+        // 6. Missing public player ID
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}}],"player":null}},{{"id":"p0002-h1","sources":[{{"page":2,"legacy_id":"p0002-pl","legacy_sha256":"{s2}"}}],"player":null}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(
+            reconcile_v1_baseline_trees(&root.join("v1"), &root.join("v2"))
+                .unwrap_err()
+                .contains("public player ID")
+        );
+
+        // 7. Non-array sections in structured.json must be rejected
+        fs::write(
+            v2_book.join("index/b1.pages.md"),
+            "<a id=\"p1\"></a>\n# P1\n",
+        )
+        .unwrap();
+        let mut mobj = BTreeMap::new();
+        mobj.insert("id".to_string(), Json::Str("b1".to_string()));
+        mobj.insert("slug".to_string(), Json::Str("b1".to_string()));
+        mobj.insert("source_pages".to_string(), Json::Int(1));
+        fs::write(
+            v2_book.join("index/structured.json"),
+            r#"{"version":1,"book":"b1","source":{"content_digest":"abc"},"headings":{}}"#,
+        )
+        .unwrap();
+        assert!(verify_v2_structured_index(&v2_book, &mobj, "abc")
+            .unwrap_err()
+            .contains("headings must be array"));
+        fs::write(
+            v2_book.join("index/structured.json"),
+            r#"{"version":1,"book":"b1","source":{"content_digest":"abc"},"headings":[],"low_quality_pages":"bad"}"#,
+        )
+        .unwrap();
+        assert!(verify_v2_structured_index(&v2_book, &mobj, "abc")
+            .unwrap_err()
+            .contains("low_quality_pages must be array"));
     }
 }

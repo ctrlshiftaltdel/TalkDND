@@ -435,39 +435,58 @@ fn bundled_registry(
         let ov_v1 = load_overrides(root, &manifest.id)?;
         let mut entries = Vec::new();
         for a in &manifest.assets {
-            let (id, base_vis, kind_label) = match &a.player {
-                Some(perm) => {
-                    let demoted = if let Some(o) = ov.entries.iter().find(|o| o.id == perm.id) {
-                        let exact_match = o.renderer == perm.renderer
-                            && o.input_sha256 == perm.input_sha256
-                            && o.output_sha256 == perm.output_sha256;
-                        o.visibility == "dm" || !exact_match
-                    } else {
-                        ov_v1
-                            .entries
-                            .iter()
-                            .any(|o| o.id == perm.id && o.visibility.is_some())
-                    };
-                    (
-                        perm.id.clone(),
-                        if demoted { "dm" } else { "player" },
-                        format!("{}/{}", a.kind, perm.format),
-                    )
+            let push_entry =
+                |entries: &mut Vec<Entry>, id: String, visibility: &str, kind_label: String| {
+                    entries.push(Entry {
+                        id,
+                        img: a.path.clone(),
+                        page: a.page,
+                        kind: kind_label,
+                        caption: String::new(),
+                        area: String::new(),
+                        visibility: visibility.to_string(),
+                        crop: None,
+                        note: String::new(),
+                        missing: false,
+                    });
+                };
+
+            let permit_demoted = |perm: &crate::asset::visual::PlayerPermit| -> bool {
+                if let Some(o) = ov.entries.iter().find(|o| o.id == perm.id) {
+                    let exact_match = o.renderer == perm.renderer
+                        && o.input_sha256 == perm.input_sha256
+                        && o.output_sha256 == perm.output_sha256;
+                    o.visibility == "dm" || !exact_match
+                } else {
+                    ov_v1
+                        .entries
+                        .iter()
+                        .any(|o| o.id == perm.id && o.visibility.is_some())
                 }
-                None => (a.id.clone(), "dm", a.kind.clone()),
             };
-            entries.push(Entry {
-                id,
-                img: a.path.clone(),
-                page: a.page,
-                kind: kind_label,
-                caption: String::new(),
-                area: String::new(),
-                visibility: base_vis.to_string(),
-                crop: None,
-                note: String::new(),
-                missing: false,
-            });
+
+            if let Some(perm) = a.player.as_ref().filter(|p| p.id == a.id) {
+                let vis = if permit_demoted(perm) { "dm" } else { "player" };
+                push_entry(
+                    &mut entries,
+                    perm.id.clone(),
+                    vis,
+                    format!("{}/{}", a.kind, perm.format),
+                );
+                continue;
+            }
+
+            push_entry(&mut entries, a.id.clone(), "dm", a.kind.clone());
+
+            if let Some(perm) = &a.player {
+                let vis = if permit_demoted(perm) { "dm" } else { "player" };
+                push_entry(
+                    &mut entries,
+                    perm.id.clone(),
+                    vis,
+                    format!("{}/{}", a.kind, perm.format),
+                );
+            }
         }
         entries.sort_by(|a, b| (a.page, &a.id).cmp(&(b.page, &b.id)));
         return Ok(Some((
