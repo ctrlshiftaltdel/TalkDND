@@ -32,6 +32,7 @@ pub struct Registry {
 pub struct Entry {
     pub id: String,
     /// Image path relative to the book folder (`img/p0012-00.webp`).
+    #[serde(default)]
     pub img: String,
     #[serde(default)]
     pub page: u32,
@@ -336,6 +337,15 @@ pub fn load(dir: &Path) -> Result<Registry> {
     }
     serde_norway::from_str(&fs::read_to_string(&p)?)
         .with_context(|| format!("invalid {}", p.display()))
+}
+
+/// Load the effective handout registry for an index directory, preferring the
+/// verified managed manifest view (v1 or v2) over raw `index/handouts.yaml`.
+pub fn load_effective(root: &Path, dir: &Path) -> Result<Registry> {
+    if let Some((reg, _, _)) = bundled_registry(root, dir)? {
+        return Ok(reg);
+    }
+    load(dir)
 }
 
 fn store(dir: &Path, r: &Registry) -> Result<()> {
@@ -651,7 +661,7 @@ pub struct ShowOpts<'a> {
 
 fn image_of(dir: &Path, e: &Entry) -> Result<PathBuf> {
     let src = dir.join(&e.img);
-    if e.missing || !src.is_file() {
+    if e.missing || e.img.is_empty() || !src.is_file() {
         bail!(
             "handout {} has no image in this conversion ({}); reconvert the book (`pdf2md run`) and run `talkdnd handout build`",
             e.id,
@@ -1265,6 +1275,25 @@ mod tests {
         assert_eq!(e.note, "players need this");
         assert_eq!(e.img, "img/p0010-00.webp");
         let err = image_of(&d, e).unwrap_err().to_string();
+        assert!(err.contains("no image"), "{err}");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn load_accepts_v2_entries_without_img_and_image_of_fails_closed() {
+        let d = std::env::temp_dir().join(format!("handout-v2-no-img-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(
+            d.join(REGISTRY),
+            "book: candlekeep-mysteries\nentries:\n  - id: p0012-00\n    page: 12\n    kind: visual_prompt\n    visibility: dm\n",
+        )
+        .unwrap();
+        let reg = load(&d).unwrap();
+        assert_eq!(reg.entries.len(), 1);
+        assert_eq!(reg.entries[0].id, "p0012-00");
+        assert!(reg.entries[0].img.is_empty());
+        let err = image_of(&d, &reg.entries[0]).unwrap_err().to_string();
         assert!(err.contains("no image"), "{err}");
         let _ = fs::remove_dir_all(&d);
     }
