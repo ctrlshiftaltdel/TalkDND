@@ -180,6 +180,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
     let mut bundle_dir: Option<PathBuf> = None;
     let mut lock_override: Option<PathBuf> = None;
     let mut v1_lock_override: Option<PathBuf> = None;
+    let mut writeoffs_override: Option<PathBuf> = None;
     let mut talk_bin: Option<PathBuf> = None;
     let mut combat_bin: Option<PathBuf> = None;
 
@@ -200,6 +201,13 @@ pub fn run(args: &[String]) -> Result<u8, String> {
                     .ok_or_else(|| "missing value for --v1-lock".to_string())?;
                 v1_lock_override = Some(PathBuf::from(val));
             }
+            "--writeoffs" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "missing value for --writeoffs".to_string())?;
+                writeoffs_override = Some(PathBuf::from(val));
+            }
             "--talkdnd" => {
                 i += 1;
                 let val = args
@@ -216,7 +224,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             }
             flag if flag.starts_with('-') => {
                 return Err(format!(
-                    "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--v1-lock <file>] [--talkdnd <bin>] [--combat-sim <bin>] (unknown flag `{flag}`)"
+                    "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--v1-lock <file>] [--writeoffs <file>] [--talkdnd <bin>] [--combat-sim <bin>] (unknown flag `{flag}`)"
                 ));
             }
             pos => {
@@ -229,8 +237,12 @@ pub fn run(args: &[String]) -> Result<u8, String> {
         i += 1;
     }
 
+    if writeoffs_override.is_some() && v1_lock_override.is_none() {
+        return Err("--writeoffs requires --v1-lock".to_string());
+    }
+
     let dir = bundle_dir.ok_or_else(|| {
-        "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--v1-lock <file>] [--talkdnd <bin>] [--combat-sim <bin>]"
+        "usage: talkdnd-dev verify-bundle <dir> [--lock <file>] [--v1-lock <file>] [--writeoffs <file>] [--talkdnd <bin>] [--combat-sim <bin>]"
             .to_string()
     })?;
     if !dir.is_dir() {
@@ -394,10 +406,14 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             ],
             "talkdnd asset install all (v1 baseline)",
         )?;
-        let (reconciled_sources, preserved_public) =
-            reconcile_v1_baseline_trees(&v1_root, &iso_root)?;
+        let (reconciled_sources, preserved_public, audited_writeoffs) =
+            reconcile_v1_baseline_trees_with_writeoffs(
+                &v1_root,
+                &iso_root,
+                writeoffs_override.as_deref(),
+            )?;
         println!(
-            "v1 baseline reconciliation OK ({reconciled_sources} v1 sources reconciled, {preserved_public} public player IDs preserved)"
+            "v1 baseline reconciliation OK ({reconciled_sources} v1 sources reconciled, {audited_writeoffs} audited writeoffs, {preserved_public} public player IDs preserved)"
         );
     }
     println!("asset install + verify (--visual-report) OK");
@@ -1459,7 +1475,100 @@ fn collect_installed_book_dirs(root: &Path) -> Result<Vec<PathBuf>, String> {
 ///   `legacy_id` and `legacy_sha256` (zero dropped sources).
 /// - Every v1 public player ID is preserved in v2 `manifest.assets[*].player.id` in the
 ///   same book (100% public ID continuity).
+type WriteoffMap = BTreeMap<(String, String), (String, Option<i64>, String)>;
+
+fn parse_v1_writeoffs(path: &Path) -> Result<WriteoffMap, String> {
+    if !path.is_file() {
+        return Err(format!("writeoffs file not found: {}", path.display()));
+    }
+    let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let doc = json::parse_strict_json_bytes(&bytes)
+        .map_err(|e| format!("parse {}: {e}", path.display()))?;
+    let arr = match &doc {
+        Json::Arr(items) => items,
+        Json::Obj(obj) => obj
+            .get("writeoffs")
+            .and_then(Json::as_arr)
+            .ok_or_else(|| format!("{}: missing `writeoffs` array", path.display()))?,
+        _ => return Err(format!("{}: root must be object or array", path.display())),
+    };
+    let mut map = BTreeMap::new();
+    for (idx, item) in arr.iter().enumerate() {
+        let io = item
+            .as_obj()
+            .ok_or_else(|| format!("{}: writeoffs[{idx}] must be object", path.display()))?;
+        let book_id = io
+            .get("book_id")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("{}: writeoffs[{idx}] missing book_id", path.display()))?
+            .to_string();
+        let legacy_id = io
+            .get("legacy_id")
+            .and_then(Json::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("{}: writeoffs[{idx}] missing legacy_id", path.display()))?
+            .to_string();
+        let legacy_sha256 = io
+            .get("legacy_sha256")
+            .and_then(Json::as_str)
+            .filter(|s| visual::is_valid_sha(s))
+            .ok_or_else(|| {
+                format!(
+                    "{}: writeoffs[{idx}] (`{book_id}:{legacy_id}`) invalid legacy_sha256",
+                    path.display()
+                )
+            })?
+            .to_string();
+        let page = io.get("page").and_then(Json::as_i64);
+        if let Some(p) = page {
+            if p <= 0 {
+                return Err(format!(
+                    "{}: writeoffs[{idx}] (`{book_id}:{legacy_id}`) page must be positive",
+                    path.display()
+                ));
+            }
+        }
+        let reason = io
+            .get("reason")
+            .and_then(Json::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                format!(
+                    "{}: writeoffs[{idx}] (`{book_id}:{legacy_id}`) missing non-empty reason",
+                    path.display()
+                )
+            })?
+            .to_string();
+        let key = (book_id.clone(), legacy_id.clone());
+        if map.insert(key, (legacy_sha256, page, reason)).is_some() {
+            return Err(format!(
+                "{}: duplicate writeoff entry `{book_id}:{legacy_id}`",
+                path.display()
+            ));
+        }
+    }
+    Ok(map)
+}
+
+#[cfg(test)]
 fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize, usize), String> {
+    let (reconciled, public_ids, _) =
+        reconcile_v1_baseline_trees_with_writeoffs(v1_root, v2_root, None)?;
+    Ok((reconciled, public_ids))
+}
+
+fn reconcile_v1_baseline_trees_with_writeoffs(
+    v1_root: &Path,
+    v2_root: &Path,
+    writeoffs_path: Option<&Path>,
+) -> Result<(usize, usize, usize), String> {
+    let writeoffs = match writeoffs_path {
+        Some(p) => parse_v1_writeoffs(p)?,
+        None => BTreeMap::new(),
+    };
+
     let mut v1_sources: BTreeMap<(String, String), (String, Option<i64>)> = BTreeMap::new();
     let mut v1_public_ids: BTreeSet<(String, String)> = BTreeSet::new();
 
@@ -1551,8 +1660,44 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
         }
     }
 
+    for ((book_id, lid), (w_sha, w_page, _reason)) in &writeoffs {
+        let key = (book_id.clone(), lid.clone());
+        if v1_public_ids.contains(&key) {
+            return Err(format!(
+                "v1 baseline reconciliation failed: writeoff cannot remove v1 public player ID `{book_id}:{lid}`"
+            ));
+        }
+        if v2_legacy.contains_key(&key) {
+            return Err(format!(
+                "v1 baseline reconciliation failed: writeoff `{book_id}:{lid}` overlaps active v2 legacy source"
+            ));
+        }
+        let Some((expected_sha, expected_page)) = v1_sources.get(&key) else {
+            return Err(format!(
+                "v1 baseline reconciliation failed: orphan writeoff `{book_id}:{lid}` not found in v1 baseline"
+            ));
+        };
+        if !w_sha.eq_ignore_ascii_case(expected_sha) {
+            return Err(format!(
+                "v1 baseline reconciliation failed: writeoff `{book_id}:{lid}` legacy_sha256 `{w_sha}` != v1 `{expected_sha}`"
+            ));
+        }
+        if let Some(ep) = expected_page {
+            if *w_page != Some(*ep) {
+                return Err(format!(
+                    "v1 baseline reconciliation failed: writeoff `{book_id}:{lid}` page {:?} != v1 page {ep}",
+                    w_page
+                ));
+            }
+        }
+    }
+
     for ((book_id, iid), (expected_sha, expected_page)) in &v1_sources {
-        let Some((got_sha, got_page)) = v2_legacy.get(&(book_id.clone(), iid.clone())) else {
+        let key = (book_id.clone(), iid.clone());
+        if writeoffs.contains_key(&key) {
+            continue;
+        }
+        let Some((got_sha, got_page)) = v2_legacy.get(&key) else {
             return Err(format!(
                 "v1 baseline reconciliation failed: missing v1 source `{book_id}:{iid}` in v2 manifests"
             ));
@@ -1585,7 +1730,15 @@ fn reconcile_v1_baseline_trees(v1_root: &Path, v2_root: &Path) -> Result<(usize,
             ));
         }
     }
-    Ok((v1_sources.len(), v1_public_ids.len()))
+    if v2_legacy.len() + writeoffs.len() != v1_sources.len() {
+        return Err(format!(
+            "v1 baseline reconciliation failed: conservation mismatch (v2={} + writeoffs={} != v1={})",
+            v2_legacy.len(),
+            writeoffs.len(),
+            v1_sources.len()
+        ));
+    }
+    Ok((v1_sources.len(), v1_public_ids.len(), writeoffs.len()))
 }
 
 fn non_locked_zip_cap(zip_path: &Path) -> u64 {
@@ -2710,5 +2863,114 @@ mod tests {
         assert!(verify_v2_structured_index(&v2_book, &mobj, "abc")
             .unwrap_err()
             .contains("low_quality_pages must be array"));
+    }
+
+    #[test]
+    fn v1_reconciliation_with_audited_writeoffs_validates_partition_and_rejects_tampering() {
+        let root = env::temp_dir().join(format!("talkdnd-dev-wo-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let v1_book = root.join("v1").join("Adventures").join("b1");
+        let v2_book = root.join("v2").join("Adventures").join("b1");
+        fs::create_dir_all(&v1_book).unwrap();
+        fs::create_dir_all(v2_book.join("index")).unwrap();
+        let _guard = TempDirGuard(root.clone());
+
+        let s1 = sha256_hex(b"img1");
+        let s2 = sha256_hex(b"img2");
+        let s3 = sha256_hex(b"img3");
+        let v1_manifest = format!(
+            r#"{{"schema_version":1,"id":"b1","slug":"b1","files":{{"index/img/p1.webp":{{"sha256":"{s1}","bytes":4}},"index/img/p2.webp":{{"sha256":"{s2}","bytes":4}},"index/img/p3.webp":{{"sha256":"{s3}","bytes":4}}}},"images":[{{"id":"p0001-a1","page":1,"path":"index/img/p1.webp","visibility":"dm_only"}},{{"id":"p0002-pl","page":2,"path":"index/img/p2.webp","visibility":"player"}},{{"id":"p0003-wo","page":3,"path":"index/img/p3.webp","visibility":"dm_only"}}]}}"#
+        );
+        fs::write(v1_book.join("book.manifest.json"), &v1_manifest).unwrap();
+        fs::write(
+            v2_book.join("book.manifest.json"),
+            format!(
+                r#"{{"schema_version":2,"id":"b1","assets":[{{"id":"p0001-a1","sources":[{{"page":1,"legacy_id":"p0001-a1","legacy_sha256":"{s1}"}}],"player":null}},{{"id":"p0002-h1","sources":[{{"page":2,"legacy_id":"p0002-pl","legacy_sha256":"{s2}"}}],"player":{{"id":"p0002-pl"}}}}]}}"#
+            ),
+        )
+        .unwrap();
+
+        // 1. Valid audited writeoff passes exact partition (2 active + 1 writeoff == 3 v1)
+        let wo_path = root.join("writeoffs.json");
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":3,"reason":"writeoff_non_illustration"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            reconcile_v1_baseline_trees_with_writeoffs(
+                &root.join("v1"),
+                &root.join("v2"),
+                Some(&wo_path)
+            )
+            .unwrap(),
+            (3, 1, 1)
+        );
+
+        // 2. Tampered sha256 fails
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s1}","page":3,"reason":"writeoff_non_illustration"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(reconcile_v1_baseline_trees_with_writeoffs(
+            &root.join("v1"),
+            &root.join("v2"),
+            Some(&wo_path)
+        )
+        .unwrap_err()
+        .contains("legacy_sha256"));
+
+        // 3. Tampered page fails
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":9,"reason":"writeoff_non_illustration"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(reconcile_v1_baseline_trees_with_writeoffs(
+            &root.join("v1"),
+            &root.join("v2"),
+            Some(&wo_path)
+        )
+        .unwrap_err()
+        .contains("page"));
+
+        // 4. Overlap with active v2 source fails
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0001-a1","legacy_sha256":"{s1}","page":1,"reason":"dup"}},{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":3,"reason":"wo"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(reconcile_v1_baseline_trees_with_writeoffs(
+            &root.join("v1"),
+            &root.join("v2"),
+            Some(&wo_path)
+        )
+        .unwrap_err()
+        .contains("overlaps"));
+
+        // 5. Writeoff targeting a v1 public player ID fails
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0002-pl","legacy_sha256":"{s2}","page":2,"reason":"bad"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(reconcile_v1_baseline_trees_with_writeoffs(
+            &root.join("v1"),
+            &root.join("v2"),
+            Some(&wo_path)
+        )
+        .unwrap_err()
+        .contains("public player ID"));
     }
 }
