@@ -167,8 +167,10 @@ jobs:
       - name: Build talkdnd and combat-sim
         run: cargo build --package talkdnd --package combat-sim
 
-      - name: Verify bundled assets
-        run: cargo run --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+      - name: Verify bundled assets (v1 lock + synthetic dual-gen reconciliation)
+        run: |
+          cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+          cargo test --locked --package talkdnd-dev v1_reconciliation -- --nocapture
 
   contract-fixtures:
     name: contract-fixtures (${{ matrix.os }})
@@ -322,16 +324,17 @@ jobs:
           talk="$root/bin/talkdnd${exe}"
           csim="$root/bin/combat-sim${exe}"
 
-          # 1. Offline SRD bootstrap (5e-srd & 5.5e-srd) with zero PDFs and zero Python
+          # 1. Offline SRD bootstrap (5e-srd & 5.5e-srd): test BOTH default start and --no-pdf2md with zero PDFs and zero Python
           for pair in "5e-srd:2099-08-01" "5.5e-srd:2099-08-02"; do
             rs="${pair%%:*}"
             dt="${pair##*:}"
             "$talk" --root "$root" new --ruleset "$rs" --scope 0 --date "$dt" >/dev/null
+            "$talk" --root "$root" --save "${dt}-01" start >/dev/null
             "$talk" --root "$root" --save "${dt}-01" start --no-pdf2md >/dev/null
             "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | "$GREP" -F "content check: 0 error(s)" >/dev/null
           done
 
-          # 2. Offline v1 bundled assets install + verify + dual-edition FULL bootstrap
+          # 2. Offline v1 bundled assets install + verify + dual-edition FULL bootstrap (default start + --no-pdf2md)
           "$talk" --root "$root" asset install all --from-dir "$PWD/assets" >/dev/null
           "$talk" --root "$root" asset verify --visual-report --json | "$GREP" -F '"ok": true' >/dev/null
           "$talk" --root "$root" library scan >/dev/null
@@ -341,11 +344,56 @@ jobs:
           for pair in "5e-full:2099-08-03:full-2014-" "5.5e-full:2099-08-04:full-2024-"; do
             IFS=':' read -r rs dt pref <<< "$pair"
             "$talk" --root "$root" new --ruleset "$rs" --scope 0 --date "$dt" >/dev/null
+            "$talk" --root "$root" --save "${dt}-01" start >/dev/null
             "$talk" --root "$root" --save "${dt}-01" start --no-pdf2md >/dev/null
             "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content pack verify | "$GREP" -F "$pref" >/dev/null
             "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | "$GREP" -F "content check: 0 error(s)" >/dev/null
           done
-          echo "release-root clean bootstrap OK (SRD + v1 FULL, no PDFs, no Python)"
+          echo "release-root clean bootstrap OK (SRD + v1 FULL, default start + --no-pdf2md, no PDFs, no Python)"
+
+  acceptance-53eu:
+    name: acceptance-53eu (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build talkdnd and combat-sim
+        run: cargo build --locked --package talkdnd --package combat-sim
+
+      - name: Run Clean-Root 53-EU acceptance (bundled assets, zero filters)
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          git archive HEAD LetsPlay | tar -x -C "$stage"
+          root="$stage/LetsPlay"
+          # Clean release root has only Saves/README.md
+          find "$root/Saves" -mindepth 1 -maxdepth 1 ! -name 'README.md' -exec rm -rf {} +
+          mkdir -p "$root/bin" "$stage/bundled-assets"
+          exe=""
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            exe=".exe"
+          fi
+          cp "target/debug/talkdnd${exe}" "$root/bin/talkdnd${exe}"
+          cp "target/debug/combat-sim${exe}" "$root/bin/combat-sim${exe}"
+          cp "LetsPlay/assets-lock.json" "$stage/bundled-assets/assets-lock.json"
+          cp assets/*.zip "$stage/bundled-assets/"
+          unset TALKDND_ACCEPT_ONLY TALKDND_ACCEPT_KEEP TALKDND_ACCEPT_FULL_PACKS
+          TALKDND_ACCEPT_ROOT="$root" \
+          TALKDND_ACCEPT_BUNDLED_ASSETS="$stage/bundled-assets" \
+            cargo test --locked --package talkdnd-dev --test acceptance -- --ignored --nocapture
 
   pdf2md:
     name: pdf2md (${{ matrix.os }})

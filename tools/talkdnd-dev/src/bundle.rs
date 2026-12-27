@@ -1484,14 +1484,28 @@ fn parse_v1_writeoffs(path: &Path) -> Result<WriteoffMap, String> {
     let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let doc = json::parse_strict_json_bytes(&bytes)
         .map_err(|e| format!("parse {}: {e}", path.display()))?;
-    let arr = match &doc {
-        Json::Arr(items) => items,
-        Json::Obj(obj) => obj
-            .get("writeoffs")
-            .and_then(Json::as_arr)
-            .ok_or_else(|| format!("{}: missing `writeoffs` array", path.display()))?,
-        _ => return Err(format!("{}: root must be object or array", path.display())),
-    };
+    let obj = doc
+        .as_obj()
+        .ok_or_else(|| format!("{}: root must be JSON object", path.display()))?;
+    if obj.get("schema_version").and_then(Json::as_i64) != Some(1) {
+        return Err(format!("{}: schema_version must be 1", path.display()));
+    }
+    let arr = obj
+        .get("writeoffs")
+        .and_then(Json::as_arr)
+        .ok_or_else(|| format!("{}: missing `writeoffs` array", path.display()))?;
+    if let Some(tw_val) = obj.get("total_writeoffs") {
+        let tw = tw_val
+            .as_i64()
+            .ok_or_else(|| format!("{}: total_writeoffs must be integer", path.display()))?;
+        if tw != arr.len() as i64 {
+            return Err(format!(
+                "{}: total_writeoffs ({tw}) != writeoffs.len() ({})",
+                path.display(),
+                arr.len()
+            ));
+        }
+    }
     let mut map = BTreeMap::new();
     for (idx, item) in arr.iter().enumerate() {
         let io = item
@@ -1520,15 +1534,24 @@ fn parse_v1_writeoffs(path: &Path) -> Result<WriteoffMap, String> {
                 )
             })?
             .to_string();
-        let page = io.get("page").and_then(Json::as_i64);
-        if let Some(p) = page {
-            if p <= 0 {
-                return Err(format!(
-                    "{}: writeoffs[{idx}] (`{book_id}:{legacy_id}`) page must be positive",
-                    path.display()
-                ));
+        let page = match io.get("page") {
+            None | Some(Json::Null) => None,
+            Some(v) => {
+                let p = v.as_i64().ok_or_else(|| {
+                    format!(
+                        "{}: writeoffs[{idx}] (`{book_id}:{legacy_id}`) page must be positive integer",
+                        path.display()
+                    )
+                })?;
+                if p <= 0 {
+                    return Err(format!(
+                        "{}: writeoffs[{idx}] (`{book_id}:{legacy_id}`) page must be positive",
+                        path.display()
+                    ));
+                }
+                Some(p)
             }
-        }
+        };
         let reason = io
             .get("reason")
             .and_then(Json::as_str)
@@ -2972,5 +2995,62 @@ mod tests {
         )
         .unwrap_err()
         .contains("public player ID"));
+
+        // 6. Strict writeoffs schema validation (m1): bare array, bad schema_version,
+        // total_writeoffs mismatch, and non-integer/non-positive page must all fail
+        fs::write(
+            &wo_path,
+            format!(
+                r#"[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":3,"reason":"wo"}}]"#
+            ),
+        )
+        .unwrap();
+        assert!(parse_v1_writeoffs(&wo_path)
+            .unwrap_err()
+            .contains("root must be JSON object"));
+
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":2,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":3,"reason":"wo"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(parse_v1_writeoffs(&wo_path)
+            .unwrap_err()
+            .contains("schema_version must be 1"));
+
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"total_writeoffs":99,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":3,"reason":"wo"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(parse_v1_writeoffs(&wo_path)
+            .unwrap_err()
+            .contains("total_writeoffs"));
+
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"total_writeoffs":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":"3","reason":"wo"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(parse_v1_writeoffs(&wo_path)
+            .unwrap_err()
+            .contains("page must be positive integer"));
+
+        fs::write(
+            &wo_path,
+            format!(
+                r#"{{"schema_version":1,"total_writeoffs":1,"writeoffs":[{{"book_id":"b1","legacy_id":"p0003-wo","legacy_sha256":"{s3}","page":0,"reason":"wo"}}]}}"#
+            ),
+        )
+        .unwrap();
+        assert!(parse_v1_writeoffs(&wo_path)
+            .unwrap_err()
+            .contains("page must be positive"));
     }
 }
