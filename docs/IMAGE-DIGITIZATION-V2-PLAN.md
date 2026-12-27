@@ -214,14 +214,14 @@ verified book + exact permit + matching override
 |---|---|---|---|
 | 6A 盘点和冻结 | 资产负责人接收 15 PDF、8 v1 包及旧锁、7 样本、Plan A | 15 本原件 H 清单、全页台账、原始 ID/引用快照、裁切工单、分层计数、双读契约、合成正反例、重估预算 | 15/15、3,856+767 页对账，1,698 项来源、14 个公开 ID、15 个索引疑点均有责任人。B2 计数和 C1 引用差异有核查计划。Actions 三平台 v1 及负例基线可重放 |
 | 6B 契约与试产 | CLI、dev 和制作负责人用 6A 冻结字段，私有试做 MM25、Keys、WDH、CoS、CM 相关页 | 双读、升级事务、确定性渲染、四类数据验证、查图和防剧透测试，7 样本修订稿及投影 H、首轮体积和吞吐 | 7/7 独立复核，A2/C2 关单，B1/B2 负例拒绝、修订版几何达标，C1 无悬边。公开 CI 使用等价合成样本，三平台全绿。达不到则保图重估，禁止切正式锁 |
-| 6C 全量与候选 | 制作团队按优先级跑 P0–P6，维护者复核 13 棵书树 | 8 新 ZIP、候选锁、6 pack、所有旧 ID 去向、14 玩家兼容用例、双构建报告、分包质量表 | §4 所有硬门禁通过。三平台跑两代 verify-bundle、升级故障与回退、无 PDF 游玩和 53-EU。旧包与在用锁不变。候选锁在隔离根生成或由 CI 从候选元数据重建并与已审核的锁 H 比较，严禁放到 assets/ |
-| 6D 发布与观察 | 发布负责人接收已验候选和实际 SHA | 先归档、后 URL 核验、再合正式锁和兼容程序，发布说明、WebDND 合同测试报告、回退演练及删源决议 | 同一候选字节在最终主分支 URL、程序包锁、离线安装和三平台重跑一致。观察期无未结阻断项。删源另按 §5.3 决定 |
+| 6C 全量与候选 | 制作团队按优先级跑 P0–P6，维护者复核 13 棵书树 | 8 新 ZIP、候选锁、6 pack、所有旧 ID 去向、14 玩家兼容用例、双构建报告、分包质量表 | §4 所有硬门禁通过；旧包与在用锁不变；候选锁在隔离根生成、严禁写入 `assets/` 或公开仓库。因本仓库为公开仓且 6C 严禁提前发布真实书页/候选包，**6C 阶段门禁分为两层**：(a) 三平台 GitHub Actions 全绿验证在用 v1（`verify-bundle` / `release-root` / `53-EU`）与合成 v2 契约/升级故障回退/跨平台 `visual-golden` / `v1_reconciliation`；(b) 本地完全隔离根全量实测真实 554-entry 候选 v2 的混放 16 包双代 `verify-bundle`（含 `--v1-lock` 与 `--writeoffs`）、真实 v1→v2 升级/故障注入精确回滚/修改保护/干净根回退 v1、断网零 Python `BA-01..BA-09` 与 Clean-Root `53-EU`（`53/0/0`）。真实 v2 归档的三平台双代矩阵与 `BA-10` 远端 URL 回读列为 **6D 切锁发布前阻断门禁** |
+| 6D 发布与观察 | 发布负责人接收已验候选和实际 SHA | 先归档、后 URL 核验、再合正式锁和兼容程序，发布说明、WebDND 合同测试报告、回退演练及删源决议 | 同一候选字节在最终主分支 URL、程序包锁、离线安装和三平台真实双代矩阵（保留 `LetsPlay/assets-lock-v1.json`、双轮 `verify-bundle` 含 `--v1-lock`/`--writeoffs`、真实升级回退、无 PDF `release-root`、真实 v2 `53-EU`）全部一致并全绿后方可合入 `main` 与发布 Release。观察期无未结阻断项。删源另按 §5.3 决定 |
 
 **始终执行的仓库红线**。LetsPlay/AGENTS.md 当前 150 行，最多 150 行，补充文档放游玩根内 docs/。tools/combat-sim/src 当前可写文件数 0，全程不编辑、不解锁。Git 不保存 Unix 写位，Actions 新检出后先设置只读（Unix 清所有写位，Windows 设 ReadOnly），再在构建前后逐文件检查、对基准 commit 比对源码零差异。talkdnd-dev 外部依赖 0，cargo metadata 检查 dependencies 为空，deny.toml 不变、cargo deny check 通过。无 LFS、无新增未批准依赖、不弱化任何测试。STATE_SCHEMA_VERSION=1、主存档 10、Linux ext4 协议档 11、CharFile.version 1/2 不变。资产命令不写 Saves/，玩家主动发牌仅沿用现有记录结构。保护所有个人存档、手工 FULL、rulings 与自导入书。主 Release 仍由 git archive HEAD LetsPlay 和两个玩家二进制构建，禁止把 assets/、授权散件、源 PDF 或私有材料放入程序包。
 
 ### 5.2 GitHub Actions 验收
 
-只允许 GitHub 托管 Actions，矩阵 **ubuntu-latest / windows-latest / macos-15**，fail-fast=false。沿用 .github/workflows/ci.yml 的 lint、test、verify-bundle、pdf2md，新增 upgrade、visual-golden、release-root 作业。build-artifacts.yml 已使用 macos-15，release.yml 的 macos-latest 在实施时同步固定为 macos-15。禁止真实/远端测试机、SSH、自托管 runner 或以本地单平台代替矩阵。私有离线制作与人审只提交核销汇总，不在 CI 暴露 PDF、真实样本、完整 stdout、缓存或未发布正文。CI 仅消费允许发布的归档和合成夹具。
+只允许 GitHub 托管 Actions，矩阵 **ubuntu-latest / windows-latest / macos-15**，fail-fast=false。沿用 .github/workflows/ci.yml 的 lint、test、verify-bundle、pdf2md，新增 upgrade、visual-golden、release-root 作业。build-artifacts.yml 已使用 macos-15，release.yml 的 macos-latest 在实施时同步固定为 macos-15。禁止真实/远端测试机、SSH、自托管 runner 或以本地单平台代替矩阵。私有离线制作与人审只提交核销汇总，不在 CI 暴露 PDF、真实样本、完整 stdout、缓存或未发布正文。CI 仅消费允许发布的归档和合成夹具。**分阶段执行约定（公开仓隔离修订）**：在 6C 获准归档切锁前，CI 在三平台消费在用 v1 归档与合成 v2 夹具（真实 554-entry 候选 v2 的全量双代验收与 Clean-Root `53-EU` 在本地隔离根完成并留证）；进入 6D 发布分支归档真实 `-v2.zip`、保留 `LetsPlay/assets-lock-v1.json` 与经准许的核销表后，三平台 CI 必须自动激活双轮 `verify-bundle`（v1 锁 + v2 锁配 `--v1-lock`/`--writeoffs`）及真实 v2 `release-root`/`53-EU` 并全绿，未全绿严禁合并 `main` 或发布 Release。
 
 | ID | 在三个 OS 各自执行 | 通过判据 |
 |---|---|---|

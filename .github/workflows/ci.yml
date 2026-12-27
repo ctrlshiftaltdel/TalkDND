@@ -167,9 +167,31 @@ jobs:
       - name: Build talkdnd and combat-sim
         run: cargo build --package talkdnd --package combat-sim
 
-      - name: Verify bundled assets (v1 lock + synthetic dual-gen reconciliation)
+      - name: Verify bundled assets (active lock + Phase 6D dual-gen cutover + synthetic reconciliation)
+        shell: bash
         run: |
-          cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+          set -euo pipefail
+          echo "=== Input SHA-256 Digest Binding (OS=${{ matrix.os }}, commit=${{ github.sha }}) ==="
+          if command -v sha256sum >/dev/null 2>&1; then
+            HASH_CMD="sha256sum"
+          else
+            HASH_CMD="shasum -a 256"
+          fi
+          $HASH_CMD LetsPlay/assets-lock.json assets/talkdnd-assets-*.zip
+          if [ -f LetsPlay/assets-lock-v1.json ]; then
+            $HASH_CMD LetsPlay/assets-lock-v1.json
+            echo "=== Dual-gen cutover detected: verifying preserved v1 lock ==="
+            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock-v1.json
+            WRITEOFFS_ARGS=()
+            if [ -f LetsPlay/assets-v1-writeoffs.json ]; then
+              $HASH_CMD LetsPlay/assets-v1-writeoffs.json
+              WRITEOFFS_ARGS=(--writeoffs LetsPlay/assets-v1-writeoffs.json)
+            fi
+            echo "=== Dual-gen cutover detected: verifying active v2 lock against v1 baseline ==="
+            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json --v1-lock LetsPlay/assets-lock-v1.json "${WRITEOFFS_ARGS[@]}"
+          else
+            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
+          fi
           cargo test --locked --package talkdnd-dev v1_reconciliation -- --nocapture
 
   contract-fixtures:
