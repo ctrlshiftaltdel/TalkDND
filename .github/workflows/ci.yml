@@ -178,17 +178,14 @@ jobs:
             HASH_CMD="shasum -a 256"
           fi
           $HASH_CMD LetsPlay/assets-lock.json assets/talkdnd-assets-*.zip
-          if [ -f LetsPlay/assets-lock-v1.json ]; then
-            $HASH_CMD LetsPlay/assets-lock-v1.json
-            echo "=== Dual-gen cutover detected: verifying preserved v1 lock ==="
-            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock-v1.json
-            WRITEOFFS_ARGS=()
-            if [ -f LetsPlay/assets-v1-writeoffs.json ]; then
-              $HASH_CMD LetsPlay/assets-v1-writeoffs.json
-              WRITEOFFS_ARGS=(--writeoffs LetsPlay/assets-v1-writeoffs.json)
-            fi
-            echo "=== Dual-gen cutover detected: verifying active v2 lock against v1 baseline ==="
-            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json --v1-lock LetsPlay/assets-lock-v1.json "${WRITEOFFS_ARGS[@]}"
+          if grep -Fq -- '-v2.zip' LetsPlay/assets-lock.json; then
+            test -f assets/assets-lock-v1.json || { echo "ERROR: active v2 lock requires assets/assets-lock-v1.json" >&2; exit 1; }
+            test -f assets/assets-v1-writeoffs.json || { echo "ERROR: active v2 lock requires assets/assets-v1-writeoffs.json" >&2; exit 1; }
+            $HASH_CMD assets/assets-lock-v1.json assets/assets-v1-writeoffs.json
+            echo "=== Dual-gen cutover active: verifying preserved v1 lock ==="
+            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock assets/assets-lock-v1.json
+            echo "=== Dual-gen cutover active: verifying active v2 lock against v1 baseline + writeoffs ==="
+            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json --v1-lock assets/assets-lock-v1.json --writeoffs assets/assets-v1-writeoffs.json
           else
             cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
           fi
@@ -294,6 +291,65 @@ jobs:
           cargo test --locked --package talkdnd --test visual_v2_phase6b fault_injection_v1_to_v2_upgrade_rolls_back_and_recovers_cleanly -- --nocapture
           cargo test --locked --package talkdnd --test visual_v2_phase6b r1_b1_v1_demote_upgrade_to_v2_stays_blocked_and_corrupt_v1_override_errors -- --nocapture
 
+      - name: Build talkdnd for production upgrade/rollback verification
+        run: cargo build --locked --package talkdnd
+
+      - name: Production v1 -> v2 upgrade, fault-injection rollback, recovery, and clean-root v1 rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f assets/assets-lock-v1.json
+          exe=""
+          if [ "${RUNNER_OS:-}" = "Windows" ]; then
+            exe=".exe"
+          fi
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+
+          # 1. Stage clean root with production v1 lock and install production v1 archives
+          mkdir -p "$stage/upg"
+          git archive HEAD LetsPlay | tar -x -C "$stage/upg"
+          root="$stage/upg/LetsPlay"
+          mkdir -p "$root/bin"
+          cp "target/debug/talkdnd${exe}" "$root/bin/talkdnd${exe}"
+          talk="$root/bin/talkdnd${exe}"
+          cp assets/assets-lock-v1.json "$root/assets-lock.json"
+
+          "$talk" --root "$root" asset install adventure-candlekeep-mysteries --from-dir "$PWD/assets" >/dev/null
+          "$talk" --root "$root" asset install adventure-keys-from-the-golden-vault --from-dir "$PWD/assets" >/dev/null
+          v1_report="$("$talk" --root "$root" asset verify --visual-report --json)"
+          echo "$v1_report" | grep -F '"ok": true' >/dev/null
+          echo "$v1_report" | grep -F '"incomplete_tx": false' >/dev/null
+
+          # 2. Switch lock to production v2, inject mid-commit fault, assert failure & clean rollback/recovery
+          cp LetsPlay/assets-lock.json "$root/assets-lock.json"
+          if TALKDND_ASSET_TEST_FAIL_AFTER_MOVES=1 "$talk" --root "$root" asset install adventure-candlekeep-mysteries --from-dir "$PWD/assets" >/dev/null 2>&1; then
+            echo "ERROR: expected fault-injected v1->v2 upgrade to fail" >&2
+            exit 1
+          fi
+
+          # 3. Recover incomplete tx and complete clean production v1 -> v2 upgrade
+          "$talk" --root "$root" asset install adventure-candlekeep-mysteries --from-dir "$PWD/assets" >/dev/null
+          "$talk" --root "$root" asset install adventure-keys-from-the-golden-vault --from-dir "$PWD/assets" >/dev/null
+          v2_report="$("$talk" --root "$root" asset verify --visual-report --json)"
+          echo "$v2_report" | grep -F '"ok": true' >/dev/null
+          echo "$v2_report" | grep -F '"incomplete_tx": false' >/dev/null
+          echo "$v2_report" | grep -F '"2026.12.26-v2"' >/dev/null
+
+          # 4. Clean-root v1 rollback verification (preserved v1 archive installable from co-located 16-zip assets/)
+          mkdir -p "$stage/rb"
+          git archive HEAD LetsPlay | tar -x -C "$stage/rb"
+          rb_root="$stage/rb/LetsPlay"
+          mkdir -p "$rb_root/bin"
+          cp "target/debug/talkdnd${exe}" "$rb_root/bin/talkdnd${exe}"
+          cp assets/assets-lock-v1.json "$rb_root/assets-lock.json"
+          "$rb_root/bin/talkdnd${exe}" --root "$rb_root" asset install adventure-candlekeep-mysteries --from-dir "$PWD/assets" >/dev/null
+          rb_report="$("$rb_root/bin/talkdnd${exe}" --root "$rb_root" asset verify --visual-report --json)"
+          echo "$rb_report" | grep -F '"ok": true' >/dev/null
+          echo "$rb_report" | grep -F '"incomplete_tx": false' >/dev/null
+          echo "$rb_report" | grep -F '"2026.12.24-v1"' >/dev/null
+          echo "production v1->v2 upgrade, fault-injection rollback, recovery, and clean-root v1 rollback OK"
+
   release-root:
     name: release-root (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -314,7 +370,7 @@ jobs:
       - name: Build talkdnd and combat-sim
         run: cargo build --locked --package talkdnd --package combat-sim
 
-      - name: Verify clean release-root bootstrap (SRD + v1 bundled assets, no PDFs, no Python)
+      - name: Verify clean release-root bootstrap (SRD + active v2 bundled assets, no PDFs, no Python)
         shell: bash
         run: |
           set -euo pipefail
@@ -356,7 +412,7 @@ jobs:
             "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | "$GREP" -F "content check: 0 error(s)" >/dev/null
           done
 
-          # 2. Offline v1 bundled assets install + verify + dual-edition FULL bootstrap (default start + --no-pdf2md)
+          # 2. Offline active v2 bundled assets install + verify + dual-edition FULL bootstrap (default start + --no-pdf2md)
           "$talk" --root "$root" asset install all --from-dir "$PWD/assets" >/dev/null
           "$talk" --root "$root" asset verify --visual-report --json | "$GREP" -F '"ok": true' >/dev/null
           "$talk" --root "$root" library scan >/dev/null
@@ -371,7 +427,7 @@ jobs:
             "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content pack verify | "$GREP" -F "$pref" >/dev/null
             "$csim" --campaign "$root/Saves/${dt}-01/combat/campaign.yaml" content check | "$GREP" -F "content check: 0 error(s)" >/dev/null
           done
-          echo "release-root clean bootstrap OK (SRD + v1 FULL, default start + --no-pdf2md, no PDFs, no Python)"
+          echo "release-root clean bootstrap OK (SRD + v2 FULL, default start + --no-pdf2md, no PDFs, no Python)"
 
   acceptance-53eu:
     name: acceptance-53eu (${{ matrix.os }})

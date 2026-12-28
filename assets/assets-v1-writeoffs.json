@@ -1,0 +1,540 @@
+{
+  "schema_version": 1,
+  "batch": "6C-4",
+  "generated_at": "2026-12-27T09:25:58.972883+00:00",
+  "total_writeoffs": 76,
+  "writeoffs": [
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0070-00",
+      "legacy_sha256": "584d4e2274ed6fe06c5d4748f554ef6665268960355687579cada38cf5c80072",
+      "page": 70,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0085-a2",
+      "legacy_sha256": "1a1225aee2afb45b521e04be497711b1dec5f1b7cc503bf23e232a1b130e5ec4",
+      "page": 85,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0097-01",
+      "legacy_sha256": "927ad0c347ed34933189209038e020f6c48feeb390990142b65eea4cdf4c01b4",
+      "page": 97,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0114-a1",
+      "legacy_sha256": "94e1527cbf7f939336c559bc9b15b8cf5e89666d4e8b67ee7c94ae7927f63cc7",
+      "page": 114,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0116-a1",
+      "legacy_sha256": "af80fabe527e979b0cdd7ce37ebf43b09da6cdfc1ee183378a5334412d604a39",
+      "page": 116,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0121-a1",
+      "legacy_sha256": "e1a0f899421b1e2a2e8081d5e2d90acce5064cc88ae8c01c8bf4f2f657062f2e",
+      "page": 121,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0123-a1",
+      "legacy_sha256": "279ca7db828ca6a5c0fcadbb9e088d151ff54ea510f7866ffa042de5ce21a574",
+      "page": 123,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0125-a1",
+      "legacy_sha256": "1ee7ef7831cacaf421288faa8d523e4f82fb3de749b0e7c74d2eab6543f0842b",
+      "page": 125,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0128-a3",
+      "legacy_sha256": "02d0819a9d3184989ff1dd886426ae2d080c9a092c3ee1c0906f7e19965182f8",
+      "page": 128,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0129-a1",
+      "legacy_sha256": "b421f4aba1f959459a62c8e34e6d6ed03ab690524bfe33012469ebf3437bbb5a",
+      "page": 129,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0132-a1",
+      "legacy_sha256": "bc0216b3608f3729fe8d33ced9bb40a87dbc3f7bc9b7e24ff65f0d854027e0d5",
+      "page": 132,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0136-a1",
+      "legacy_sha256": "cdf08eb76f508484f5e244eb6c80d2a79e86793ae5d6544c11f7eff46049b5b8",
+      "page": 136,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0138-a1",
+      "legacy_sha256": "ab13f4675660afdc82e099575dec052e3686047278d60ea1a4e66ff8103f7935",
+      "page": 138,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0151-00",
+      "legacy_sha256": "0f2c8efa9803e992a5a2c14ad6fb73011992c137e0a25092eb5aeb1f1b4c57e1",
+      "page": 151,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0154-00",
+      "legacy_sha256": "2cc49b750dff47dba0cbf74959d89fe55c4048435b76f5c53cada28f9b02bdf9",
+      "page": 154,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0154-a1",
+      "legacy_sha256": "371ea1c9a8072f0d9629561b056949464f0c494df82e51a1367fb6c575818551",
+      "page": 154,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0154-a2",
+      "legacy_sha256": "3cf249ba13242aea983758639061a6255b9399eff494f287b6aab866c093c93d",
+      "page": 154,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0160-a1",
+      "legacy_sha256": "ab865ab3fc1044695c7976f33029bc795832044ec6ea707bbb97418df692ddf9",
+      "page": 160,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0161-a1",
+      "legacy_sha256": "5f8fcf83c5f24f5c7f0b4f23cc79acc9b84ff6ad81126210e3d9d0c05f0e6cb1",
+      "page": 161,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0166-a1",
+      "legacy_sha256": "62ec3faea5fa12efa1a9d7f5bbac12f668ad84a8e9cfcec99c84b155bd369d09",
+      "page": 166,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0168-a1",
+      "legacy_sha256": "161dbe0f11d8cc6852fa397ad3a2e04b0d24775eb4c76d29162d59aaee66fb0c",
+      "page": 168,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0172-00",
+      "legacy_sha256": "b3ad50837a0c14e76d3cc0e326bdc28b315673f03a3dad0f4313e9bcabfa523e",
+      "page": 172,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0179-a1",
+      "legacy_sha256": "08d62d80351e63658761f7b5e78fe47c8d0e023e466f3e953de489c6d972dfe5",
+      "page": 179,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0185-a1",
+      "legacy_sha256": "99704756b58d461a33c96291e5ec0a202f25d12f5a144d2b66a74c218b1385fb",
+      "page": 185,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0204-a1",
+      "legacy_sha256": "aa519f1a3e2d90ffb3995c3bc9cbe72a0c0527d7e283f84972c9dc772391bc60",
+      "page": 204,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-candlekeep-mysteries",
+      "legacy_id": "p0214-a1",
+      "legacy_sha256": "7f05d85a7a79f7a3a6b434ce2fbb5ab09bbcbf1ff9131fa03a0610837c68a8a0",
+      "page": 214,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0002",
+      "legacy_sha256": "1f25df27782092d674da9537c9fe3f54d43a8ce7636b5bb6e4bcdf0aa3851c4a",
+      "page": 2,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0003",
+      "legacy_sha256": "ff7b87946e705b6a1d22fce6c83eee6d3efb47fcf7de9a6cbe0e78f5266c3fa0",
+      "page": 3,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0004",
+      "legacy_sha256": "700c24db85aac5197b11eca1f45d8ab698f0dfcb32204bbbbfafe9f4856c7083",
+      "page": 4,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0027-00",
+      "legacy_sha256": "cd085f5ffcf72155273fb805a561899bd0c3cdde07cf09a7576522c873c0accb",
+      "page": 27,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0261",
+      "legacy_sha256": "6e13777bbc801cb44db07374b876cb6382f27819d10e3a37f7c90dcbc2f74d76",
+      "page": 261,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0262",
+      "legacy_sha256": "28ea5e420d9444088c812bee5064e3d63f4baded27ed628476fd447c63a9f204",
+      "page": 262,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0263",
+      "legacy_sha256": "ceeb1a5ed94bfbe659a2f8137fdb50817f5f415d9504354c8680d467030e64c8",
+      "page": 263,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-curse-of-strahd",
+      "legacy_id": "p0263-00",
+      "legacy_sha256": "85c7a5572859ce0ae48da011cafd8ee05588051d548fda02c46dcc126a4be560",
+      "page": 263,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0019",
+      "legacy_sha256": "580f1dd04bbaee00463724c5f8b3abc0a8d92c99f3ae2b8d747e308b18e9853c",
+      "page": 19,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0026-00",
+      "legacy_sha256": "97c177d5f580ea1f2cd9e2877df8fd09580a3ce11c23cbce198bc1a86ccd124c",
+      "page": 26,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0035-00",
+      "legacy_sha256": "49a775eaf56b634f0c4d2c4c03d2eefa922624b70a948a7b996cc4369638a817",
+      "page": 35,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0074-00",
+      "legacy_sha256": "1b632a7beee1c7e29d8f597402632ef508ed6fe33a2b1b8c40f08c2a5833923e",
+      "page": 74,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0076-a1",
+      "legacy_sha256": "13d9f5ac399a55eea987da9d332f7ef48a1f9eac6b81684bdabfb8f62d46e0db",
+      "page": 76,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0094-a1",
+      "legacy_sha256": "430013340fb33b749a2483bdc0ff7dec96ea7ea94826f89639228833060e2b3e",
+      "page": 94,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0107-a1",
+      "legacy_sha256": "93c72d3436c23f37709e951ae59f2227f1a4394da6db9258a499f2bb72821881",
+      "page": 107,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0109-a1",
+      "legacy_sha256": "46125295e5509a4b36e0c732ee2fe95ffa562ea3c9d7437ec593265bfce78282",
+      "page": 109,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0166",
+      "legacy_sha256": "580f1dd04bbaee00463724c5f8b3abc0a8d92c99f3ae2b8d747e308b18e9853c",
+      "page": 166,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0180-a1",
+      "legacy_sha256": "ea560bc999266d6e529972f6d3bf4581430ee632a6e7fd38e9abb363f6bbab39",
+      "page": 180,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0202-00",
+      "legacy_sha256": "328fa6e618c7d59ffae0e3411c66ca57bca048923787a032eda87b0abfb6c0a5",
+      "page": 202,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0205-a1",
+      "legacy_sha256": "a8bf1f1f8e7e27e1d31052f77aad8bc870e7cecbc1c56ad0e8146bf35d2c44ec",
+      "page": 205,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0210",
+      "legacy_sha256": "580f1dd04bbaee00463724c5f8b3abc0a8d92c99f3ae2b8d747e308b18e9853c",
+      "page": 210,
+      "reason": "6C-2b-T3-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0240-a1",
+      "legacy_sha256": "8e75419d2c6e2add2ef0d8f08b335b3012d4ca7939bdf90c0f0abd744550df0a",
+      "page": 240,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0265-a1",
+      "legacy_sha256": "2fdd8b908506e31df9f870e02922f0fafc93f766ee361287c097ab389f1821e8",
+      "page": 265,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-journeys-through-the-radiant-citadel",
+      "legacy_id": "p0275-a1",
+      "legacy_sha256": "85c62d76a2bae9b276dace7c09e8edbea6f156f81c0c41ab8017849c8db67f3a",
+      "page": 275,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-keys-from-the-golden-vault",
+      "legacy_id": "p0027-01",
+      "legacy_sha256": "c946e831783e69d8a411341841efe155b3843fe134b5445330a9387459114a4a",
+      "page": 27,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-keys-from-the-golden-vault",
+      "legacy_id": "p0043-00",
+      "legacy_sha256": "4055c03f6cd05b3ed31b16beb75811791b5c0a0544938a7e0d9aee4c992121ef",
+      "page": 43,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-keys-from-the-golden-vault",
+      "legacy_id": "p0050-01",
+      "legacy_sha256": "92ba3dfe06abcfc6338e078a7c6d7b4e3aa75f489fdb4e94489cf208b1c060b1",
+      "page": 50,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-storm-kings-thunder",
+      "legacy_id": "p0006-00",
+      "legacy_sha256": "4ba9a4a97b5bc73bbc6f50e98620694c46d4058ee71a1b0285f94068115d4ad7",
+      "page": 6,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "adventure-the-wild-beyond-the-witchlight",
+      "legacy_id": "p0148-a1",
+      "legacy_sha256": "8d8bb432d0a099fc4f40bfdab1e20a7615c70e28a131ac86d0084dce0acc2ebe",
+      "page": 148,
+      "reason": "6C-2b-T1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-dmg",
+      "legacy_id": "p0095-00",
+      "legacy_sha256": "4523ae96a71e1f284e2e989dfabc0693b21df11c5a96a68d3d456a31272756d2",
+      "page": 95,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-dmg",
+      "legacy_id": "p0095-a1",
+      "legacy_sha256": "038b29c5013dca83738908981ca9afcc7f6da294cddbbc98f194e7c8ba464981",
+      "page": 95,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-mm",
+      "legacy_id": "p0073-a1",
+      "legacy_sha256": "e21bba7b7be34335aa45d90b37c39a8dac0168c62210ca77706ae8c3abb69e09",
+      "page": 73,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0071-a1",
+      "legacy_sha256": "ca28111a866c4128521ebdade0cf79a7aab691ad921a6e4b1352867b391f517e",
+      "page": 71,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0077-a1",
+      "legacy_sha256": "34983c03127ebaefbc5215a3108cecedf0c816c544f0f7f887d10b661c035444",
+      "page": 77,
+      "reason": "6C-1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0085-a1",
+      "legacy_sha256": "cf91834af0aaa5870764e8935587ec808931e70bb78c3da72ec1d44fa9f34b1c",
+      "page": 85,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0137-a1",
+      "legacy_sha256": "5cb371d900c549c9f61186c6d523a34a58bf617872de440a5afc85b09c7200ec",
+      "page": 137,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0140-a1",
+      "legacy_sha256": "175b88de16444cddfe008809ec12c99985519e0d8ff75fe7855b69e4df8de2d9",
+      "page": 139,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0290",
+      "legacy_sha256": "2ab8d0a4a084f5dceca845fe04fd8a860fa26b3bc0c0774e129f2c5fa0d11f42",
+      "page": 290,
+      "reason": "6C-1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0292",
+      "legacy_sha256": "9cccad100aa748952d73fc84283470ea3bff4c8e9a27a97b4def0c2709330803",
+      "page": 292,
+      "reason": "6C-1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2014-phb",
+      "legacy_id": "p0293",
+      "legacy_sha256": "4753221b207f2b27867cff6e52d291bd28177d41161177771a34ce96509a9d8e",
+      "page": 293,
+      "reason": "6C-1-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-dmg",
+      "legacy_id": "p0218-00",
+      "legacy_sha256": "3d350dab8197400b9ee57c4dded2ac7ca6516ba1d3ce24fb165894f41dd9a572",
+      "page": 218,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-dmg",
+      "legacy_id": "p0278-00",
+      "legacy_sha256": "52de7aa8c6a85b7bf116a56b3322fbe4c3a37ffc693d19267b67fe4c499594ca",
+      "page": 278,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0087-00",
+      "legacy_sha256": "cd0129e0ae39890b1685c3074f31364e4b7d02f31ceaaa1cb18e6cc8ce940dc9",
+      "page": 87,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0124-01",
+      "legacy_sha256": "665eb5f35f018508688f7781980f404a9474a2ccf1447d17e00dc5265a85b6da",
+      "page": 124,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0165-01",
+      "legacy_sha256": "b6eaac48c62df02bd4cc3912d0a3f9106ed072abb0e859cc6f13e0125bacf096",
+      "page": 165,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0175-01",
+      "legacy_sha256": "867345532e7c97575a97c8552bf8dce7d2972fbffaabdc334037ce325147c46a",
+      "page": 175,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0230-01",
+      "legacy_sha256": "007906f36fa618aa63228d34d185b61fa7593bb39991bf33cafa33516e0f5b36",
+      "page": 230,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0236-00",
+      "legacy_sha256": "299e307a6ef76f4ed0e12d4fafafcceb7f1cb334e162cb5697c200ef183f4c52",
+      "page": 236,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-mm",
+      "legacy_id": "p0313-00",
+      "legacy_sha256": "a96a999b5e735f4db9a94c3d848e66292ee6f6c89a6453d77113ac14f86286a0",
+      "page": 313,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    },
+    {
+      "book_id": "full-2024-phb",
+      "legacy_id": "p0163-01",
+      "legacy_sha256": "301af66fed091f789eb172d5d66a91ef5a680e29f98fa044bcd8413960353dbe",
+      "page": 163,
+      "reason": "6C-4-ClassC-writeoff-non-illustration"
+    }
+  ]
+}

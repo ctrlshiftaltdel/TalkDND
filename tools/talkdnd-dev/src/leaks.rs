@@ -187,7 +187,10 @@ fn disallowed_assets_entry(path: &str) -> bool {
     let Some(rest) = path.strip_prefix("assets/") else {
         return false;
     };
-    if rest == "README.md" {
+    if matches!(
+        rest,
+        "README.md" | "assets-lock-v1.json" | "assets-v1-writeoffs.json"
+    ) {
         return false;
     }
     if rest.contains('/') {
@@ -316,7 +319,9 @@ mod tests {
             "assets/talkdnd-assets-adventure-curse-of-strahd-v2.zip"
         ));
         assert!(!is_leak(root, "assets/README.md"));
-        // Reject unregistered IDs, v0, v01, non-digit versions, subdirectories, etc.
+        assert!(!is_leak(root, "assets/assets-lock-v1.json"));
+        assert!(!is_leak(root, "assets/assets-v1-writeoffs.json"));
+        // Reject unregistered IDs, v0, v01, non-digit versions, arbitrary json, subdirectories, etc.
         assert!(is_leak(root, "assets/talkdnd-assets-unregistered-v1.zip"));
         assert!(is_leak(root, "assets/talkdnd-assets-core-v0.zip"));
         assert!(is_leak(root, "assets/talkdnd-assets-core-v01.zip"));
@@ -324,6 +329,7 @@ mod tests {
         assert!(is_leak(root, "assets/book.pdf"));
         assert!(is_leak(root, "assets/sub/talkdnd-assets-core-v1.zip"));
         assert!(is_leak(root, "assets/other.zip"));
+        assert!(is_leak(root, "assets/other.json"));
         assert!(is_leak(root, "assets/notes.md"));
         assert!(is_leak(root, "assets/map.png"));
     }

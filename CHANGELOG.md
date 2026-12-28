@@ -10,7 +10,7 @@
 
 - **内置资产图片数字化 v2 归档与运行时（Phase 6A–6D）**：
   - 正式归档 8 份确定性双构建一致的 `talkdnd-assets-*-v2.zip`（总计 **61.23 MiB**，较 v1 `130.18 MiB` 下降 **52.96%**；`core` 由 `67.11 MiB` 降至 **19.50 MiB**），并将 `LetsPlay/assets-lock.json` 正式切换至 v2 锁（`min_cli_version: "1.28.0"`），同时永久保留 8 份不可变 `*-v1.zip` 归档与旧版 URL 兼容。
-  - 支持 `book.manifest.json` `schema_version: 2` 视觉资产目录（`visual-prompts.json`、`map-25d.json`、`map-topology.json`、`handout-text.json`）与双代（v1 / v2）隔离兼容校验；13 本书正文零丢失、1,700 来源守恒（含 76 项审定核销）、14/14 Keys 原生公开玩家地图 ID 100% 延续、17/17 玩家许可放行且 DM 专有图严格阻断。
+  - 支持 `book.manifest.json` `schema_version: 2` 视觉资产目录（`visual-prompts.json`、`map-25d.json`、`map-topology.json`、`handout-text.json`）与双代（v1 / v2）隔离兼容校验；13 本书正文零丢失、1,698 项 v1 来源守恒（含 76 项审定核销）、14/14 Keys 原生公开玩家地图 ID 100% 延续、17/17 玩家许可放行且 DM 专有图严格阻断。
   - 新增确定性玩家投影管线：`map-25d` 公开投影与零泄密 SVG 渲染器（`map-svg-1`，跨 Linux/Windows/macOS 逐字节一致）、`handout-text` 精确 LF/非 LF 渲染（`text-lf-1`）与纯 Rust RIFF/WebP 洁净容器校验（拒绝 `EXIF`/`XMP `/`ICCP`/`ANIM`/`ANMF` 与越界/尾部载荷）。
   - 新增 `talkdnd adventure index assets` / `describe`（含冒险进度闸门与 `--prompt` 隔离）及 `talkdnd asset verify --visual-report --json`。
   - 落地 v1 → v2 两阶段原子升级事务、旧文件篡改保护（`--repair` 不绕过）、故障注入回滚恢复与 `handouts-v2.yaml` 失败关闭覆盖层。
@@ -33,7 +33,7 @@
 ### 已知限制
 
 - 6 份冒险包（`candlekeep-mysteries`、`curse-of-strahd`、`journeys-through-the-radiant-citadel`、`keys-from-the-golden-vault`、`storm-kings-thunder`、`the-wild-beyond-the-witchlight`）因保留必要战术/劫案地图位图清晰度高于软预算，但均远低于 50 MiB 单包硬上限，且 8 包总计 61.23 MiB 低于 75.0 MiB 总预算硬上限。
-- 6 本冒险包当前 `combat_coverage` 仍为 `none`（`keys-from-the-golden-vault` 为 `partial`，2014 规则）；WebDND 契约测试在未同步切换前继续维持 v1 固定锁。
+- 6 本冒险包当前 `combat_coverage` 仍为 `none`（`keys-from-the-golden-vault` 为 `partial`，2014 规则）；WebDND 消费端在完成独立契约测试验证前，按兼容性策略维持 v1 固定锁入口（本发布不宣称 WebDND 已切换至 v2）。
 - 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
 
 ## v1.27.0 — 2026-12-24
