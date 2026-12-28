@@ -178,24 +178,20 @@ jobs:
             HASH_CMD="shasum -a 256"
           fi
           $HASH_CMD LetsPlay/assets-lock.json assets/talkdnd-assets-*.zip
-          if grep -Fq -- '-v2.zip' LetsPlay/assets-lock.json; then
-            test -f assets/assets-lock-v1.json || { echo "ERROR: active v2 lock requires assets/assets-lock-v1.json" >&2; exit 1; }
-            test -f assets/assets-v1-writeoffs.json || { echo "ERROR: active v2 lock requires assets/assets-v1-writeoffs.json" >&2; exit 1; }
-            EXP_V1_LOCK_SHA="09442c0469d0c551131c6c19b782670eb823340b4b32d1df4b7251189fe9734d"
-            EXP_WRITEOFFS_SHA="913e9e9894a6a350b7b55b24994a27e5680c023a43c5d0d1d48afba216d320bc"
-            GOT_V1_LOCK_SHA="$(git show HEAD:assets/assets-lock-v1.json | $HASH_CMD | awk '{print $1}')"
-            GOT_WRITEOFFS_SHA="$(git show HEAD:assets/assets-v1-writeoffs.json | $HASH_CMD | awk '{print $1}')"
-            echo "HEAD:assets/assets-lock-v1.json      ${GOT_V1_LOCK_SHA}"
-            echo "HEAD:assets/assets-v1-writeoffs.json ${GOT_WRITEOFFS_SHA}"
-            test "${GOT_V1_LOCK_SHA}" = "${EXP_V1_LOCK_SHA}" || { echo "ERROR: assets/assets-lock-v1.json digest mismatch (expected ${EXP_V1_LOCK_SHA}, got ${GOT_V1_LOCK_SHA})" >&2; exit 1; }
-            test "${GOT_WRITEOFFS_SHA}" = "${EXP_WRITEOFFS_SHA}" || { echo "ERROR: assets/assets-v1-writeoffs.json digest mismatch (expected ${EXP_WRITEOFFS_SHA}, got ${GOT_WRITEOFFS_SHA})" >&2; exit 1; }
-            echo "=== Dual-gen cutover active: verifying preserved v1 lock ==="
-            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock assets/assets-lock-v1.json
-            echo "=== Dual-gen cutover active: verifying active v2 lock against v1 baseline + writeoffs ==="
-            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json --v1-lock assets/assets-lock-v1.json --writeoffs assets/assets-v1-writeoffs.json
-          else
-            cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json
-          fi
+          test -f assets/assets-lock-v1.json || { echo "ERROR: dual-gen baseline requires assets/assets-lock-v1.json" >&2; exit 1; }
+          test -f assets/assets-v1-writeoffs.json || { echo "ERROR: dual-gen baseline requires assets/assets-v1-writeoffs.json" >&2; exit 1; }
+          EXP_V1_LOCK_SHA="09442c0469d0c551131c6c19b782670eb823340b4b32d1df4b7251189fe9734d"
+          EXP_WRITEOFFS_SHA="913e9e9894a6a350b7b55b24994a27e5680c023a43c5d0d1d48afba216d320bc"
+          GOT_V1_LOCK_SHA="$(git show HEAD:assets/assets-lock-v1.json | $HASH_CMD | awk '{print $1}')"
+          GOT_WRITEOFFS_SHA="$(git show HEAD:assets/assets-v1-writeoffs.json | $HASH_CMD | awk '{print $1}')"
+          echo "HEAD:assets/assets-lock-v1.json      ${GOT_V1_LOCK_SHA}"
+          echo "HEAD:assets/assets-v1-writeoffs.json ${GOT_WRITEOFFS_SHA}"
+          test "${GOT_V1_LOCK_SHA}" = "${EXP_V1_LOCK_SHA}" || { echo "ERROR: assets/assets-lock-v1.json digest mismatch (expected ${EXP_V1_LOCK_SHA}, got ${GOT_V1_LOCK_SHA})" >&2; exit 1; }
+          test "${GOT_WRITEOFFS_SHA}" = "${EXP_WRITEOFFS_SHA}" || { echo "ERROR: assets/assets-v1-writeoffs.json digest mismatch (expected ${EXP_WRITEOFFS_SHA}, got ${GOT_WRITEOFFS_SHA})" >&2; exit 1; }
+          echo "=== Dual-gen cutover active: verifying preserved v1 lock ==="
+          cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock assets/assets-lock-v1.json
+          echo "=== Dual-gen cutover active: verifying active v2 lock against v1 baseline + writeoffs ==="
+          cargo run --locked --package talkdnd-dev -- verify-bundle assets --lock LetsPlay/assets-lock.json --v1-lock assets/assets-lock-v1.json --writeoffs assets/assets-v1-writeoffs.json
           cargo test --locked --package talkdnd-dev v1_reconciliation -- --nocapture
 
   contract-fixtures:
