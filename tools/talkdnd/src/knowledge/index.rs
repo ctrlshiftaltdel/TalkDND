@@ -768,7 +768,7 @@ impl<'a> Builder<'a> {
                 }
             }
 
-            let registry = handout::load(&dir).map_err(|e| {
+            let registry = handout::load_effective(root, &dir).map_err(|e| {
                 anyhow!(
                     "无法读取 {}：{}",
                     rel(root, &dir.join(handout::REGISTRY)),

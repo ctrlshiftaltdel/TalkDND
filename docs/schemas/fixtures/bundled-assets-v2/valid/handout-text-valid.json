@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "kind": "handout-text",
+  "book_id": "synth-rules-2024",
+  "asset_id": "p0088-h1",
+  "page": 88,
+  "language": "en",
+  "verbatim_text": [
+    "Three bells ring when winter wakes,",
+    "Two lamps dim where silence breaks,",
+    "One key turns the northern gate."
+  ],
+  "final_lf": true,
+  "line_count": 3,
+  "text_sha256": "32afef3528b3c1712207959c6831da49325bff60433aa3fd434581cbb0bc47bf",
+  "layout_required": false,
+  "dm_clue_mapping": [
+    {
+      "first": 1,
+      "last": 3,
+      "note": "Synthetic three-line lock sequence clue."
+    }
+  ]
+}

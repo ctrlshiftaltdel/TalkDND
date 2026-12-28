@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "id": "synth-adventure-01",
+  "slug": "synth-adventure-01",
+  "category": "adventure",
+  "title": "Synthetic Watchtower Module",
+  "asset_version": "2026.12.25-v2",
+  "license": "synthetic-test-only",
+  "source_pages": 64,
+  "content_digest": "041c7932f43f5a7d47159d1fd4b3904b65d8ad1626f146420fbcaedbbff1e8d6",
+  "combat_coverage": {
+    "status": "partial",
+    "editions": [
+      "2014",
+      "2024"
+    ],
+    "encounters": [
+      "watchtower-gate",
+      "cellar-vault"
+    ],
+    "gaps": [
+      "upper-belfry"
+    ]
+  },
+  "files": {
+    "index/synth-adv.pages.md": {
+      "sha256": "1d95161f92dd72312820c1703df44e7953666fbebf398f9f54c75903227704cd",
+      "bytes": 2048
+    },
+    "index/index.json": {
+      "sha256": "366811bc152c5fa6fc35ce57a558add580d3ce5ea14594f8f632fae3c0d9766e",
+      "bytes": 512
+    },
+    "index/visual-prompts.json": {
+      "sha256": "cfa9e62a24d27184e1e1c7eeed803221f3c39b9e7e8292e2ba37f17ab70e18f5",
+      "bytes": 480
+    }
+  },
+  "assets": [
+    {
+      "id": "p0005-a1",
+      "page": 5,
+      "tier": 1,
+      "kind": "visual_prompt",
+      "path": "index/visual-prompts.json",
+      "image_ids": [],
+      "sources": [
+        {
+          "page": 5,
+          "box": [
+            100000,
+            100000,
+            900000,
+            800000
+          ],
+          "legacy_id": null,
+          "legacy_sha256": null
+        }
+      ],
+      "player": null
+    }
+  ],
+  "images": []
+}

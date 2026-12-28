@@ -529,6 +529,9 @@ pub(crate) enum AssetCmd {
         /// Output machine-readable JSON
         #[arg(long)]
         json: bool,
+        /// Run non-writing visual asset & player export preflight report
+        #[arg(long)]
+        visual_report: bool,
     },
     /// Uninstall a bundled asset package (preserves Saves/ and .talkdnd/overrides/)
     Uninstall {

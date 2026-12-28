@@ -315,6 +315,7 @@
 | §2.6/§2.7 `handout list --dm` | `talkdnd:handout-list-dm` | `UnadoptedWrite` | 否（`--dm` 会 build/store 书目录 `handouts.yaml`） |
 | §2.6 `adventure section ... --reason` | `talkdnd:adventure-section-write` | `AdoptedWrite` | 是（已接入 SAVE 锁） |
 | §2.6 `adventure index build` | `talkdnd:adventure-index-build` | `AdoptedWrite` | 是（已接入 SAVE 锁；目标在存档内时取该存档的锁） |
+| §2.6 `adventure index describe ... --dm --reason` | `talkdnd:adventure-index-describe-write` | `AdoptedWrite` | 是（已接入 SAVE 锁；冒险书超前/未知进度查图审计写入会话日志） |
 | §2.6 `new` | `talkdnd:new` | `NewSave` | 不适用（只创建新槽） |
 | §2.7 `library tidy/merge/scan/packs/choose` | `talkdnd:library` | `ReadOnly` | 不适用（只写书库，不写存档） |
 | §2.7 `data import` | `talkdnd:data-import` | `ReadOnly` | 不适用（只写 `Rules/chargen/local/`） |

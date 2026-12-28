@@ -4,6 +4,38 @@
 
 每个版本分为：**新功能**、**变更**、**修复**、**更新说明 / 迁移**、**已知限制**。括号里的 `#N` 是合并的 PR。
 
+## v1.28.0 — 2026-12-28
+
+### 新功能
+
+- **内置资产图片数字化 v2 归档与运行时（Phase 6A–6D）**：
+  - 正式归档 8 份确定性双构建一致的 `talkdnd-assets-*-v2.zip`（总计 **61.23 MiB**，较 v1 `130.18 MiB` 下降 **52.96%**；`core` 由 `67.11 MiB` 降至 **19.50 MiB**），并将 `LetsPlay/assets-lock.json` 正式切换至 v2 锁（`min_cli_version: "1.28.0"`），同时永久保留 8 份不可变 `*-v1.zip` 归档与旧版 URL 兼容。
+  - 支持 `book.manifest.json` `schema_version: 2` 视觉资产目录（`visual-prompts.json`、`map-25d.json`、`map-topology.json`、`handout-text.json`）与双代（v1 / v2）隔离兼容校验；13 本书正文零丢失、1,698 项 v1 来源守恒（含 76 项审定核销）、14/14 Keys 原生公开玩家地图 ID 100% 延续、17/17 玩家许可放行且 DM 专有图严格阻断。
+  - 新增确定性玩家投影管线：`map-25d` 公开投影与零泄密 SVG 渲染器（`map-svg-1`，跨 Linux/Windows/macOS 逐字节一致）、`handout-text` 精确 LF/非 LF 渲染（`text-lf-1`）与纯 Rust RIFF/WebP 洁净容器校验（拒绝 `EXIF`/`XMP `/`ICCP`/`ANIM`/`ANMF` 与越界/尾部载荷）。
+  - 新增 `talkdnd adventure index assets` / `describe`（含冒险进度闸门与 `--prompt` 隔离）及 `talkdnd asset verify --visual-report --json`。
+  - 落地 v1 → v2 两阶段原子升级事务、旧文件篡改保护（`--repair` 不绕过）、故障注入回滚恢复与 `handouts-v2.yaml` 失败关闭覆盖层。
+
+### 变更
+
+- `talkdnd-dev verify-bundle` 补齐纯 `std` 隔离 v2 树全量语义校验、`index/structured.json` 独立核验、v1 基线来源/公开 ID 100% 核销（`--v1-lock` 与 `--writeoffs`）、同目录混放 16 包安全审计及 ZIP 压缩方法/目录白名单收紧。
+- `.github/workflows/ci.yml` 新增三平台 `contract-fixtures`、`visual-golden` + `visual-golden-compare`、`upgrade`、`release-root` 离线引导验证与 `acceptance-53eu` 作业，并清理临时分支触发规则；`.github/workflows/release.yml` 固定 `macos-15` 且主程序包严格排除 `assets/`、源 PDF 与 `.local/`。
+- 四 crate 版本升至 `1.28.0`；`LetsPlay/AGENTS.md` 保持 150 行上限，`tools/combat-sim/src` 保持只读，`tools/talkdnd-dev` 保持 0 外部依赖，`deny.toml` 零放宽。
+
+### 修复
+
+- 修复 `talkdnd knowledge search` 在无位图（纯语义/矢量）v2 handout 条目下的检索兼容问题，避免缺失 `img` 字段导致跳过合法记录。
+
+### 更新说明 / 迁移
+
+- **覆盖式更新**：下载 `v1.28.0` 发布包覆盖到现有游玩目录，既有 `Saves/`、自导入 PDF 书目录与 `Rules/rulings*.md` 原样保留。`STATE_SCHEMA_VERSION` 保持 `1`，主存档 schema 保持 `10`（Linux ext4 成长协议存档保持 `11`）。
+- **资产升级**：已安装 v1 内置资产的用户升级至 `v1.28.0` 后，运行 `talkdnd asset install all`（或按需指定 `core` / `adventure-<slug>`）即可通过两阶段原子事务平滑升级至 v2 归档；旧版 `v1.27.0` 仍可继续从主分支 `*-v1.zip` URL 正常下载。
+
+### 已知限制
+
+- 6 份冒险包（`candlekeep-mysteries`、`curse-of-strahd`、`journeys-through-the-radiant-citadel`、`keys-from-the-golden-vault`、`storm-kings-thunder`、`the-wild-beyond-the-witchlight`）因保留必要战术/劫案地图位图清晰度高于软预算，但均远低于 50 MiB 单包硬上限，且 8 包总计 61.23 MiB 低于 75.0 MiB 总预算硬上限。
+- 6 本冒险包当前 `combat_coverage` 仍为 `none`（`keys-from-the-golden-vault` 为 `partial`，2014 规则）；WebDND 消费端在完成独立契约测试验证前，按兼容性策略维持 v1 固定锁入口（本发布不宣称 WebDND 已切换至 v2）。
+- 兼职的 schema-12 D 协议派生、Windows / macOS 受保护成长提交、SQLite Phase F3、`#264` 与 `#343` 保持既有冻结边界。
+
 ## v1.27.0 — 2026-12-24
 
 ### 新功能
