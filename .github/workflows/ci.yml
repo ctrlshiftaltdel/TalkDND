@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, feat/image-digitization-v2]
+    branches: [main]
   pull_request:
 
 concurrency:

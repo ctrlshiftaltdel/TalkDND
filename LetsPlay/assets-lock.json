@@ -1,202 +1,215 @@
 {
   "schema_version": 1,
-  "catalog_version": "2026.12.24-v1",
+  "catalog_version": "2026.12.26-v2",
   "bundles": [
     {
       "id": "core",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-core-v1.zip",
-      "bytes": 70364994,
-      "unpacked_bytes": 90462044,
-      "sha256": "706093903952fc8bb1aa3558d1cd5ae442f89546deabc6e4a611fb08baf047bd",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-core-v2.zip",
+      "bytes": 20446982,
+      "unpacked_bytes": 41917297,
+      "sha256": "cdd2365451d307a7ee458c2c1a7096c93b573c222696ef96f10ea2d277ed3da2",
       "books": [
         {
           "id": "full-2014-phb",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Rules/2014/2014-players-handbook/book.manifest.json",
-          "manifest_sha256": "6bb6a467ffd5404dfbd213640b9683f81a4fcb700f7e636d1e50c2c3a57306d9",
+          "manifest_sha256": "749fa4ed244a63b5d3b76d0549301c92a12303cd65410ad05c3169c1df39fb39",
+          "manifest_schema": 2,
           "pack_id": "full-2014-phb",
           "pack_path": "Rules/packs/full-2014-phb.pack.json",
-          "pack_sha256": "841f890893417ae9735f664e55b7831749adcadf18e3b1484426442c6de7a4c8",
-          "pack_bytes": 2929571
+          "pack_sha256": "0126cdb4a976b033353a595d0908f3212b153582d63d1171dd716fa0ecc6772d",
+          "pack_bytes": 2916009
         },
         {
           "id": "full-2014-dmg",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Rules/2014/2014-dungeon-masters-guide/book.manifest.json",
-          "manifest_sha256": "e8c5f6f2da5304d30cae43f9088f5149a1f82cc5d9716d3ab92f2a170354a5f0",
+          "manifest_sha256": "b87ffd8a17ea4c7c4d5d724b3edb207c0e0632930c6a6776aee689d721151972",
+          "manifest_schema": 2,
           "pack_id": "full-2014-dmg",
           "pack_path": "Rules/packs/full-2014-dmg.pack.json",
-          "pack_sha256": "34ca9bf22e2a7faba1af232ceb7a4723c18d69249336a25fdc8b4aea1700738f",
-          "pack_bytes": 2271827
+          "pack_sha256": "cda519c8533aa9e4e139bbff98d6e99a5b8cc9c27dcc472f19118f0f1c7358fc",
+          "pack_bytes": 2240050
         },
         {
           "id": "full-2014-mm",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Rules/2014/2014-monster-manual/book.manifest.json",
-          "manifest_sha256": "439bcdd675eb6db313772e4be14105d3d88045f16c46f196e4ca54887d758ce4",
+          "manifest_sha256": "c16596299d839502aa60fa26d1263e2d05a935ddecc8f7f4f70bfd187023b707",
+          "manifest_schema": 2,
           "pack_id": "full-2014-mm",
           "pack_path": "Rules/packs/full-2014-mm.pack.json",
-          "pack_sha256": "30cfadb0ef696f510dee0b441cddfffa236662bc1e40068c6532a38c542c6681",
-          "pack_bytes": 1917166
+          "pack_sha256": "b9a19066ae3ff6e2c863bf57b83a968accc23cd1f7d5de8c451fdf20196a4e2e",
+          "pack_bytes": 1886772
         },
         {
           "id": "full-2024-phb",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Rules/2024/2024-players-handbook/book.manifest.json",
-          "manifest_sha256": "821fdeb55a20ff5c37b3fc3414a0bf40645d2800fc935f8054e438dff91aecf8",
+          "manifest_sha256": "112fb2bd82bcb26bd9fd188101afc978e55e2c75283d07a6ca2db120ba280377",
+          "manifest_schema": 2,
           "pack_id": "full-2024-phb",
           "pack_path": "Rules/packs/full-2024-phb.pack.json",
-          "pack_sha256": "27f219ac84fab33baec382c100bb87d0a4ca08e973f3a4cf314f3f123b457ba3",
-          "pack_bytes": 2655514
+          "pack_sha256": "06c02a88ff042fc3c62a782c8f7ee0c1f6e7cd5099e96b945a8eefeef2a3a1e3",
+          "pack_bytes": 2627426
         },
         {
           "id": "full-2024-dmg",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Rules/2024/2024-dungeon-masters-guide/book.manifest.json",
-          "manifest_sha256": "fc829f9285efcc359989d9939c4e7e9c340b37eb475d71e6e80be3d2387c7789",
+          "manifest_sha256": "44c5c40eadd545456c9f3e6f2005542b2ea3e898002ccc88be78b67f4cff716c",
+          "manifest_schema": 2,
           "pack_id": "full-2024-dmg",
           "pack_path": "Rules/packs/full-2024-dmg.pack.json",
-          "pack_sha256": "3969a1a3a3a98fe5ef310ad1bce413719820ddb285fe918f6a3ef2f0935d4a82",
-          "pack_bytes": 2683149
+          "pack_sha256": "00c0dc99e389dc85ac238ba21f59b94a75782066e6e7f9064692109158b1f2d5",
+          "pack_bytes": 2666843
         },
         {
           "id": "full-2024-mm",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Rules/2024/2025-monster-manual/book.manifest.json",
-          "manifest_sha256": "e3d7b9531a10482d6cc3eb12dc3cb57de599c1943b8a7549ab303b19c825294e",
+          "manifest_sha256": "f01b71ad0280455c6bc8d75d105d1aa59a1c93a5f8f2b49e4de28e77be54627e",
+          "manifest_schema": 2,
           "pack_id": "full-2024-mm",
           "pack_path": "Rules/packs/full-2024-mm.pack.json",
-          "pack_sha256": "a69edf8fc541e89873a2732e0880c56f0c1f7163dc52c021fa9dfea6379971fe",
-          "pack_bytes": 2907427
+          "pack_sha256": "e86715e9e99fdac94675a7e89d8a18c284545c342b390c9c46ae5c52d47af201",
+          "pack_bytes": 2875727
         }
       ]
     },
     {
       "id": "adventure-candlekeep-mysteries",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-candlekeep-mysteries-v1.zip",
-      "bytes": 4780275,
-      "unpacked_bytes": 5552977,
-      "sha256": "8be57087305132d39f43b9d75ddecc60b2791a8c6debb3a7921522f87e62ced4",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-candlekeep-mysteries-v2.zip",
+      "bytes": 4868293,
+      "unpacked_bytes": 5776926,
+      "sha256": "df54527b461e20d97857c36d6fc294c09076db92b764dffe675a4a1957fd7385",
       "books": [
         {
           "id": "adventure-candlekeep-mysteries",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/candlekeep-mysteries/book.manifest.json",
-          "manifest_sha256": "0baf30b89a82d2ae7323285c2f2d81d991fbc59eb2f420649d0a2334158bbe53"
+          "manifest_sha256": "61d6d093711f69c93682ee74cc281e4c5da5bed16e965de2edcb9ff49c3d8871",
+          "manifest_schema": 2
         }
       ]
     },
     {
       "id": "adventure-curse-of-strahd",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-curse-of-strahd-v1.zip",
-      "bytes": 7790970,
-      "unpacked_bytes": 8626411,
-      "sha256": "a63700bb8d2fdba2d284c325e061d7877d19c788667ca411d2176b49bbce32c0",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-curse-of-strahd-v2.zip",
+      "bytes": 7163769,
+      "unpacked_bytes": 8182205,
+      "sha256": "6ad750dbbe32d0c6604bb30e7cd42583b46fe5c3541dbfe78b4a61890d77cf73",
       "books": [
         {
           "id": "adventure-curse-of-strahd",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/curse-of-strahd/book.manifest.json",
-          "manifest_sha256": "d9d78bc09f6d95d2ca819839ae9f8a395bb9aa37f8226c5eb5a1b59000850914"
+          "manifest_sha256": "a20505c1aa8997f340250bdc3531b42c5e1cad1459a695e6eb018a1d1a746280",
+          "manifest_schema": 2
         }
       ]
     },
     {
       "id": "adventure-journeys-through-the-radiant-citadel",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-journeys-through-the-radiant-citadel-v1.zip",
-      "bytes": 4674226,
-      "unpacked_bytes": 5478851,
-      "sha256": "ec88f1144df245c54b6cfcb34339a1fe320f13ab95f52b943e986dc20402da03",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-journeys-through-the-radiant-citadel-v2.zip",
+      "bytes": 3911347,
+      "unpacked_bytes": 4857898,
+      "sha256": "8ec7e0156d8fbc55e5e8c4e2684ebb3878abb538ace01cc57b9f55d14d3d25a4",
       "books": [
         {
           "id": "adventure-journeys-through-the-radiant-citadel",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/journeys-through-the-radiant-citadel/book.manifest.json",
-          "manifest_sha256": "18710c59371d54df447244ec41b740f38b387edd33e9a307008c8fccc57b0fe8"
+          "manifest_sha256": "1554a70ad224593c79c655d90ac49e85fad08c1e53f6042dee2c52b0c791279e",
+          "manifest_schema": 2
         }
       ]
     },
     {
       "id": "adventure-keys-from-the-golden-vault",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-keys-from-the-golden-vault-v1.zip",
-      "bytes": 16575961,
-      "unpacked_bytes": 17260435,
-      "sha256": "bc0b81d747780ebef2dbb4d1e92eca1db3f73e3087c961718d4d8e88b4220a39",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-keys-from-the-golden-vault-v2.zip",
+      "bytes": 8451361,
+      "unpacked_bytes": 9504110,
+      "sha256": "d61a43812b86b3a3ce3f7124699699adf847a2e7041333c76cecb8f23addd0f2",
       "books": [
         {
           "id": "adventure-keys-from-the-golden-vault",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/keys-from-the-golden-vault/book.manifest.json",
-          "manifest_sha256": "0771c69efee4aca0d035f4965dbf6acfeb79d16905c3e3f325b199589aaaed2f"
+          "manifest_sha256": "800322bfa5f4d0b5a358214ed80e968fdec0aa32cb5071500c81ae7249cb3732",
+          "manifest_schema": 2
         }
       ]
     },
     {
       "id": "adventure-storm-kings-thunder",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-storm-kings-thunder-v1.zip",
-      "bytes": 7461340,
-      "unpacked_bytes": 8580216,
-      "sha256": "9ba0676c3bb50c765b6aedc826bde9959714c099750bb9cd74ec6cf4283ad1ff",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-storm-kings-thunder-v2.zip",
+      "bytes": 7340177,
+      "unpacked_bytes": 8760570,
+      "sha256": "daba927517c59aedb5dbfb714a90be1355a92bab6911b7cd54a67614d3574215",
       "books": [
         {
           "id": "adventure-storm-kings-thunder",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/storm-kings-thunder/book.manifest.json",
-          "manifest_sha256": "200b9750be5bccc90e16ef8be521b43e42a78e66942e7109a606c3eb951bdbb4"
+          "manifest_sha256": "5f1f69502dca6ac9b679ac3bd1676ebe7228aa35072ea2694b8ebfd50a938704",
+          "manifest_schema": 2
         }
       ]
     },
     {
       "id": "adventure-the-wild-beyond-the-witchlight",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-the-wild-beyond-the-witchlight-v1.zip",
-      "bytes": 9033876,
-      "unpacked_bytes": 9859931,
-      "sha256": "f54a83634e6dc2dd69d7798a24dbb02d9980b686d22f9701e216c64f052a5dd1",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-the-wild-beyond-the-witchlight-v2.zip",
+      "bytes": 5449562,
+      "unpacked_bytes": 6458656,
+      "sha256": "d60931dc605522c4dd44bb4fcdfc596671382433027a60d403dc9d1309aa82e5",
       "books": [
         {
           "id": "adventure-the-wild-beyond-the-witchlight",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/the-wild-beyond-the-witchlight/book.manifest.json",
-          "manifest_sha256": "1a002e89d6702e67c3365caf08f0c76a9a219722620223f94115ac848b0062ec"
+          "manifest_sha256": "f278b8c916e959c4e8b84371b3d36615cb3107493eaa8dab8cf3b31be3273038",
+          "manifest_schema": 2
         }
       ]
     },
     {
       "id": "adventure-waterdeep-dragon-heist",
-      "version": "2026.12.24-v1",
-      "min_cli_version": "1.27.0",
+      "version": "2026.12.26-v2",
+      "min_cli_version": "1.28.0",
       "format": "zip",
-      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-waterdeep-dragon-heist-v1.zip",
-      "bytes": 15825598,
-      "unpacked_bytes": 16687775,
-      "sha256": "1123652f01b398920d7781c386954f5ec9fc539def039d4e2cd55cc03ac82507",
+      "url": "https://raw.githubusercontent.com/ctrlshiftaltdel/TalkDND/main/assets/talkdnd-assets-adventure-waterdeep-dragon-heist-v2.zip",
+      "bytes": 6575556,
+      "unpacked_bytes": 7640893,
+      "sha256": "9f5314a6f27a43f697583d2e286ba7a26a1500a4bd66deae52381e2c09d4b6a2",
       "books": [
         {
           "id": "adventure-waterdeep-dragon-heist",
-          "asset_version": "2026.12.24-v1",
+          "asset_version": "2026.12.26-v2",
           "manifest_path": "Adventures/waterdeep-dragon-heist/book.manifest.json",
-          "manifest_sha256": "e0aa07c8acb68513e94b13446cb367402cc1828ea2a441da7bf9e30481b642a9"
+          "manifest_sha256": "d423f5f34c80010b86933687c6ff7d1c6528ff6dce528d9d4ab3f7c65e2b3a5e",
+          "manifest_schema": 2
         }
       ]
     }
